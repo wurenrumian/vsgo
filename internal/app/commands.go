@@ -54,6 +54,19 @@ func (a *App) commandList() []Command {
 			Run: func() { a.setActivity("search") }},
 		{ID: "workbench.view.scm", Title: "View: Show Source Control", Category: "View", Keybinding: "Ctrl+Shift+G",
 			Run: func() { a.setActivity("git") }},
+		{ID: "git.fetch", Title: "Git: Fetch From All Remotes", Category: "Git",
+			Run: func() { a.gitFetch() }},
+		{ID: "git.pull", Title: "Git: Pull (Fast-Forward)", Category: "Git",
+			Run: func() { a.gitPull() }},
+		{ID: "git.push", Title: "Git: Push", Category: "Git",
+			Run: func() { a.gitPush() }},
+		{ID: "git.checkout", Title: "Git: Switch Branch…", Category: "Git",
+			Run: func() {
+				a.setActivity("git")
+				if !a.branchPanel.Peek() {
+					a.toggleBranchPanel()
+				}
+			}},
 		{ID: "editor.action.revealDefinition", Title: "Go to Definition", Category: "Editor", Keybinding: "F12",
 			Run: revealDef},
 		{ID: "editor.action.referenceSearch", Title: "Find All References", Category: "Editor", Keybinding: "Shift+F12",

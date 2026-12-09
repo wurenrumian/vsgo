@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"slices"
@@ -84,6 +85,20 @@ type App struct {
 
 	// Source Control selection (single click opens the diff).
 	gitSel *ui.Signal[string]
+	// Git operation state for the SCM panel: gitBusy names the running
+	// operation ("Fetching"…) and disables the branch buttons; the
+	// branch panel lists Branches; COMMITS is Log(20); commitStat is
+	// the `git show --stat` summary card ("" = hidden).
+	gitBusy     *ui.Signal[string]
+	branches    *ui.Signal[[]gitsvc.Branch]
+	branchPanel *ui.Signal[bool]
+	branchSel   *ui.Signal[string]
+	commits     *ui.Signal[[]gitsvc.LogCommit]
+	commitSel   *ui.Signal[string]
+	commitStat  *ui.Signal[string]
+	// treeRootOpen folds the Explorer's whole project subtree (the
+	// chevron beside the project name).
+	treeRootOpen *ui.Signal[bool]
 
 	// SSH connect panel state (password lives only in this signal and is
 	// cleared after a connect attempt; it is never persisted).
@@ -209,6 +224,12 @@ func New() *App {
 		searchResults:   ui.NewSignalFunc([]searchHit(nil), func(a, b []searchHit) bool { return slices.Equal(a, b) }),
 		searchSel:       ui.NewSignal(""),
 		gitSel:          ui.NewSignal(""),
+		gitBusy:         ui.NewSignal(""),
+		branchPanel:     ui.NewSignal(false),
+		branchSel:       ui.NewSignal(""),
+		commitStat:      ui.NewSignal(""),
+		commitSel:       ui.NewSignal(""),
+		treeRootOpen:    ui.NewSignal(true),
 		promptOpen:      ui.NewSignal(false),
 		promptTitle:     ui.NewSignal(""),
 		promptInput:     ui.NewSignal(""),
@@ -225,6 +246,8 @@ func New() *App {
 	// panel dial fails closed with an unknown/changed host key.
 	a.sshTrustUnknown = ui.NewSignal[*transport.UnknownHostKeyError](nil)
 	a.sshTrustMismatch = ui.NewSignal[*transport.HostKeyMismatchError](nil)
+	a.branches = ui.NewSignalFunc([]gitsvc.Branch(nil), func(x, y []gitsvc.Branch) bool { return slices.Equal(x, y) })
+	a.commits = ui.NewSignalFunc([]gitsvc.LogCommit(nil), func(x, y []gitsvc.LogCommit) bool { return slices.Equal(x, y) })
 	if st.SidebarWidth > 0 {
 		a.sidebarW.Set(st.SidebarWidth)
 	}
@@ -393,6 +416,9 @@ func (a *App) openProject(t transport.Transport) {
 	a.rootsVersion.Update(func(v int) int { return v + 1 })
 	a.restoreSession()
 	a.refreshGit()
+	if a.activity.Peek() == "git" {
+		a.refreshCommits()
+	}
 }
 
 // projectKeyFor is the settings-session key of a transport's project.
@@ -870,6 +896,7 @@ func (a *App) setActivity(id string) {
 		a.showSearch()
 	case "git":
 		a.refreshGitSoon()
+		a.refreshCommits()
 	}
 	a.saveSessionSoon()
 }
@@ -992,10 +1019,168 @@ func (a *App) gitCommitMessage() {
 				return
 			}
 			a.commitMsg.Set("")
-			a.refreshGitSoon()
+			a.refreshGit()
+			a.refreshCommits()
 			a.toastMsg("Committed")
 		})
 	}()
+}
+
+// gitErrorText turns an operation error into a status-bar hint, naming
+// the two configuration states gitsvc reports as sentinels.
+func gitErrorText(err error) string {
+	switch {
+	case errors.Is(err, gitsvc.ErrNoRemote):
+		return "git: no remote configured"
+	case errors.Is(err, gitsvc.ErrNoUpstream):
+		return "git: the current branch has no upstream"
+	}
+	return "git: " + err.Error()
+}
+
+// gitOp runs one mutating git operation off the UI thread: busy names
+// it (the SCM branch buttons disable and show it), then git status and
+// the commit list refresh. Errors surface as toasts; nothing panics
+// when the repository is gone.
+func (a *App) gitOp(busy string, fn func(context.Context, *gitsvc.Service) error, done func()) {
+	if a.git == nil {
+		return
+	}
+	if a.gitBusy.Peek() != "" {
+		return
+	}
+	a.gitBusy.Set(busy)
+	git := a.git
+	go func() {
+		err := fn(context.Background(), git)
+		a.postRun(func() {
+			a.gitBusy.Set("")
+			if err != nil {
+				a.toastMsg(gitErrorText(err))
+				return
+			}
+			a.refreshGit()
+			a.refreshCommits()
+			if a.branchPanel.Peek() {
+				a.loadBranches()
+			}
+			if done != nil {
+				done()
+			}
+		})
+	}()
+}
+
+func (a *App) gitFetch() {
+	a.gitOp("Fetching", func(ctx context.Context, git *gitsvc.Service) error {
+		return git.Fetch(ctx)
+	}, nil)
+}
+
+func (a *App) gitPull() {
+	a.gitOp("Pulling", func(ctx context.Context, git *gitsvc.Service) error {
+		return git.Pull(ctx)
+	}, func() {
+		// Pull moves the worktree: cached listings and open diffs are stale.
+		a.invalidateTree()
+	})
+}
+
+func (a *App) gitPush() {
+	a.gitOp("Pushing", func(ctx context.Context, git *gitsvc.Service) error {
+		return git.Push(ctx)
+	}, nil)
+}
+
+func (a *App) gitCheckout(branch string) {
+	if branch == "" {
+		return
+	}
+	a.gitOp("Switching", func(ctx context.Context, git *gitsvc.Service) error {
+		return git.Checkout(ctx, branch)
+	}, func() {
+		a.branchPanel.Set(false)
+		a.invalidateTree()
+		a.toastMsg("Switched to " + branch)
+	})
+}
+
+// refreshCommits reloads the Source Control COMMITS list (Log 20).
+func (a *App) refreshCommits() {
+	if a.git == nil {
+		return
+	}
+	git := a.git
+	go func() {
+		cs, err := git.Log(context.Background(), 20)
+		if err != nil {
+			return
+		}
+		a.postRun(func() { a.commits.Set(cs) })
+	}()
+}
+
+// toggleBranchPanel opens (loading the list) or closes the inline
+// branch picker under the SCM branch row.
+func (a *App) toggleBranchPanel() {
+	if a.branchPanel.Peek() {
+		a.branchPanel.Set(false)
+		return
+	}
+	a.branchPanel.Set(true)
+	a.branchSel.Set("")
+	a.loadBranches()
+}
+
+// loadBranches reloads the branch list for the inline branch panel.
+func (a *App) loadBranches() {
+	if a.git == nil {
+		return
+	}
+	git := a.git
+	go func() {
+		bs, err := git.Branches(context.Background())
+		a.postRun(func() {
+			if err != nil {
+				a.toastMsg("branches: " + err.Error())
+				a.branchPanel.Set(false)
+				return
+			}
+			a.branches.Set(bs)
+		})
+	}()
+}
+
+// showCommitStat fetches `git show --stat` for a history row into the
+// summary card.
+func (a *App) showCommitStat(hash string) {
+	if a.git == nil || hash == "" {
+		return
+	}
+	git := a.git
+	go func() {
+		text, err := git.ShowStat(context.Background(), hash)
+		a.postRun(func() {
+			if err != nil {
+				a.toastMsg("git show: " + err.Error())
+				return
+			}
+			a.commitStat.Set(text)
+		})
+	}()
+}
+
+// collapseTree clears every expanded folder (Explorer "Collapse").
+func (a *App) collapseTree() {
+	a.treeOpen.Clear()
+	a.saveSessionSoon()
+}
+
+// refreshExplorer re-reads the whole tree from disk and refreshes git
+// decoration (the manual stand-in for a file watcher).
+func (a *App) refreshExplorer() {
+	a.invalidateTree()
+	a.refreshGit()
 }
 
 // closeOthers closes every tab except keep (tab context menu).
