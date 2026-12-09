@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
-	"net"
 	"net/url"
 	"os"
 	osuser "os/user"
@@ -20,7 +19,6 @@ import (
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
-	"golang.org/x/crypto/ssh/knownhosts"
 )
 
 // SSHConfig describes one SSH connection. Password is held in memory only
@@ -37,9 +35,17 @@ type SSHConfig struct {
 	// Logf receives host-key and connection diagnostics.
 	Logf func(format string, args ...any)
 	// HostKeyCallback overrides known_hosts verification. Production
-	// callers leave it nil (strict known_hosts); tests inject
-	// InsecureIgnoreHostKey for the in-process server.
+	// callers leave it nil (strict known_hosts, fail-closed); tests
+	// inject InsecureIgnoreHostKey for the in-process server.
 	HostKeyCallback ssh.HostKeyCallback
+	// InsecureIgnoreHostKey, when true, skips host-key verification
+	// entirely. It replaces the old silent fallback: missing
+	// known_hosts is an UnknownHostKeyError, never a silent accept.
+	// Production UI callers must leave this false.
+	InsecureIgnoreHostKey bool
+	// KnownHostsPath overrides the default ~/.ssh/known_hosts used
+	// by strict verification (and by trust prompts). Empty = default.
+	KnownHostsPath string
 }
 
 // SSH is a Transport over one SSH connection: SFTP for files, exec
@@ -135,31 +141,6 @@ func expandHome(p string) string {
 	return p
 }
 
-func hostKeyCallback(cfg SSHConfig) (ssh.HostKeyCallback, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil, err
-	}
-	khPath := home + "/.ssh/known_hosts"
-	if _, err := os.Stat(khPath); err != nil {
-		// No known_hosts yet: accept but warn loudly through the log.
-		// Once the user has any host pinned, verification is strict.
-		cfg.logf("ssh: %s not found; host key will not be verified", khPath)
-		return ssh.InsecureIgnoreHostKey(), nil
-	}
-	cb, err := knownhosts.New(khPath)
-	if err != nil {
-		return nil, fmt.Errorf("ssh: known_hosts: %w", err)
-	}
-	return func(hostport string, remote net.Addr, key ssh.PublicKey) error {
-		if err := cb(hostport, remote, key); err != nil {
-			cfg.logf("ssh: host key mismatch for %s: %v", hostport, err)
-			return err
-		}
-		return nil
-	}, nil
-}
-
 func NewSSH(cfg SSHConfig) (*SSH, error) {
 	if cfg.Host == "" {
 		return nil, fmt.Errorf("ssh: host is required")
@@ -177,9 +158,10 @@ func NewSSH(cfg SSHConfig) (*SSH, error) {
 		return nil, err
 	}
 	hkcb := cfg.HostKeyCallback
+	var hkRec *hostKeyRecorder
 	if hkcb == nil {
 		var err error
-		hkcb, err = hostKeyCallback(cfg)
+		hkcb, hkRec, err = hostKeyCallback(cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -193,6 +175,12 @@ func NewSSH(cfg SSHConfig) (*SSH, error) {
 	addr := cfg.Host + ":" + strconv.Itoa(cfg.Port)
 	conn, err := ssh.Dial("tcp", addr, clientCfg)
 	if err != nil {
+		// Prefer the callback's own typed error so errors.As finds
+		// UnknownHostKeyError/HostKeyMismatchError even if Dial
+		// wrapped the callback error opaquely.
+		if typed := hkRec.recorded(); typed != nil {
+			return nil, fmt.Errorf("ssh: dial %s: %w", addr, typed)
+		}
 		return nil, fmt.Errorf("ssh: dial %s: %w", addr, err)
 	}
 	sftpClient, err := sftp.NewClient(conn)
