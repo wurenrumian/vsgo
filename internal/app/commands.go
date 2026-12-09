@@ -80,6 +80,8 @@ func (a *App) commandList() []Command {
 			}},
 		{ID: "workbench.action.toggleTheme", Title: "Preferences: Toggle Theme", Category: "View",
 			Run: func() { a.toggleTheme() }},
+		{ID: "workbench.action.openSettings", Title: "Preferences: Open Settings", Category: "Preferences", Keybinding: "Ctrl+,",
+			Run: func() { a.openSettings() }},
 		{ID: "workbench.action.zoomIn", Title: "Zoom In", Category: "View", Keybinding: "Ctrl+=",
 			Run: func() { a.zoomBy(1) }},
 		{ID: "workbench.action.zoomOut", Title: "Zoom Out", Category: "View", Keybinding: "Ctrl+-",

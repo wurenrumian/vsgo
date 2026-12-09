@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"vsgo/internal/transport"
 )
 
 // underTest is set by settings_detect_test.go's init (test binaries of
@@ -27,16 +29,43 @@ func runningUnderTest() bool {
 	return strings.HasSuffix(base, ".test") || strings.HasSuffix(base, ".test.exe")
 }
 
-// Settings is the persisted app state (basic experience basics, VS
-// Code style): forced theme, sidebar width, recent projects (which
-// double as SSH connection profiles — no passwords, ever), the last
-// project to reopen at startup, and per-language server overrides.
+// settingsSchemaVersion is the current on-disk schema (T-0018):
+// 1 = a historical file with no schemaVersion field, 2 = this build.
+// Loading treats a missing/zero value as v1 and normalizes it in
+// memory; saving always writes the current version.
+const settingsSchemaVersion = 2
+
+// folderSettingsRel is a project folder's settings file, read through
+// the project's Transport (a remote project's file lives on the remote
+// machine). Only the window-independent subset documented on
+// folderPrefs is honored.
+const folderSettingsRel = ".vsgo/settings.json"
+
+// Settings is the persisted app state, VS Code style. The fields are
+// grouped by intent (a step toward the T-0018 Prefs/State split):
+//
+//	Prefs (user preferences): ThemeMode, EditorSoftWrap, EditorTabSize,
+//	  SidebarHidden. These could move to prefs.json untouched.
+//	State (window/session bookkeeping): SidebarWidth, Zoom, Recent,
+//	  Last, Sessions, ServerOverrides. These describe the window and
+//	  the projects it has seen.
+//	Version: SchemaVersion, written on every save.
+//
+// The full Prefs/State split into separate files is deferred (it would
+// touch every direct a.settings read in app.go); this grouping is the
+// no-risk first step.
 type Settings struct {
-	ThemeMode       string             `json:"themeMode,omitempty"` // "system" (default) | "dark" | "light"
+	SchemaVersion int `json:"schemaVersion"` // 0 in old files = v1; always CURRENT on save
+
+	// Prefs: user preferences.
+	ThemeMode      string `json:"themeMode,omitempty"`      // "system" (default) | "dark" | "light"
+	EditorSoftWrap *bool  `json:"editorSoftWrap,omitempty"` // nil = framework default (off)
+	EditorTabSize  int    `json:"editorTabSize,omitempty"`  // 0 = framework default
+	SidebarHidden  bool   `json:"sidebarHidden,omitempty"`  // activity-bar sidebar folded away
+
+	// State: window/session bookkeeping.
 	SidebarWidth    float32            `json:"sidebarWidth,omitempty"`
-	Zoom            float32            `json:"zoom,omitempty"`           // window zoom, 0 = 100%
-	EditorSoftWrap  *bool              `json:"editorSoftWrap,omitempty"` // nil = framework default (off)
-	EditorTabSize   int                `json:"editorTabSize,omitempty"`  // 0 = framework default
+	Zoom            float32            `json:"zoom,omitempty"` // window zoom, 0 = 100%
 	Recent          []RecentProject    `json:"recent,omitempty"`
 	Last            *RecentProject     `json:"last,omitempty"`
 	Sessions        map[string]Session `json:"sessions,omitempty"`
@@ -133,17 +162,30 @@ func loadSettings(path string) Settings {
 		default:
 			loaded.ThemeMode = "system"
 		}
+		// T-0018 versioning: a missing field is a v1 file, and a
+		// version newer than this build is loaded tolerantly — known
+		// fields keep the normalization above, unknown fields are
+		// dropped. Either way the in-memory value is CURRENT, and
+		// saveSettingsFile writes it back: once this build saves a
+		// newer file it has downgraded that file. That forward
+		// incompatibility is accepted for now (there is no newer
+		// writer in the wild); the alternative — refusing to load —
+		// would strand users on a settings file they cannot edit.
+		loaded.SchemaVersion = settingsSchemaVersion
 		return loaded
 	}
 	return s
 }
 
 // saveSettingsFile writes s atomically (temp file + rename in the same
-// directory), creating the config directory when needed.
+// directory), creating the config directory when needed. The schema
+// version is stamped here, so every save carries it regardless of the
+// caller's in-memory value.
 func saveSettingsFile(path string, s Settings) error {
 	if path == "" {
 		return nil
 	}
+	s.SchemaVersion = settingsSchemaVersion
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -191,7 +233,9 @@ func (s *Settings) recordRecent(r RecentProject) {
 // deliberately quiet: a settings write failure must never interrupt
 // editing (callers may run on drag/toggle paths).
 func (a *App) saveSettings() {
-	_ = saveSettingsFile(a.settingsFile, a.settings)
+	if err := saveSettingsFile(a.settingsFile, a.settings); err == nil {
+		a.settingsMod = settingsFileModTime(a.settingsFile)
+	}
 }
 
 // saveSettingsSoon debounces settings writes (sidebar drags fire many
@@ -201,4 +245,147 @@ func (a *App) saveSettingsSoon() {
 		a.saveTimer.Stop()
 	}
 	a.saveTimer = time.AfterFunc(400*time.Millisecond, func() { a.saveSettings() })
+}
+
+// settingsFileModTime is the settings file's mtime, zero when it does
+// not exist. The settings panel uses it to notice an external edit and
+// reload (the MVP stand-in for fsnotify, T-0018 deferred).
+func settingsFileModTime(path string) time.Time {
+	if path == "" {
+		return time.Time{}
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
+}
+
+// folderPrefs is the subset of a project folder's .vsgo/settings.json
+// that may override user preferences. Window-level fields (zoom,
+// sidebar, recents, sessions) deliberately never come from a folder.
+// The has* flags record explicit presence, so "the folder did not set
+// TabSize" is distinct from "the folder set TabSize to the default".
+type folderPrefs struct {
+	hasTheme    bool
+	ThemeMode   string
+	hasSoftWrap bool
+	SoftWrap    bool
+	hasTabSize  bool
+	TabSize     int
+}
+
+// loadFolderPrefs reads .vsgo/settings.json through the project's own
+// Transport: a remote project's folder settings live on the remote
+// machine, so os.ReadFile would be wrong. A missing, unreadable or
+// malformed file is ignored silently (the project still opens).
+func loadFolderPrefs(t transport.Transport) folderPrefs {
+	if t == nil {
+		return folderPrefs{}
+	}
+	data, err := t.Read(folderSettingsRel)
+	if err != nil {
+		return folderPrefs{}
+	}
+	fp, err := parseFolderPrefs(data)
+	if err != nil {
+		return folderPrefs{}
+	}
+	return fp
+}
+
+// parseFolderPrefs decodes a folder settings file into folderPrefs.
+// It unmarshals the same Settings struct the user file uses (so field
+// names stay identical), and reads the raw keys separately to record
+// which subset fields were actually present. Invalid values drop the
+// field rather than overriding with garbage.
+func parseFolderPrefs(data []byte) (folderPrefs, error) {
+	var present map[string]json.RawMessage
+	if err := json.Unmarshal(data, &present); err != nil {
+		return folderPrefs{}, err
+	}
+	var s Settings
+	if err := json.Unmarshal(data, &s); err != nil {
+		return folderPrefs{}, err
+	}
+	var fp folderPrefs
+	if _, ok := present["themeMode"]; ok {
+		switch s.ThemeMode {
+		case "system", "dark", "light":
+			fp.hasTheme = true
+			fp.ThemeMode = s.ThemeMode
+		}
+	}
+	if _, ok := present["editorSoftWrap"]; ok && s.EditorSoftWrap != nil {
+		fp.hasSoftWrap = true
+		fp.SoftWrap = *s.EditorSoftWrap
+	}
+	if _, ok := present["editorTabSize"]; ok && s.EditorTabSize >= 0 && s.EditorTabSize <= 32 {
+		fp.hasTabSize = true
+		fp.TabSize = s.EditorTabSize
+	}
+	return fp, nil
+}
+
+// effectiveThemeMode is the theme in force: the folder's override when
+// it set one, else the user's choice.
+func (a *App) effectiveThemeMode() string {
+	if a.folder.hasTheme {
+		return a.folder.ThemeMode
+	}
+	return a.themeMode.Peek()
+}
+
+// effectiveThemeModeBound is effectiveThemeMode for bindings: it reads
+// the signal with Get so a Dynamic re-runs when the user changes mode.
+func (a *App) effectiveThemeModeBound() string {
+	if a.folder.hasTheme {
+		return a.folder.ThemeMode
+	}
+	return a.themeMode.Get()
+}
+
+// effectiveSoftWrapPtr is the persisted wrap preference in force, or
+// nil when neither the folder nor the user set one (framework default).
+func (a *App) effectiveSoftWrapPtr() *bool {
+	if a.folder.hasSoftWrap {
+		v := a.folder.SoftWrap
+		return &v
+	}
+	return a.settings.EditorSoftWrap
+}
+
+// effectiveSoftWrapOn reports the wrap state with the framework's
+// default (off) applied.
+func (a *App) effectiveSoftWrapOn() bool {
+	p := a.effectiveSoftWrapPtr()
+	return p != nil && *p
+}
+
+// effectiveTabSize is the tab width in force: folder, else user, else
+// 0 meaning the editor's per-language/auto default.
+func (a *App) effectiveTabSize() int {
+	if a.folder.hasTabSize {
+		return a.folder.TabSize
+	}
+	return a.settings.EditorTabSize
+}
+
+// applyEditorPrefs pushes the effective wrap/tab preferences onto every
+// open document (the settings panel's edit path; wireEditor does the
+// same for newly opened docs).
+func (a *App) applyEditorPrefs() {
+	if a.bufs == nil {
+		return
+	}
+	wrap := a.effectiveSoftWrapOn()
+	tab := a.effectiveTabSize()
+	for _, d := range a.bufs.Docs() {
+		if d.State == nil {
+			continue
+		}
+		d.State.SoftWrap = wrap
+		d.State.TabSize = tab
+		d.State.Refresh()
+	}
 }

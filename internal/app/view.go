@@ -44,6 +44,7 @@ func (a *App) View() {
 	c := ui.Current()
 	a.post = c.Post
 	a.toast = c.Toast
+	a.viewCtx = c
 
 	// Classic VS Code light/dark themes: follow the system unless the
 	// user forced one (toggle at the activity bar's foot, or VSGO_THEME).
@@ -121,6 +122,8 @@ func (a *App) View() {
 	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { a.zoomBy(1) })
 	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { a.zoomBy(-1) })
 	ui.Shortcut(ui.Cmd, ui.Key0, func() { a.resetZoom() })
+	// Settings panel: Ctrl+, (VS Code), an overlay over the editor.
+	ui.Shortcut(ui.Cmd, ui.KeyComma, func() { a.toggleSettings() })
 	// keybindings.json (VS Code format) on top of the defaults:
 	// registered last, so its rows win a shared chord (commands.go).
 	a.registerKeybindings()
@@ -191,11 +194,19 @@ func (a *App) View() {
 		a.titleBar(c)
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 			a.activityBar()
-			ui.Split(a.sidebarW, func() {
-				a.sidebar()
+			ui.Show(func() bool { return a.sidebarVisible.Get() }, func() {
+				ui.Split(a.sidebarW, func() {
+					a.sidebar()
+				}, func() {
+					a.mainArea()
+				}).Gap(0).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
 			}, func() {
-				a.mainArea()
-			}).Gap(0).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
+				// Sidebar folded away (settings panel toggle): the
+				// editor area takes the row, activity bar stays.
+				ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					a.mainArea()
+				})
+			})
 		})
 		// Status card inset by wrapper padding, not its own margins:
 		// Fill-width rows show the same margin-overflow-to-edge bug
@@ -270,7 +281,7 @@ func (a *App) themeToggleButton() {
 	).FocusRing(false)
 	el.Children(func() {
 		ui.Icon(func() *ui.SVG {
-			switch a.themeMode.Get() {
+			switch a.effectiveThemeModeBound() {
 			case "dark":
 				return iconSun
 			case "light":
@@ -281,6 +292,9 @@ func (a *App) themeToggleButton() {
 		}).Style(s.Width(24), s.Height(24), s.TextColor(s.Hex("#a8a8a8")))
 	})
 	el.Label("Toggle Theme").Tooltip(func() string {
+		if a.folder.hasTheme {
+			return themeModeTip(a.folder.ThemeMode, a.effectiveDark()) + " (overridden by this folder)"
+		}
 		return themeModeTip(a.themeMode.Get(), a.effectiveDark())
 	}).OnClick(func() { a.toggleTheme() })
 }
@@ -771,6 +785,10 @@ func (a *App) mainArea() {
 		// it — VS Code's quick input floats, the editor stays put.
 		ui.Show(func() bool { return a.pickerOpen.Get() }, func() {
 			a.pickerPanel()
+		})
+		// Settings (Ctrl+,) draws above the picker: an overlay card.
+		ui.Show(func() bool { return a.settingsOpen.Get() }, func() {
+			a.settingsPanel()
 		})
 	})
 }

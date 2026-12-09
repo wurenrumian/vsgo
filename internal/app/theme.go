@@ -134,7 +134,7 @@ func vscodeLightTheme() *ui.Theme {
 // "dark" / "light" force one; "system" (and unset "") follows the
 // OS appearance live via SetThemes.
 func (a *App) applyTheme(c *ui.Context) {
-	switch a.themeMode.Peek() {
+	switch a.effectiveThemeMode() {
 	case "dark":
 		c.SetTheme(vscodeDarkTheme())
 	case "light":
