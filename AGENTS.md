@@ -15,8 +15,8 @@
 | `internal/buffers` | 打开的文档：相对路径→`Doc` 映射、经 Transport 读写、外部变更检测。 |
 | `internal/procutil` | 子进程启动（主要是 Windows）：CREATE_NO_WINDOW + HideWindow，防 gopls/git/rg 闪控制台窗。 |
 
-构建配置：`mygo.json`（name/identifier/version/out）。当前 identifier
-`com.example.vsgo` 是占位（TBD，见 CHANGELOG Unreleased）。
+构建配置：`mygo.json`（name/identifier/version/out）。identifier 为
+`io.github.wurenrumian.vsgo`；version 与 `main.go` 的 `appVersion` 常量双写同步。
 
 ## 硬约束（不要违反，改动先确认）
 

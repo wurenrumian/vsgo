@@ -5,6 +5,10 @@
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-09
+
+首个公开版本：本地 + SSH 远程工作区、LSP、Git 与完整基础体验（批次 1-3 与 OpenSSH 配置导入），其后批次 4（watcher/blame/窄窗/产品化）与 Open Folder 上下文感知、OpenSSH 导入、应用图标 A3 亦在本版。
+
 ### 新增（并行批次 1：T-0016 / T-0017 / T-0022 / T-0024 / T-0026）
 
 - **命令面板（Ctrl+Shift+P）与命令注册表**：19 条命令（打开文件夹、视图切换、
@@ -70,8 +74,8 @@
   `_test.go` 的 init 置位 `underTest`，并以可执行文件名后缀兜检其他包的
   测试二进制（根包 `main_test.go`）。测试仍可通过 `VSGO_SETTINGS` 隔离，且
   已验证测试前后真实 `settings.json` 的 hash 不变。
-- release identifier TBD：`mygo.json` 中 `com.example.vsgo` 仍是占位标识，
-  正式发布前需要确定。
+- 发布标识定为 `io.github.wurenrumian.vsgo`，随首个公开版 0.2.0 一并确定；
+  首发前仓库的 `testing` 导入问题已修（见上条），设置隔离机制不变。
 
 ## [0.1.0] - 2026-12-09
 

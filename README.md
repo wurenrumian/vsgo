@@ -11,6 +11,8 @@ VSGO 是一个用 Go + [MyGo](https://github.com/egoist/mygo) 构建的原生（
 双色圆角方砖 + 白色 Go 吉祥物（默认款 A3）；`assets/icon-candidates/` 里存有
 全部候选图标与源图，后续可支持用户自选切换（见项目记忆 T-0031）。
 
+![VSGO 界面（源代码管理视图）](assets/screenshot.png)
+
 ## 功能面
 
 - **本地 + SSH 工作区**：打开本地目录，或通过 SSH（agent / 密钥 / 密码认证，
