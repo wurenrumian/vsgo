@@ -44,7 +44,9 @@
 
 - **SSH 连接面板**：最近主机一键填充、身份文件原生对话框选择、远程目录
   浏览定位根目录、各字段 Enter 提交、连接中进度与真取消（context 拨号）；
-  新增 Close Remote 命令（脏文档确认后回欢迎页并清自动重连目标）。
+  新增 Close Remote 命令（脏文档确认后回欢迎页并清自动重连目标）；
+  面板另可从 OpenSSH 配置导入主机列表点选（实时读取 `~/.ssh/config`，
+  `Include` 一并跟随）。
 - **Git 深度其二**：提交历史可下钻到该提交的 parent-vs-commit diff；
   文件级 hunk 可单独 Stage/Revert；合并冲突独立成分组。
 - **编辑器视图**：图片文件预览标签（png/jpeg/gif/svg，webp/bmp 占位）；
