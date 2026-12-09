@@ -1,0 +1,198 @@
+package transport
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"vsgo/internal/procutil"
+)
+
+// Local is a Transport over a local directory.
+type Local struct {
+	root string // absolute OS path, slash-cleaned per-OS by filepath
+}
+
+func NewLocal(root string) (*Local, error) {
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return nil, err
+	}
+	fi, err := os.Stat(abs)
+	if err != nil {
+		return nil, err
+	}
+	if !fi.IsDir() {
+		return nil, fmt.Errorf("transport: %s is not a directory", root)
+	}
+	return &Local{root: filepath.Clean(abs)}, nil
+}
+
+func (l *Local) RootAbs() string { return l.root }
+
+func (l *Local) RelToAbs(rel string) string {
+	cleaned, err := CleanRel(rel)
+	if err != nil {
+		// Callers pass trusted rel paths from the UI; surface misuse as the
+		// root itself rather than escaping it.
+		cleaned = "."
+	}
+	if cleaned == "." {
+		return l.root
+	}
+	return filepath.Join(l.root, filepath.FromSlash(cleaned))
+}
+
+func (l *Local) AbsURI(abs string) string {
+	p := filepath.ToSlash(abs)
+	// "file:///C:/..." on Windows, "file:///home/..." on POSIX. Both
+	// forms need the leading slash: a bare "E:/..." after "file://"
+	// parses as host "E:".
+	escaped := escapePathPreservingSlashes(p)
+	if !strings.HasPrefix(escaped, "/") {
+		escaped = "/" + escaped
+	}
+	return "file://" + escaped
+}
+
+func (l *Local) RelURI(rel string) string { return l.AbsURI(l.RelToAbs(rel)) }
+
+func (l *Local) URIToRel(uri string) (string, bool) {
+	u, err := url.Parse(uri)
+	if err != nil || u.Scheme != "file" {
+		return "", false
+	}
+	p := u.Path
+	if p == "" && u.Host != "" {
+		p = u.Host + p
+	}
+	if filepath.Separator == '\\' {
+		p = strings.TrimPrefix(p, "/") // "/C:/x" -> "C:/x" (also "/D:/" UNC-ish input)
+	}
+	abs := filepath.FromSlash(p)
+	rel, err := filepath.Rel(l.root, abs)
+	if err != nil {
+		return "", false
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == ".." || strings.HasPrefix(rel, "../") {
+		return "", false
+	}
+	cleaned, err := CleanRel(rel)
+	if err != nil {
+		return "", false
+	}
+	return cleaned, true
+}
+
+func escapePathPreservingSlashes(p string) string {
+	// Escape each segment so spaces, '#', '%' and non-ASCII survive the
+	// round trip through a language server's URI parser. Slashes stay.
+	parts := strings.Split(p, "/")
+	for i, seg := range parts {
+		parts[i] = url.PathEscape(seg)
+	}
+	if strings.HasPrefix(p, "/") {
+		return "/" + strings.Join(parts, "/")[1:]
+	}
+	return strings.Join(parts, "/")
+}
+
+func (l *Local) List(rel string) ([]DirEntry, error) {
+	ents, err := os.ReadDir(l.RelToAbs(rel))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DirEntry, 0, len(ents))
+	for _, e := range ents {
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		out = append(out, DirEntry{Name: e.Name(), IsDir: e.IsDir(), Size: info.Size()})
+	}
+	return out, nil
+}
+
+func (l *Local) Stat(rel string) (Info, error) {
+	fi, err := os.Stat(l.RelToAbs(rel))
+	if err != nil {
+		return Info{}, err
+	}
+	return Info{IsDir: fi.IsDir(), Size: fi.Size(), ModTime: fi.ModTime()}, nil
+}
+
+func (l *Local) Read(rel string) ([]byte, error) {
+	return os.ReadFile(l.RelToAbs(rel))
+}
+
+func (l *Local) Write(rel string, data []byte) error {
+	abs := l.RelToAbs(rel)
+	dir := filepath.Dir(abs)
+	tmp, err := os.CreateTemp(dir, ".vsgo-tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName) // no-op after a successful rename
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if fi, err := os.Stat(abs); err == nil {
+		_ = os.Chmod(tmpName, fi.Mode().Perm())
+	}
+	return os.Rename(tmpName, abs)
+}
+
+func (l *Local) MkdirAll(rel string) error { return os.MkdirAll(l.RelToAbs(rel), 0o755) }
+func (l *Local) Remove(rel string) error   { return os.RemoveAll(l.RelToAbs(rel)) }
+
+func (l *Local) Rename(oldRel, newRel string) error {
+	return os.Rename(l.RelToAbs(oldRel), l.RelToAbs(newRel))
+}
+
+func (l *Local) Run(ctx context.Context, dirRel, name string, args ...string) ([]byte, error) {
+	cmd := procutil.NoWindow(exec.CommandContext(ctx, name, args...))
+	cmd.Dir = l.RelToAbs(dirRel)
+	out, err := cmd.Output()
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			return out, fmt.Errorf("transport: %s %s: %s", name, strings.Join(args, " "), strings.TrimSpace(string(ee.Stderr)))
+		}
+		return out, err
+	}
+	return out, nil
+}
+
+func (l *Local) Launch(ctx context.Context, dirRel, name string, args ...string) (io.WriteCloser, io.Reader, func() error, error) {
+	cmd := procutil.NoWindow(exec.CommandContext(ctx, name, args...))
+	cmd.Dir = l.RelToAbs(dirRel)
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, nil, nil, err
+	}
+	return stdin, stdout, cmd.Wait, nil
+}
+
+func (l *Local) LookPath(name string) bool {
+	_, err := exec.LookPath(name)
+	return err == nil
+}
+
+func (l *Local) Close() error { return nil }

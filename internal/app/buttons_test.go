@@ -1,0 +1,162 @@
+package app
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"vsgo/internal/transport"
+)
+
+// writeGitFixture makes a small repo: main.go committed, untracked.go
+// present but never added (the state of most of a new project).
+func writeGitFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	run := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(),
+			"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=t@example.com",
+			"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=t@example.com")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module fixture\n\ngo 1.27\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("init", "-q")
+	run("config", "user.email", "t@example.com")
+	run("config", "user.name", "Test")
+	run("config", "core.autocrlf", "false")
+	run("add", ".")
+	run("commit", "-qm", "init")
+	if err := os.WriteFile(filepath.Join(dir, "untracked.go"), []byte("package main\n\nfunc Helper() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func openGitFixture(t *testing.T) (*App, *ui.Tester) {
+	t.Helper()
+	dir := writeGitFixture(t)
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	t.Cleanup(func() {
+		if a.lspCancel != nil {
+			a.lspCancel()
+		}
+		if a.lspm != nil {
+			a.lspm.Close()
+		}
+	})
+	a.OpenProjectSoon(lt)
+	tt := ui.NewTester(a.View, 1200, 800)
+	tt.Advance(200 * time.Millisecond)
+	return a, tt
+}
+
+// pollUntil advances the tester clock until cond holds (real goroutines
+// for git/LSP complete in wall-clock time between advances).
+func pollUntil(tt *ui.Tester, cond func() bool) bool {
+	for i := 0; i < 100; i++ {
+		if cond() {
+			return true
+		}
+		time.Sleep(20 * time.Millisecond)
+		tt.Advance(50 * time.Millisecond)
+	}
+	return cond()
+}
+
+// Saving is Ctrl+S (classic VS Code has no title-bar Save button);
+// it must actually write the buffer.
+func TestSaveShortcutSaves(t *testing.T) {
+	a, tt := openGitFixture(t)
+	doc := a.openRel("main.go", nil, false)
+	if doc == nil {
+		t.Fatal("openRel nil")
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Type("// hi\n")
+	if !doc.Buffer.Modified() {
+		t.Fatal("buffer not modified after typing")
+	}
+	tt.Key(ui.Cmd, ui.KeyS)
+	tt.Advance(100 * time.Millisecond)
+	if doc.Buffer.Modified() {
+		t.Error("still modified after Ctrl+S")
+	}
+	onDisk, err := os.ReadFile(filepath.Join(filepath.Dir(doc.Rel), doc.Rel))
+	if err != nil {
+		// doc.Rel is project-relative; read via the transport root instead.
+		onDisk, err = os.ReadFile(a.proj.T.RootAbs() + string(filepath.Separator) + "main.go")
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !strings.HasPrefix(string(onDisk), "// hi\npackage main") {
+		t.Errorf("disk content starts %q…", string(onDisk)[:min(40, len(onDisk))])
+	}
+}
+
+// The diff command must show a diff for tracked-modified files AND
+// for untracked files (against empty — every line added), not toast.
+func TestDiffCommandTrackedAndUntracked(t *testing.T) {
+	a, tt := openGitFixture(t)
+	doc := a.openRel("main.go", nil, false)
+	if doc == nil {
+		t.Fatal("openRel nil")
+	}
+	tt.Advance(200 * time.Millisecond)
+	tt.Type("// change\n")
+	a.OpenDiff()
+	if !pollUntil(tt, func() bool { return a.diffRel.Peek() == "main.go" }) {
+		t.Fatalf("Diff on tracked file did not open (diffRel=%q)", a.diffRel.Peek())
+	}
+	if !tt.HasText("← Editor") {
+		t.Fatalf("diff header missing; texts=%q", tt.Texts())
+	}
+	a.diffRel.Set("")
+
+	if d := a.openRel("untracked.go", nil, false); d == nil {
+		t.Fatal("openRel untracked nil")
+	}
+	tt.Advance(200 * time.Millisecond)
+	a.OpenDiff()
+	if !pollUntil(tt, func() bool { return a.diffRel.Peek() == "untracked.go" }) {
+		t.Fatalf("Diff on untracked file did not open (diffRel=%q)", a.diffRel.Peek())
+	}
+}
+
+// One click in Source Control must open that file's diff (VS Code
+// behavior), not merely select the row for a second click/Enter.
+func TestSourceControlSingleClickOpensDiff(t *testing.T) {
+	a, tt := openGitFixture(t)
+	if !pollUntil(tt, func() bool {
+		st := a.gitStatus.Peek()
+		return st != nil && !st.NotRepo && len(st.Files) > 0
+	}) {
+		t.Fatalf("git status never arrived: %+v", a.gitStatus.Peek())
+	}
+	a.activity.Set("git")
+	tt.Advance(150 * time.Millisecond)
+	if err := tt.Click("untracked.go"); err != nil {
+		t.Fatal(err)
+	}
+	if !pollUntil(tt, func() bool { return a.diffRel.Peek() == "untracked.go" }) {
+		t.Fatalf("single click in Source Control did not open diff (diffRel=%q)", a.diffRel.Peek())
+	}
+}

@@ -1,0 +1,91 @@
+package app
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"vsgo/internal/transport"
+)
+
+func TestFuzzyScore(t *testing.T) {
+	if _, ok := fuzzyScore("src/components/Button.tsx", "btn"); !ok {
+		t.Error("btn should match Button.tsx path")
+	}
+	if _, ok := fuzzyScore("src/main.go", "xyz"); ok {
+		t.Error("xyz should not match")
+	}
+	better, _ := fuzzyScore("main.go", "mg")
+	worse, _ := fuzzyScore("very/long/path/to/main.go", "mg")
+	if better <= worse {
+		t.Errorf("short path should score higher: %d vs %d", better, worse)
+	}
+	items := filterPickItems([]pickItem{
+		{ID: "a", Title: "src/alpha.go", Rel: "src/alpha.go"},
+		{ID: "b", Title: "beta.go", Rel: "beta.go"},
+	}, "alp")
+	if len(items) != 1 || items[0].Rel != "src/alpha.go" {
+		t.Errorf("filter = %+v", items)
+	}
+}
+
+func TestPickerOpensAndFiltersFiles(t *testing.T) {
+	dir := writeFixture(t)
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	a.OpenProjectSoon(lt)
+	tt := ui.NewTester(a.View, 1100, 750)
+	tt.Advance(100 * time.Millisecond)
+
+	a.openFilesPicker()
+	// The candidate goroutine runs in real time while the tester clock is
+	// virtual; poll until its Post lands.
+	deadline := time.Now().Add(10 * time.Second)
+	for a.fileCandsVer.Peek() == 0 && time.Now().Before(deadline) {
+		tt.Advance(16 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
+	}
+	if a.fileCandsVer.Peek() == 0 {
+		t.Fatalf("candidates never arrived; fileCands=%v", a.fileCands)
+	}
+	tt.Advance(100 * time.Millisecond)
+	tt.Type("mai")
+	tt.Advance(100 * time.Millisecond)
+
+	items := a.pickerItems.Peek()
+	if len(items) == 0 {
+		t.Fatalf("picker items empty; query=%q texts=%q", a.pickerQuery.Peek(), tt.Texts())
+	}
+	if items[0].Rel != "main.go" {
+		t.Errorf("first item = %+v, want main.go (query typed: %q)", items[0], a.pickerQuery.Peek())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("signals read once, outside any binding, at %v", u)
+	}
+}
+
+// The quick-pick is an overlay (VS Code floats it over the editor):
+// opening it must not move or shrink the editor underneath.
+func TestPickerOverlayDoesNotMoveEditor(t *testing.T) {
+	a, tt := openTreeApp(t)
+	a.openRel("src/sub/deep.go", nil, false)
+	tt.Advance(200 * time.Millisecond)
+	before := a.editorEl.Bounds()
+	if before.H == 0 {
+		t.Fatalf("editor bounds empty before picker: %+v", before)
+	}
+
+	a.openFilesPicker()
+	tt.Advance(200 * time.Millisecond)
+	if !a.pickerOpen.Peek() {
+		t.Fatal("picker did not open")
+	}
+	after := a.editorEl.Bounds()
+	if after.Y != before.Y || after.H != before.H || after.X != before.X || after.W != before.W {
+		t.Fatalf("editor moved when picker opened: before %+v after %+v", before, after)
+	}
+}

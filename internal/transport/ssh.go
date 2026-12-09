@@ -1,0 +1,545 @@
+package transport
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"os"
+	osuser "os/user"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/pkg/sftp"
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
+	"golang.org/x/crypto/ssh/knownhosts"
+)
+
+// SSHConfig describes one SSH connection. Password is held in memory only
+// and must never be persisted by callers.
+type SSHConfig struct {
+	Host         string // hostname, IP, or ssh_config alias if resolvable by caller
+	User         string
+	Port         int // 0 means 22
+	IdentityFile string
+	Password     string
+	// Root is the remote project directory: absolute, "~"-relative, or
+	// "."/"" for the SFTP default working directory (the login home).
+	Root string
+	// Logf receives host-key and connection diagnostics.
+	Logf func(format string, args ...any)
+	// HostKeyCallback overrides known_hosts verification. Production
+	// callers leave it nil (strict known_hosts); tests inject
+	// InsecureIgnoreHostKey for the in-process server.
+	HostKeyCallback ssh.HostKeyCallback
+}
+
+// SSH is a Transport over one SSH connection: SFTP for files, exec
+// sessions for commands, and a long-lived exec session per language
+// server. This mirrors VS Code Remote: the workspace tooling runs on
+// the hosting machine, the editor only speaks protocols to it.
+type SSH struct {
+	cfg       SSHConfig
+	conn      *ssh.Client
+	sftp      *sftp.Client
+	root      string // absolute POSIX path on the remote
+	home      string // remote login directory (SFTP Getwd at connect)
+	lookMu    sync.Mutex
+	lookCache map[string]string // command -> resolved path ("" = not found)
+}
+
+func (c SSHConfig) logf(format string, args ...any) {
+	if c.Logf != nil {
+		c.Logf(format, args...)
+	}
+}
+
+func userCurrent() (string, error) {
+	u, err := osuser.Current()
+	if err != nil {
+		return "", err
+	}
+	return u.Username, nil
+}
+
+func sshAuthMethods(cfg SSHConfig) ([]ssh.AuthMethod, error) {
+	var methods []ssh.AuthMethod
+	// Agent first where available (unix socket, or the Windows OpenSSH
+	// agent named pipe).
+	if conn, err := dialAgent(); err == nil && conn != nil {
+		ag := agent.NewClient(conn)
+		methods = append(methods, ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+			return ag.Signers()
+		}))
+		cfg.logf("ssh: using agent")
+	}
+	if cfg.IdentityFile != "" {
+		keyBytes, err := os.ReadFile(expandHome(cfg.IdentityFile))
+		if err != nil {
+			return nil, fmt.Errorf("ssh: reading identity file: %w", err)
+		}
+		signer, err := ssh.ParsePrivateKey(keyBytes)
+		if err != nil && cfg.Password != "" {
+			signer, err = ssh.ParsePrivateKeyWithPassphrase(keyBytes, []byte(cfg.Password))
+		}
+		if err != nil {
+			// A passphrase-protected key we cannot unlock must not
+			// abort the whole dial: agent/default-key/password
+			// methods may still succeed.
+			cfg.logf("ssh: identity file unusable (%v); trying other auth methods", err)
+		} else {
+			methods = append(methods, ssh.PublicKeys(signer))
+		}
+	} else {
+		// Default key files, best effort.
+		for _, candidate := range []string{"~/.ssh/id_ed25519", "~/.ssh/id_ecdsa", "~/.ssh/id_rsa"} {
+			keyBytes, err := os.ReadFile(expandHome(candidate))
+			if err != nil {
+				continue
+			}
+			signer, err := ssh.ParsePrivateKey(keyBytes)
+			if err != nil {
+				continue // encrypted or broken: password prompt below can still work
+			}
+			methods = append(methods, ssh.PublicKeys(signer))
+			break
+		}
+	}
+	if cfg.Password != "" {
+		pw := cfg.Password
+		methods = append(methods, ssh.PasswordCallback(func() (string, error) { return pw, nil }))
+	}
+	if len(methods) == 0 {
+		return nil, fmt.Errorf("ssh: no authentication methods available (set a key file or password)")
+	}
+	return methods, nil
+}
+
+func expandHome(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			if p == "~" {
+				return home
+			}
+			return home + p[1:]
+		}
+	}
+	return p
+}
+
+func hostKeyCallback(cfg SSHConfig) (ssh.HostKeyCallback, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return nil, err
+	}
+	khPath := home + "/.ssh/known_hosts"
+	if _, err := os.Stat(khPath); err != nil {
+		// No known_hosts yet: accept but warn loudly through the log.
+		// Once the user has any host pinned, verification is strict.
+		cfg.logf("ssh: %s not found; host key will not be verified", khPath)
+		return ssh.InsecureIgnoreHostKey(), nil
+	}
+	cb, err := knownhosts.New(khPath)
+	if err != nil {
+		return nil, fmt.Errorf("ssh: known_hosts: %w", err)
+	}
+	return func(hostport string, remote net.Addr, key ssh.PublicKey) error {
+		if err := cb(hostport, remote, key); err != nil {
+			cfg.logf("ssh: host key mismatch for %s: %v", hostport, err)
+			return err
+		}
+		return nil
+	}, nil
+}
+
+func NewSSH(cfg SSHConfig) (*SSH, error) {
+	if cfg.Host == "" {
+		return nil, fmt.Errorf("ssh: host is required")
+	}
+	if cfg.User == "" {
+		if u, err := userCurrent(); err == nil {
+			cfg.User = u
+		}
+	}
+	if cfg.Port == 0 {
+		cfg.Port = 22
+	}
+	methods, err := sshAuthMethods(cfg)
+	if err != nil {
+		return nil, err
+	}
+	hkcb := cfg.HostKeyCallback
+	if hkcb == nil {
+		var err error
+		hkcb, err = hostKeyCallback(cfg)
+		if err != nil {
+			return nil, err
+		}
+	}
+	clientCfg := &ssh.ClientConfig{
+		User:            cfg.User,
+		Auth:            methods,
+		HostKeyCallback: hkcb,
+		Timeout:         15 * time.Second,
+	}
+	addr := cfg.Host + ":" + strconv.Itoa(cfg.Port)
+	conn, err := ssh.Dial("tcp", addr, clientCfg)
+	if err != nil {
+		return nil, fmt.Errorf("ssh: dial %s: %w", addr, err)
+	}
+	sftpClient, err := sftp.NewClient(conn)
+	if err != nil {
+		conn.Close()
+		return nil, fmt.Errorf("ssh: sftp: %w", err)
+	}
+	s := &SSH{cfg: cfg, conn: conn, sftp: sftpClient, lookCache: map[string]string{}}
+	root, err := s.resolveRoot(cfg.Root)
+	if err != nil {
+		s.Close()
+		return nil, err
+	}
+	s.root = root
+	cfg.logf("ssh: connected %s@%s, root %s", cfg.User, addr, root)
+	return s, nil
+}
+
+// resolveRoot normalizes cfg.Root to an absolute remote POSIX path.
+func (s *SSH) resolveRoot(root string) (string, error) {
+	wd, err := s.sftp.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("ssh: getwd: %w", err)
+	}
+	wd = strings.ReplaceAll(wd, "\\", "/")
+	s.home = path.Clean(wd)
+	root = strings.TrimSpace(root)
+	switch {
+	case root == "" || root == ".":
+		return path.Clean(wd), nil
+	case root == "~":
+		return path.Clean(wd), nil
+	case strings.HasPrefix(root, "~/"):
+		return path.Clean(wd + "/" + strings.TrimPrefix(root, "~/")), nil
+	case strings.HasPrefix(root, "/"), len(root) > 2 && root[1] == ':':
+		// POSIX absolute, or a Windows-form absolute path (a Windows
+		// OpenSSH server's repo path typed into the connect dialog).
+		return path.Clean(strings.ReplaceAll(root, "\\", "/")), nil
+	default:
+		// Relative to the login directory.
+		return path.Clean(wd + "/" + root), nil
+	}
+}
+
+func (s *SSH) RootAbs() string { return s.root }
+
+func (s *SSH) RelToAbs(rel string) string {
+	cleaned, err := CleanRel(rel)
+	if err != nil {
+		cleaned = "."
+	}
+	if cleaned == "." {
+		return s.root
+	}
+	return path.Join(s.root, cleaned)
+}
+
+func (s *SSH) AbsURI(abs string) string {
+	escaped := escapePathPreservingSlashes(strings.ReplaceAll(abs, "\\", "/"))
+	if !strings.HasPrefix(escaped, "/") {
+		escaped = "/" + escaped
+	}
+	return "file://" + escaped
+}
+
+func (s *SSH) RelURI(rel string) string { return s.AbsURI(s.RelToAbs(rel)) }
+
+func (s *SSH) URIToRel(uri string) (string, bool) {
+	u, err := url.Parse(uri)
+	if err != nil || u.Scheme != "file" {
+		return "", false
+	}
+	p := u.Path
+	// A Windows-form root ("E:/...") yields URIs "file:///E:/..." whose
+	// parsed path gains a leading slash; drop it when the root has none.
+	if !strings.HasPrefix(s.root, "/") {
+		p = strings.TrimPrefix(p, "/")
+	}
+	if rel, err := relBetween(s.root, p); err == nil {
+		cleaned, cerr := CleanRel(rel)
+		if cerr == nil {
+			return cleaned, true
+		}
+	}
+	return "", false
+}
+
+// relBetween returns to relative to from (both POSIX absolute paths).
+func relBetween(from, to string) (string, error) {
+	if from == to {
+		return ".", nil
+	}
+	prefix := strings.TrimSuffix(from, "/") + "/"
+	if strings.HasPrefix(to, prefix) {
+		return strings.TrimPrefix(to, prefix), nil
+	}
+	return "", fmt.Errorf("outside root")
+}
+
+func (s *SSH) List(rel string) ([]DirEntry, error) {
+	fis, err := s.sftp.ReadDir(s.RelToAbs(rel))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DirEntry, 0, len(fis))
+	for _, fi := range fis {
+		out = append(out, DirEntry{Name: fi.Name(), IsDir: fi.IsDir(), Size: fi.Size()})
+	}
+	return out, nil
+}
+
+func (s *SSH) Stat(rel string) (Info, error) {
+	fi, err := s.sftp.Stat(s.RelToAbs(rel))
+	if err != nil {
+		return Info{}, err
+	}
+	return Info{IsDir: fi.IsDir(), Size: fi.Size(), ModTime: fi.ModTime()}, nil
+}
+
+func (s *SSH) Read(rel string) ([]byte, error) {
+	f, err := s.sftp.Open(s.RelToAbs(rel))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(f)
+}
+
+func (s *SSH) Write(rel string, data []byte) error {
+	abs := s.RelToAbs(rel)
+	dir := path.Dir(abs)
+	tmpName := path.Join(dir, ".vsgo-tmp-"+randomSuffix())
+	f, err := s.sftp.Create(tmpName)
+	if err != nil {
+		return err
+	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = s.sftp.Remove(tmpName)
+		}
+	}()
+	if _, err := f.Write(data); err != nil {
+		f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if fi, err := s.sftp.Stat(abs); err == nil {
+		_ = s.sftp.Chmod(tmpName, fi.Mode().Perm())
+	}
+	if err := s.renameOver(tmpName, abs); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+// renameOver renames, replacing the destination when it exists. Plain
+// SSH_FXP_RENAME refuses to overwrite on OpenSSH servers; the
+// posix-rename@openssh.com extension overwrites atomically, with
+// remove-then-rename as the last resort.
+func (s *SSH) renameOver(oldPath, newPath string) error {
+	if err := s.sftp.PosixRename(oldPath, newPath); err == nil {
+		return nil
+	}
+	if err := s.sftp.Rename(oldPath, newPath); err == nil {
+		return nil
+	}
+	if _, err := s.sftp.Stat(newPath); err == nil {
+		if err := s.sftp.Remove(newPath); err != nil {
+			return err
+		}
+		return s.sftp.Rename(oldPath, newPath)
+	}
+	return s.sftp.Rename(oldPath, newPath)
+}
+
+func randomSuffix() string {
+	var b [6]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return "fallback"
+	}
+	return hex.EncodeToString(b[:])
+}
+
+func (s *SSH) MkdirAll(rel string) error { return s.sftp.MkdirAll(s.RelToAbs(rel)) }
+func (s *SSH) Remove(rel string) error   { return s.sftp.RemoveAll(s.RelToAbs(rel)) }
+
+func (s *SSH) Rename(oldRel, newRel string) error {
+	return s.renameOver(s.RelToAbs(oldRel), s.RelToAbs(newRel))
+}
+
+// shellQuote quotes one argument for a POSIX shell command line.
+func shellQuote(s string) string {
+	if s == "" {
+		return "''"
+	}
+	if strings.IndexFunc(s, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_@%+=:,./-", r))
+	}) == -1 {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func (s *SSH) newSession(ctx context.Context, dirRel string) (*ssh.Session, error) {
+	sess, err := s.conn.NewSession()
+	if err != nil {
+		return nil, err
+	}
+	// Honour ctx cancellation by closing the session when ctx ends.
+	go func() {
+		<-ctx.Done()
+		sess.Close()
+	}()
+	_ = dirRel // working directory is applied via `cd` in the command (see execCommand)
+	return sess, nil
+}
+
+// execCommand builds the remote command line: cd into the dir, then run.
+func (s *SSH) execCommand(dirRel, name string, args []string) string {
+	parts := make([]string, 0, len(args)+1)
+	parts = append(parts, shellQuote(name))
+	for _, a := range args {
+		parts = append(parts, shellQuote(a))
+	}
+	return "cd -- " + shellQuote(s.RelToAbs(dirRel)) + " && " + strings.Join(parts, " ")
+}
+
+func (s *SSH) Run(ctx context.Context, dirRel, name string, args ...string) ([]byte, error) {
+	if resolved := s.resolve(name); resolved != "" {
+		name = resolved
+	}
+	sess, err := s.newSession(ctx, dirRel)
+	if err != nil {
+		return nil, err
+	}
+	defer sess.Close()
+	var stdout, stderr bytes.Buffer
+	sess.Stdout = &stdout
+	sess.Stderr = &stderr
+	if err := sess.Run(s.execCommand(dirRel, name, args)); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg != "" {
+			return stdout.Bytes(), fmt.Errorf("ssh exec %s: %s (%v)", name, msg, err)
+		}
+		return stdout.Bytes(), err
+	}
+	return stdout.Bytes(), nil
+}
+
+func (s *SSH) Launch(ctx context.Context, dirRel, name string, args ...string) (io.WriteCloser, io.Reader, func() error, error) {
+	if resolved := s.resolve(name); resolved != "" {
+		name = resolved
+	}
+	sess, err := s.newSession(ctx, dirRel)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	stdin, err := sess.StdinPipe()
+	if err != nil {
+		sess.Close()
+		return nil, nil, nil, err
+	}
+	stdout, err := sess.StdoutPipe()
+	if err != nil {
+		sess.Close()
+		return nil, nil, nil, err
+	}
+	if err := sess.Start(s.execCommand(dirRel, name, args)); err != nil {
+		sess.Close()
+		return nil, nil, nil, err
+	}
+	wait := func() error {
+		err := sess.Wait()
+		sess.Close()
+		return err
+	}
+	return stdin, stdout, wait, nil
+}
+
+func (s *SSH) LookPath(name string) bool { return s.resolve(name) != "" }
+
+// resolve finds a command on the remote: PATH first, then the usual
+// install locations that a non-login SSH session's PATH misses
+// (~/go/bin is the classic: `go install` lands there, sshd's PATH
+// typically does not include it).
+func (s *SSH) resolve(name string) string {
+	if strings.Contains(name, "/") {
+		return name
+	}
+	s.lookMu.Lock()
+	if cached, seen := s.lookCache[name]; seen {
+		s.lookMu.Unlock()
+		return cached
+	}
+	s.lookMu.Unlock()
+
+	resolved := ""
+	// Raw probe without resolve() recursion: run the session directly.
+	out, err := s.runRaw(context.Background(), ".", "command", "-v", name)
+	if err == nil && len(bytes.TrimSpace(out)) > 0 {
+		resolved = name // on PATH; let the shell find it
+	} else {
+		candidates := []string{
+			s.home + "/go/bin/" + name,
+			s.home + "/.local/bin/" + name,
+			"/usr/local/bin/" + name,
+			s.home + "/bin/" + name,
+		}
+		for _, cand := range candidates {
+			if _, err := s.runRaw(context.Background(), ".", "test", "-x", cand); err == nil {
+				resolved = cand
+				break
+			}
+		}
+	}
+	s.lookMu.Lock()
+	s.lookCache[name] = resolved
+	s.lookMu.Unlock()
+	return resolved
+}
+
+// runRaw is Run without command resolution (used by resolve itself).
+func (s *SSH) runRaw(ctx context.Context, dirRel, name string, args ...string) ([]byte, error) {
+	sess, err := s.newSession(ctx, dirRel)
+	if err != nil {
+		return nil, err
+	}
+	defer sess.Close()
+	var stdout, stderr bytes.Buffer
+	sess.Stdout = &stdout
+	sess.Stderr = &stderr
+	if err := sess.Run(s.execCommand(dirRel, name, args)); err != nil {
+		return stdout.Bytes(), err
+	}
+	return stdout.Bytes(), nil
+}
+
+func (s *SSH) Close() error {
+	if s.sftp != nil {
+		_ = s.sftp.Close()
+	}
+	if s.conn != nil {
+		return s.conn.Close()
+	}
+	return nil
+}

@@ -1,0 +1,1271 @@
+package lsp
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"path"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/transport"
+)
+
+// DocSource is what the manager needs from an open document. Implemented
+// by buffers.Doc; all methods are safe from any goroutine.
+type DocSource interface {
+	URI() string
+	LanguageID() string
+	Snapshot() editor.Snapshot
+}
+
+// Spec describes one language server: how to start it and which files it
+// serves. The registry is intentionally data, so adding a server is a
+// table entry, not new code.
+//
+// Selection follows the VS Code model: one fast, dedicated server per
+// language, running on the machine that hosts the files. Where several
+// servers serve a language they form a preference chain — the first one
+// found on the hosting machine wins (probed in order at start time).
+type Spec struct {
+	Name        string
+	Command     string
+	Args        []string
+	Extensions  map[string]string // ".go" -> languageID "go"
+	RootMarkers []string          // files/dirs marking a project root, probed upward
+	// InitOptions, when set, is sent as the initialize request's
+	// initializationOptions.
+	InitOptions map[string]any
+	// NeedsDataDir asks the launcher to pass `-data <abs>/.vsgo/<name>-data`
+	// (created on the hosting machine first). jdtls requires its own
+	// workspace storage directory distinct from the project.
+	NeedsDataDir bool
+}
+
+var registry = []Spec{
+	{
+		Name:        "gopls",
+		Command:     "gopls",
+		Extensions:  map[string]string{".go": "go"},
+		RootMarkers: []string{"go.mod", "go.work", ".git"},
+	},
+	// Python, fastest first: ty (Astral, Rust) and pyrefly (Meta, Rust)
+	// lap pyright (Node) by roughly an order of magnitude in LSP latency
+	// benchmarks; pyright remains the most mature fallback.
+	{
+		Name:        "ty",
+		Command:     "ty",
+		Args:        []string{"server"},
+		Extensions:  map[string]string{".py": "python"},
+		RootMarkers: []string{"pyproject.toml", "setup.py", ".git"},
+	},
+	{
+		Name:        "pyrefly",
+		Command:     "pyrefly",
+		Args:        []string{"lsp"},
+		Extensions:  map[string]string{".py": "python"},
+		RootMarkers: []string{"pyproject.toml", "setup.py", ".git"},
+	},
+	{
+		Name:        "pyright",
+		Command:     "pyright-langserver",
+		Args:        []string{"--stdio"},
+		Extensions:  map[string]string{".py": "python"},
+		RootMarkers: []string{"pyproject.toml", "setup.py", ".git"},
+	},
+	{
+		Name:    "vtsls",
+		Command: "vtsls",
+		Args:    []string{"--stdio"},
+		Extensions: map[string]string{
+			".ts": "typescript", ".tsx": "typescriptreact",
+			".js": "javascript", ".jsx": "javascriptreact",
+			".mjs": "javascript", ".cjs": "javascript",
+		},
+		RootMarkers: []string{"tsconfig.json", "package.json", ".git"},
+	},
+	{
+		Name:    "typescript-language-server",
+		Command: "typescript-language-server",
+		Args:    []string{"--stdio"},
+		Extensions: map[string]string{
+			".ts": "typescript", ".tsx": "typescriptreact",
+			".js": "javascript", ".jsx": "javascriptreact",
+			".mjs": "javascript", ".cjs": "javascript",
+		},
+		RootMarkers: []string{"tsconfig.json", "package.json", ".git"},
+	},
+	{
+		Name:    "clangd",
+		Command: "clangd",
+		Extensions: map[string]string{
+			".c": "c", ".h": "c",
+			".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".hpp": "cpp", ".hh": "cpp",
+		},
+		RootMarkers: []string{"compile_commands.json", "CMakeLists.txt", ".git"},
+	},
+	// C#: Microsoft's official Roslyn LSP (dotnet tool
+	// roslyn-language-server, needs a .NET runtime on the host), with
+	// automatic solution loading. csharp-ls is the community fallback;
+	// OmniSharp is legacy and intentionally not offered.
+	{
+		Name:        "roslyn-language-server",
+		Command:     "roslyn-language-server",
+		Args:        []string{"--stdio"},
+		Extensions:  map[string]string{".cs": "csharp"},
+		RootMarkers: []string{"global.json", ".git"},
+		InitOptions: map[string]any{"autoLoadProjects": 500},
+	},
+	{
+		Name:        "csharp-ls",
+		Command:     "csharp-ls",
+		Extensions:  map[string]string{".cs": "csharp"},
+		RootMarkers: []string{"global.json", ".git"},
+	},
+	// Java: Eclipse JDT LS (the server behind VS Code's Java extension).
+	// Assumes a `jdtls` launcher on PATH (SDKMAN/Homebrew/pacman style);
+	// it also needs JDK 21+ to run and imports Maven/Gradle projects.
+	{
+		Name:         "jdtls",
+		Command:      "jdtls",
+		Extensions:   map[string]string{".java": "java"},
+		RootMarkers:  []string{"pom.xml", "build.gradle", "build.gradle.kts", "settings.gradle", ".project", ".git"},
+		NeedsDataDir: true,
+	},
+}
+
+// SpecsForLanguage returns the preference chain of specs serving a
+// languageID (fastest first), possibly empty.
+func SpecsForLanguage(languageID string) []Spec {
+	var out []Spec
+	for _, s := range registry {
+		for _, id := range s.Extensions {
+			if id == languageID {
+				out = append(out, s)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// SpecForLanguage returns the first-choice spec serving a languageID.
+func SpecForLanguage(languageID string) (Spec, bool) {
+	specs := SpecsForLanguage(languageID)
+	if len(specs) == 0 {
+		return Spec{}, false
+	}
+	return specs[0], true
+}
+
+// LanguageIDForPath maps a file path to an LSP languageID via the
+// registry, or "" when no server serves it.
+func LanguageIDForPath(relPath string) string {
+	ext := strings.ToLower(path.Ext(relPath))
+	for _, s := range registry {
+		if id, ok := s.Extensions[ext]; ok {
+			return id
+		}
+	}
+	return ""
+}
+
+// Location is one definition/reference result. Character is in the
+// units of Encoding ("utf-8" byte column or "utf-16" code units) of the
+// target line; the caller converts using its line text.
+type Location struct {
+	URI       string
+	Line      int
+	Character int
+	Encoding  string
+}
+
+type trackedDoc struct {
+	src         DocSource
+	server      *server
+	opened      bool
+	sentVersion uint64
+	sentText    string
+	pendingVer  uint64
+	pendingAt   time.Time
+}
+
+type server struct {
+	spec    Spec
+	rootURI string
+	client  *rpcClient
+	mu      sync.Mutex
+	failed  bool
+	err     error
+	stdin   io.Closer
+	done    chan struct{}
+	// encoding is the negotiated position encoding: "utf-8" when the
+	// server accepted it (byte columns = editor columns, conversion is
+	// the identity), else "utf-16".
+	encoding string
+}
+
+// Manager owns the language servers of one project (one transport).
+// Notifications (diagnostics) are delivered on the server's read goroutine;
+// OnDiagnostics must therefore be safe to call from any goroutine — the
+// app re-posts them to the UI thread.
+type Manager struct {
+	t  transport.Transport
+	mu sync.Mutex
+	// startMu single-flights server starts: without it, a sync-loop
+	// start racing a hover/completion request launched the same
+	// server twice (two gopls processes, two console flashes).
+	startMu sync.Mutex
+	docs    map[string]*trackedDoc // by URI
+	// servers keyed by spec name + root URI.
+	servers map[string]*server
+	// closed is set by Close (under mu) so no server starts after it:
+	// a start racing Close used to leak a live gopls holding the
+	// project directory.
+	closed bool
+
+	CommandOverride map[string]string // spec name -> command path (settings)
+
+	OnDiagnostics func(uri string, diags []editor.Diagnostic)
+	OnServerState func(specName string, running bool, err error)
+	Logf          func(format string, args ...any)
+}
+
+func NewManager(t transport.Transport) *Manager {
+	return &Manager{
+		t:       t,
+		docs:    map[string]*trackedDoc{},
+		servers: map[string]*server{},
+	}
+}
+
+func (m *Manager) logf(format string, args ...any) {
+	if m.Logf != nil {
+		m.Logf(format, args...)
+	}
+}
+
+// Track registers a document. Its server (if any) is started and the
+// document opened by the sync loop, so Track never blocks the caller.
+func (m *Manager) Track(src DocSource) {
+	m.mu.Lock()
+	if _, ok := m.docs[src.URI()]; !ok {
+		m.docs[src.URI()] = &trackedDoc{src: src}
+	}
+	m.mu.Unlock()
+}
+
+// Untrack deregisters a document (and tells its server, if open).
+func (m *Manager) Untrack(uri string) {
+	m.mu.Lock()
+	td, ok := m.docs[uri]
+	delete(m.docs, uri)
+	m.mu.Unlock()
+	if ok && td.opened && td.server != nil && td.server.client != nil {
+		_ = td.server.client.Notify("textDocument/didClose", map[string]any{
+			"textDocument": map[string]any{"uri": uri},
+		})
+	}
+}
+
+func (m *Manager) doc(uri string) *trackedDoc {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.docs[uri]
+}
+
+// SyncLoop starts servers and pushes document changes. It is meant to run
+// in its own goroutine for the life of the project. didChange is a
+// line-granularity incremental range (see lineDiff), debounced until the
+// version is stable for ~120ms — VS Code's text-sync model, minus the
+// char-level ranges.
+func (m *Manager) SyncLoop(ctx context.Context) {
+	ticker := time.NewTicker(100 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			m.syncOnce()
+		}
+	}
+}
+
+func (m *Manager) syncOnce() {
+	m.mu.Lock()
+	docs := make([]*trackedDoc, 0, len(m.docs))
+	for _, td := range m.docs {
+		docs = append(docs, td)
+	}
+	m.mu.Unlock()
+
+	for _, td := range docs {
+		uri := td.src.URI()
+		if len(SpecsForLanguage(td.src.LanguageID())) == 0 {
+			continue
+		}
+		m.mu.Lock()
+		srv := td.server
+		m.mu.Unlock()
+		if srv == nil {
+			s := m.serverForLanguage(td.src.LanguageID(), uri)
+			if s == nil {
+				continue
+			}
+			m.mu.Lock()
+			td.server = s
+			m.mu.Unlock()
+			srv = s
+		}
+		snap := td.src.Snapshot()
+		version := snap.Version()
+		if !td.opened {
+			text := snap.String()
+			if err := srv.client.Notify("textDocument/didOpen", map[string]any{
+				"textDocument": map[string]any{
+					"uri": uri, "languageId": td.src.LanguageID(),
+					"version": int(version), "text": text,
+				},
+			}); err != nil {
+				m.logf("lsp: didOpen %s: %v", uri, err)
+				continue
+			}
+			td.opened = true
+			td.sentVersion = version
+			td.sentText = text
+			continue
+		}
+		if version == td.sentVersion {
+			td.pendingVer = 0
+			continue
+		}
+		if td.pendingVer != version {
+			td.pendingVer = version
+			td.pendingAt = time.Now()
+			continue
+		}
+		if time.Since(td.pendingAt) < 120*time.Millisecond {
+			continue
+		}
+		text := snap.String()
+		change := map[string]any{"text": text}
+		if startLine, endLine, endChar, repl, ok := lineDiff(td.sentText, text, srv.encoding); ok {
+			change = map[string]any{
+				"range": map[string]any{
+					"start": map[string]any{"line": startLine, "character": 0},
+					"end":   map[string]any{"line": endLine, "character": endChar},
+				},
+				"text": repl,
+			}
+		}
+		if err := srv.client.Notify("textDocument/didChange", map[string]any{
+			"textDocument":   map[string]any{"uri": uri, "version": int(version)},
+			"contentChanges": []map[string]any{change},
+		}); err != nil {
+			m.logf("lsp: didChange %s: %v", uri, err)
+			continue
+		}
+		td.sentVersion = version
+		td.sentText = text
+		td.pendingVer = 0
+	}
+}
+
+// DidSave tells the server a document was saved to disk.
+func (m *Manager) DidSave(uri string) {
+	td := m.doc(uri)
+	if td == nil || td.server == nil || !td.opened {
+		return
+	}
+	_ = td.server.client.Notify("textDocument/didSave", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+	})
+}
+
+func (m *Manager) commandFor(spec Spec) string {
+	if m.CommandOverride != nil {
+		if override := m.CommandOverride[spec.Name]; override != "" {
+			return override
+		}
+	}
+	return spec.Command
+}
+
+// serverForLanguage walks the preference chain for a language and starts
+// the first server that exists on the hosting machine.
+func (m *Manager) serverForLanguage(languageID, docURI string) *server {
+	specs := SpecsForLanguage(languageID)
+	for _, spec := range specs {
+		if !m.t.LookPath(m.commandFor(spec)) {
+			continue
+		}
+		if s := m.serverFor(spec, docURI); s != nil {
+			return s
+		}
+	}
+	if len(specs) > 0 {
+		names := make([]string, len(specs))
+		for i, s := range specs {
+			names[i] = s.Name
+		}
+		m.logf("lsp: no %s server found on the hosting machine (looked for %s)", languageID, strings.Join(names, ", "))
+	}
+	return nil
+}
+
+// serverFor returns the running server for the document's project root,
+// starting it (synchronously, on the sync goroutine) when needed.
+func (m *Manager) serverFor(spec Spec, docURI string) *server {
+	rootRel, rootURI := m.findRoot(spec, docURI)
+	key := spec.Name + "|" + rootURI
+	lookup := func() *server {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if m.closed {
+			return nil
+		}
+		if s, ok := m.servers[key]; ok {
+			if !s.failed {
+				return s
+			}
+			delete(m.servers, key)
+		}
+		return nil
+	}
+	if s := lookup(); s != nil {
+		return s
+	}
+
+	// Single-flight the start: concurrent callers (sync loop plus a
+	// hover/completion request) queue here and reuse the first
+	// server instead of launching duplicates.
+	m.startMu.Lock()
+	defer m.startMu.Unlock()
+	m.mu.Lock()
+	closed := m.closed
+	m.mu.Unlock()
+	if closed {
+		return nil
+	}
+	if s := lookup(); s != nil {
+		return s
+	}
+	s := m.startServer(spec, rootRel, rootURI)
+	if s == nil {
+		return nil
+	}
+	m.mu.Lock()
+	m.servers[key] = s
+	m.mu.Unlock()
+	return s
+}
+
+func (m *Manager) findRoot(spec Spec, docURI string) (rootRel, rootURI string) {
+	rel, ok := m.t.URIToRel(docURI)
+	if !ok {
+		return ".", m.t.RelURI(".")
+	}
+	dir := path.Dir(rel)
+	for {
+		for _, marker := range spec.RootMarkers {
+			candidate := marker
+			if dir != "." {
+				candidate = dir + "/" + marker
+			}
+			if _, err := m.t.Stat(candidate); err == nil {
+				return dir, m.t.RelURI(dir)
+			}
+		}
+		if dir == "." || dir == "/" {
+			break
+		}
+		dir = path.Dir(dir)
+	}
+	return ".", m.t.RelURI(".")
+}
+
+func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
+	command := m.commandFor(spec)
+	args := spec.Args
+	if spec.NeedsDataDir {
+		dataRel := ".vsgo/" + spec.Name + "-data"
+		if rootRel != "." {
+			dataRel = rootRel + "/" + dataRel
+		}
+		if err := m.t.MkdirAll(dataRel); err == nil {
+			args = append(append([]string{}, args...), "-data", m.t.RelToAbs(dataRel))
+		}
+	}
+	// Background context: a timeout context here would kill the server
+	// process when it expires (exec.CommandContext semantics).
+	stdin, stdout, wait, err := m.t.Launch(context.Background(), rootRel, command, args...)
+	if err != nil {
+		m.logf("lsp: starting %s: %v", spec.Name, err)
+		if m.OnServerState != nil {
+			m.OnServerState(spec.Name, false, err)
+		}
+		return nil
+	}
+	client := newRPCClient(stdout, stdin)
+	s := &server{spec: spec, rootURI: rootURI, client: client, stdin: stdin, done: make(chan struct{}), encoding: "utf-16"}
+	client.OnNotify = func(method string, params json.RawMessage) {
+		m.handleNotify(s, method, params)
+	}
+	client.OnRequest = handleServerRequest
+
+	params := map[string]any{
+		"processId": nil,
+		"rootUri":   rootURI,
+		"capabilities": map[string]any{
+			"textDocument": map[string]any{
+				"synchronization": map[string]any{"didSave": true},
+				"hover":           map[string]any{"contentFormat": []string{"markdown", "plaintext"}},
+				"completion":      map[string]any{},
+				"publishDiagnostics": map[string]any{
+					"relatedInformation": true,
+				},
+				"definition": map[string]any{},
+			},
+			"general": map[string]any{
+				// Prefer UTF-8: columns then match the editor's byte
+				// columns exactly and conversion is free. Servers that
+				// only offer UTF-16 fall back (still converted).
+				"positionEncodings": []string{"utf-8", "utf-16"},
+			},
+			"window": map[string]any{
+				"workDoneProgress": false,
+			},
+		},
+		"workspaceFolders": []map[string]any{{"uri": rootURI, "name": path.Base(rootURI)}},
+	}
+	if spec.InitOptions != nil {
+		params["initializationOptions"] = spec.InitOptions
+	}
+	initCtx, cancelInit := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancelInit()
+	initResult, err := client.Call(initCtx, "initialize", params)
+	if err == nil {
+		var parsed struct {
+			Capabilities struct {
+				PositionEncoding string `json:"positionEncoding"`
+			} `json:"capabilities"`
+		}
+		if json.Unmarshal(initResult, &parsed) == nil && parsed.Capabilities.PositionEncoding != "" {
+			s.encoding = parsed.Capabilities.PositionEncoding
+		}
+		m.logf("lsp: %s position encoding %s", spec.Name, s.encoding)
+	}
+	if err != nil {
+		m.logf("lsp: %s initialize: %v", spec.Name, err)
+		_ = stdin.Close()
+		go func() { _ = wait() }()
+		if m.OnServerState != nil {
+			m.OnServerState(spec.Name, false, err)
+		}
+		return nil
+	}
+	_ = client.Notify("initialized", map[string]any{})
+	go func() {
+		_ = wait()
+		close(s.done)
+		s.mu.Lock()
+		s.failed = true
+		s.mu.Unlock()
+		m.mu.Lock()
+		for _, td := range m.docs {
+			if td.server == s {
+				td.server = nil
+				td.opened = false
+				td.sentVersion = 0
+			}
+		}
+		m.mu.Unlock()
+		m.logf("lsp: %s exited", spec.Name)
+		if m.OnServerState != nil {
+			m.OnServerState(spec.Name, false, fmt.Errorf("%s exited", spec.Name))
+		}
+	}()
+	if m.OnServerState != nil {
+		m.OnServerState(spec.Name, true, nil)
+	}
+	return s
+}
+
+// handleServerRequest answers the requests a server may send us during
+// normal operation. Everything gets a benign answer.
+func handleServerRequest(method string, params json.RawMessage) (any, error) {
+	switch method {
+	case "workspace/configuration":
+		var p struct {
+			Items []json.RawMessage `json:"items"`
+		}
+		n := 1
+		if json.Unmarshal(params, &p) == nil && len(p.Items) > 0 {
+			n = len(p.Items)
+		}
+		out := make([]any, n)
+		return out, nil
+	default:
+		// window/workDoneProgress/create, client/registerCapability, and
+		// anything unknown: acknowledge with null.
+		return nil, nil
+	}
+}
+
+type lspPosition struct {
+	Line      int `json:"line"`
+	Character int `json:"character"`
+}
+
+func lspPosFromOffset(snap editor.Snapshot, offset int, encoding string) lspPosition {
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > snap.Len() {
+		offset = snap.Len()
+	}
+	p := snap.Pos(offset)
+	if encoding == "utf-8" {
+		return lspPosition{Line: p.Line, Character: p.Col}
+	}
+	line := TrimLineEnding(snap.Line(p.Line))
+	return lspPosition{Line: p.Line, Character: ByteColToUTF16(line, p.Col)}
+}
+
+func offsetFromLSPPos(snap editor.Snapshot, pos lspPosition, encoding string) int {
+	line := 0
+	if pos.Line >= 0 && pos.Line < snap.LineCount() {
+		line = pos.Line
+	} else if snap.LineCount() > 0 {
+		line = snap.LineCount() - 1
+	}
+	text := TrimLineEnding(snap.Line(line))
+	col := pos.Character
+	if encoding != "utf-8" {
+		col = UTF16ColToByteCol(text, pos.Character)
+	}
+	if col > len(text) {
+		col = len(text)
+	}
+	if col < 0 {
+		col = 0
+	}
+	return snap.Offset(editor.Pos{Line: line, Col: col})
+}
+
+// PositionForOffset converts an editor byte offset to an LSP position in
+// the given encoding. Exported for edit application (format/rename).
+func PositionForOffset(snap editor.Snapshot, offset int, encoding string) (line, character int) {
+	p := lspPosFromOffset(snap, offset, encoding)
+	return p.Line, p.Character
+}
+
+// OffsetForPosition converts an LSP position in the given encoding to an
+// editor byte offset. Exported for edit application (format/rename).
+func OffsetForPosition(snap editor.Snapshot, line, character int, encoding string) int {
+	return offsetFromLSPPos(snap, lspPosition{Line: line, Character: character}, encoding)
+}
+
+// wordRangeAt expands offset to the surrounding word (letters, digits, _).
+func wordRangeAt(snap editor.Snapshot, offset int) (int, int) {
+	text := snap.String()
+	start := offset
+	for start > 0 {
+		r, size := lastRune(text[:start])
+		if !isWordRune(r) {
+			break
+		}
+		start -= size
+	}
+	end := offset
+	for end < len(text) {
+		r, size := firstRune(text[end:])
+		if !isWordRune(r) {
+			break
+		}
+		end += size
+	}
+	if start == end && end < len(text) {
+		_, size := firstRune(text[end:])
+		end += size
+	}
+	return start, end
+}
+
+func isWordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+func firstRune(s string) (rune, int) {
+	for _, r := range s {
+		return r, len(string(r))
+	}
+	return 0, 0
+}
+
+func lastRune(s string) (rune, int) {
+	r, size := utf8.DecodeLastRuneInString(s)
+	if r == utf8.RuneError && size == 0 {
+		return 0, 0
+	}
+	return r, size
+}
+
+// --- requests (called from app-spawned goroutines) ---
+
+func (m *Manager) serverForURI(uri string) (*trackedDoc, *server) {
+	td := m.doc(uri)
+	if td == nil {
+		return nil, nil
+	}
+	m.mu.Lock()
+	s := td.server
+	m.mu.Unlock()
+	if s == nil {
+		if len(SpecsForLanguage(td.src.LanguageID())) == 0 {
+			return td, nil
+		}
+		s = m.serverForLanguage(td.src.LanguageID(), uri)
+		if s == nil {
+			return td, nil
+		}
+		m.mu.Lock()
+		td.server = s
+		m.mu.Unlock()
+	}
+	return td, s
+}
+
+type hoverResult struct {
+	Contents json.RawMessage `json:"contents"`
+	Range    *struct {
+		Start lspPosition `json:"start"`
+		End   lspPosition `json:"end"`
+	} `json:"range,omitempty"`
+}
+
+// Hover returns display text plus the byte range to underline.
+func (m *Manager) Hover(ctx context.Context, uri string, offset int) (string, int, int, bool) {
+	td, s := m.serverForURI(uri)
+	if s == nil {
+		return "", 0, 0, false
+	}
+	snap := td.src.Snapshot()
+	res, err := s.client.Call(ctx, "textDocument/hover", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     lspPosFromOffset(snap, offset, s.encoding),
+	})
+	if err != nil || len(res) == 0 || string(res) == "null" {
+		return "", 0, 0, false
+	}
+	var h hoverResult
+	if err := json.Unmarshal(res, &h); err != nil {
+		return "", 0, 0, false
+	}
+	text := markupText(h.Contents)
+	if strings.TrimSpace(text) == "" {
+		return "", 0, 0, false
+	}
+	start, end := wordRangeAt(snap, offset)
+	if h.Range != nil {
+		start = offsetFromLSPPos(snap, h.Range.Start, s.encoding)
+		end = offsetFromLSPPos(snap, h.Range.End, s.encoding)
+	}
+	return text, start, end, true
+}
+
+func markupText(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return s
+	}
+	var obj struct {
+		Value string `json:"value"`
+	}
+	if json.Unmarshal(raw, &obj) == nil {
+		return obj.Value
+	}
+	var arr []struct {
+		Value string `json:"value"`
+	}
+	if json.Unmarshal(raw, &arr) == nil && len(arr) > 0 {
+		parts := make([]string, len(arr))
+		for i, a := range arr {
+			parts[i] = a.Value
+		}
+		return strings.Join(parts, "\n\n")
+	}
+	return ""
+}
+
+type completionList struct {
+	IsIncomplete bool             `json:"isIncomplete"`
+	Items        []completionItem `json:"items"`
+}
+
+type completionItem struct {
+	Label               string            `json:"label"`
+	Kind                int               `json:"kind,omitempty"`
+	Detail              string            `json:"detail,omitempty"`
+	Documentation       json.RawMessage   `json:"documentation,omitempty"`
+	InsertText          string            `json:"insertText,omitempty"`
+	FilterText          string            `json:"filterText,omitempty"`
+	TextEdit            json.RawMessage   `json:"textEdit,omitempty"`
+	AdditionalTextEdits []json.RawMessage `json:"additionalTextEdits,omitempty"`
+}
+
+func completionKind(kind int) editor.CompletionKind {
+	switch kind {
+	case 2:
+		return editor.CompletionMethod
+	case 3:
+		return editor.CompletionFunction
+	case 5:
+		return editor.CompletionField
+	case 6, 12, 24:
+		return editor.CompletionVariable
+	case 7, 8, 10, 13, 22, 23, 25:
+		return editor.CompletionType
+	case 9:
+		return editor.CompletionModule
+	case 11, 21:
+		return editor.CompletionConstant
+	case 14:
+		return editor.CompletionKeyword
+	case 15:
+		return editor.CompletionSnippet
+	default:
+		return editor.CompletionText
+	}
+}
+
+// Completion returns editor completions at offset. Text edits carrying a
+// range are honored by narrowing Insert to the replacement text; the
+// editor replaces only the current word, which matches gopls behavior
+// for the common cases. AdditionalTextEdits (imports etc.) are skipped
+// in this first cut — the imported name still completes.
+func (m *Manager) Completion(ctx context.Context, uri string, offset int, explicit bool) ([]editor.Completion, error) {
+	td, s := m.serverForURI(uri)
+	if s == nil {
+		return nil, fmt.Errorf("lsp: no server for %s", uri)
+	}
+	snap := td.src.Snapshot()
+	triggerKind := 1 // invoked
+	triggerChar := ""
+	if explicit {
+		triggerKind = 1
+	} else {
+		// Typing-triggered: if the char before the caret is a trigger
+		// character like '.', report kind 2.
+		text := snap.String()
+		if offset > 0 && offset <= len(text) {
+			c := text[offset-1]
+			if c == '.' || c == '(' || c == '<' {
+				triggerKind = 2
+				triggerChar = string(c)
+			}
+		}
+	}
+	params := map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     lspPosFromOffset(snap, offset, s.encoding),
+	}
+	if triggerKind == 2 {
+		params["context"] = map[string]any{"triggerKind": triggerKind, "triggerCharacter": triggerChar}
+	}
+	res, err := s.client.Call(ctx, "textDocument/completion", params)
+	if err != nil {
+		return nil, err
+	}
+	if len(res) == 0 || string(res) == "null" {
+		return nil, nil
+	}
+	var list completionList
+	var items []completionItem
+	if json.Unmarshal(res, &list) == nil && list.Items != nil {
+		items = list.Items
+	} else if json.Unmarshal(res, &items) != nil {
+		return nil, fmt.Errorf("lsp: unexpected completion result")
+	}
+	out := make([]editor.Completion, 0, len(items))
+	for _, it := range items {
+		ec := editor.Completion{
+			Label:      it.Label,
+			Detail:     it.Detail,
+			Kind:       completionKind(it.Kind),
+			Insert:     it.InsertText,
+			FilterText: it.FilterText,
+		}
+		if ec.Insert == "" && len(it.TextEdit) > 0 {
+			var te struct {
+				NewText string `json:"newText"`
+			}
+			if json.Unmarshal(it.TextEdit, &te) == nil {
+				ec.Insert = te.NewText
+			}
+		}
+		if len(it.Documentation) > 0 {
+			ec.Documentation = markupText(it.Documentation)
+		}
+		out = append(out, ec)
+	}
+	return out, nil
+}
+
+// Definition returns all definition locations for the word at offset.
+func (m *Manager) Definition(ctx context.Context, uri string, offset int) ([]Location, error) {
+	td, s := m.serverForURI(uri)
+	if s == nil {
+		return nil, fmt.Errorf("lsp: no server for %s", uri)
+	}
+	snap := td.src.Snapshot()
+	res, err := s.client.Call(ctx, "textDocument/definition", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     lspPosFromOffset(snap, offset, s.encoding),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return parseLocations(res, s.encoding)
+}
+
+// References returns all reference locations for the word at offset.
+func (m *Manager) References(ctx context.Context, uri string, offset int) ([]Location, error) {
+	td, s := m.serverForURI(uri)
+	if s == nil {
+		return nil, fmt.Errorf("lsp: no server for %s", uri)
+	}
+	snap := td.src.Snapshot()
+	res, err := s.client.Call(ctx, "textDocument/references", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     lspPosFromOffset(snap, offset, s.encoding),
+		"context":      map[string]any{"includeDeclaration": true},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return parseLocations(res, s.encoding)
+}
+
+// DocumentSymbols returns (name, line) pairs for the outline.
+func (m *Manager) DocumentSymbols(ctx context.Context, uri string) ([]Symbol, error) {
+	_, s := m.serverForURI(uri)
+	if s == nil {
+		return nil, fmt.Errorf("lsp: no server for %s", uri)
+	}
+	res, err := s.client.Call(ctx, "textDocument/documentSymbol", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(res) == 0 || string(res) == "null" {
+		return nil, nil
+	}
+	// DocumentSymbol[] (hierarchical) — flatten one level of nesting.
+	type docSym struct {
+		Name     string   `json:"name"`
+		Kind     int      `json:"kind"`
+		Range    rawRange `json:"range"`
+		Children []docSym `json:"children,omitempty"`
+	}
+	var syms []docSym
+	if json.Unmarshal(res, &syms) == nil && len(syms) > 0 {
+		var out []Symbol
+		var walk func(list []docSym, depth int)
+		walk = func(list []docSym, depth int) {
+			for _, sy := range list {
+				out = append(out, Symbol{Name: sy.Name, Line: sy.Range.Start.Line, Character: sy.Range.Start.Character, Depth: depth, Encoding: s.encoding})
+				walk(sy.Children, depth+1)
+			}
+		}
+		walk(syms, 0)
+		return out, nil
+	}
+	// SymbolInformation[] (flat, with location).
+	type flatSym struct {
+		Name     string `json:"name"`
+		Kind     int    `json:"kind"`
+		Location struct {
+			Range rawRange `json:"range"`
+		} `json:"location"`
+	}
+	var flat []flatSym
+	if err := json.Unmarshal(res, &flat); err != nil {
+		return nil, err
+	}
+	out := make([]Symbol, 0, len(flat))
+	for _, sy := range flat {
+		out = append(out, Symbol{Name: sy.Name, Line: sy.Location.Range.Start.Line, Character: sy.Location.Range.Start.Character, Encoding: s.encoding})
+	}
+	return out, nil
+}
+
+// Symbol is one outline entry.
+type Symbol struct {
+	Name      string
+	Line      int
+	Character int
+	Depth     int
+	Encoding  string
+}
+
+// Edit is one text replacement from a WorkspaceEdit (format, rename).
+// Positions are in Encoding units of the target file's lines.
+type Edit struct {
+	URI       string
+	StartLine int
+	StartChar int
+	EndLine   int
+	EndChar   int
+	NewText   string
+	Encoding  string
+}
+
+// Format returns the edits that format the whole document.
+func (m *Manager) Format(ctx context.Context, uri string, tabSize int, insertSpaces bool) ([]Edit, error) {
+	_, s := m.serverForURI(uri)
+	if s == nil {
+		return nil, fmt.Errorf("lsp: no server for %s", uri)
+	}
+	res, err := s.client.Call(ctx, "textDocument/formatting", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"options":      map[string]any{"tabSize": tabSize, "insertSpaces": insertSpaces},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return parseTextEdits(res, uri, s.encoding)
+}
+
+// Rename returns the edits renaming the symbol at offset to newName.
+func (m *Manager) Rename(ctx context.Context, uri string, offset int, newName string) ([]Edit, error) {
+	td, s := m.serverForURI(uri)
+	if s == nil {
+		return nil, fmt.Errorf("lsp: no server for %s", uri)
+	}
+	snap := td.src.Snapshot()
+	res, err := s.client.Call(ctx, "textDocument/rename", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     lspPosFromOffset(snap, offset, s.encoding),
+		"newName":      newName,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return parseWorkspaceEdit(res, s.encoding)
+}
+
+func parseTextEdits(res json.RawMessage, uri, encoding string) ([]Edit, error) {
+	if len(res) == 0 || string(res) == "null" {
+		return nil, nil
+	}
+	var raw []struct {
+		Range   rawRange `json:"range"`
+		NewText string   `json:"newText"`
+	}
+	if err := json.Unmarshal(res, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]Edit, 0, len(raw))
+	for _, e := range raw {
+		out = append(out, Edit{
+			URI:       uri,
+			StartLine: e.Range.Start.Line, StartChar: e.Range.Start.Character,
+			EndLine: e.Range.End.Line, EndChar: e.Range.End.Character,
+			NewText: e.NewText, Encoding: encoding,
+		})
+	}
+	return out, nil
+}
+
+func parseWorkspaceEdit(res json.RawMessage, encoding string) ([]Edit, error) {
+	if len(res) == 0 || string(res) == "null" {
+		return nil, nil
+	}
+	var we struct {
+		Changes map[string][]struct {
+			Range   rawRange `json:"range"`
+			NewText string   `json:"newText"`
+		} `json:"changes"`
+		DocumentChanges []struct {
+			TextDocument struct {
+				URI string `json:"uri"`
+			} `json:"textDocument"`
+			Edits []struct {
+				Range   rawRange `json:"range"`
+				NewText string   `json:"newText"`
+			} `json:"edits"`
+		} `json:"documentChanges"`
+	}
+	if err := json.Unmarshal(res, &we); err != nil {
+		return nil, err
+	}
+	var out []Edit
+	for uri, edits := range we.Changes {
+		for _, e := range edits {
+			out = append(out, Edit{URI: uri, StartLine: e.Range.Start.Line, StartChar: e.Range.Start.Character, EndLine: e.Range.End.Line, EndChar: e.Range.End.Character, NewText: e.NewText, Encoding: encoding})
+		}
+	}
+	for _, dc := range we.DocumentChanges {
+		for _, e := range dc.Edits {
+			out = append(out, Edit{URI: dc.TextDocument.URI, StartLine: e.Range.Start.Line, StartChar: e.Range.Start.Character, EndLine: e.Range.End.Line, EndChar: e.Range.End.Character, NewText: e.NewText, Encoding: encoding})
+		}
+	}
+	return out, nil
+}
+
+func parseLocations(res json.RawMessage, encoding string) ([]Location, error) {
+	if len(res) == 0 || string(res) == "null" {
+		return nil, nil
+	}
+	type locLink struct {
+		TargetURI       string    `json:"targetUri"`
+		TargetRange     rawRange  `json:"targetRange"`
+		TargetSelection *rawRange `json:"targetSelectionRange,omitempty"`
+		URI             string    `json:"uri,omitempty"`
+		Range           *rawRange `json:"range,omitempty"`
+	}
+	var links []locLink
+	if err := json.Unmarshal(res, &links); err == nil && len(links) > 0 {
+		out := make([]Location, 0, len(links))
+		for _, l := range links {
+			uri := l.TargetURI
+			rng := l.TargetRange
+			if l.TargetSelection != nil {
+				rng = *l.TargetSelection
+			}
+			if uri == "" {
+				uri = l.URI
+				if l.Range != nil {
+					rng = *l.Range
+				}
+			}
+			out = append(out, Location{URI: uri, Line: rng.Start.Line, Character: rng.Start.Character, Encoding: encoding})
+		}
+		return out, nil
+	}
+	var one locLink
+	if err := json.Unmarshal(res, &one); err != nil {
+		return nil, err
+	}
+	uri := one.TargetURI
+	rng := one.TargetRange
+	if one.TargetSelection != nil {
+		rng = *one.TargetSelection
+	}
+	if uri == "" {
+		uri = one.URI
+		if one.Range != nil {
+			rng = *one.Range
+		}
+	}
+	return []Location{{URI: uri, Line: rng.Start.Line, Character: rng.Start.Character, Encoding: encoding}}, nil
+}
+
+type rawPos struct {
+	Line      int `json:"line"`
+	Character int `json:"character"`
+}
+
+type rawRange struct {
+	Start rawPos `json:"start"`
+	End   rawPos `json:"end"`
+}
+
+func (m *Manager) handleNotify(s *server, method string, params json.RawMessage) {
+	if method != "textDocument/publishDiagnostics" {
+		return
+	}
+	var p struct {
+		URI         string `json:"uri"`
+		Diagnostics []struct {
+			Range    rawRange `json:"range"`
+			Severity int      `json:"severity,omitempty"`
+			Message  string   `json:"message"`
+			Source   string   `json:"source,omitempty"`
+		} `json:"diagnostics"`
+	}
+	if err := json.Unmarshal(params, &p); err != nil {
+		return
+	}
+	td := m.doc(p.URI)
+	if td == nil {
+		// Servers may normalize URIs (drive-letter case, escaping);
+		// fall back to matching by project-relative path.
+		if rel, ok := m.t.URIToRel(p.URI); ok {
+			td = m.doc(m.t.RelURI(rel))
+		}
+	}
+	if td == nil || m.OnDiagnostics == nil {
+		m.logf("lsp: diagnostics for unknown uri %s", p.URI)
+		return
+	}
+	snap := td.src.Snapshot()
+	diags := make([]editor.Diagnostic, 0, len(p.Diagnostics))
+	for _, d := range p.Diagnostics {
+		diags = append(diags, editor.Diagnostic{
+			Start:    offsetFromLSPPos(snap, lspPosition(d.Range.Start), s.encoding),
+			End:      offsetFromLSPPos(snap, lspPosition(d.Range.End), s.encoding),
+			Severity: severity(d.Severity),
+			Message:  d.Message,
+			Source:   d.Source,
+		})
+	}
+	m.OnDiagnostics(p.URI, diags)
+}
+
+func severity(s int) editor.Severity {
+	switch s {
+	case 2:
+		return editor.SeverityWarning
+	case 3:
+		return editor.SeverityInfo
+	case 4:
+		return editor.SeverityHint
+	default:
+		return editor.SeverityError
+	}
+}
+
+// Close shuts every server down (shutdown request, then stdin EOF) and
+// waits briefly for each to exit. The caller owns cancelling the
+// SyncLoop context.
+func (m *Manager) Close() {
+	// Wait out any in-flight start so its server lands in the map
+	// (and gets shut down below) instead of leaking past Close.
+	m.startMu.Lock()
+	defer m.startMu.Unlock()
+	m.mu.Lock()
+	m.closed = true
+	servers := make([]*server, 0, len(m.servers))
+	for _, s := range m.servers {
+		servers = append(servers, s)
+	}
+	m.servers = map[string]*server{}
+	m.mu.Unlock()
+	for _, s := range servers {
+		s.mu.Lock()
+		s.failed = true
+		s.mu.Unlock()
+		_ = s.client.Notify("shutdown", nil)
+		_ = s.client.Notify("exit", nil)
+		if s.stdin != nil {
+			_ = s.stdin.Close()
+		}
+		if s.done != nil {
+			select {
+			case <-s.done:
+			case <-time.After(3 * time.Second):
+			}
+		}
+	}
+}

@@ -1,0 +1,998 @@
+// Package app is the editor shell: it owns the window's signals and wires
+// the services (transport, buffers, LSP, git) to the native UI views.
+package app
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/buffers"
+	"vsgo/internal/gitsvc"
+	"vsgo/internal/lsp"
+	"vsgo/internal/transport"
+	"vsgo/internal/workspace"
+)
+
+type jumpEntry struct {
+	rel string
+	pos editor.Pos
+}
+
+// App is the whole editor model. All fields that the view shows are
+// signals; plain fields below are main-thread-only bookkeeping.
+type App struct {
+	post  func(func())
+	toast func(string)
+
+	proj      *workspace.Project
+	bufs      *buffers.Manager
+	lspm      *lsp.Manager
+	git       *gitsvc.Service
+	lspCtx    context.Context
+	lspCancel context.CancelFunc
+
+	// pendingRoot is a project transport to open on the first view run
+	// (when ui.Current() is available for posting).
+	pendingRoot transport.Transport
+
+	hasProject   *ui.Signal[bool]
+	projectName  *ui.Signal[string]
+	treeSel      *ui.Signal[string]
+	treeOpen     *ui.Set[string]
+	rootsVersion *ui.Signal[int]
+	tabs         *ui.Signal[[]*buffers.Doc]
+	activeRel    *ui.Signal[string]
+	gitStatus    *ui.Signal[*gitsvc.Status]
+	diagCount    *ui.Signal[int]
+	serverText   *ui.Signal[string]
+	sidebarW     *ui.Signal[float32]
+	diffRel      *ui.Signal[string]
+
+	wired       map[string]bool
+	pendingGoto map[string]editor.Pos
+	diffState   *editor.DiffState
+	backStack   []jumpEntry
+	fwdStack    []jumpEntry
+	gitTimer    *time.Timer
+
+	// VS Code-style activity bar view: "explorer" | "search" | "git".
+	activity *ui.Signal[string]
+
+	// themeMode selects the classic theme: "system" (default, follows
+	// the OS appearance live) | "dark" | "light" forced. VSGO_THEME
+	// seeds it; the activity-bar button cycles it.
+	themeMode *ui.Signal[string]
+
+	// Search view state.
+	searchQuery   *ui.Signal[string]
+	searchResults *ui.Signal[[]searchHit]
+	searchSel     *ui.Signal[string]
+
+	// Source Control selection (single click opens the diff).
+	gitSel *ui.Signal[string]
+
+	// SSH connect panel state (password lives only in this signal and is
+	// cleared after a connect attempt; it is never persisted).
+	sshOpen *ui.Signal[bool]
+	sshHost *ui.Signal[string]
+	sshUser *ui.Signal[string]
+	sshPort *ui.Signal[string]
+	sshKey  *ui.Signal[string]
+	sshPass *ui.Signal[string]
+	sshRoot *ui.Signal[string]
+
+	// Generic prompt panel (fileops.go): new file/folder, rename.
+	promptOpen  *ui.Signal[bool]
+	promptTitle *ui.Signal[string]
+	promptInput *ui.Signal[string]
+	promptDone  func(string)
+
+	// Rename (F2) inline panel state.
+	renameOpen  *ui.Signal[bool]
+	renameInput *ui.Signal[string]
+	renameDoc   *buffers.Doc
+	renameOff   int
+
+	// Picker (Ctrl+P files, definition/reference locations).
+	pickerOpen    *ui.Signal[bool]
+	pickerQuery   *ui.Signal[string]
+	pickerMode    *ui.Signal[string] // "files" | "locations"
+	pickerItems   *ui.Memo[[]pickItem]
+	fileCands     []string
+	fileCandsVer  *ui.Signal[int]
+	locItems      []pickItem
+	pickerInputEl ui.Element
+	editorEl      ui.Element
+
+	// Toast rate limiting: the same message at most once per 30s.
+	toastLastMsg string
+	toastLastAt  time.Time
+
+	// Persistence (settings.go): loaded in New, saved on changes.
+	settings     Settings
+	settingsFile string
+	saveTimer    *time.Timer
+	restoredLast bool
+	projectKey   string // settings session key of the current project
+	previewRel   string // rel of the transient (preview) tab, "" for none
+
+	// Search polish state.
+	searchRan       *ui.Signal[bool]
+	searchRunning   *ui.Signal[bool]
+	searchMatchCase *ui.Signal[bool]
+	searchWord      *ui.Signal[bool]
+	searchRegex     *ui.Signal[bool]
+	replaceQuery    *ui.Signal[string]
+	searchTimer     *time.Timer
+	searchFocus     bool // plain: consume on next searchView build
+	searchInputEl   ui.Element
+	searchCollapsed map[string]bool
+	searchFoldVer   *ui.Signal[int]
+	searchRowsMemo  *ui.Memo[[]searchRow]
+	commitMsg       *ui.Signal[string]
+}
+
+func New() *App {
+	settingsFile := settingsPath()
+	st := loadSettings(settingsFile)
+	themeMode := st.ThemeMode
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("VSGO_THEME"))) {
+	case "dark", "light", "system":
+		themeMode = strings.ToLower(strings.TrimSpace(os.Getenv("VSGO_THEME")))
+	}
+	a := &App{
+		settings:        st,
+		settingsFile:    settingsFile,
+		themeMode:       ui.NewSignal(themeMode),
+		searchRan:       ui.NewSignal(false),
+		searchRunning:   ui.NewSignal(false),
+		searchMatchCase: ui.NewSignal(false),
+		searchWord:      ui.NewSignal(false),
+		searchRegex:     ui.NewSignal(false),
+		replaceQuery:    ui.NewSignal(""),
+		commitMsg:       ui.NewSignal(""),
+		searchCollapsed: map[string]bool{},
+		searchFoldVer:   ui.NewSignal(0),
+		hasProject:      ui.NewSignal(false),
+		treeSel:         ui.NewSignal(""),
+		treeOpen:        ui.NewSet[string](),
+		projectName:     ui.NewSignal(""),
+		rootsVersion:    ui.NewSignal(0),
+		tabs:            ui.NewSignalFunc([]*buffers.Doc(nil), func(a, b []*buffers.Doc) bool { return slices.Equal(a, b) }),
+		activeRel:       ui.NewSignal(""),
+		gitStatus:       ui.NewSignal(gitsvcEmpty()),
+		diagCount:       ui.NewSignal(0),
+		serverText:      ui.NewSignal(""),
+		sidebarW:        ui.NewSignal[float32](264),
+		diffRel:         ui.NewSignal(""),
+		wired:           map[string]bool{},
+		pendingGoto:     map[string]editor.Pos{},
+		activity:        ui.NewSignal("explorer"),
+		sshOpen:         ui.NewSignal(false),
+		sshHost:         ui.NewSignal(""),
+		sshUser:         ui.NewSignal(""),
+		sshPort:         ui.NewSignal("22"),
+		sshKey:          ui.NewSignal(""),
+		sshPass:         ui.NewSignal(""),
+		sshRoot:         ui.NewSignal("."),
+		searchQuery:     ui.NewSignal(""),
+		searchResults:   ui.NewSignalFunc([]searchHit(nil), func(a, b []searchHit) bool { return slices.Equal(a, b) }),
+		searchSel:       ui.NewSignal(""),
+		gitSel:          ui.NewSignal(""),
+		promptOpen:      ui.NewSignal(false),
+		promptTitle:     ui.NewSignal(""),
+		promptInput:     ui.NewSignal(""),
+		renameOpen:      ui.NewSignal(false),
+		renameInput:     ui.NewSignal(""),
+		pickerOpen:      ui.NewSignal(false),
+		pickerQuery:     ui.NewSignal(""),
+		pickerMode:      ui.NewSignal("files"),
+		fileCandsVer:    ui.NewSignal(0),
+	}
+	if st.SidebarWidth > 0 {
+		a.sidebarW.Set(st.SidebarWidth)
+	}
+	a.searchRowsMemo = ui.NewMemoFunc(func() []searchRow {
+		_ = a.searchFoldVer.Get()
+		return buildSearchRows(a.searchResults.Get(), a.searchCollapsed)
+	}, func(x, y []searchRow) bool { return slices.Equal(x, y) })
+	a.pickerItems = ui.NewMemoFunc(func() []pickItem {
+		_ = a.fileCandsVer.Get() // candidates arrived: recompute
+		if a.pickerMode.Get() == "locations" {
+			return filterPickItems(a.locItems, a.pickerQuery.Get())
+		}
+		return filterPickItems(pickItemsFromFiles(a.fileCands), a.pickerQuery.Get())
+	}, func(a, b []pickItem) bool { return slices.Equal(a, b) })
+	return a
+}
+
+func pickItemsFromFiles(files []string) []pickItem {
+	all := make([]pickItem, 0, len(files))
+	for _, rel := range files {
+		all = append(all, pickItem{ID: rel, Title: rel, Rel: rel})
+	}
+	return all
+}
+
+// gitsvcEmpty builds the initial (no project) git status.
+func gitsvcEmpty() *gitsvc.Status {
+	return &gitsvc.Status{Files: map[string]gitsvc.FileStatus{}, NotRepo: true}
+}
+
+// OpenProjectSoon arranges for t to be opened when the view first runs.
+func (a *App) OpenProjectSoon(t transport.Transport) { a.pendingRoot = t }
+
+// activeDoc returns the active buffer doc, or nil. For handlers.
+func (a *App) activeDoc() *buffers.Doc {
+	rel := a.activeRel.Peek()
+	if rel == "" || a.bufs == nil {
+		return nil
+	}
+	d, _ := a.bufs.Get(rel)
+	return d
+}
+
+// activeDocBound is activeDoc for bindings: it reads the signal with Get
+// so a Dynamic/binding re-runs when the active tab changes.
+func (a *App) activeDocBound() *buffers.Doc {
+	rel := a.activeRel.Get()
+	if rel == "" || a.bufs == nil {
+		return nil
+	}
+	d, _ := a.bufs.Get(rel)
+	return d
+}
+
+// postRun runs fn on the UI thread when a post func is known.
+func (a *App) postRun(fn func()) {
+	if a.post != nil {
+		a.post(fn)
+	} else {
+		fn()
+	}
+}
+
+func (a *App) toastMsg(msg string) {
+	if a.toast != nil {
+		a.toast(msg)
+	}
+}
+
+// toastRateLimited shows msg at most once per 30 seconds: failure
+// paths that can repeat (a crashing language server, a search while
+// typing) must not stack toasts at the bottom of the window.
+func (a *App) toastRateLimited(msg string) {
+	now := time.Now()
+	if msg == a.toastLastMsg && now.Sub(a.toastLastAt) < 30*time.Second {
+		return
+	}
+	a.toastLastMsg, a.toastLastAt = msg, now
+	a.toastMsg(msg)
+}
+
+// sshLogf is the transport SSH log sink: routine connection chatter
+// (auth method picked, fallbacks that succeeded) stays silent; only
+// failure-flavored lines become (rate-limited) toasts.
+func (a *App) sshLogf(format string, args ...any) {
+	msg := fmt.Sprintf(format, args...)
+	a.postRun(func() {
+		low := strings.ToLower(msg)
+		for _, k := range []string{"fail", "error", "denied", "mismatch", "refused", "timeout", "timed out"} {
+			if strings.Contains(low, k) {
+				a.toastRateLimited(msg)
+				return
+			}
+		}
+	})
+}
+
+func (a *App) openProject(t transport.Transport) {
+	if a.lspCancel != nil {
+		a.lspCancel()
+	}
+	if a.lspm != nil {
+		a.lspm.Close()
+	}
+	if a.proj != nil {
+		_ = a.proj.T.Close()
+	}
+	a.proj = workspace.NewProject(t)
+	a.bufs = buffers.NewManager(t)
+	a.git = gitsvc.New(t)
+	a.lspm = lsp.NewManager(t)
+	if len(a.settings.ServerOverrides) > 0 {
+		a.lspm.CommandOverride = a.settings.ServerOverrides
+	}
+	// Deliberately no lspm.Logf: routine server logs (encoding
+	// negotiated, server exited…) are not user prompts — showing
+	// each as a toast made the bottom of the window flash constantly.
+	a.lspm.OnServerState = func(spec string, running bool, err error) {
+		a.postRun(func() {
+			if running {
+				a.serverText.Set(spec + " running")
+			} else if err != nil {
+				a.serverText.Set(spec + " failed")
+				a.toastRateLimited(spec + ": " + err.Error())
+			}
+		})
+	}
+	a.lspm.OnDiagnostics = func(uri string, diags []editor.Diagnostic) {
+		a.postRun(func() {
+			doc, ok := a.bufs.ByURI(uri)
+			if !ok {
+				return
+			}
+			doc.SetDiagnostics(diags)
+			doc.State.SetDiagnostics(doc.Buffer.Version(), diags)
+			a.recountDiagnostics()
+		})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.lspCtx, a.lspCancel = ctx, cancel
+	go a.lspm.SyncLoop(ctx)
+	go a.pollExternal(ctx)
+
+	a.hasProject.Set(true)
+	a.projectName.Set(t.RootAbs())
+	a.projectKey = projectKeyFor(t)
+	if _, isLocal := t.(*transport.Local); isLocal {
+		a.recordRecent(RecentProject{Kind: "local", Path: t.RootAbs()})
+	}
+	a.tabs.Set(nil)
+	a.activeRel.Set("")
+	a.diffRel.Set("")
+	a.backStack, a.fwdStack = nil, nil
+	a.wired = map[string]bool{}
+	a.pendingGoto = map[string]editor.Pos{}
+	a.rootsVersion.Update(func(v int) int { return v + 1 })
+	a.restoreSession()
+	a.refreshGit()
+}
+
+// projectKeyFor is the settings-session key of a transport's project.
+func projectKeyFor(t transport.Transport) string {
+	if _, ok := t.(*transport.SSH); ok {
+		return "ssh|" + t.RootAbs()
+	}
+	return "local|" + t.RootAbs()
+}
+
+// recordRecent folds r into the persisted recents (and Last) and saves.
+func (a *App) recordRecent(r RecentProject) {
+	a.settings.recordRecent(r)
+	a.saveSettings()
+}
+
+// restoreLastProject reopens the project left open at quit (locally
+// at once; over SSH by redialing with the saved, passwordless-target).
+// Runs once, at the first View, before the pending-root handling.
+func (a *App) restoreLastProject() {
+	if a.restoredLast {
+		return
+	}
+	a.restoredLast = true
+	last := a.settings.Last
+	if last == nil {
+		return
+	}
+	switch last.Kind {
+	case "local":
+		if lt, err := transport.NewLocal(last.Path); err == nil {
+			a.pendingRoot = lt
+		}
+	case "ssh":
+		cfg := transport.SSHConfig{
+			Host: last.Host, User: last.User, Port: last.Port,
+			IdentityFile: last.Key, Root: last.Root,
+			Logf: a.sshLogf,
+		}
+		a.postRun(func() { a.serverText.Set("connecting to " + last.Host + "…") })
+		a.dialSSH(cfg, func(st *transport.SSH) {
+			a.openProject(st)
+			a.serverText.Set(fmt.Sprintf("SSH %s@%s", cfg.User, cfg.Host))
+		})
+	}
+}
+
+// restoreSession gives a reopened project its files back: expanded
+// folders, the sidebar view, and the tabs that were open.
+func (a *App) restoreSession() {
+	ses, ok := a.settings.Sessions[a.projectKey]
+	if !ok || a.bufs == nil {
+		return
+	}
+	for _, rel := range ses.Expanded {
+		a.treeOpen.Add(rel)
+	}
+	switch ses.Activity {
+	case "explorer", "search", "git":
+		a.activity.Set(ses.Activity)
+	}
+	lastOpened := ""
+	for _, rel := range ses.OpenFiles {
+		if _, err := a.proj.T.Stat(rel); err != nil {
+			continue // deleted since: skip quietly
+		}
+		if a.openRel(rel, nil, false) != nil {
+			lastOpened = rel
+		}
+	}
+	active := ses.Active
+	if _, ok := a.bufs.Get(active); !ok {
+		active = lastOpened
+	}
+	if active != "" {
+		a.activeRel.Set(active)
+		a.diffRel.Set("")
+	}
+	for _, rel := range ses.Transient {
+		if d, ok := a.bufs.Get(rel); ok {
+			d.Transient = true
+			a.previewRel = rel
+		}
+	}
+}
+
+// saveSessionSoon snapshots the current session (open files, active,
+// expanded folders, sidebar view) into the settings for the next open.
+func (a *App) saveSessionSoon() {
+	if a.projectKey == "" || a.bufs == nil {
+		return
+	}
+	var files, transient []string
+	for _, d := range a.bufs.Docs() {
+		files = append(files, d.Rel)
+		if d.Transient {
+			transient = append(transient, d.Rel)
+		}
+	}
+	if a.settings.Sessions == nil {
+		a.settings.Sessions = map[string]Session{}
+	}
+	a.settings.Sessions[a.projectKey] = Session{
+		OpenFiles: files,
+		Transient: transient,
+		Active:    a.activeRel.Peek(),
+		Expanded:  a.treeOpen.PeekKeys(),
+		Activity:  a.activity.Peek(),
+	}
+	a.saveSettingsSoon()
+}
+
+func (a *App) recountDiagnostics() {
+	n := 0
+	for _, d := range a.bufs.Docs() {
+		n += len(d.Diagnostics())
+	}
+	a.diagCount.Set(n)
+}
+
+// pollExternal watches open files for changes made outside the editor.
+func (a *App) pollExternal(ctx context.Context) {
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if a.bufs == nil {
+				continue
+			}
+			for _, d := range a.bufs.Docs() {
+				info, err := a.proj.T.Stat(d.Rel)
+				if err != nil {
+					continue
+				}
+				if info.Size != d.DiskSize || (info.ModTime != d.DiskMod && !info.ModTime.IsZero()) {
+					doc := d
+					a.postRun(func() {
+						switch a.bufs.CheckExternal(doc) {
+						case buffers.Reloaded, buffers.ReloadConflict:
+							a.rootsVersion.Update(func(v int) int { return v + 1 })
+							a.refreshGitSoon()
+						}
+					})
+				}
+			}
+		}
+	}
+}
+
+// refreshGit re-reads git status in the background and publishes it.
+func (a *App) refreshGit() {
+	if a.git == nil {
+		return
+	}
+	git := a.git
+	go func() {
+		st := git.Refresh(context.Background())
+		a.postRun(func() {
+			a.gitStatus.Set(st)
+			for _, d := range a.bufs.Docs() {
+				a.attachBase(d)
+			}
+		})
+	}()
+}
+
+func (a *App) refreshGitSoon() {
+	if a.gitTimer != nil {
+		a.gitTimer.Stop()
+	}
+	a.gitTimer = time.AfterFunc(300*time.Millisecond, func() { a.refreshGit() })
+}
+
+// attachBase fetches the HEAD text for a doc and installs it as DiffBase.
+func (a *App) attachBase(d *buffers.Doc) {
+	git := a.git
+	go func() {
+		base, ok := git.BaseText(context.Background(), d.Rel)
+		a.postRun(func() {
+			if !ok {
+				d.State.DiffBase = nil
+			} else {
+				baseBuf := editor.NewBuffer(base)
+				baseBuf.SetLanguage(editor.LanguageFor(d.Rel))
+				d.State.DiffBase = baseBuf
+			}
+			d.State.Refresh()
+		})
+	}()
+}
+
+// wireEditor attaches LSP callbacks to a doc's editor state, once.
+func (a *App) wireEditor(d *buffers.Doc) {
+	if a.wired[d.Rel] {
+		return
+	}
+	a.wired[d.Rel] = true
+	if d.State.Theme == nil {
+		d.State.Theme = classicEditorTheme
+	}
+	ctx := a.lspCtx
+	mgr := a.lspm
+	d.State.OnCompletion = func(r editor.CompletionRequest) {
+		uri, offset, explicit := d.URI(), r.Offset, r.Explicit
+		prefixLen := len(r.Prefix)
+		go func() {
+			items, err := mgr.Completion(ctx, uri, offset, explicit)
+			if err != nil || len(items) == 0 {
+				return
+			}
+			a.postRun(func() { d.State.ShowCompletions(offset-prefixLen, items) })
+		}()
+	}
+	d.State.OnHover = func(r editor.HoverRequest) {
+		uri, offset := d.URI(), r.Offset
+		go func() {
+			text, start, end, ok := mgr.Hover(ctx, uri, offset)
+			if !ok {
+				return
+			}
+			a.postRun(func() { d.State.ShowHover(start, end, text, nil) })
+		}()
+	}
+	d.State.OnDefinition = func(offset int) {
+		a.gotoDefinition(d, offset)
+	}
+	d.State.ContextMenu = func(m *ui.Menu) {
+		m.Item("Go to Definition").OnClick(func() { a.gotoDefinition(d, d.State.Cursor()) })
+		m.Item("Find References").OnClick(func() { a.findReferences(d, d.State.Cursor()) })
+		m.Item("Format Document").Shortcut(ui.Shift|ui.Alt, ui.KeyF).OnClick(func() { a.FormatActive() })
+		m.Item("Save").Shortcut(ui.Cmd, ui.KeyS).OnClick(func() { a.saveDoc(d) })
+	}
+	// Keep Ctrl/Cmd+P for the file finder (added with the picker).
+	d.State.Bindings = []editor.Binding{
+		{Mods: ui.Cmd, Key: ui.KeyP, Command: editor.NoCommand},
+	}
+}
+
+// openRel opens (or focuses) a file, optionally landing at pos.
+func (a *App) openRel(rel string, pos *editor.Pos, pushJump bool) *buffers.Doc {
+	if a.bufs == nil {
+		return nil
+	}
+	d, err := a.bufs.Open(rel)
+	if err != nil {
+		a.toastMsg(err.Error())
+		return nil
+	}
+	if pushJump {
+		a.pushCurrent()
+	}
+	a.wireEditor(d)
+	a.lspm.Track(d)
+	a.tabs.Set(a.bufs.Docs())
+	a.activeRel.Set(rel)
+	a.diffRel.Set("")
+	if pos != nil {
+		a.pendingGoto[rel] = *pos
+	}
+	// A permanent open pins the tab (preview replacement goes through
+	// openPreviewRel, which re-marks it after this).
+	d.Transient = false
+	if a.previewRel == rel {
+		a.previewRel = ""
+	}
+	a.attachBase(d)
+	a.saveSessionSoon()
+	return d
+}
+
+// openPreviewRel opens rel as the transient preview tab: the previous
+// preview is closed (replaced) unless it was edited, in which case it
+// is pinned permanently. Single clicks in the tree and search results
+// preview; Enter/double-click, editing, the picker and jumps pin.
+func (a *App) openPreviewRel(rel string, pos *editor.Pos) *buffers.Doc {
+	if a.bufs == nil {
+		return nil
+	}
+	if a.previewRel != "" && a.previewRel != rel {
+		if pd, ok := a.bufs.Get(a.previewRel); ok {
+			if pd.Buffer.Modified() {
+				pd.Transient = false // edited previews stick
+			} else {
+				a.closeDocNow(pd.Rel)
+			}
+		}
+		a.previewRel = ""
+	}
+	d := a.openRel(rel, pos, false)
+	if d != nil {
+		d.Transient = true
+		a.previewRel = rel
+		a.saveSessionSoon()
+	}
+	return d
+}
+
+func (a *App) pushCurrent() {
+	cur := a.activeDoc()
+	if cur == nil {
+		return
+	}
+	a.backStack = append(a.backStack, jumpEntry{rel: cur.Rel, pos: cur.State.CursorPos()})
+	if len(a.backStack) > 50 {
+		a.backStack = a.backStack[1:]
+	}
+	a.fwdStack = nil
+}
+
+// gotoDefinition resolves the definition at offset and jumps to it.
+func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
+	ctx := a.lspCtx
+	uri := d.URI()
+	go func() {
+		locs, err := a.lspm.Definition(ctx, uri, offset)
+		a.postRun(func() {
+			if err != nil {
+				a.toastMsg("definition: " + err.Error())
+				return
+			}
+			if len(locs) == 0 {
+				a.toastMsg("no definition")
+				return
+			}
+			if len(locs) > 1 {
+				a.openLocationsPicker(locs)
+				return
+			}
+			a.jumpToLocation(locs[0])
+		})
+	}()
+}
+
+// jumpToLocation opens the target of an LSP location, converting its
+// UTF-16 character column through the target file's line text.
+func (a *App) jumpToLocation(loc lsp.Location) {
+	rel, ok := a.proj.T.URIToRel(loc.URI)
+	if !ok {
+		a.toastMsg("definition is outside the project: " + loc.URI)
+		return
+	}
+	d := a.openRel(rel, nil, true)
+	if d == nil {
+		return
+	}
+	snap := d.Snapshot()
+	byteCol := 0
+	if loc.Line >= 0 && loc.Line < snap.LineCount() {
+		line := lsp.TrimLineEnding(snap.Line(loc.Line))
+		if loc.Encoding == "utf-8" {
+			byteCol = loc.Character
+			if byteCol > len(line) {
+				byteCol = len(line)
+			}
+		} else {
+			byteCol = lsp.UTF16ColToByteCol(line, loc.Character)
+		}
+	}
+	pos := editor.Pos{Line: loc.Line, Col: byteCol}
+	a.pendingGoto[rel] = pos
+	d.State.GoTo(pos)
+}
+
+// findReferences resolves references at offset and shows the picker.
+func (a *App) findReferences(d *buffers.Doc, offset int) {
+	ctx := a.lspCtx
+	uri := d.URI()
+	go func() {
+		locs, err := a.lspm.References(ctx, uri, offset)
+		a.postRun(func() {
+			if err != nil {
+				a.toastMsg("references: " + err.Error())
+				return
+			}
+			if len(locs) == 0 {
+				a.toastMsg("no references")
+				return
+			}
+			if len(locs) == 1 {
+				a.jumpToLocation(locs[0])
+				return
+			}
+			a.openLocationsPicker(locs)
+		})
+	}()
+}
+
+// jumpBy moves through the jump stack (delta -1 back, +1 forward).
+func (a *App) jumpBy(delta int) {
+	var from, to *[]jumpEntry
+	if delta < 0 {
+		from, to = &a.backStack, &a.fwdStack
+	} else {
+		from, to = &a.fwdStack, &a.backStack
+	}
+	if len(*from) == 0 {
+		return
+	}
+	next := (*from)[len(*from)-1]
+	*from = (*from)[:len(*from)-1]
+	if cur := a.activeDoc(); cur != nil {
+		*to = append(*to, jumpEntry{rel: cur.Rel, pos: cur.State.CursorPos()})
+	}
+	a.openRel(next.rel, &next.pos, false)
+}
+
+// SaveActive writes the active doc.
+func (a *App) SaveActive() {
+	d := a.activeDoc()
+	if d == nil {
+		return
+	}
+	a.saveDoc(d)
+}
+
+func (a *App) saveDoc(d *buffers.Doc) {
+	if err := a.bufs.Save(d); err != nil {
+		a.toastMsg("save: " + err.Error())
+		return
+	}
+	a.lspm.DidSave(d.URI())
+	a.refreshGitSoon()
+	if a.searchRan.Peek() {
+		a.scheduleSearch()
+	}
+}
+
+// setActivity switches the sidebar view, with the classic side
+// effects: search pops up focused (seeded from the selection), the
+// source-control view refreshes, and the session remembers the view.
+func (a *App) setActivity(id string) {
+	a.activity.Set(id)
+	switch id {
+	case "search":
+		a.showSearch()
+	case "git":
+		a.refreshGitSoon()
+	}
+	a.saveSessionSoon()
+}
+
+// OpenDiff shows the HEAD diff of the active doc in a DiffView.
+func (a *App) OpenDiff() {
+	if d := a.activeDoc(); d != nil {
+		a.openDiff(d.Rel)
+	}
+}
+
+// openDiff shows the HEAD diff of rel (opening the file first if needed).
+func (a *App) openDiff(rel string) {
+	d := a.openRel(rel, nil, false)
+	if d == nil {
+		return
+	}
+	go func() {
+		base, ok := a.git.BaseText(context.Background(), d.Rel)
+		if !ok {
+			// No HEAD version (untracked/new file): diff against the
+			// empty base so every line shows as added, as VS Code's
+			// "Open Changes" does — instead of doing nothing.
+			base = ""
+		}
+		a.postRun(func() {
+			baseBuf := editor.NewBuffer(base)
+			baseBuf.SetLanguage(editor.LanguageFor(d.Rel))
+			a.diffState = &editor.DiffState{Old: baseBuf, New: d.Buffer, Editable: true}
+			a.diffRel.Set(d.Rel)
+		})
+	}()
+}
+
+// gitStageSelected stages (or unstages) the Source Control selection.
+func (a *App) gitStageSelected(stage bool) {
+	rel := a.gitSel.Peek()
+	if rel == "" || a.git == nil {
+		a.toastMsg("Select a file in Source Control first.")
+		return
+	}
+	git := a.git
+	go func() {
+		var err error
+		if stage {
+			err = git.Stage(context.Background(), rel)
+		} else {
+			err = git.Unstage(context.Background(), rel)
+		}
+		a.postRun(func() {
+			if err != nil {
+				a.toastMsg("git: " + err.Error())
+				return
+			}
+			a.refreshGitSoon()
+		})
+	}()
+}
+
+// gitDiscardSelected discards the selection's worktree changes; an
+// untracked file is deleted instead, after confirmation.
+func (a *App) gitDiscardSelected() {
+	rel := a.gitSel.Peek()
+	if rel == "" || a.git == nil {
+		a.toastMsg("Select a file in Source Control first.")
+		return
+	}
+	st := a.gitStatus.Peek()
+	fs, ok := st.Files[rel]
+	if ok && fs.Untracked {
+		if !confirmAction(a, fmt.Sprintf("Delete untracked file %s?", rel), "Delete") {
+			return
+		}
+		t := a.proj.T
+		go func() {
+			err := t.Remove(rel)
+			a.postRun(func() {
+				if err != nil {
+					a.toastMsg("delete: " + err.Error())
+					return
+				}
+				a.gitSel.Set("")
+				a.refreshGitSoon()
+			})
+		}()
+		return
+	}
+	if !confirmAction(a, fmt.Sprintf("Discard changes to %s?", rel), "Discard") {
+		return
+	}
+	git := a.git
+	go func() {
+		err := git.Discard(context.Background(), rel)
+		a.postRun(func() {
+			if err != nil {
+				a.toastMsg("git: " + err.Error())
+				return
+			}
+			a.refreshGitSoon()
+		})
+	}()
+}
+
+// gitCommitMessage commits the index with the Source Control message.
+func (a *App) gitCommitMessage() {
+	msg := strings.TrimSpace(a.commitMsg.Peek())
+	if msg == "" {
+		a.toastMsg("Enter a commit message first.")
+		return
+	}
+	if a.git == nil {
+		return
+	}
+	git := a.git
+	go func() {
+		err := git.Commit(context.Background(), msg)
+		a.postRun(func() {
+			if err != nil {
+				a.toastMsg("commit: " + err.Error())
+				return
+			}
+			a.commitMsg.Set("")
+			a.refreshGitSoon()
+			a.toastMsg("Committed")
+		})
+	}()
+}
+
+// closeOthers closes every tab except keep (tab context menu).
+func (a *App) closeOthers(keep string) {
+	if a.bufs == nil {
+		return
+	}
+	for _, doc := range a.bufs.Docs() {
+		if doc.Rel != keep {
+			a.CloseDoc(doc.Rel)
+		}
+	}
+}
+
+// closeAllDocs closes every open tab (tab context menu).
+func (a *App) closeAllDocs() {
+	if a.bufs == nil {
+		return
+	}
+	for _, doc := range a.bufs.Docs() {
+		a.CloseDoc(doc.Rel)
+	}
+}
+
+// CloseDoc closes a tab, confirming when the buffer is modified.
+func (a *App) CloseDoc(rel string) {
+	d, ok := a.bufs.Get(rel)
+	if !ok {
+		return
+	}
+	if d.Buffer.Modified() {
+		res, err := confirmClose(a, d)
+		if err != nil || res != 1 {
+			return
+		}
+	}
+	a.closeDocNow(rel)
+}
+
+func (a *App) closeDocNow(rel string) {
+	a.lspm.Untrack(a.bufsPathURI(rel))
+	a.bufs.Close(rel)
+	delete(a.wired, rel)
+	docs := a.bufs.Docs()
+	a.tabs.Set(docs)
+	if a.activeRel.Peek() == rel {
+		next := ""
+		if len(docs) > 0 {
+			next = docs[len(docs)-1].Rel
+		}
+		a.activeRel.Set(next)
+	}
+	if a.diffRel.Peek() == rel {
+		a.diffRel.Set("")
+	}
+	a.recountDiagnostics()
+	a.saveSessionSoon()
+}
+
+// openProjectLocal opens a local directory (used by the folder dialog and
+// the VSGO_PROJECT env var for smoke runs).
+func (a *App) openProjectLocal(dir string) {
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		a.toastMsg(err.Error())
+		return
+	}
+	a.openProject(lt)
+}
+
+func (a *App) bufsPathURI(rel string) string {
+	if d, ok := a.bufs.Get(rel); ok {
+		return d.URI()
+	}
+	return a.proj.T.RelURI(rel)
+}

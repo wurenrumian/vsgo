@@ -1,0 +1,123 @@
+// Package workspace is the project model: a transport plus the lazily
+// loaded directory listings that feed the file tree.
+package workspace
+
+import (
+	"sort"
+	"strings"
+	"sync"
+
+	"vsgo/internal/transport"
+)
+
+// Node is one file-tree entry. It is a comparable value so the tree can
+// key rows by Rel and tell unchanged rows apart.
+type Node struct {
+	Rel   string // project-relative, slash-separated
+	Name  string
+	IsDir bool
+}
+
+// Project is one opened folder (local or remote).
+type Project struct {
+	T     transport.Transport
+	mu    sync.Mutex
+	cache map[string][]Node
+}
+
+// NewProject wraps a transport as a project.
+func NewProject(t transport.Transport) *Project {
+	return &Project{T: t, cache: map[string][]Node{}}
+}
+
+// Roots returns the top-level tree nodes.
+func (p *Project) Roots() []Node { return p.Children(".") }
+
+// Children returns the (cached) children of rel, directories first.
+// The first call for a directory lists it synchronously through the
+// transport — fast locally; the SSH transport will want a prefetch
+// cache here (see roadmap M3 notes).
+func (p *Project) Children(rel string) []Node {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if kids, ok := p.cache[rel]; ok {
+		return kids
+	}
+	ents, err := p.T.List(rel)
+	if err != nil {
+		p.cache[rel] = []Node{}
+		return p.cache[rel]
+	}
+	kids := make([]Node, 0, len(ents))
+	for _, e := range ents {
+		if e.Name == ".git" {
+			continue
+		}
+		childRel := e.Name
+		if rel != "." {
+			childRel = rel + "/" + e.Name
+		}
+		kids = append(kids, Node{Rel: childRel, Name: e.Name, IsDir: e.IsDir})
+	}
+	sort.Slice(kids, func(i, j int) bool {
+		if kids[i].IsDir != kids[j].IsDir {
+			return kids[i].IsDir
+		}
+		return strings.ToLower(kids[i].Name) < strings.ToLower(kids[j].Name)
+	})
+	p.cache[rel] = kids
+	return kids
+}
+
+// Find locates a node by rel path, walking cached listings (loading
+// directories along the path as needed). Used to resolve a tree
+// selection back to its node.
+func (p *Project) Find(rel string) (Node, bool) {
+	if rel == "." || rel == "" {
+		return Node{}, false
+	}
+	var walk func(nodes []Node) (Node, bool)
+	walk = func(nodes []Node) (Node, bool) {
+		for _, n := range nodes {
+			if n.Rel == rel {
+				return n, true
+			}
+			if n.IsDir && strings.HasPrefix(rel, n.Rel+"/") {
+				if found, ok := walk(p.Children(n.Rel)); ok {
+					return found, true
+				}
+			}
+		}
+		return Node{}, false
+	}
+	return walk(p.Roots())
+}
+
+// Invalidate drops cached listings so the tree re-reads on next paint.
+func (p *Project) Invalidate() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.cache = map[string][]Node{}
+}
+
+// WalkAll returns every file under the root (for the file finder when git
+// is unavailable), pruning heavy directories. Best-effort: listing
+// errors skip the subtree.
+func (p *Project) WalkAll() []string {
+	prune := map[string]bool{".git": true, "node_modules": true, "target": true, ".mygo": true, "build": true, "vendor": true}
+	var out []string
+	var walk func(rel string)
+	walk = func(rel string) {
+		for _, kid := range p.Children(rel) {
+			if kid.IsDir {
+				if !prune[kid.Name] {
+					walk(kid.Rel)
+				}
+			} else {
+				out = append(out, kid.Rel)
+			}
+		}
+	}
+	walk(".")
+	return out
+}

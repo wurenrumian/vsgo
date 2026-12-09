@@ -1,0 +1,351 @@
+package transport_test
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/binary"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/pkg/sftp"
+	"golang.org/x/crypto/ssh"
+
+	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/lsp"
+	"vsgo/internal/transport"
+)
+
+// --- in-process SSH test server -------------------------------------------
+// Password auth, one SFTP subsystem, and an exec handler that understands
+// just enough of `cd -- 'dir' && cmd ...` to run real commands (git, gopls,
+// cat) on this machine. It stands in for a remote Linux host for protocol
+// purposes: the client under test speaks real SSH + SFTP throughout.
+
+func startTestSSHServer(t *testing.T) (port int) {
+	t.Helper()
+	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(priv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config := &ssh.ServerConfig{
+		PasswordCallback: func(c ssh.ConnMetadata, password []byte) (*ssh.Permissions, error) {
+			if c.User() == "test" && string(password) == "testpass" {
+				return nil, nil
+			}
+			return nil, fmt.Errorf("bad password")
+		},
+	}
+	config.AddHostKey(signer)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go handleSSHConn(conn, config)
+		}
+	}()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+func handleSSHConn(nc net.Conn, config *ssh.ServerConfig) {
+	sconn, chans, reqs, err := ssh.NewServerConn(nc, config)
+	if err != nil {
+		return
+	}
+	defer sconn.Close()
+	go ssh.DiscardRequests(reqs)
+	for ch := range chans {
+		if ch.ChannelType() != "session" {
+			ch.Reject(ssh.UnknownChannelType, "only session")
+			continue
+		}
+		channel, requests, err := ch.Accept()
+		if err != nil {
+			continue
+		}
+		go handleSession(channel, requests)
+	}
+}
+
+func handleSession(ch ssh.Channel, requests <-chan *ssh.Request) {
+	for req := range requests {
+		switch req.Type {
+		case "subsystem":
+			if string(req.Payload[4:]) == "sftp" {
+				req.Reply(true, nil)
+				server, err := sftp.NewServer(ch)
+				if err == nil {
+					_ = server.Serve()
+				}
+				ch.Close()
+				return
+			}
+			req.Reply(false, nil)
+		case "exec":
+			payload := struct{ Command string }{}
+			if err := ssh.Unmarshal(req.Payload, &payload); err != nil {
+				req.Reply(false, nil)
+				continue
+			}
+			req.Reply(true, nil)
+			runExec(ch, payload.Command)
+			ch.Close() // EOF for the client's stdout pipe / Wait
+			return
+		default:
+			req.Reply(false, nil)
+		}
+	}
+}
+
+// splitExec parses `cd -- 'dir' && rest...` and tokenizes rest honoring
+// single quotes (the client's shellQuote inverse for simple tokens).
+func splitExec(cmd string) (dir string, tokens []string) {
+	rest := cmd
+	if strings.HasPrefix(rest, "cd -- ") {
+		rest = strings.TrimPrefix(rest, "cd -- ")
+		// shellQuote leaves safe paths unquoted, so split on " && "
+		// rather than assuming quotes.
+		if idx := strings.Index(rest, " && "); idx >= 0 {
+			dir = strings.Trim(rest[:idx], "'")
+			rest = strings.TrimSpace(rest[idx+4:])
+		}
+	}
+	var toks []string
+	var cur strings.Builder
+	inQuote := false
+	for _, r := range rest {
+		switch {
+		case r == '\'':
+			inQuote = !inQuote
+		case r == ' ' && !inQuote:
+			if cur.Len() > 0 {
+				toks = append(toks, cur.String())
+				cur.Reset()
+			}
+		default:
+			cur.WriteRune(r)
+		}
+	}
+	if cur.Len() > 0 {
+		toks = append(toks, cur.String())
+	}
+	return dir, toks
+}
+
+func sendExit(ch ssh.Channel, code uint32) {
+	var buf [4]byte
+	binary.BigEndian.PutUint32(buf[:], code)
+	_, _ = ch.SendRequest("exit-status", false, buf[:])
+}
+
+func runExec(ch ssh.Channel, cmdline string) {
+	dir, tokens := splitExec(cmdline)
+	if len(tokens) == 0 {
+		sendExit(ch, 1)
+		return
+	}
+	switch tokens[0] {
+	case "command": // command -v X
+		name := tokens[len(tokens)-1]
+		switch name {
+		case "gopls", "git", "rg":
+			fmt.Fprintf(ch, "/usr/bin/%s\n", name)
+			sendExit(ch, 0)
+		default:
+			sendExit(ch, 1)
+		}
+		return
+	case "cat":
+		_, _ = io.Copy(ch, ch)
+		sendExit(ch, 0)
+		return
+	}
+	cmd := exec.CommandContext(context.Background(), tokens[0], tokens[1:]...)
+	if dir != "" {
+		cmd.Dir = dir
+	}
+	cmd.Stdout = ch
+	cmd.Stderr = ch
+	cmd.Stdin = ch
+	code := uint32(0)
+	if err := cmd.Run(); err != nil {
+		code = 1
+	}
+	sendExit(ch, code)
+}
+
+// --- tests -----------------------------------------------------------------
+
+func testSSHTransport(t *testing.T, port int, root string) *transport.SSH {
+	t.Helper()
+	st, err := transport.NewSSH(transport.SSHConfig{
+		Host:            "127.0.0.1",
+		Port:            port,
+		User:            "test",
+		Password:        "testpass",
+		Root:            root,
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(), // test server only
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	return st
+}
+
+func TestSSHTransportOps(t *testing.T) {
+	dir := t.TempDir()
+	port := startTestSSHServer(t)
+	st := testSSHTransport(t, port, filepath.ToSlash(dir))
+
+	if got, want := st.RootAbs(), filepath.ToSlash(dir); got != want {
+		t.Errorf("RootAbs = %q, want %q", got, want)
+	}
+	if err := st.MkdirAll("sub dir"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Write("sub dir/hello world.txt", []byte("hi remote")); err != nil {
+		t.Fatal(err)
+	}
+	data, err := st.Read("sub dir/hello world.txt")
+	if err != nil || string(data) != "hi remote" {
+		t.Fatalf("Read = %q err=%v", data, err)
+	}
+	// Atomic write leaves no temp file behind.
+	entries, err := st.List("sub dir")
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("List = %v err=%v", entries, err)
+	}
+	uri := st.RelURI("sub dir/hello world.txt")
+	if rel, ok := st.URIToRel(uri); !ok || rel != "sub dir/hello world.txt" {
+		t.Errorf("URI round trip: %q -> %q ok=%v", uri, rel, ok)
+	}
+
+	// Short-lived exec: real git in the temp dir.
+	if _, err := st.Run(context.Background(), ".", "git", "init"); err != nil {
+		t.Fatalf("git init over ssh: %v", err)
+	}
+	if !st.LookPath("gopls") {
+		t.Error("LookPath(gopls) = false, want true (fake)")
+	}
+	if st.LookPath("definitely-missing-binary") {
+		t.Error("LookPath(missing) = true")
+	}
+
+	// Long-lived stdio session (the LSP shape): cat echoes back.
+	stdin, stdout, wait, err := st.Launch(context.Background(), ".", "cat")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.WriteString(stdin, "ping\n"); err != nil {
+		t.Fatal(err)
+	}
+	buf := make([]byte, 5)
+	readCh := make(chan error, 1)
+	go func() {
+		_, err := io.ReadFull(stdout, buf)
+		readCh <- err
+	}()
+	select {
+	case err := <-readCh:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("cat echo timed out")
+	}
+	if string(buf) != "ping\n" {
+		t.Errorf("cat echoed %q", buf)
+	}
+	_ = stdin.Close()
+	done := make(chan error, 1)
+	go func() { done <- wait() }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		t.Fatal("cat did not exit after stdin close")
+	}
+}
+
+// TestSSHRemoteLSPDiagnostics proves the whole remote stack: SFTP-backed
+// root probing, a gopls process launched over an SSH exec session, and
+// diagnostics flowing back — the exact path a real remote host takes.
+func TestSSHRemoteLSPDiagnostics(t *testing.T) {
+	if _, err := exec.LookPath("gopls"); err != nil {
+		t.Skip("gopls not on PATH")
+	}
+	dir := t.TempDir()
+	src := "package main\n\nfunc main() { _ = undefinedViaSSH }\n"
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module sshspike\n\ngo 1.27\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(src), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	port := startTestSSHServer(t)
+	st := testSSHTransport(t, port, filepath.ToSlash(dir))
+
+	buf := editor.NewBuffer(src)
+	buf.SetLanguage(editor.LanguageFor("main.go"))
+	doc := &fakeDoc{uri: st.RelURI("main.go"), buf: buf}
+
+	mgr := lsp.NewManager(st)
+	defer mgr.Close()
+	diagCh := make(chan []editor.Diagnostic, 4)
+	mgr.OnDiagnostics = func(u string, diags []editor.Diagnostic) {
+		select {
+		case diagCh <- diags:
+		default:
+		}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	mgr.Track(doc)
+	go mgr.SyncLoop(ctx)
+
+	deadline := time.After(30 * time.Second)
+	for {
+		select {
+		case diags := <-diagCh:
+			found := false
+			for _, d := range diags {
+				if strings.Contains(d.Message, "undefinedViaSSH") {
+					found = true
+				}
+			}
+			if found {
+				return // pass
+			}
+		case <-deadline:
+			t.Fatal("no diagnostics over SSH within 30s")
+		}
+	}
+}
+
+type fakeDoc struct {
+	uri string
+	buf *editor.Buffer
+}
+
+func (d *fakeDoc) URI() string               { return d.uri }
+func (d *fakeDoc) LanguageID() string        { return "go" }
+func (d *fakeDoc) Snapshot() editor.Snapshot { return d.buf.Snapshot() }

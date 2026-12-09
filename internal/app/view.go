@@ -1,0 +1,973 @@
+package app
+
+import (
+	"fmt"
+	"path/filepath"
+	"sort"
+	"strings"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/buffers"
+	"vsgo/internal/workspace"
+)
+
+var (
+	fill        = s.Of(s.Width(s.Fill), s.Height(s.Fill))
+	mutedText   = s.Of(s.FontSize(13), s.TextColor(colChromeMuted))
+	sectionHead = s.Of(s.FontSize(11), s.TextColor(colChromeMuted), s.Padding(10, 12, 4))
+	// The editor surface as an inset floating pane: 8px air on every
+	// side over the frame, card radius clipped so the breadcrumb
+	// strip and editor face follow the corners — left and right
+	// corners alike, one card. Horizontal air comes from the main
+	// column's side padding, NOT this pane's margins: with Fill
+	// width, margins offset the box but don't shrink it, so the
+	// right edge overflowed to the window edge (pixel-measured).
+	editorPane = s.Of(s.Width(s.Fill), s.Height(s.Fill),
+		s.MarginTop(4), s.MarginBottom(8), s.Radius(radiusCard),
+		s.Overflow(s.Clip), s.Background(colEditorBG))
+)
+
+var (
+	colorModified = s.RGB(0xd0, 0x8a, 0x2e) // orange-ish worktree changes
+	colorAdded    = s.RGB(0x4b, 0xa3, 0x5f) // green staged/added
+	colorUntrack  = s.RGB(0x8a, 0x8f, 0x98) // grey untracked
+)
+
+// View is the window's interface. It runs once when the window opens.
+// Layout follows VS Code: activity bar | primary sidebar | editor area,
+// with a full-width status bar at the bottom.
+func (a *App) View() {
+	c := ui.Current()
+	a.post = c.Post
+	a.toast = c.Toast
+
+	// Classic VS Code light/dark themes: follow the system unless the
+	// user forced one (toggle at the activity bar's foot, or VSGO_THEME).
+	a.applyTheme(c)
+	if a.settings.Zoom != 0 && a.settings.Zoom != 1 {
+		c.SetZoom(a.settings.Zoom)
+	}
+	ui.Watch(func() string { return a.themeMode.Get() }, func(mode, prev string) {
+		if mode != prev {
+			a.settings.ThemeMode = mode
+			a.saveSettings()
+			a.applyTheme(c)
+		}
+	})
+	// Persist the sidebar width as it is dragged (debounced inside).
+	ui.Watch(func() float32 { return a.sidebarW.Get() }, func(w, prev float32) {
+		if w > 0 && w != prev {
+			a.settings.SidebarWidth = w
+			a.saveSettingsSoon()
+		}
+	})
+	// Auto-search: re-run a short pause after the query changes.
+	ui.Watch(func() string { return a.searchQuery.Get() }, func(q, prev string) {
+		a.scheduleSearch()
+	})
+
+	// Reopen last session's project unless one was handed to us.
+	a.restoreLastProject()
+	if a.pendingRoot != nil {
+		t := a.pendingRoot
+		a.pendingRoot = nil
+		a.openProject(t)
+	}
+
+	// VS Code keybindings.
+	ui.Shortcut(ui.Cmd, ui.KeyS, func() { a.SaveActive() })
+	ui.Shortcut(ui.Cmd, ui.KeyP, func() { a.openFilesPicker() })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyO, func() { a.OpenOutline() })
+	ui.Shortcut(ui.Shift|ui.Alt, ui.KeyF, func() { a.FormatActive() })
+	ui.Shortcut(ui.Shift, ui.KeyF12, func() {
+		if d := a.activeDoc(); d != nil {
+			a.findReferences(d, d.State.Cursor())
+		}
+	})
+	ui.Shortcut(0, ui.KeyF2, func() { a.BeginRename() })
+	ui.Shortcut(ui.Alt, ui.KeyLeft, func() { a.jumpBy(-1) })
+	ui.Shortcut(ui.Alt, ui.KeyRight, func() { a.jumpBy(1) })
+	// Activity views: Ctrl+Shift+E/F/G, search pops up focused.
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyE, func() { a.setActivity("explorer") })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyF, func() { a.setActivity("search") })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyG, func() { a.setActivity("git") })
+	// Window zoom: Ctrl+= / Ctrl+- / Ctrl+0 (VS Code), persisted.
+	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { a.zoomBy(1) })
+	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { a.zoomBy(-1) })
+	ui.Shortcut(ui.Cmd, ui.Key0, func() { a.resetZoom() })
+
+	// Single-click activation for the Search and Source Control lists,
+	// via their Select signals (same reliable channel as the tree):
+	// VS Code opens the hit/diff on the first click, not the second.
+	ui.Watch(func() string { return a.gitSel.Get() }, func(rel, prev string) {
+		if rel == "" || rel == prev {
+			return
+		}
+		a.openDiff(rel)
+	})
+	ui.Watch(func() string { return a.searchSel.Get() }, func(id, prev string) {
+		if id == "" || id == prev {
+			return
+		}
+		for _, row := range a.searchRowsMemo.Peek() {
+			if row.ID != id {
+				continue
+			}
+			if row.Header {
+				a.searchCollapsed[row.Rel] = !a.searchCollapsed[row.Rel]
+				a.searchFoldVer.Update(func(v int) int { return v + 1 })
+				return
+			}
+			pos := editor.Pos{Line: row.Line - 1, Col: 0}
+			a.openPreviewRel(row.Rel, &pos)
+			return
+		}
+	})
+
+	// Tree selection drives opening (single-click file open, folder
+	// toggle) — the list's own pointer handling swallows row-child
+	// click handlers, so the selection signal is the reliable channel.
+	ui.Watch(func() string { return a.treeSel.Get() }, func(rel, prev string) {
+		if rel == "" || rel == prev || a.proj == nil {
+			return
+		}
+		if n, ok := a.proj.Find(rel); ok {
+			if n.IsDir {
+				a.treeOpen.Toggle(rel)
+				a.saveSessionSoon()
+			} else {
+				// Single click previews (transient tab); editing,
+				// Enter/double-click pins it permanently.
+				a.openPreviewRel(rel, nil)
+			}
+		}
+	})
+
+	// The root takes the frame color: it is what shows in the 8px air
+	// around every floating card (rail, sidebar, editor, status bar).
+	ui.Column().Style(fill, s.Background(colFrameBG), s.Cursor(s.CursorDefault)).Children(func() {
+		a.titleBar(c)
+		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+			a.activityBar()
+			ui.Split(a.sidebarW, func() {
+				a.sidebar()
+			}, func() {
+				a.mainArea()
+			}).Gap(0).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
+		})
+		// Status card inset by wrapper padding, not its own margins:
+		// Fill-width rows show the same margin-overflow-to-edge bug
+		// as the editor pane did (pixel-measured at the right edge).
+		ui.Column().Style(s.Padding(0, 8, 8, 8)).Children(func() {
+			a.statusBar()
+		})
+	})
+}
+
+// activityBar is the narrow icon strip on the far left (classic
+// VS Code: a dark 48px bar in both themes, line icons, the theme
+// toggle at its foot where VS Code keeps its gear) — as a floating
+// card like the sidebar, editor pane and status bar: 8px air on
+// the frame, buttons inset as rounded pills inside it.
+func (a *App) activityBar() {
+	// Card-in-frame via padding (not margins): with margins on the
+	// stretched row child, this card's bottom corners painted square
+	// with a spike artifact. The frame is the outer padding; the
+	// pill buttons inset by the inner padding paint nothing outside.
+	ui.Column().Style(s.Height(s.Fill), s.Padding(8)).Children(func() {
+		ui.Column().Style(s.Width(48), s.Height(s.Fill), s.Background(colActivityBG),
+			s.Radius(radiusCard), s.Padding(8, 4, 8, 4), s.Align(s.Center), s.Gap(4)).Children(func() {
+			a.activityButton("explorer", iconFiles, "Explorer")
+			a.activityButton("search", iconSearch, "Search")
+			a.activityButton("git", iconBranch, "Source Control")
+			ui.Box().Style(s.Grow(1))
+			a.themeToggleButton()
+		})
+	})
+}
+
+func (a *App) activityButton(id string, icon *ui.SVG, label string) {
+	active := func() bool { return a.activity.Get() == id }
+	ink := func() style.Color {
+		if active() {
+			return s.Hex("#ffffff")
+		}
+		return s.Hex("#a8a8a8")
+	}
+	// Inset pill button: the active view is a soft white-wash fill.
+	// (The old 2px edge bar was sliced by the card's rounded corner
+	// into a detached white tick — user-reported as weird.)
+	el := ui.Button("").Style(
+		s.Width(40), s.Height(40), s.Radius(10), s.BorderWidth(0), s.Padding(0), s.Cursor(s.CursorPointer),
+		s.Justify(s.Center), s.Align(s.Center),
+		s.Background(func() style.Color {
+			if active() {
+				return s.RGBA(255, 255, 255, 0.14)
+			}
+			return s.Transparent
+		}),
+		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.08))),
+		s.Pressed(s.Background(s.RGBA(255, 255, 255, 0.18))),
+	).FocusRing(false)
+	el.Children(func() {
+		ui.Icon(icon).Style(s.Width(24), s.Height(24), s.TextColor(ink))
+	})
+	el.Label(label).Tooltip(label).OnClick(func() { a.setActivity(id) })
+}
+
+// themeToggleButton cycles the theme mode system -> dark/light
+// forced: a monitor in follow-system mode, sun in forced dark,
+// moon in forced light; the tooltip names the current mode.
+func (a *App) themeToggleButton() {
+	el := ui.Button("").Style(
+		s.Width(40), s.Height(40), s.Radius(10), s.BorderWidth(0), s.Padding(0), s.Cursor(s.CursorPointer),
+		s.Justify(s.Center), s.Align(s.Center),
+		s.Background(s.Transparent),
+		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.08))),
+		s.Pressed(s.Background(s.RGBA(255, 255, 255, 0.18))),
+	).FocusRing(false)
+	el.Children(func() {
+		ui.Icon(func() *ui.SVG {
+			switch a.themeMode.Get() {
+			case "dark":
+				return iconSun
+			case "light":
+				return iconMoon
+			default:
+				return iconMonitor
+			}
+		}).Style(s.Width(24), s.Height(24), s.TextColor(s.Hex("#a8a8a8")))
+	})
+	el.Label("Toggle Theme").Tooltip(func() string {
+		return themeModeTip(a.themeMode.Get(), a.effectiveDark())
+	}).OnClick(func() { a.toggleTheme() })
+}
+
+// flatButton is a borderless title-bar command (classic VS Code).
+func flatButton(label string, onClick func()) ui.Element {
+	return ui.Button(label).Style(styleFlatButton).FocusRing(false).OnClick(onClick)
+}
+
+func (a *App) titleBar(c *ui.Context) {
+	// The window's system title bar is hidden (TitleBarHidden in
+	// main.go); this bar replaces it. It stays clear of the native
+	// window controls overlaid at its right (and left, on macOS),
+	// is at least as tall as they are, and drags the window by its
+	// empty areas — the classic VS Code custom title bar.
+	bar := c.TitleBar()
+	ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
+		b := bar.Get()
+		return s.Of(s.Height(max(b.Height, 32)), s.Padding(0, max(b.Right, 8), 0, max(b.Left, 8)))
+	}), s.Width(s.Fill), s.Gap(2), s.Align(s.Center), s.Background(colTitleBG)).Children(func() {
+		ui.Text("vsgo").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(0, 6, 0, 2))
+		flatButton("Open Folder…", func() { a.openFolder() })
+		flatButton("Connect SSH…", func() { a.sshOpen.Set(!a.sshOpen.Peek()) })
+		// Centered classic title ("deep.go - myproj - vsgo"), truncated
+		// with an ellipsis instead of pushing the bar wider.
+		ui.Text(func() string {
+			proj := a.projectName.Get()
+			base := ""
+			if proj != "" {
+				base = filepath.Base(proj)
+			}
+			if rel := a.activeRel.Get(); rel != "" && a.bufs != nil {
+				if d, ok := a.bufs.Get(rel); ok && base != "" {
+					return d.Name() + " - " + base + " - vsgo"
+				}
+			}
+			if base != "" {
+				return base + " - vsgo"
+			}
+			return ""
+		}).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextAlign(s.Center), s.FontSize(13), s.TextColor(colChromeMuted)).TooltipTruncated()
+		// No Save/Diff buttons here (classic VS Code has none): saving
+		// is Ctrl+S / the editor's right-click menu, diffing is a click
+		// in Source Control. The dirty dot on the tab shows save state.
+	})
+}
+
+func (a *App) openFolder() {
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true, Title: "Open project folder"})
+	if err != nil || len(paths) == 0 {
+		return
+	}
+	a.openProjectLocal(paths[0])
+}
+
+func (a *App) sidebar() {
+	// The sidebar as a floating card: 8px air top and bottom over
+	// the frame (the rail's right margin and the editor pane's left
+	// margin provide the side gaps), card radius clipped. Still no
+	// divider lines: background steps alone separate the cards.
+	ui.Column().Style(fill, s.Background(colSidebarBG), s.MarginY(8), s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {
+		ui.Show(func() bool { return !a.hasProject.Get() }, func() {
+			ui.Text("No project open.").Style(s.Padding(12))
+			ui.Text("Use “Open Folder…” in the title bar.").Style(mutedText, s.Padding(0, 12))
+		}, func() {
+			ui.Dynamic(func() {
+				switch a.activity.Get() {
+				case "search":
+					a.searchView()
+				case "git":
+					a.gitView()
+				default:
+					a.explorerView()
+				}
+			})
+		})
+	})
+}
+
+func (a *App) explorerView() {
+	ui.Column().Style(fill).Children(func() {
+		ui.Text("EXPLORER").Style(sectionHead)
+		ui.Row().Style(s.Padding(2, 12, 6), s.Gap(4), s.Align(s.Center)).Children(func() {
+			ui.Icon(iconChevronDown).Style(s.Width(14), s.Height(14), s.TextColor(colChromeMuted))
+			ui.Text(func() string {
+				if p := a.projectName.Get(); p != "" {
+					return filepath.Base(p)
+				}
+				return ""
+			}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.MinWidth(0))
+		})
+		a.fileTree()
+	})
+}
+
+func (a *App) fileTree() {
+	roots := func() []workspace.Node {
+		a.rootsVersion.Get()
+		if a.proj == nil {
+			return nil
+		}
+		return a.proj.Roots()
+	}
+	tree := ui.Tree(roots,
+		func(n workspace.Node) string { return n.Rel },
+		func(n workspace.Node) []workspace.Node {
+			if !n.IsDir {
+				return nil
+			}
+			return a.proj.Children(n.Rel)
+		},
+		func(n workspace.Node, r ui.TreeRow) {
+			// The menu hangs on a full-width row container (not the
+			// text): a right-click anywhere in the row — not just on
+			// the glyphs — must find it.
+			row := ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))
+			row.ContextMenu(func(m *ui.Menu) { a.fileContextMenu(m, n) })
+			row.Children(func() {
+				if n.IsDir {
+					a.folderIcon(n.Rel)
+				} else {
+					a.fileIcon(n.Name)
+				}
+				ui.Text(n.Name).Style(s.FontSize(13), s.TextColor(func() style.Color {
+					return a.gitColor(n.Rel)
+				}))
+			})
+		})
+	// Explorer rhythm: 26px rows, 14px per indent level — airier
+	// than the classic 22/12 (user call: more space between files;
+	// the 16px type icons need the headroom to not crowd the text).
+	// Rows sit inset from the sidebar edges (padding) and the chosen
+	// row fills in quiet slate, not the accent blue. (SelectionColor
+	// first, as a statement: it returns the base list element, which
+	// would drop the tree's own chainable methods.)
+	tree.SelectionColor(colSelection)
+	tree.Style(s.Grow(1), s.Width(s.Fill), s.Padding(2, 6), s.Cursor(s.CursorPointer)).
+		Indent(14).
+		RowHeight(26).
+		Select(a.treeSel).
+		Expanded(a.treeOpen).
+		RowLabel(func(n workspace.Node) string { return n.Name }).
+		OnActivate(func(n workspace.Node) {
+			if !n.IsDir {
+				a.openRel(n.Rel, nil, false)
+			}
+		})
+}
+
+// searchView is the VS Code Search panel: query box + result list.
+func (a *App) searchView() {
+	ui.Column().Style(fill, s.Padding(8), s.Gap(8)).Children(func() {
+		ui.Text("SEARCH").Style(sectionHead)
+		q := ui.SearchField(a.searchQuery)
+		q.Ref(&a.searchInputEl)
+		q.OnSubmit(func() { a.RunSearch() })
+		q.Style(s.Width(s.Fill), s.Height(28), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+		if a.searchFocus {
+			a.searchFocus = false
+			q.Focus()
+		}
+		// Options row (classic VS Code toggles) + state.
+		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+			a.searchToggle("Aa", a.searchMatchCase, "Match Case")
+			a.searchToggle("ab", a.searchWord, "Whole Word")
+			a.searchToggle(".*", a.searchRegex, "Regex")
+			ui.Text(func() string {
+				if a.searchRunning.Get() {
+					return "Searching…"
+				}
+				hits := a.searchResults.Get()
+				if len(hits) == 0 {
+					if a.searchRan.Get() {
+						return "No results found"
+					}
+					return ""
+				}
+				files := map[string]bool{}
+				for _, h := range hits {
+					files[h.Rel] = true
+				}
+				if len(files) == 1 {
+					return fmt.Sprintf("%d results in 1 file", len(hits))
+				}
+				return fmt.Sprintf("%d results in %d files", len(hits), len(files))
+			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+		})
+		// Replace row (literal mode; regex replace-all not offered).
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			rep := ui.TextInput(a.replaceQuery)
+			rep.Placeholder("Replace…")
+			rep.Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+			rep.OnSubmit(func() { a.ReplaceAllInSearch() })
+			ui.Button("Replace All").Style(styleBoxButton, s.Height(26)).OnClick(func() { a.ReplaceAllInSearch() })
+		})
+		list := ui.List(a.searchRowsMemo,
+			func(row searchRow) string { return row.ID },
+			func(row searchRow, r ui.ListRow) {
+				if row.Header {
+					ui.Row().Style(s.Gap(6), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
+						if a.searchCollapsed[row.Rel] {
+							ui.Box().Style(s.Width(14), s.Height(14))
+						} else {
+							ui.Icon(iconChevronDown).Style(s.Width(14), s.Height(14), s.TextColor(colChromeMuted))
+						}
+						ui.Text(filepath.Base(row.Rel)).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
+						if dir := filepath.Dir(filepath.FromSlash(row.Rel)); dir != "." {
+							ui.Text(filepath.ToSlash(dir)).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+						}
+						ui.Text(fmt.Sprint(row.Count)).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+					})
+					return
+				}
+				ui.Row().Style(s.Gap(6), s.Padding(0, 8, 0, 28)).Children(func() {
+					ui.Text(fmt.Sprint(row.Line)).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
+					ui.Text(row.Text).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+				})
+			})
+		list.Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer)).
+			Select(a.searchSel).
+			SelectionColor(colSelection).
+			RowHeight(22).
+			RowLabel(func(row searchRow) string { return row.Rel }).
+			OnActivate(func(row searchRow) {
+				if row.Header {
+					a.searchCollapsed[row.Rel] = !a.searchCollapsed[row.Rel]
+					a.searchFoldVer.Update(func(v int) int { return v + 1 })
+					return
+				}
+				pos := editor.Pos{Line: row.Line - 1, Col: 0}
+				a.openRel(row.Rel, &pos, false)
+			})
+		ui.Show(func() bool {
+			return a.searchQuery.Get() == "" && !a.searchRan.Get()
+		}, func() {
+			ui.Text("Type to search the project. Results appear as you type.").Style(mutedText, s.Padding(0, 4))
+		})
+	})
+}
+
+// searchToggle is one Aa/ab/.* option toggle button; active shows
+// the accent, and toggling re-runs the search.
+func (a *App) searchToggle(label string, sig *ui.Signal[bool], tip string) ui.Element {
+	return ui.Button(label).Style(
+		s.Height(24), s.Width(32), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.FontSize(12), s.Cursor(s.CursorPointer),
+		s.Background(func() style.Color {
+			if sig.Get() {
+				return s.Palette.Accent
+			}
+			return s.Transparent
+		}),
+		s.TextColor(func() style.Color {
+			if sig.Get() {
+				return s.Palette.AccentText
+			}
+			return colChromeMuted
+		}),
+		s.Hover(s.Background(colChromeHover)),
+	).FocusRing(false).Tooltip(tip).OnClick(func() {
+		sig.Set(!sig.Peek())
+		a.scheduleSearch()
+	})
+}
+
+// gitView is the classic VS Code Source Control panel: branch,
+// commit box, Staged Changes / Changes groups, and actions for the
+// selected file.
+func (a *App) gitView() {
+	ui.Column().Style(fill, s.Padding(8), s.Gap(8)).Children(func() {
+		ui.Text("SOURCE CONTROL").Style(sectionHead)
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
+			ui.Icon(iconBranch).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
+			ui.Text(func() string {
+				st := a.gitStatus.Get()
+				if st == nil || st.NotRepo {
+					return "Not a git repository"
+				}
+				return st.Branch
+			}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
+		})
+		// Commit box (classic position, under the branch).
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			msg := ui.TextInput(a.commitMsg)
+			msg.Placeholder("Message (staged changes)")
+			msg.Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+			msg.OnSubmit(func() { a.gitCommitMessage() })
+			ui.Button("Commit").Style(styleBoxButton, s.Height(26)).OnClick(func() { a.gitCommitMessage() })
+		})
+		stagedOf := func() []string {
+			st := a.gitStatus.Get()
+			if st == nil || st.NotRepo {
+				return nil
+			}
+			var out []string
+			for p, f := range st.Files {
+				if !f.Untracked && !f.Conflict && f.Staged != ' ' && f.Staged != '.' {
+					out = append(out, p)
+				}
+			}
+			sort.Strings(out)
+			return out
+		}
+		changesOf := func() []string {
+			st := a.gitStatus.Get()
+			if st == nil || st.NotRepo {
+				return nil
+			}
+			var out []string
+			for p, f := range st.Files {
+				if f.Untracked || f.Conflict || f.Worktree != ' ' {
+					out = append(out, p)
+				}
+			}
+			sort.Strings(out)
+			return out
+		}
+		gitList := func(items func() []string, height float32) {
+			list := ui.List(items,
+				func(rel string) string { return rel },
+				func(rel string, r ui.ListRow) {
+					// SingleLine: long paths truncate with … inside
+					// their 22px row instead of wrapping over rows.
+					ui.Text(rel).Style(s.FontSize(13), s.SingleLine(true), s.Padding(0, 8), s.TextColor(func() style.Color { return a.gitColor(rel) }))
+				})
+			st := list.Style(s.Width(s.Fill), s.Cursor(s.CursorPointer)).
+				Select(a.gitSel).
+				SelectionColor(colSelection).
+				RowHeight(22).
+				RowLabel(func(rel string) string { return rel }).
+				OnActivate(func(rel string) { a.openDiff(rel) })
+			if height > 0 {
+				st.Style(s.Height(height))
+			} else {
+				st.Style(s.Grow(1))
+			}
+		}
+		ui.Show(func() bool { return len(stagedOf()) > 0 }, func() {
+			ui.Text(func() string {
+				return fmt.Sprintf("Staged Changes (%d)", len(stagedOf()))
+			}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(4, 4, 0))
+			gitList(stagedOf, 132)
+		})
+		ui.Text(func() string {
+			n := len(changesOf())
+			if n == 0 {
+				return "Changes"
+			}
+			return fmt.Sprintf("Changes (%d)", n)
+		}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(4, 4, 0))
+		gitList(changesOf, 0)
+		ui.Show(func() bool {
+			st := a.gitStatus.Get()
+			return st != nil && !st.NotRepo && len(st.Files) == 0
+		}, func() {
+			ui.Text("No changes detected.").Style(mutedText, s.Padding(0, 4))
+		})
+		// Actions for the selected file.
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Text(func() string {
+				if rel := a.gitSel.Get(); rel != "" {
+					return rel
+				}
+				return "No file selected"
+			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+			ui.Button("Stage").Style(styleBoxButton, s.Height(24)).OnClick(func() { a.gitStageSelected(true) })
+			ui.Button("Unstage").Style(styleBoxButton, s.Height(24)).OnClick(func() { a.gitStageSelected(false) })
+			ui.Button("Discard").Style(styleBoxButton, s.Height(24)).OnClick(func() { a.gitDiscardSelected() })
+		})
+		ui.Text("Click a changed file to see its diff.").Style(mutedText)
+	})
+}
+
+// gitColor maps a rel path's git status to a label color.
+func (a *App) gitColor(rel string) style.Color {
+	st := a.gitStatus.Get()
+	if st == nil || st.NotRepo {
+		return s.Palette.Text
+	}
+	fs, ok := st.Files[rel]
+	if !ok {
+		// Directory rows: dirty when anything beneath them changed. A
+		// file path cannot prefix another path with "/", so this loop is
+		// a no-op for files.
+		prefix := rel + "/"
+		for p, f := range st.Files {
+			if strings.HasPrefix(p, prefix) && f.Dirty() {
+				return colorModified
+			}
+		}
+		return s.Palette.Text
+	}
+	switch {
+	case fs.Untracked:
+		return colorUntrack
+	case fs.Conflict:
+		return s.RGB(0xc0, 0x39, 0x2b)
+	case fs.Worktree == 'M' || fs.Worktree == 'A' || fs.Worktree == 'D':
+		return colorModified
+	case fs.Staged != ' ' && fs.Staged != '.':
+		return colorAdded
+	}
+	return s.Palette.Text
+}
+
+func (a *App) mainArea() {
+	// Side padding 8 is the frame air for everything in this
+	// column (tab bar, panels, editor pane) — see editorPane for
+	// why padding, not child margins, insets a Fill-width card.
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Background(colFrameBG), s.Padding(0, 8, 0, 8)).Children(func() {
+		a.tabBar()
+		ui.Show(func() bool { return a.renameOpen.Get() }, func() {
+			a.renamePanel()
+		})
+		ui.Show(func() bool { return a.promptOpen.Get() }, func() {
+			a.promptPanel()
+		})
+		ui.Show(func() bool { return a.sshOpen.Get() }, func() {
+			a.sshPanel()
+		})
+		ui.Dynamic(func() {
+			doc := a.activeDocBound()
+			if doc == nil {
+				ui.Column().Style(editorPane, s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
+					ui.Text("vsgo").Style(s.FontSize(28), s.FontWeight(s.Bold), s.TextColor(colChromeMuted))
+					ui.Text("Open a folder to get started").Style(mutedText)
+					ui.Row().Style(s.Gap(8)).Children(func() {
+						ui.PrimaryButton("Open Folder…").Style(s.Height(30), s.Padding(0, 14), s.Radius(radiusControl), s.Cursor(s.CursorPointer)).OnClick(func() { a.openFolder() })
+						ui.Button("Connect SSH…").Style(styleBoxButton, s.Height(30)).OnClick(func() { a.sshOpen.Set(true) })
+					})
+					if len(a.settings.Recent) > 0 {
+						ui.Text("Recent").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
+						for _, r := range a.settings.Recent {
+							r := r
+							ui.Button(r.Label()).Style(s.Width(460), s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).FocusRing(false).Tooltip(r.Label()).OnClick(func() {
+								if r.Kind == "ssh" {
+									a.openRecentSSH(r)
+								} else {
+									a.openProjectLocal(r.Path)
+								}
+							})
+						}
+					}
+				})
+				return
+			}
+			if a.diffRel.Get() == doc.Rel && a.diffState != nil {
+				ui.Column().Style(editorPane).Children(func() {
+					ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
+						flatButton("← Editor", func() { a.diffRel.Set("") })
+						ui.Text(doc.Rel).Style(mutedText)
+					})
+					editor.DiffView(a.diffState).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
+				})
+				return
+			}
+			ui.Column().Style(editorPane).Children(func() {
+				a.breadcrumbs(doc.Rel)
+				// CursorPointer on the editor root: the editor's own
+				// dynamic cursor still yields Text over the text and
+				// Pointer over links, while its internal chrome
+				// (Ctrl+F find bar buttons) inherits Pointer instead
+				// of the root's Text cursor.
+				el := editor.View(doc.State).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
+				a.editorEl = el
+				if pos, ok := a.pendingGoto[doc.Rel]; ok {
+					delete(a.pendingGoto, doc.Rel)
+					doc.State.GoTo(pos)
+				}
+				// Preview tabs don't steal the keyboard: focus stays in
+				// the tree/search that opened them (arrows keep moving
+				// through previews, Enter pins). Permanent opens focus.
+				if !doc.Transient {
+					el.Focus()
+				}
+			})
+		})
+		// Quick-pick last (paints on top) and absolutely positioned
+		// in pickerPanel: overlays the editor instead of squeezing
+		// it — VS Code's quick input floats, the editor stays put.
+		ui.Show(func() bool { return a.pickerOpen.Get() }, func() {
+			a.pickerPanel()
+		})
+	})
+}
+
+// breadcrumbs is the classic path strip under the tabs
+// (src › sub › deep.go), on the editor background with no rule line.
+func (a *App) breadcrumbs(rel string) {
+	parts := strings.Split(rel, "/")
+	ui.Row().Style(s.Height(22), s.Padding(0, 12), s.Gap(6), s.Align(s.Center), s.Background(colEditorBG), s.Cursor(s.CursorDefault)).Children(func() {
+		for i, p := range parts {
+			if i > 0 {
+				ui.Text("›").Style(s.FontSize(13), s.TextColor(colChromeMuted))
+			}
+			ink := colChromeMuted
+			if i == len(parts)-1 {
+				ink = colChromeText
+			}
+			ui.Text(p).Style(s.FontSize(13), s.TextColor(ink))
+		}
+	})
+}
+
+// renamePanel is the F2 inline rename input (VS Code style).
+func (a *App) renamePanel() {
+	ui.Row().Style(s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Background(colOverlayBG), s.Radius(radiusControl), s.Overflow(s.Clip), s.Cursor(s.CursorDefault)).Children(func() {
+		ui.Text("Rename to:").Style(s.FontSize(13), s.TextColor(colChromeText))
+		input := ui.TextInput(a.renameInput)
+		input.Placeholder("new name").Style(s.Width(280), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+		input.Focus()
+		input.OnSubmit(func() { a.ApplyRenamePanel() })
+		input.OnKey(func(k ui.KeyEvent) bool {
+			if k.Key == ui.KeyEscape {
+				a.renameOpen.Set(false)
+				return true
+			}
+			return false
+		})
+		ui.Button("OK").Style(styleBoxButton).OnClick(func() { a.ApplyRenamePanel() })
+	})
+}
+
+func (a *App) tabBar() {
+	// Padded strip with a gap between tabs: the tabs are soft
+	// floating chips on it (radiusTab), not a flush tessellation.
+	// Vertical padding is tight (4px — the old 6px + pane top
+	// margin read as a big empty band under the tabs), and the
+	// left padding 12 aligns the first chip's edge with the
+	// breadcrumb text (main column padding 8 + 12 here = pane
+	// left 8 + breadcrumb padding 12).
+	ui.Row().Style(s.Background(colFrameBG), s.Padding(4, 8, 4, 12), s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.For(a.tabs, func(d *buffers.Doc) string { return d.Rel }, func(d *buffers.Doc) {
+			a.tab(d)
+		})
+	})
+}
+
+// tab is one editor tab: a 28px rounded chip (radiusTab) floating in
+// the padded tab bar. The active chip takes the editor's own
+// background; inactive chips are transparent over the bar. A dirty
+// dot stands next to the close button.
+func (a *App) tab(d *buffers.Doc) {
+	active := func() bool { return a.activeRel.Get() == d.Rel }
+	ui.Row().Style(s.Height(28), s.Padding(0, 6, 0, 12), s.Gap(4), s.Align(s.Center), s.Radius(radiusTab), s.Cursor(s.CursorPointer), s.Background(func() style.Color {
+		if active() {
+			return colEditorBG
+		}
+		return s.Transparent
+	})).OnPointer(func(ev ui.PointerEvent) {
+		// Middle-click closes the tab (VS Code behavior).
+		if ev.Kind == ui.PointerPress && ev.Button == 2 {
+			a.CloseDoc(d.Rel)
+		}
+	}).ContextMenu(func(m *ui.Menu) {
+		m.Item("Close").OnClick(func() { a.CloseDoc(d.Rel) })
+		m.Item("Close Others").OnClick(func() { a.closeOthers(d.Rel) })
+		m.Item("Close All").OnClick(func() { a.closeAllDocs() })
+		m.Separator()
+		m.Item("Save").Shortcut(ui.Cmd, ui.KeyS).OnClick(func() { a.saveDoc(d) })
+	}).Children(func() {
+		a.fileIcon(d.Name())
+		// A real Button (not clickable text): its press handling is the
+		// framework's own, so activation is reliable. Flat styling
+		// overrides the button's pill face; FocusRing off kills the
+		// rounded focus outline that read as a border in screenshots.
+		ui.Button(func() string {
+			name := d.Name()
+			_ = d.State.Version() // follow edits
+			if d.Conflict {
+				name += " ⚠"
+			}
+			return name
+		}).Style(s.Height(28), s.Padding(0, 2), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+			s.Justify(s.Center), s.Align(s.Center),
+			s.Background(s.Transparent), s.Hover(s.Background(s.Transparent)),
+			s.Pressed(s.Background(s.Transparent)),
+			// Preview (transient) tabs are italic until edited.
+			s.Italic(func() bool {
+				_ = a.activeRel.Get()
+				_ = d.State.Version()
+				return d.Transient && !d.Buffer.Modified()
+			}),
+			s.FontSize(13), s.TextColor(func() style.Color {
+				if active() {
+					return colTabActiveText
+				}
+				return colTabInactive
+			})).FocusRing(false).Tooltip(d.Rel).OnClick(func() {
+			a.activeRel.Set(d.Rel)
+			a.diffRel.Set("")
+		}).OnPointer(func(ev ui.PointerEvent) {
+			// Middle-click on the tab label closes it (the button
+			// itself takes the press, so the handler lives here,
+			// not on the row around it).
+			if ev.Kind == ui.PointerPress && ev.Button == 2 {
+				a.CloseDoc(d.Rel)
+			}
+		})
+		ui.Show(func() bool {
+			_ = d.State.Version() // follow edits
+			return d.Buffer.Modified()
+		}, func() {
+			ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(colChromeMuted))
+		})
+		ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+			s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+			s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).OnClick(func() { a.CloseDoc(d.Rel) })
+	})
+}
+
+// statusBar is the bottom bar as a floating card matching the
+// editor pane and sidebar card: inset 8px on both sides and at the
+// bottom, rounded corners, separated by color alone (no rule). It
+// takes the sidebar card's neutral face instead of VS Code's accent
+// blue — the saturated strip read as abrupt against the softened
+// chrome; accents survive only in the branch/diagnostic glyphs.
+func (a *App) statusBar() {
+	bg := s.Background(colSidebarBG)
+	fg := s.TextColor(colChromeText)
+	small := s.Of(s.FontSize(12))
+	ui.Row().Style(bg, s.Width(s.Fill), s.Height(24), s.Padding(0, 12), s.Gap(16), s.Align(s.Center),
+		s.Radius(radiusTab), s.Overflow(s.Clip), s.Cursor(s.CursorDefault)).Children(func() {
+		ui.Row().Style(s.Grow(1), s.Gap(16), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+				ui.Icon(iconBranch).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Accent))
+				ui.Text(func() string {
+					st := a.gitStatus.Get()
+					if st == nil || st.NotRepo {
+						return "no git"
+					}
+					text := st.Branch
+					if st.Ahead > 0 {
+						text += fmt.Sprintf(" ↑%d", st.Ahead)
+					}
+					if st.Behind > 0 {
+						text += fmt.Sprintf(" ↓%d", st.Behind)
+					}
+					n := 0
+					for _, f := range st.Files {
+						if f.Dirty() {
+							n++
+						}
+					}
+					if n > 0 {
+						text += fmt.Sprintf(" · %d changed", n)
+					}
+					return text
+				}).Style(fg, small)
+			})
+			ui.Text(func() string {
+				if n := a.diagCount.Get(); n > 0 {
+					return fmt.Sprintf("✗ %d", n)
+				}
+				return "✓ 0"
+			}).Style(s.TextColor(func() style.Color {
+				if a.diagCount.Get() > 0 {
+					return s.Palette.Danger
+				}
+				return colChromeMuted
+			}), small)
+		})
+		ui.Row().Style(s.Gap(16)).Children(func() {
+			// Zoom indicator, only while zoomed (click resets, like
+			// VS Code's status-bar zoom readout).
+			ui.Show(func() bool { return ui.Current().Zoom() != 1 }, func() {
+				ui.Button(func() string { return zoomPercent(ui.Current().Zoom()) }).
+					Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+						s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+						s.FontSize(12), s.TextColor(colChromeText)).
+					FocusRing(false).Tooltip("Reset Zoom (Ctrl+0)").
+					OnClick(func() { a.resetZoom() })
+			})
+			ui.Text(func() string {
+				d := a.activeDocPeek()
+				if d == nil {
+					return ""
+				}
+				p := d.State.CursorPos()
+				return fmt.Sprintf("Ln %d, Col %d", p.Line+1, p.Col+1)
+			}).Style(fg, small)
+			ui.Text("UTF-8").Style(fg, small)
+			ui.Text(func() string {
+				d := a.activeDocPeek()
+				if d == nil {
+					return ""
+				}
+				if lid := d.LanguageID(); lid != "" {
+					return lid
+				}
+				return "plaintext"
+			}).Style(fg, small)
+			ui.Text(a.serverText).Style(fg, small)
+		})
+	})
+}
+
+// activeDocPeek is activeDoc for bindings: reading activeRel inside the
+// binding makes the binding follow tab switches.
+func (a *App) activeDocPeek() *buffers.Doc {
+	_ = a.activeRel.Get()
+	return a.activeDoc()
+}
+
+// confirmAction asks a destructive-action question; true when the
+// user picked the (destructive) confirm button.
+func confirmAction(a *App, message, okLabel string) bool {
+	res, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Type:               mygo.MessageWarning,
+		Message:            message,
+		Buttons:            []string{"Cancel", okLabel},
+		DestructiveButtons: []int{1},
+	})
+	return err == nil && res.Button == 1
+}
+
+func confirmClose(a *App, d *buffers.Doc) (int, error) {
+	res, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Type:               mygo.MessageWarning,
+		Message:            d.Rel + " has unsaved changes.",
+		Buttons:            []string{"Cancel", "Close without saving"},
+		DestructiveButtons: []int{1},
+	})
+	if err != nil {
+		return -1, err
+	}
+	return res.Button, nil
+}
