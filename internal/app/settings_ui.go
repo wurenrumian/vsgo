@@ -133,6 +133,12 @@ func (a *App) settingsRows() []settingsRow {
 			Reset:      func() { a.resetEditorFontSizeSetting() },
 		},
 		{
+			Title:      "Window: Font Size",
+			Build:      func() ui.Element { return a.uiFontSizeControl() },
+			ResetLabel: "Reset Window Font Size",
+			Reset:      func() { a.resetUiFontSizeSetting() },
+		},
+		{
 			Title: "Window: Zoom",
 			Build: func() ui.Element {
 				return ui.Text(func() string { return zoomPercent(ui.Current().Zoom()) }).
@@ -183,7 +189,7 @@ func (a *App) settingsPanel() {
 
 // settingsCard is the panel's card, rebuilt by the Dynamic above.
 func (a *App) settingsCard() {
-	ui.Column().Style(s.Width(680), s.Height(400), s.Padding(12), s.Gap(8),
+	ui.Column().Style(s.Width(680), s.Height(448), s.Padding(12), s.Gap(8),
 		s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
 		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -318,6 +324,41 @@ func (a *App) effectiveFontDisplay() int {
 	return 13 // framework default when unset
 }
 
+// uiFontSizeControl is "− N +" for the 11..16 window font size;
+// 0 (unset) displays as "Default" (the framework's 13) and steps
+// from that default, like editorFontSizeControl steps from 13.
+func (a *App) uiFontSizeControl() ui.Element {
+	step := func(delta int) {
+		n := a.effectiveUiFontDisplay() + delta
+		if n < 11 {
+			n = 11
+		}
+		if n > 16 {
+			n = 16
+		}
+		a.setUiFontSizeSetting(n)
+	}
+	label := "Default"
+	if n := a.settings.UiFontSize; n > 0 {
+		label = fmt.Sprintf("%d", n)
+	}
+	return ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+		ui.Button("-").Style(styleBoxButton, s.Width(28), s.Padding(0)).
+			Tooltip("Smaller window font").OnClick(func() { step(-1) })
+		ui.Text(label).
+			Style(s.FontSize(13), s.TextColor(colChromeText), s.Width(52), s.TextAlign(s.Center))
+		ui.Button("+").Style(styleBoxButton, s.Width(28), s.Padding(0)).
+			Tooltip("Larger window font").OnClick(func() { step(1) })
+	})
+}
+
+func (a *App) effectiveUiFontDisplay() int {
+	if n := a.effectiveUiFontSize(); n > 0 {
+		return n
+	}
+	return 13 // framework default when unset
+}
+
 // --- setting writers (user-level fields only; never the folder file) ---
 
 func (a *App) cycleThemeSetting() {
@@ -363,7 +404,22 @@ func (a *App) toggleSidebarSetting() {
 	a.setSidebarVisible(!a.sidebarVisible.Peek())
 }
 
+func (a *App) setUiFontSizeSetting(n int) {
+	a.settings.UiFontSize = n
+	a.saveSettingsSoon()
+	// Re-applying the theme rebuilds themed surfaces; the settings
+	// panel itself is keyed only on settingsOpen/settingsQuery, both
+	// untouched here, so it stays open with its query intact (the
+	// theme toggle precedent).
+	a.applyThemeNow()
+}
+
+func (a *App) resetUiFontSizeSetting() {
+	a.setUiFontSizeSetting(0)
+}
+
 func (a *App) setSidebarVisible(visible bool) {
+	a.noteManualSidebar()
 	a.sidebarVisible.Set(visible)
 	a.settings.SidebarHidden = !visible
 	a.saveSettingsSoon()

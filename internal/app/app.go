@@ -278,6 +278,13 @@ type App struct {
 	// sidebarVisible folds the sidebar away (activity bar stays), a
 	// window-level user preference persisted as SidebarHidden.
 	sidebarVisible *ui.Signal[bool]
+	// Narrow-window runtime bookkeeping (T-0030): sidebarAutoHidden
+	// marks a sidebar the narrow rule hid; it is never persisted to
+	// settings.SidebarHidden. sidebarWasNarrow records that the last
+	// width evaluation was inside the narrow band, so staying narrow
+	// after a manual toggle does not re-hide until the next entry.
+	sidebarAutoHidden bool
+	sidebarWasNarrow  bool
 
 	// Toast rate limiting: the same message at most once per 30s.
 	toastLastMsg string
@@ -492,6 +499,69 @@ func pickItemsFromFiles(files, mru []string) []pickItem {
 		add(rel)
 	}
 	return all
+}
+
+// narrowBand bucketizes a window width for the narrow-sidebar Watch:
+// 0 = narrow (<900), 1 = hysteresis (900..959), 2 = wide (>=960).
+// Watching the band (not the pixel width) keeps resizes from firing
+// the decision on every pixel.
+func narrowBand(width int) int {
+	switch {
+	case width < 900:
+		return 0
+	case width < 960:
+		return 1
+	default:
+		return 2
+	}
+}
+
+// narrowSidebarDecision is the narrow-window rule (hard-coded, T-0030):
+//
+//   - Entering narrow (<900) with the sidebar visible hides it and
+//     marks autoHidden.
+//   - Staying narrow never re-hides: a manual toggle (which clears
+//     autoHidden) sticks until the next entry into narrow.
+//   - Reaching wide (>=960) with autoHidden set restores the sidebar
+//     and clears the mark.
+//   - The 900..959 hysteresis band changes nothing.
+//
+// wasNarrow is whether the previous evaluation was already narrow.
+// It is a pure function of (width, wasNarrow, autoHidden, visible).
+func narrowSidebarDecision(width int, wasNarrow, autoHidden, visible bool) (nextVisible, nextAutoHidden bool) {
+	switch {
+	case width < 900 && !wasNarrow:
+		if visible {
+			return false, true
+		}
+		return visible, autoHidden
+	case width >= 960 && autoHidden:
+		return true, false
+	default:
+		return visible, autoHidden
+	}
+}
+
+// applyNarrowSidebar folds the decision for a new window width into
+// sidebarVisible. Runs from the width Watch in View (writing signals
+// there is legal); it deliberately does not persist SidebarHidden, so
+// a persisted visible preference survives an auto-hide.
+func (a *App) applyNarrowSidebar(width int) {
+	visible := a.sidebarVisible.Peek()
+	nextVisible, nextAutoHidden := narrowSidebarDecision(width, a.sidebarWasNarrow, a.sidebarAutoHidden, visible)
+	a.sidebarWasNarrow = width < 900
+	a.sidebarAutoHidden = nextAutoHidden
+	if nextVisible != visible {
+		a.sidebarVisible.Set(nextVisible)
+	}
+}
+
+// noteManualSidebar records a manual sidebar toggle: the user's
+// choice kills any pending auto-restore, and (via sidebarWasNarrow
+// staying set while narrow) suppresses re-hiding until the next
+// entry into narrow.
+func (a *App) noteManualSidebar() {
+	a.sidebarAutoHidden = false
 }
 
 // gitsvcEmpty builds the initial (no project) git status.
