@@ -700,6 +700,11 @@ func (a *App) mainArea() {
 		ui.Show(func() bool { return a.sshOpen.Get() }, func() {
 			a.sshPanel()
 		})
+		// Remote disconnect banner (T-0025): its own Show above the
+		// editor, independent of the Problems slot at the bottom.
+		ui.Show(func() bool { return a.remoteBannerVisible() }, func() {
+			a.remoteBanner()
+		})
 		ui.Dynamic(func() {
 			doc := a.activeDocBound()
 			if doc == nil {
@@ -895,6 +900,73 @@ func (a *App) tab(d *buffers.Doc) {
 	})
 }
 
+// remoteBannerVisible reports whether the disconnect banner belongs
+// above the editor: only an established remote session that lost its
+// connection (or is retrying) has one.
+func (a *App) remoteBannerVisible() bool {
+	if a.remoteHost.Get() == "" {
+		return false
+	}
+	st := a.remoteState.Get()
+	return st == remoteStateDisconnected || st == remoteStateReconnecting
+}
+
+// remoteBanner is the in-flow strip above the editor: state + target
+// host + Reconnect. It separates by background color only (no rule),
+// like every other panel seam in this window.
+func (a *App) remoteBanner() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(34), s.MarginBottom(4), s.Padding(0, 12), s.Gap(10),
+		s.Align(s.Center), s.Background(colInputBG), s.Radius(radiusControl), s.Cursor(s.CursorDefault),
+		s.Overflow(s.Clip)).Children(func() {
+		ui.Text("⚠").Style(s.FontSize(13), s.TextColor(colError))
+		ui.Text(func() string {
+			host := a.remoteHost.Get()
+			if a.remoteState.Get() == remoteStateReconnecting {
+				return "Reconnecting to " + host + "…"
+			}
+			return "Disconnected from " + host
+		}).Style(s.FontSize(12), s.TextColor(colChromeText))
+		ui.Show(func() bool { return a.remoteState.Get() == remoteStateDisconnected }, func() {
+			ui.PrimaryButton("Reconnect").Style(s.Height(24), s.Padding(0, 12), s.Radius(radiusControl), s.Cursor(s.CursorPointer)).OnClick(func() { a.remoteReconnect() })
+		})
+		ui.Text("Unsaved changes are kept; saving will fail until reconnected.").Style(s.FontSize(11), s.TextColor(colChromeMuted))
+	})
+}
+
+// remoteChip is the persistent status-bar identity for an SSH project
+// ("SSH user@host"). It reads remoteHost, not serverText, so an LSP
+// status can never cover it; the state colors and tooltip explain the
+// connection. Clicking opens the SSH panel.
+func (a *App) remoteChip() {
+	fg := s.TextColor(func() s.Color {
+		switch a.remoteState.Get() {
+		case remoteStateDisconnected:
+			return colError
+		case remoteStateConnecting, remoteStateReconnecting:
+			return colWarning
+		default:
+			return colChromeText
+		}
+	})
+	ui.Button(func() string {
+		text := "SSH " + a.remoteHost.Get()
+		if st := a.remoteState.Get(); st != "" && st != remoteStateConnected {
+			text += " (" + st + ")"
+		}
+		return text
+	}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+		s.FontSize(12), fg).FocusRing(false).
+		Tooltip(func() string {
+			st := a.remoteState.Get()
+			if st == "" {
+				return ""
+			}
+			return "SSH remote session: " + st + ". Click to open the SSH panel."
+		}).
+		OnClick(func() { a.sshOpen.Set(true) })
+}
+
 // statusBar is the bottom bar as a floating card matching the
 // editor pane and sidebar card: inset 8px on both sides and at the
 // bottom, rounded corners, separated by color alone (no rule). It
@@ -950,6 +1022,9 @@ func (a *App) statusBar() {
 				OnClick(func() { a.toggleProblems() })
 		})
 		ui.Row().Style(s.Gap(16)).Children(func() {
+			ui.Show(func() bool { return a.remoteHost.Get() != "" }, func() {
+				a.remoteChip()
+			})
 			// Zoom indicator, only while zoomed (click resets, like
 			// VS Code's status-bar zoom readout).
 			ui.Show(func() bool { return ui.Current().Zoom() != 1 }, func() {

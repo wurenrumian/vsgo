@@ -2,7 +2,6 @@ package app
 
 import (
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -207,17 +206,28 @@ func (a *App) connectSSH() {
 // it is what the recent-project profile and the status line record,
 // even when cfg.Host is the resolved dial address.
 func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
+	// A failed dial while an existing remote project is still live
+	// must not mark that session disconnected (the panel is an
+	// overlay over the current project).
+	prevState := a.remoteState.Peek()
 	a.serverText.Set("connecting to " + originalHost + "…")
-	a.dialSSHHandled(cfg, func(st *transport.SSH) {
+	a.remoteState.Set(remoteStateConnecting)
+	a.dialSSHHandled(cfg, func(t transport.Transport) {
 		a.sshOpen.Set(false)
 		a.clearTrustPrompt()
-		a.openProject(st)
+		a.openProject(t)
 		a.recordRecent(RecentProject{
 			Kind: "ssh", Host: originalHost, User: cfg.User, Port: cfg.Port,
-			Key: cfg.IdentityFile, Root: st.RootAbs(),
+			Key: cfg.IdentityFile, Root: t.RootAbs(),
 		})
-		a.serverText.Set(fmt.Sprintf("SSH %s@%s", cfg.User, originalHost))
+		a.markRemoteConnected(cfg, originalHost, t)
+		a.serverText.Set("SSH " + a.remoteHost.Peek())
 	}, func(err error) {
+		if prevState == remoteStateConnected {
+			a.remoteState.Set(remoteStateConnected)
+		} else {
+			a.remoteState.Set(remoteStateDisconnected)
+		}
 		a.handlePanelDialError(cfg, originalHost, err)
 	})
 }
@@ -299,18 +309,27 @@ func (a *App) trustSSHHostKey(replace bool) {
 	a.dialPanelSSH(cfg, originalHost)
 }
 
-// dialSSH connects in the background and runs onSuccess on the UI
-// thread with the opened transport (shared by the connect panel, the
-// recent-projects list, and startup restore).
-func (a *App) dialSSH(cfg transport.SSHConfig, onSuccess func(*transport.SSH)) {
-	a.dialSSHHandled(cfg, onSuccess, nil)
+// dialNewTransport is the SSH dial seam: tests inject dialTransport,
+// production falls through to transport.NewSSH. The app-layer
+// keepalive default is applied here (transport 0 means disabled, so
+// only this layer knows the production value).
+func (a *App) dialNewTransport(cfg transport.SSHConfig) (transport.Transport, error) {
+	if cfg.KeepAliveSeconds == 0 {
+		cfg.KeepAliveSeconds = sshKeepAliveSeconds
+	}
+	if a.dialTransport != nil {
+		return a.dialTransport(cfg)
+	}
+	return transport.NewSSH(cfg)
 }
 
-// dialSSHHandled is dialSSH with an error branch; nil onError keeps
+// dialSSHHandled connects in the background and runs onSuccess on the
+// UI thread with the opened transport (shared by the connect panel,
+// the recent-projects list, and startup restore); nil onError keeps
 // the original behavior (clear the connecting text, toast the error).
-func (a *App) dialSSHHandled(cfg transport.SSHConfig, onSuccess func(*transport.SSH), onError func(error)) {
+func (a *App) dialSSHHandled(cfg transport.SSHConfig, onSuccess func(transport.Transport), onError func(error)) {
 	go func() {
-		st, err := transport.NewSSH(cfg)
+		t, err := a.dialNewTransport(cfg)
 		a.postRun(func() {
 			if err != nil {
 				if onError != nil {
@@ -321,7 +340,7 @@ func (a *App) dialSSHHandled(cfg transport.SSHConfig, onSuccess func(*transport.
 				a.toastMsg(err.Error())
 				return
 			}
-			onSuccess(st)
+			onSuccess(t)
 		})
 	}()
 }
@@ -338,9 +357,15 @@ func (a *App) openRecentSSH(r RecentProject) {
 	}
 	cfg = a.applySSHConfigAlias(cfg)
 	a.serverText.Set("connecting to " + r.Host + "…")
-	a.dialSSH(cfg, func(st *transport.SSH) {
-		a.openProject(st)
+	a.remoteState.Set(remoteStateConnecting)
+	a.dialSSHHandled(cfg, func(t transport.Transport) {
+		a.openProject(t)
 		a.recordRecent(r)
-		a.serverText.Set(fmt.Sprintf("SSH %s@%s", cfg.User, r.Host))
+		a.markRemoteConnected(cfg, r.Host, t)
+		a.serverText.Set("SSH " + a.remoteHost.Peek())
+	}, func(err error) {
+		a.remoteState.Set(remoteStateDisconnected)
+		a.serverText.Set("")
+		a.toastMsg(err.Error())
 	})
 }
