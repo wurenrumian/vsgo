@@ -8,8 +8,12 @@
 package gitsvc
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"path"
 	"strconv"
 	"strings"
@@ -25,6 +29,10 @@ import (
 var (
 	ErrNoRemote   = errors.New("no configured remote")
 	ErrNoUpstream = errors.New("the current branch has no upstream")
+	// ErrBinaryFile marks a commit-diff request for a binary blob (a
+	// NUL byte in either side). The UI names it instead of feeding
+	// garbage text to the diff view.
+	ErrBinaryFile = errors.New("binary file: diff not supported")
 )
 
 // FileStatus is the worktree/staged state of one path, from
@@ -559,4 +567,269 @@ func (s *Service) ShowStat(ctx context.Context, rev string) (string, error) {
 		return "", err
 	}
 	return string(out), nil
+}
+
+// --- commit diff ---
+
+// CommitFile is one path a commit touched (diff-tree name-status).
+type CommitFile struct {
+	Path   string // project-relative
+	Status byte   // A/M/D/R/C/T from --name-status
+}
+
+// CommitFiles lists the files changed by rev, including the root
+// commit (--root). Rename/copy rows report the new path.
+func (s *Service) CommitFiles(ctx context.Context, rev string) ([]CommitFile, error) {
+	if rev == "" || strings.HasPrefix(rev, "-") {
+		return nil, errors.New("invalid revision")
+	}
+	out, err := s.t.Run(ctx, ".", "git", "diff-tree", "--no-commit-id", "--name-status", "-r", "-z", "--root", rev)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.projectPrefix(ctx)
+	return parseCommitFiles(out, s.toProject), nil
+}
+
+func parseCommitFiles(out []byte, toProject func(string) (string, bool)) []CommitFile {
+	fields := strings.Split(string(out), "\x00")
+	var files []CommitFile
+	for i := 0; i < len(fields); i++ {
+		st := fields[i]
+		if st == "" {
+			continue
+		}
+		code := byte('M')
+		if len(st) > 0 {
+			code = st[0]
+		}
+		var p string
+		if code == 'R' || code == 'C' {
+			// status, oldPath, newPath
+			if i+2 >= len(fields) {
+				break
+			}
+			p = fields[i+2]
+			i += 2
+		} else {
+			if i+1 >= len(fields) {
+				break
+			}
+			p = fields[i+1]
+			i++
+		}
+		if proj, ok := toProject(p); ok {
+			files = append(files, CommitFile{Path: proj, Status: code})
+		}
+	}
+	return files
+}
+
+// CommitTextPair returns (parentText, commitText) for rev+rel. The
+// parent is "" for a root commit or a file added by rev; the commit
+// text is "" when rev deletes the file. Binary blobs (NUL byte on
+// either side) fail with ErrBinaryFile.
+func (s *Service) CommitTextPair(ctx context.Context, rev, rel string) (string, string, error) {
+	if rev == "" || strings.HasPrefix(rev, "-") {
+		return "", "", errors.New("invalid revision")
+	}
+	_ = s.projectPrefix(ctx)
+	repoRel := s.toRepo(rel)
+	cur, curOK, err := s.blobText(ctx, rev, repoRel)
+	if err != nil {
+		return "", "", err
+	}
+	parentRev := rev + "^"
+	par, parOK, perr := s.blobText(ctx, parentRev, repoRel)
+	if perr != nil {
+		// No parent (root commit): blobText("rev^") already reports
+		// absence as ok=false without error only when rev exists;
+		// distinguish an invalid rev above via curOK/existence.
+		par, parOK = "", false
+	}
+	if !parOK {
+		// Root commit has no parent rev at all; verify cheaply so a
+		// mid-history delete still maps to "" (parOK=false) while a
+		// bogus rev was already rejected by the cur lookup failure
+		// path below when neither side exists.
+		par = ""
+	}
+	if !curOK && !parOK {
+		return "", "", fmt.Errorf("path %s not in commit %s", rel, rev)
+	}
+	if (curOK && bytes.IndexByte([]byte(cur), 0) >= 0) || (parOK && bytes.IndexByte([]byte(par), 0) >= 0) {
+		return "", "", ErrBinaryFile
+	}
+	if !curOK {
+		cur = ""
+	}
+	if !parOK {
+		par = ""
+	}
+	return par, cur, nil
+}
+
+func (s *Service) blobText(ctx context.Context, rev, repoRel string) (string, bool, error) {
+	out, err := s.t.Run(ctx, ".", "git", "show", rev+":"+repoRel)
+	if err != nil {
+		return "", false, nil
+	}
+	return string(out), true, nil
+}
+
+// --- hunks ---
+
+// Hunk is one @@ block of `git diff -- <rel>` (worktree vs index),
+// carrying its full patch text (diff --git header included) so it can
+// be fed straight to `git apply`.
+type Hunk struct {
+	Header   string // "@@ -a,b +c,d @@ ..."
+	OldStart int
+	OldLines int
+	NewStart int
+	NewLines int
+	Patch    string
+}
+
+// FileHunks parses the unstaged diff of rel into hunks. Untracked and
+// binary files yield no hunks (git diff prints nothing / a binary
+// notice without @@ blocks).
+func (s *Service) FileHunks(ctx context.Context, rel string) ([]Hunk, error) {
+	_ = s.projectPrefix(ctx)
+	out, err := s.t.Run(ctx, ".", "git", "diff", "--unified=3", "--no-color", "--", rel)
+	if err != nil {
+		return nil, err
+	}
+	return parseHunks(string(out)), nil
+}
+
+func parseHunks(diff string) []Hunk {
+	if diff == "" {
+		return nil
+	}
+	lines := strings.SplitAfter(diff, "\n")
+	var preamble []string
+	i := 0
+	for i < len(lines) && !strings.HasPrefix(lines[i], "@@ ") && !strings.HasPrefix(lines[i], "@@@") {
+		preamble = append(preamble, lines[i])
+		i++
+	}
+	head := strings.Join(preamble, "")
+	var hunks []Hunk
+	for i < len(lines) {
+		if !strings.HasPrefix(lines[i], "@@ ") && !strings.HasPrefix(lines[i], "@@@") {
+			i++
+			continue
+		}
+		header := strings.TrimRight(lines[i], "\n")
+		h := Hunk{Header: header}
+		parseHunkHeader(header, &h)
+		body := []string{head, lines[i]}
+		i++
+		for i < len(lines) && !strings.HasPrefix(lines[i], "@@ ") && !strings.HasPrefix(lines[i], "@@@") && !strings.HasPrefix(lines[i], "diff --git ") {
+			body = append(body, lines[i])
+			i++
+		}
+		h.Patch = strings.Join(body, "")
+		if !strings.HasSuffix(h.Patch, "\n") && h.Patch != "" {
+			h.Patch += "\n"
+		}
+		hunks = append(hunks, h)
+	}
+	return hunks
+}
+
+func parseHunkHeader(header string, h *Hunk) {
+	// "@@ -a[,b] +c[,d] @@ ..."
+	fields := strings.Fields(header)
+	for _, f := range fields {
+		switch {
+		case strings.HasPrefix(f, "-"):
+			h.OldStart, h.OldLines = parseRange(f[1:])
+		case strings.HasPrefix(f, "+"):
+			h.NewStart, h.NewLines = parseRange(f[1:])
+		}
+	}
+}
+
+func parseRange(s string) (start, lines int) {
+	lines = 1
+	if a, b, ok := strings.Cut(s, ","); ok {
+		start, _ = strconv.Atoi(a)
+		lines, _ = strconv.Atoi(b)
+		return start, lines
+	}
+	start, _ = strconv.Atoi(s)
+	return start, lines
+}
+
+// StageHunk applies hunk's patch to the index only (`git apply
+// --cached`), inside the shared cmd lock. RevertHunk applies it in
+// reverse to the worktree. Both hand the patch to git through a temp
+// file under .git (Transport has no stdin for Run), removed after.
+func (s *Service) StageHunk(ctx context.Context, rel string, h Hunk) error {
+	return s.applyHunkPatch(ctx, h, "--cached")
+}
+
+func (s *Service) RevertHunk(ctx context.Context, rel string, h Hunk) error {
+	return s.applyHunkPatch(ctx, h, "--reverse")
+}
+
+func (s *Service) applyHunkPatch(ctx context.Context, h Hunk, mode string) error {
+	if strings.TrimSpace(h.Patch) == "" {
+		return errors.New("empty hunk patch")
+	}
+	s.cmd.Lock()
+	defer s.cmd.Unlock()
+	_ = s.projectPrefix(ctx)
+	relPath := s.hunkPatchRel(ctx)
+	if err := s.t.Write(relPath, []byte(h.Patch)); err != nil {
+		return err
+	}
+	defer func() { _ = s.t.Remove(relPath) }()
+	_, err := s.t.Run(ctx, ".", "git", "apply", mode, relPath)
+	return err
+}
+
+// hunkPatchRel picks the temp patch path visible from the project
+// root: .git/... when the git dir lives under the project (the
+// normal case, and where the task pins it), else a project-root
+// temp file (project = repo subdir, .git outside the project).
+func (s *Service) hunkPatchRel(ctx context.Context) string {
+	suffix := randSuffix()
+	name := ".git/vsgo-hunk-" + suffix + ".patch"
+	out, err := s.t.Run(ctx, ".", "git", "rev-parse", "--git-dir")
+	if err != nil {
+		return name
+	}
+	gd := slashPath(strings.TrimSpace(string(out)))
+	if strings.HasPrefix(gd, "/") || (len(gd) > 1 && gd[1] == ':') {
+		root := slashPath(s.t.RootAbs())
+		rel := relSlash(root, gd)
+		if rel == ".." || strings.HasPrefix(rel, "../") {
+			return "vsgo-hunk-" + suffix + ".patch"
+		}
+		if rel == "." {
+			return "vsgo-hunk-" + suffix + ".patch"
+		}
+		return rel + "/vsgo-hunk-" + suffix + ".patch"
+	}
+	// Relative git-dir (".git" at repo root, "../.git" in a subdir):
+	// only the in-project form can be written via Transport.
+	clean := path.Clean(gd)
+	if clean == ".." || strings.HasPrefix(clean, "../") {
+		return "vsgo-hunk-" + suffix + ".patch"
+	}
+	if clean == "." {
+		return "vsgo-hunk-" + suffix + ".patch"
+	}
+	return clean + "/vsgo-hunk-" + suffix + ".patch"
+}
+
+func randSuffix() string {
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return strconv.FormatInt(time.Now().UnixNano(), 36)
+	}
+	return hex.EncodeToString(b[:])
 }
