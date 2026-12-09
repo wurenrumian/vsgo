@@ -162,6 +162,7 @@ func (a *App) View() {
 		if rel == "" || rel == prev {
 			return
 		}
+		a.loadFileHunks(rel)
 		a.openDiff(rel)
 	})
 	// Branch panel choice (same Select channel as the SCM file lists:
@@ -797,6 +798,20 @@ func (a *App) gitView() {
 		sort.Strings(out)
 		return out
 	}
+	conflictsOf := func() []string {
+		st := a.gitStatus.Get()
+		if st == nil || st.NotRepo {
+			return nil
+		}
+		var out []string
+		for p, f := range st.Files {
+			if f.Conflict {
+				out = append(out, p)
+			}
+		}
+		sort.Strings(out)
+		return out
+	}
 	changesOf := func() []string {
 		st := a.gitStatus.Get()
 		if st == nil || st.NotRepo {
@@ -804,9 +819,10 @@ func (a *App) gitView() {
 		}
 		var out []string
 		for p, f := range st.Files {
-			// Untracked gets its own group; conflicts stay here (the
-			// merge-conflict group is deferred).
-			if f.Conflict || (!f.Untracked && f.Worktree != ' ' && f.Worktree != '.') {
+			// Untracked gets its own group; conflicts have their
+			// own group above (priority: conflict > staged/worktree),
+			// so a conflicted file is never double-counted here.
+			if !f.Conflict && !f.Untracked && f.Worktree != ' ' && f.Worktree != '.' {
 				out = append(out, p)
 			}
 		}
@@ -892,6 +908,12 @@ func (a *App) gitView() {
 		// while the commit box and actions stay put.
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				ui.Show(func() bool { return len(conflictsOf()) > 0 }, func() {
+					ui.Text(func() string {
+						return fmt.Sprintf("Merge Conflicts (%d)", len(conflictsOf()))
+					}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colorDeleted), s.Padding(4, 4, 0))
+					a.gitChangeList(conflictsOf, false, 132)
+				})
 				ui.Show(func() bool { return len(stagedOf()) > 0 }, func() {
 					ui.Text(func() string {
 						return fmt.Sprintf("Staged Changes (%d)", len(stagedOf()))
@@ -937,6 +959,26 @@ func (a *App) gitView() {
 				Tooltip("Discard worktree changes (deletes untracked files after confirmation)").Disabled(func() bool { return a.gitSel.Get() == "" }).
 				OnClick(func() { a.gitDiscardSelected() })
 		})
+		// Hunks of the selected file (unstaged only; untracked and
+		// conflicted files never reach here — see loadFileHunks).
+		ui.Show(func() bool { return len(a.fileHunks.Get()) > 0 }, func() {
+			ui.Column().Style(s.Gap(2), s.Padding(0, 4)).Children(func() {
+				ui.Text(func() string {
+					return fmt.Sprintf("Hunks (%d)", len(a.fileHunks.Get()))
+				}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText), s.Padding(2, 0, 0))
+				ui.Dynamic(func() {
+					for _, h := range a.fileHunks.Get() {
+						h := h
+						ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+							ui.Text(fmt.Sprintf("%s  -%d,%d → +%d,%d", truncRunes(h.Header, 26), h.OldStart, h.OldLines, h.NewStart, h.NewLines)).
+								Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+							a.scmAction("Stage Hunk", "Stage this hunk only", func() { a.gitStageHunk(h) })
+							a.scmAction("Revert Hunk", "Discard this hunk from the worktree", func() { a.gitRevertHunk(h) })
+						})
+					}
+				})
+			})
+		})
 		ui.Text("Click files for diffs · commits for stats.").Style(mutedText)
 	})
 }
@@ -968,7 +1010,7 @@ func (a *App) gitChangeList(items func() []string, staged bool, cap int) {
 				ui.Text(func() string {
 					letter, _ := statusBadge(a.fileStatus(rel), staged)
 					return letter
-				}).Style(s.Width(12), s.FontSize(11), s.FontWeight(s.Bold),
+				}).Style(s.Width(20), s.FontSize(11), s.FontWeight(s.Bold),
 					s.TextAlign(s.Center),
 					s.TextColor(func() s.Color {
 						_, ink := statusBadge(a.fileStatus(rel), staged)
@@ -1092,6 +1134,15 @@ func listHeight(n, row, cap int) float32 {
 	return h
 }
 
+// truncRunes cuts s to n runes with an ellipsis tail.
+func truncRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}
+
 // fileStatus reads a path's SCM status (reactive when called inside a
 // binding).
 func (a *App) fileStatus(rel string) gitsvc.FileStatus {
@@ -1112,6 +1163,10 @@ func (a *App) fileStatus(rel string) gitsvc.FileStatus {
 // staged-only add still shows A in the tree.
 func statusBadge(f gitsvc.FileStatus, staged bool) (string, s.Color) {
 	if f.Conflict {
+		a, b := f.Staged, f.Worktree
+		if a >= 'A' && a <= 'Z' && b >= 'A' && b <= 'Z' {
+			return string([]byte{a, b}), colorDeleted
+		}
 		return "!", colorDeleted
 	}
 	if f.Untracked {
@@ -1265,6 +1320,19 @@ func (a *App) mainArea() {
 		})
 		ui.Dynamic(func() {
 			doc := a.activeDocBound()
+			if a.commitDiff.Get() != "" && a.diffState != nil {
+				ui.Column().Style(editorPane).Children(func() {
+					ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
+						flatButton("← Source Control", func() {
+							a.commitDiff.Set("")
+							a.setActivity("git")
+						})
+						ui.Text(func() string { return a.commitDiff.Get() }).Style(mutedText)
+					})
+					editor.DiffView(a.diffState).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
+				})
+				return
+			}
 			if doc == nil {
 				ui.Column().Style(editorPane, s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
 					ui.Text("vsgo").Style(s.FontSize(28), s.FontWeight(s.Bold), s.TextColor(colChromeMuted))
@@ -1342,11 +1410,25 @@ func (a *App) mainArea() {
 							Tooltip("Close").OnClick(func() {
 							a.commitStat.Set("")
 							a.commitSel.Set("")
+							a.commitFiles.Set(nil)
 						})
 					})
 					ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-						ui.Text(func() string { return a.commitStat.Get() }).
-							Style(s.FontSize(12), s.TextColor(colChromeText))
+						ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+							ui.Text(func() string { return a.commitStat.Get() }).
+								Style(s.FontSize(12), s.TextColor(colChromeText))
+							hash := a.commitSel.Peek()
+							ui.Dynamic(func() {
+								for _, f := range a.commitFiles.Get() {
+									f := f
+									ui.Button(f.Path).Style(s.Width(s.Fill), s.Height(22), s.Padding(0, 6), s.Radius(radiusControl),
+										s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+										s.FontSize(12), s.TextColor(colChromeText), s.Justify(s.Start), s.Cursor(s.CursorPointer)).
+										FocusRing(false).Tooltip(f.Path).
+										OnClick(func() { a.openCommitDiff(hash, f.Path) })
+								}
+							})
+						})
 					})
 				})
 			})

@@ -125,6 +125,14 @@ type App struct {
 	commits     *ui.Signal[[]gitsvc.LogCommit]
 	commitSel   *ui.Signal[string]
 	commitStat  *ui.Signal[string]
+	// commitFiles is the clicked commit's file list (clickable rows
+	// in the stat card); commitDiff holds the rel of an open
+	// standalone commit diff in DiffView ("" = closed).
+	commitFiles *ui.Signal[[]gitsvc.CommitFile]
+	commitDiff  *ui.Signal[string]
+	// fileHunks is the selected SCM file's unstaged hunks (nil/empty
+	// hides the Hunks section).
+	fileHunks *ui.Signal[[]gitsvc.Hunk]
 	// treeRootOpen folds the Explorer's whole project subtree (the
 	// chevron beside the project name).
 	treeRootOpen *ui.Signal[bool]
@@ -300,6 +308,7 @@ func New() *App {
 		branchPanel:     ui.NewSignal(false),
 		branchSel:       ui.NewSignal(""),
 		commitStat:      ui.NewSignal(""),
+		commitDiff:      ui.NewSignal(""),
 		commitSel:       ui.NewSignal(""),
 		treeRootOpen:    ui.NewSignal(true),
 		promptOpen:      ui.NewSignal(false),
@@ -326,6 +335,8 @@ func New() *App {
 	a.sshTrustMismatch = ui.NewSignal[*transport.HostKeyMismatchError](nil)
 	a.branches = ui.NewSignalFunc([]gitsvc.Branch(nil), func(x, y []gitsvc.Branch) bool { return slices.Equal(x, y) })
 	a.commits = ui.NewSignalFunc([]gitsvc.LogCommit(nil), func(x, y []gitsvc.LogCommit) bool { return slices.Equal(x, y) })
+	a.commitFiles = ui.NewSignalFunc([]gitsvc.CommitFile(nil), func(x, y []gitsvc.CommitFile) bool { return slices.Equal(x, y) })
+	a.fileHunks = ui.NewSignalFunc([]gitsvc.Hunk(nil), func(x, y []gitsvc.Hunk) bool { return slices.Equal(x, y) })
 	if st.SidebarWidth > 0 {
 		a.sidebarW.Set(st.SidebarWidth)
 	}
@@ -884,6 +895,9 @@ func (a *App) refreshGit() {
 		}
 		a.postRun(func() {
 			a.gitStatus.Set(st)
+			if sel := a.gitSel.Peek(); sel != "" {
+				a.loadFileHunks(sel)
+			}
 			if lost && a.remoteHost.Peek() != "" && a.remoteState.Peek() == remoteStateConnected {
 				a.remoteState.Set(remoteStateDisconnected)
 				a.toastRateLimited("SSH connection lost; use Reconnect in the banner.")
@@ -1234,6 +1248,7 @@ func (a *App) openDiff(rel string) {
 			baseBuf := editor.NewBuffer(base)
 			baseBuf.SetLanguage(editor.LanguageFor(d.Rel))
 			a.diffState = &editor.DiffState{Old: baseBuf, New: d.Buffer, Editable: true}
+			a.commitDiff.Set("")
 			a.diffRel.Set(d.Rel)
 		})
 	}()
@@ -1468,12 +1483,121 @@ func (a *App) showCommitStat(hash string) {
 	git := a.git
 	go func() {
 		text, err := git.ShowStat(context.Background(), hash)
+		files, ferr := git.CommitFiles(context.Background(), hash)
 		a.postRun(func() {
 			if err != nil {
 				a.toastMsg("git show: " + err.Error())
 				return
 			}
 			a.commitStat.Set(text)
+			if a.commitSel.Peek() == hash {
+				if ferr != nil {
+					a.commitFiles.Set(nil)
+				} else {
+					a.commitFiles.Set(files)
+				}
+			}
+		})
+	}()
+}
+
+// openCommitDiff shows the parent-vs-commit diff of one file from
+// the stat card in the existing DiffView (standalone: no doc is
+// opened, both sides are the historical texts). Binary files get a
+// named toast, never a fake diff.
+func (a *App) openCommitDiff(hash, rel string) {
+	if a.git == nil || hash == "" || rel == "" {
+		return
+	}
+	git := a.git
+	go func() {
+		before, after, err := git.CommitTextPair(context.Background(), hash, rel)
+		a.postRun(func() {
+			if err != nil {
+				if errors.Is(err, gitsvc.ErrBinaryFile) {
+					a.toastMsg("Binary file - diff not supported: " + rel)
+					return
+				}
+				a.toastMsg("commit diff: " + err.Error())
+				return
+			}
+			oldBuf := editor.NewBuffer(before)
+			oldBuf.SetLanguage(editor.LanguageFor(rel))
+			newBuf := editor.NewBuffer(after)
+			newBuf.SetLanguage(editor.LanguageFor(rel))
+			a.diffState = &editor.DiffState{Old: oldBuf, New: newBuf}
+			a.diffRel.Set("")
+			a.commitStat.Set("")
+			a.commitDiff.Set(rel)
+		})
+	}()
+}
+
+// loadFileHunks refreshes the Hunks section for the SCM selection.
+// Only tracked files with a worktree change have hunks: untracked
+// files have no diff, and conflicted files are resolved in the
+// editor, not by hunk apply.
+func (a *App) loadFileHunks(rel string) {
+	if a.git == nil || rel == "" {
+		if a.fileHunks != nil {
+			a.fileHunks.Set(nil)
+		}
+		return
+	}
+	if st := a.gitStatus.Peek(); st != nil && !st.NotRepo {
+		fs, ok := st.Files[rel]
+		if !ok || fs.Untracked || fs.Conflict || fs.Worktree == ' ' || fs.Worktree == '.' || fs.Worktree == 0 {
+			a.fileHunks.Set(nil)
+			return
+		}
+	}
+	git := a.git
+	go func() {
+		hs, err := git.FileHunks(context.Background(), rel)
+		a.postRun(func() {
+			if a.gitSel.Peek() != rel {
+				return
+			}
+			if err != nil {
+				a.fileHunks.Set(nil)
+				return
+			}
+			a.fileHunks.Set(hs)
+		})
+	}()
+}
+
+// gitStageHunk stages one unstaged hunk of the selected file; the
+// hunk then leaves the list and the file gains a staged part.
+func (a *App) gitStageHunk(h gitsvc.Hunk) {
+	a.gitHunkOp(func(ctx context.Context, git *gitsvc.Service, rel string) error {
+		return git.StageHunk(ctx, rel, h)
+	})
+}
+
+// gitRevertHunk discards one unstaged hunk from the worktree.
+func (a *App) gitRevertHunk(h gitsvc.Hunk) {
+	a.gitHunkOp(func(ctx context.Context, git *gitsvc.Service, rel string) error {
+		return git.RevertHunk(ctx, rel, h)
+	})
+}
+
+func (a *App) gitHunkOp(op func(context.Context, *gitsvc.Service, string) error) {
+	rel := a.gitSel.Peek()
+	if rel == "" || a.git == nil {
+		a.toastMsg("Select a file in Source Control first.")
+		return
+	}
+	git := a.git
+	go func() {
+		err := op(context.Background(), git, rel)
+		a.postRun(func() {
+			if err != nil {
+				a.toastMsg("git: " + err.Error())
+				return
+			}
+			a.refreshGitSoon()
+			a.loadFileHunks(rel)
 		})
 	}()
 }
