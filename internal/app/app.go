@@ -119,15 +119,24 @@ type App struct {
 	renameOff   int
 
 	// Picker (Ctrl+P files, Ctrl+Shift+P commands, locations).
-	pickerOpen    *ui.Signal[bool]
-	pickerQuery   *ui.Signal[string]
-	pickerMode    *ui.Signal[string] // "files" | "commands" | "locations"
-	pickerSel     *ui.Signal[string] // chosen row's ID (List Select)
-	pickerItems   *ui.Memo[[]pickItem]
-	keybinds      []resolvedKeybinding // keybindings.json rows applied in View
-	fileCands     []string
-	fileCandsVer  *ui.Signal[int]
-	locItems      []pickItem
+	pickerOpen   *ui.Signal[bool]
+	pickerQuery  *ui.Signal[string]
+	pickerMode   *ui.Signal[string] // "files" | "commands" | "locations" | "symbols" | "line"
+	pickerSel    *ui.Signal[string] // chosen row's ID (List Select)
+	pickerItems  *ui.Memo[[]pickItem]
+	keybinds     []resolvedKeybinding // keybindings.json rows applied in View
+	fileCands    []string
+	fileCandsVer *ui.Signal[int]
+	locItems     []pickItem
+	// File MRU (most recently opened first), in memory for this
+	// session: the files picker lists them before the rest.
+	mru    []string
+	mruVer *ui.Signal[int]
+	// Symbols mode ("@") of the picker: the active document's outline,
+	// loaded on demand. symbolSource is a test seam over the LSP.
+	symItems      []pickItem
+	symVer        *ui.Signal[int]
+	symbolSource  func(context.Context, string) ([]lsp.Symbol, error)
 	pickerInputEl ui.Element
 	editorEl      ui.Element
 
@@ -150,9 +159,21 @@ type App struct {
 	searchWord      *ui.Signal[bool]
 	searchRegex     *ui.Signal[bool]
 	replaceQuery    *ui.Signal[string]
-	searchTimer     *time.Timer
-	searchFocus     bool // plain: consume on next searchView build
-	searchInputEl   ui.Element
+	// Search request generation: every scheduled/new search bumps it,
+	// and a result whose generation is no longer current is dropped
+	// (a slow, old search must not overwrite a newer one).
+	searchGen int
+	// include/exclude glob filters (comma-separated, rg -g semantics).
+	searchInclude *ui.Signal[string]
+	searchExclude *ui.Signal[string]
+	searchCapped  *ui.Signal[bool]
+	searchTimer   *time.Timer
+	searchFocus   bool // plain: consume on next searchView build
+	searchInputEl ui.Element
+	// searchListEl is the results list, focused by Down from the query
+	// (the picker's field-keeps-focus shape is not used here: the
+	// search list is a normal focusable list).
+	searchListEl    ui.Element
 	searchCollapsed map[string]bool
 	searchFoldVer   *ui.Signal[int]
 	searchRowsMemo  *ui.Memo[[]searchRow]
@@ -177,6 +198,9 @@ func New() *App {
 		searchWord:      ui.NewSignal(false),
 		searchRegex:     ui.NewSignal(false),
 		replaceQuery:    ui.NewSignal(""),
+		searchInclude:   ui.NewSignal(""),
+		searchExclude:   ui.NewSignal(""),
+		searchCapped:    ui.NewSignal(false),
 		commitMsg:       ui.NewSignal(""),
 		searchCollapsed: map[string]bool{},
 		searchFoldVer:   ui.NewSignal(0),
@@ -219,6 +243,8 @@ func New() *App {
 		pickerMode:      ui.NewSignal("files"),
 		pickerSel:       ui.NewSignal(""),
 		fileCandsVer:    ui.NewSignal(0),
+		mruVer:          ui.NewSignal(0),
+		symVer:          ui.NewSignal(0),
 	}
 	// Host-key trust prompt signals (assigned here, not in the literal
 	// above, to keep its alignment group untouched): nil until a
@@ -239,23 +265,43 @@ func New() *App {
 	}, func(x, y []problemRow) bool { return slices.Equal(x, y) })
 	a.pickerItems = ui.NewMemoFunc(func() []pickItem {
 		_ = a.fileCandsVer.Get() // candidates arrived: recompute
+		_ = a.mruVer.Get()       // recent files reordered: recompute
+		_ = a.symVer.Get()       // symbols loaded: recompute
 		mode, query := pickerModeAndQuery(a.pickerMode.Get(), a.pickerQuery.Get())
 		switch mode {
 		case "locations":
 			return filterPickItems(a.locItems, query)
 		case "commands":
 			return filterPickItems(pickItemsFromCommands(a.commandList()), query)
+		case "symbols":
+			return filterPickItems(a.symItems, query)
+		case "line":
+			return a.linePickItems(query)
 		default:
-			return filterPickItems(pickItemsFromFiles(a.fileCands), query)
+			return filterPickItems(pickItemsFromFiles(a.fileCands, a.mru), query)
 		}
 	}, func(a, b []pickItem) bool { return slices.Equal(a, b) })
 	return a
 }
 
-func pickItemsFromFiles(files []string) []pickItem {
-	all := make([]pickItem, 0, len(files))
+// pickItemsFromFiles builds the files-mode rows: the session's MRU
+// files first (in recency order), then the rest in their given order,
+// without duplicates.
+func pickItemsFromFiles(files, mru []string) []pickItem {
+	all := make([]pickItem, 0, len(files)+len(mru))
+	seen := make(map[string]bool, len(files))
+	add := func(rel string) {
+		if rel == "" || seen[rel] {
+			return
+		}
+		seen[rel] = true
+		all = append(all, pickItem{ID: rel, Title: rel, Rel: rel, File: true})
+	}
+	for _, rel := range mru {
+		add(rel)
+	}
 	for _, rel := range files {
-		all = append(all, pickItem{ID: rel, Title: rel, Rel: rel})
+		add(rel)
 	}
 	return all
 }
@@ -387,6 +433,8 @@ func (a *App) openProject(t transport.Transport) {
 	a.tabs.Set(nil)
 	a.activeRel.Set("")
 	a.diffRel.Set("")
+	a.mru = nil // session-local, but never across projects
+	a.mruVer.Update(func(v int) int { return v + 1 })
 	a.backStack, a.fwdStack = nil, nil
 	a.wired = map[string]bool{}
 	a.pendingGoto = map[string]editor.Pos{}
@@ -686,6 +734,7 @@ func (a *App) openRel(rel string, pos *editor.Pos, pushJump bool) *buffers.Doc {
 	}
 	a.wireEditor(d)
 	a.lspm.Track(d)
+	a.noteRecentFile(rel)
 	a.tabs.Set(a.bufs.Docs())
 	a.activeRel.Set(rel)
 	a.diffRel.Set("")

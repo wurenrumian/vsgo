@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"path"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -180,7 +182,7 @@ func (a *App) OpenOutline() {
 	ctx := a.lspCtx
 	uri := d.URI()
 	go func() {
-		syms, err := a.lspm.DocumentSymbols(ctx, uri)
+		syms, err := a.documentSymbols(ctx, uri)
 		a.postRun(func() {
 			if err != nil {
 				a.toastMsg("outline: " + err.Error())
@@ -211,12 +213,30 @@ func (a *App) OpenOutline() {
 	}()
 }
 
+// documentSymbols returns the outline of uri: through the LSP manager,
+// or through the test seam symbolSource when set.
+func (a *App) documentSymbols(ctx context.Context, uri string) ([]lsp.Symbol, error) {
+	if a.symbolSource != nil {
+		return a.symbolSource(ctx, uri)
+	}
+	if a.lspm == nil {
+		return nil, fmt.Errorf("no language server")
+	}
+	return a.lspm.DocumentSymbols(ctx, uri)
+}
+
 // searchHit is one rg result row.
 type searchHit struct {
 	ID   string
 	Rel  string
 	Line int // 1-based
 	Text string
+	// Col/Len locate the first match in Text (byte offsets), for the
+	// row's highlight. Zero Len means no highlight.
+	Col, Len int
+	// Dirty marks a hit from an open, modified buffer (in-memory text,
+	// not what rg read from disk).
+	Dirty bool
 }
 
 // searchRow is one row of the grouped results: a file header
@@ -226,12 +246,16 @@ type searchRow struct {
 	Rel    string
 	Line   int // 1-based, matches only
 	Text   string
+	Col    int // match offset in Text (bytes)
+	Len    int // match length in Text (bytes); 0 = no highlight
+	Dirty  bool
 	Header bool
 	Count  int
 }
 
 // buildSearchRows groups hits by file, in result order, with a
-// collapsible header row per file.
+// collapsible header row per file. A dirty (unsaved buffer) file's
+// group carries the Dirty marker through to its header.
 func buildSearchRows(hits []searchHit, collapsed map[string]bool) []searchRow {
 	var rows []searchRow
 	for i := 0; i < len(hits); {
@@ -240,10 +264,10 @@ func buildSearchRows(hits []searchHit, collapsed map[string]bool) []searchRow {
 			j++
 		}
 		rel := hits[i].Rel
-		rows = append(rows, searchRow{ID: "h:" + rel, Rel: rel, Header: true, Count: j - i})
+		rows = append(rows, searchRow{ID: "h:" + rel, Rel: rel, Header: true, Count: j - i, Dirty: hits[i].Dirty})
 		if !collapsed[rel] {
 			for _, h := range hits[i:j] {
-				rows = append(rows, searchRow{ID: h.ID, Rel: h.Rel, Line: h.Line, Text: h.Text})
+				rows = append(rows, searchRow{ID: h.ID, Rel: h.Rel, Line: h.Line, Text: h.Text, Col: h.Col, Len: h.Len, Dirty: h.Dirty})
 			}
 		}
 		i = j
@@ -263,61 +287,571 @@ func (a *App) showSearch() {
 	a.searchFocus = true
 }
 
+// searchMaxHits is the collection-layer cap: rg still limits each
+// file (--max-count 50), but the whole result set is cut here.
+const searchMaxHits = 2000
+
+// searchContextRunes is how much of the text before a match a long
+// result line keeps, so the highlighted word is visible instead of
+// being pushed past the right edge.
+const searchContextRunes = 16
+
+// searchOptions is one search request, independent of the UI signals
+// (so argument building and matching stay unit-testable).
+type searchOptions struct {
+	Query     string
+	MatchCase bool
+	Word      bool
+	Regex     bool
+	Includes  []string
+	Excludes  []string
+}
+
+// splitSearchPatterns splits a comma-separated glob list.
+func splitSearchPatterns(s string) []string {
+	var out []string
+	for _, p := range strings.Split(s, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// buildSearchArgs assembles the rg command line. excludeFiles are
+// open dirty buffers (their in-memory text is searched instead) and
+// are negated globs; include/exclude patterns are also globs, with a
+// user-typed leading "!" kept as-is for excludes.
+func buildSearchArgs(o searchOptions, excludeFiles []string) []string {
+	args := []string{"-n", "--no-heading", "--max-count", "50"}
+	if !o.Regex {
+		args = append(args, "-F")
+	}
+	if !o.MatchCase {
+		args = append(args, "-i")
+	}
+	if o.Word {
+		args = append(args, "-w")
+	}
+	for _, p := range o.Includes {
+		if p != "" {
+			args = append(args, "-g", p)
+		}
+	}
+	for _, p := range o.Excludes {
+		if p == "" {
+			continue
+		}
+		if !strings.HasPrefix(p, "!") {
+			p = "!" + p
+		}
+		args = append(args, "-g", p)
+	}
+	for _, rel := range excludeFiles {
+		if rel != "" {
+			args = append(args, "-g", "!"+globEscape(rel))
+		}
+	}
+	args = append(args, "-e", o.Query, ".")
+	return args
+}
+
+// globEscape escapes the metacharacters of a literal path used as an
+// rg glob.
+func globEscape(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch r {
+		case '*', '?', '[', ']', '{', '}', '!', '\\':
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// searchOptionsFromUI snapshots the search signals.
+func (a *App) searchOptions() searchOptions {
+	return searchOptions{
+		Query:     strings.TrimSpace(a.searchQuery.Peek()),
+		MatchCase: a.searchMatchCase.Peek(),
+		Word:      a.searchWord.Peek(),
+		Regex:     a.searchRegex.Peek(),
+		Includes:  splitSearchPatterns(a.searchInclude.Peek()),
+		Excludes:  splitSearchPatterns(a.searchExclude.Peek()),
+	}
+}
+
+// beginSearch starts a new request generation, invalidating results
+// still in flight. Returns the new generation.
+func (a *App) beginSearch() int {
+	a.searchGen++
+	return a.searchGen
+}
+
+// searchCurrent reports whether gen is still the newest request.
+func (a *App) searchCurrent(gen int) bool { return gen == a.searchGen }
+
 // scheduleSearch (re)arms the debounced auto-search: it runs a pause
-// after the last query change, like VS Code's live search.
+// after the last query/filter change, like VS Code's live search. It
+// bumps the request generation at once, so a slow in-flight result
+// cannot win against the query the user is typing.
 func (a *App) scheduleSearch() {
 	if a.searchTimer != nil {
 		a.searchTimer.Stop()
 	}
+	gen := a.beginSearch()
 	if strings.TrimSpace(a.searchQuery.Peek()) == "" {
 		a.searchResults.Set(nil)
+		a.searchCapped.Set(false)
 		a.searchRan.Set(false)
 		a.searchRunning.Set(false)
 		return
 	}
-	a.searchTimer = time.AfterFunc(250*time.Millisecond, func() { a.RunSearch() })
+	a.searchTimer = time.AfterFunc(250*time.Millisecond, func() {
+		a.postRun(func() { a.runSearch(gen) })
+	})
 }
 
-// RunSearch runs rg on the hosting machine (with the case/word/regex
-// options) and publishes results.
+// RunSearch runs the current search now (Enter in the query), also
+// invalidating whatever was in flight.
 func (a *App) RunSearch() {
-	q := strings.TrimSpace(a.searchQuery.Peek())
-	if q == "" || a.proj == nil {
+	if a.searchTimer != nil {
+		a.searchTimer.Stop()
+		a.searchTimer = nil
+	}
+	a.runSearch(a.beginSearch())
+}
+
+// runSearch starts rg on the hosting machine and, separately, matches
+// the in-memory text of open dirty buffers (they are excluded from rg
+// with -g '!rel'). Results are published only if gen is still current.
+func (a *App) runSearch(gen int) {
+	if !a.searchCurrent(gen) {
 		return
 	}
-	args := []string{"-n", "--no-heading", "--max-count", "50"}
-	if !a.searchRegex.Peek() {
-		args = append(args, "-F")
+	q := strings.TrimSpace(a.searchQuery.Peek())
+	if q == "" || a.proj == nil {
+		if q == "" {
+			a.searchResults.Set(nil)
+			a.searchCapped.Set(false)
+			a.searchRan.Set(false)
+			a.searchRunning.Set(false)
+		}
+		return
 	}
-	if !a.searchMatchCase.Peek() {
-		args = append(args, "-i")
-	}
-	if a.searchWord.Peek() {
-		args = append(args, "-w")
-	}
-	args = append(args, "-e", q, ".")
+	o := a.searchOptions()
+	o.Query = q
+	m, _ := newSearchMatcher(o) // a bad regex is reported by rg itself
+	dirtyRels, dirtyHits := a.dirtySearchData(o, m)
+	args := buildSearchArgs(o, dirtyRels)
 	a.searchRunning.Set(true)
 	t := a.proj.T
 	go func() {
 		out, err := t.Run(context.Background(), ".", "rg", args...)
-		a.postRun(func() {
-			a.searchRunning.Set(false)
-			a.searchRan.Set(true)
-			if err != nil && len(out) == 0 {
-				a.toastRateLimited("search: " + err.Error())
-				a.searchResults.Set(nil)
-				return
-			}
-			hits := parseRgOutput(string(out))
-			sort.SliceStable(hits, func(i, j int) bool {
-				if hits[i].Rel != hits[j].Rel {
-					return hits[i].Rel < hits[j].Rel
-				}
-				return hits[i].Line < hits[j].Line
-			})
-			a.searchResults.Set(hits)
-		})
+		a.postRun(func() { a.deliverSearch(gen, out, err, dirtyHits, dirtyRels, m) })
 	}()
+}
+
+// deliverSearch publishes one search result if gen is still the newest
+// request; a stale (late) result is dropped without touching the UI.
+func (a *App) deliverSearch(gen int, out []byte, err error, dirty []searchHit, dirtyRels []string, m *searchMatcher) bool {
+	if !a.searchCurrent(gen) {
+		return false
+	}
+	a.searchRunning.Set(false)
+	a.searchRan.Set(true)
+	detail := searchErrorDetail(err)
+	if detail != "" && len(out) == 0 {
+		a.toastRateLimited("search: " + detail)
+		if len(dirty) == 0 {
+			a.searchResults.Set(nil)
+			a.searchCapped.Set(false)
+			return true
+		}
+	}
+	// rg exits 1 with no stderr detail when nothing matched: that is an
+	// empty result, not a failure (and dirty-only matches still count).
+	var hits []searchHit
+	if len(out) > 0 {
+		hits = parseRgOutput(string(out), searchMaxHits+1)
+		annotateHits(hits, m)
+	}
+	if len(dirtyRels) > 0 {
+		// Defense in depth: the -g '!rel' globs already keep dirty
+		// buffers out of rg's walk, but drop any on-disk hit for them
+		// that still slips through (their in-memory hits replace them).
+		skip := make(map[string]bool, len(dirtyRels))
+		for _, rel := range dirtyRels {
+			skip[rel] = true
+		}
+		kept := hits[:0]
+		for _, h := range hits {
+			if !skip[h.Rel] {
+				kept = append(kept, h)
+			}
+		}
+		hits = kept
+	}
+	hits = append(hits, dirty...)
+	sort.SliceStable(hits, func(i, j int) bool {
+		if hits[i].Rel != hits[j].Rel {
+			return hits[i].Rel < hits[j].Rel
+		}
+		return hits[i].Line < hits[j].Line
+	})
+	capped := len(hits) > searchMaxHits
+	if capped {
+		hits = hits[:searchMaxHits]
+	}
+	a.searchResults.Set(hits)
+	a.searchCapped.Set(capped)
+	return true
+}
+
+// annotateHits fills the highlight range of rg rows (dirty rows already
+// carry one). A line whose match the local matcher cannot reproduce is
+// left unhighlighted.
+func annotateHits(hits []searchHit, m *searchMatcher) {
+	if m == nil {
+		return
+	}
+	for i := range hits {
+		if hits[i].Len > 0 {
+			continue
+		}
+		if s, e, ok := m.find(hits[i].Text); ok {
+			hits[i].Col, hits[i].Len = s, e-s
+		}
+	}
+}
+
+// searchErrorDetail returns the useful tail of an rg failure, or ""
+// when it is just rg's "no matches" exit status (empty stderr).
+func searchErrorDetail(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := err.Error()
+	if i := strings.LastIndex(msg, ":"); i >= 0 {
+		if d := strings.TrimSpace(msg[i+1:]); d != "" {
+			return msg
+		}
+		return ""
+	}
+	return msg
+}
+
+// dirtySearchData returns the dirty buffers' rels (excluded from rg)
+// and their in-memory hits, honoring include/exclude globs the same
+// way rg would for files.
+func (a *App) dirtySearchData(o searchOptions, m *searchMatcher) ([]string, []searchHit) {
+	if a.bufs == nil {
+		return nil, nil
+	}
+	var rels []string
+	var hits []searchHit
+	for _, d := range a.bufs.Docs() {
+		if !d.Buffer.Modified() {
+			continue
+		}
+		rels = append(rels, d.Rel)
+		if m == nil || !matchFileFilters(d.Rel, o.Includes, o.Excludes) {
+			continue
+		}
+		hits = append(hits, matchBufferContent(d.Rel, d.Buffer.String(), m, searchMaxHits+1)...)
+	}
+	sort.Strings(rels)
+	return rels, hits
+}
+
+// searchMatcher applies one search's literal/case/word/regex semantics
+// to a line, returning the first match's byte range.
+type searchMatcher struct {
+	query   string
+	ci      bool
+	word    bool
+	literal bool
+	re      *regexp.Regexp
+}
+
+// newSearchMatcher compiles the line matcher. A bad regex returns the
+// error; callers let rg report it.
+func newSearchMatcher(o searchOptions) (*searchMatcher, error) {
+	m := &searchMatcher{query: o.Query, ci: !o.MatchCase, word: o.Word, literal: !o.Regex}
+	if o.Regex {
+		pat := o.Query
+		if m.ci {
+			pat = "(?i)" + pat
+		}
+		re, err := regexp.Compile(pat)
+		if err != nil {
+			return nil, err
+		}
+		m.re = re
+	}
+	return m, nil
+}
+
+// find returns the first match in line as [start, end) bytes.
+func (m *searchMatcher) find(line string) (int, int, bool) {
+	if m.query == "" {
+		return 0, 0, false
+	}
+	if m.literal {
+		return m.findLiteral(line)
+	}
+	if m.re == nil {
+		return 0, 0, false
+	}
+	for at := 0; at <= len(line); {
+		loc := m.re.FindStringIndex(line[at:])
+		if loc == nil {
+			return 0, 0, false
+		}
+		s, e := at+loc[0], at+loc[1]
+		if !m.word || byteWordBounds(line, s, e) {
+			return s, e, true
+		}
+		next := e
+		if next <= s {
+			next = s + 1
+		}
+		if next > len(line) {
+			return 0, 0, false
+		}
+		at = next
+	}
+	return 0, 0, false
+}
+
+// findLiteral locates the query as a plain string, optionally folding
+// case and requiring whole-word bounds.
+func (m *searchMatcher) findLiteral(line string) (int, int, bool) {
+	if !m.ci {
+		for at := 0; at <= len(line); {
+			i := strings.Index(line[at:], m.query)
+			if i < 0 {
+				return 0, 0, false
+			}
+			s, e := at+i, at+i+len(m.query)
+			if !m.word || byteWordBounds(line, s, e) {
+				return s, e, true
+			}
+			next := s + 1
+			if next > len(line) {
+				return 0, 0, false
+			}
+			at = next
+		}
+		return 0, 0, false
+	}
+	// Case-insensitive: compare rune by rune, but report byte offsets.
+	lr, qr := []rune(line), []rune(m.query)
+	offsets := make([]int, len(lr)+1)
+	at := 0
+	for i, r := range lr {
+		offsets[i] = at
+		at += len(string(r))
+	}
+	offsets[len(lr)] = at
+	for i := 0; i+len(qr) <= len(lr); i++ {
+		match := true
+		for k := range qr {
+			if unicode.ToLower(lr[i+k]) != unicode.ToLower(qr[k]) {
+				match = false
+				break
+			}
+		}
+		if !match {
+			continue
+		}
+		if m.word && !runeWordBounds(lr, i, i+len(qr)) {
+			continue
+		}
+		return offsets[i], offsets[i+len(qr)], true
+	}
+	return 0, 0, false
+}
+
+func isSearchWordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+
+// byteWordBounds reports whether [start, end) sits on word boundaries.
+func byteWordBounds(s string, start, end int) bool {
+	if start > 0 {
+		if r, _ := lastRuneOf(s[:start]); isSearchWordRune(r) {
+			return false
+		}
+	}
+	if end < len(s) {
+		if r, _ := firstRuneOf(s[end:]); isSearchWordRune(r) {
+			return false
+		}
+	}
+	return true
+}
+
+// runeWordBounds is byteWordBounds over runes.
+func runeWordBounds(rs []rune, start, end int) bool {
+	if start > 0 && isSearchWordRune(rs[start-1]) {
+		return false
+	}
+	if end < len(rs) && isSearchWordRune(rs[end]) {
+		return false
+	}
+	return true
+}
+
+// matchBufferContent finds the query in an in-memory buffer text,
+// returning one hit per matching line with 1-based line numbers and
+// the match's byte offset in the (space-trimmed) row text.
+func matchBufferContent(rel, text string, m *searchMatcher, limit int) []searchHit {
+	if m == nil || m.query == "" || limit <= 0 {
+		return nil
+	}
+	var hits []searchHit
+	for i, line := range strings.Split(text, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		s, e, ok := m.find(line)
+		if !ok {
+			continue
+		}
+		row, col, n := trimSearchLine(line, s, e)
+		hits = append(hits, searchHit{
+			ID:    fmt.Sprintf("%s:%d:%s", rel, i+1, row),
+			Rel:   rel,
+			Line:  i + 1,
+			Text:  row,
+			Col:   col,
+			Len:   n,
+			Dirty: true,
+		})
+		if len(hits) >= limit {
+			break
+		}
+	}
+	return hits
+}
+
+// trimSearchLine trims a result line like the rg rows do, moving the
+// match range along with the kept text. A match wholly in the trimmed
+// space is dropped (Len 0).
+func trimSearchLine(line string, start, end int) (text string, col, n int) {
+	lead := 0
+	for lead < len(line) && (line[lead] == ' ' || line[lead] == '\t') {
+		lead++
+	}
+	text = strings.TrimSpace(line)
+	col, n = start-lead, end-start
+	if col < 0 || col >= len(text) || col+n > len(text) {
+		return text, 0, 0
+	}
+	return text, col, n
+}
+
+// splitHighlight splits a result line for rendering into the text
+// before the match (context-cropped so the hit stays visible), the
+// match itself, and the rest.
+func splitHighlight(text string, col, n int) (pre, hit, post string) {
+	if col < 0 || n <= 0 || col >= len(text) || col+n > len(text) {
+		return text, "", ""
+	}
+	pre, hit, post = text[:col], text[col:col+n], text[col+n:]
+	if rs := []rune(pre); len(rs) > searchContextRunes {
+		pre = "…" + string(rs[len(rs)-searchContextRunes:])
+	}
+	return pre, hit, post
+}
+
+// matchFileFilters applies include/exclude globs to a project-relative
+// path, mirroring rg -g's basename rule for slashless patterns.
+func matchFileFilters(rel string, includes, excludes []string) bool {
+	if len(includes) > 0 {
+		ok := false
+		for _, p := range includes {
+			if globMatchPath(p, rel) {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return false
+		}
+	}
+	for _, p := range excludes {
+		if globMatchPath(strings.TrimPrefix(p, "!"), rel) {
+			return false
+		}
+	}
+	return true
+}
+
+func globMatchPath(pattern, rel string) bool {
+	pattern = strings.TrimPrefix(strings.TrimSpace(pattern), "./")
+	if pattern == "" {
+		return false
+	}
+	target := rel
+	if !strings.Contains(pattern, "/") {
+		target = path.Base(rel)
+	}
+	re, err := globRegexp(pattern)
+	if err != nil {
+		return false
+	}
+	return re.MatchString(target)
+}
+
+// globRegexp translates an rg-style glob (** crossing directories,
+// * and ? within one) into a regexp.
+func globRegexp(pat string) (*regexp.Regexp, error) {
+	var b strings.Builder
+	b.WriteString("^")
+	for i := 0; i < len(pat); i++ {
+		switch pat[i] {
+		case '*':
+			if i+1 < len(pat) && pat[i+1] == '*' {
+				i++
+				if i+1 < len(pat) && pat[i+1] == '/' {
+					i++
+					b.WriteString("(?:.*/)?")
+				} else {
+					b.WriteString(".*")
+				}
+			} else {
+				b.WriteString("[^/]*")
+			}
+		case '?':
+			b.WriteString("[^/]")
+		case '[':
+			j := i + 1
+			if j < len(pat) && (pat[j] == '!' || pat[j] == '^') {
+				j++
+			}
+			if j < len(pat) && pat[j] == ']' {
+				j++
+			}
+			for j < len(pat) && pat[j] != ']' {
+				j++
+			}
+			if j >= len(pat) {
+				b.WriteString(`\[`)
+				continue
+			}
+			cls := pat[i+1 : j]
+			if strings.HasPrefix(cls, "!") {
+				cls = "^" + cls[1:]
+			}
+			b.WriteByte('[')
+			b.WriteString(cls)
+			b.WriteByte(']')
+			i = j
+		default:
+			b.WriteString(regexp.QuoteMeta(string(pat[i])))
+		}
+	}
+	b.WriteString("$")
+	return regexp.Compile(b.String())
 }
 
 // ReplaceAllInSearch replaces every match of the current results:
@@ -450,8 +984,11 @@ func replaceInBuffer(d *buffers.Doc, q, with string) int {
 	return len(starts)
 }
 
-func parseRgOutput(out string) []searchHit {
+func parseRgOutput(out string, limit int) []searchHit {
 	var hits []searchHit
+	if limit <= 0 {
+		return hits
+	}
 	for _, line := range strings.Split(out, "\n") {
 		// path:line:text — path may itself contain ':' on Windows when
 		// rg is run with absolute paths; we pass "." so paths are
@@ -472,8 +1009,10 @@ func parseRgOutput(out string) []searchHit {
 		if err != nil {
 			continue
 		}
-		rel := strings.TrimPrefix(line[:idx], "./")
-		rel = strings.ReplaceAll(rel, "\\", "/")
+		// rg on Windows prefixes paths with ".\" (and elsewhere
+		// "./"); normalize both to project-relative slashes.
+		rel := strings.ReplaceAll(line[:idx], "\\", "/")
+		rel = strings.TrimPrefix(rel, "./")
 		text := rest[colon+1:]
 		hits = append(hits, searchHit{
 			ID:   fmt.Sprintf("%s:%d:%s", rel, n, text),
@@ -481,7 +1020,7 @@ func parseRgOutput(out string) []searchHit {
 			Line: n,
 			Text: strings.TrimSpace(text),
 		})
-		if len(hits) >= 500 {
+		if len(hits) >= limit {
 			break
 		}
 	}
