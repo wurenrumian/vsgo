@@ -569,6 +569,128 @@ func (s *Service) ShowStat(ctx context.Context, rev string) (string, error) {
 	return string(out), nil
 }
 
+// --- blame ---
+
+// BlameLine is one line of `git blame --porcelain`: who last changed
+// the line in the committed version, and that change's subject.
+type BlameLine struct {
+	Line    int       // final-file line number, 1-based
+	Author  string    // author name (author-time's author, not committer)
+	Time    time.Time // author-time, seconds since the epoch (UTC)
+	Summary string    // commit subject
+	Commit  string    // abbreviated commit hash
+}
+
+// Blame returns the per-line blame of rel (a project-relative path,
+// read as a pathspec from the project root ".", like DiffText) in the
+// committed version: unsaved worktree edits are not blamed. Untracked
+// files, files outside the repository and a missing HEAD surface git's
+// own error text through the transport.
+//
+// Blame does not take the cmd lock: it only reads committed objects
+// and never touches the index or worktree, the same read-only class
+// as Log, Branches and ShowStat (see the lock's comment on Service).
+func (s *Service) Blame(ctx context.Context, rel string) ([]BlameLine, error) {
+	if rel == "" || strings.HasPrefix(rel, "-") {
+		return nil, errors.New("invalid path")
+	}
+	_ = s.projectPrefix(ctx)
+	out, err := s.t.Run(ctx, ".", "git", "blame", "--porcelain", "--", rel)
+	if err != nil {
+		return nil, err
+	}
+	return parseBlame(out), nil
+}
+
+// parseBlame is the porcelain line state machine. Each content line
+// (\t-prefixed) belongs to the preceding entry header
+// ("<sha> <orig> <final> <count>"); the key/value headers between the
+// entry header and the filename line describe that sha. Git prints
+// the full headers only for a commit's first appearance in the file:
+// later lines of an already-seen commit arrive as a bare entry header
+// plus content, so author/time/summary are carried per sha. A group
+// whose lines share one entry header (count > 1, no per-line header)
+// falls back to incrementing the final line.
+func parseBlame(out []byte) []BlameLine {
+	bySHA := map[string]*BlameLine{}
+	var lines []BlameLine
+	var cur *BlameLine // entry being described (points into bySHA)
+	curFinal := 0
+	haveHeader := false // entry header seen since the last content line
+	for _, raw := range strings.Split(string(out), "\n") {
+		switch {
+		case strings.HasPrefix(raw, "\t"):
+			var bl BlameLine
+			switch {
+			case haveHeader && cur != nil:
+				bl = *cur
+				bl.Line = curFinal
+			case len(lines) > 0:
+				bl = lines[len(lines)-1]
+				bl.Line++
+			default:
+				continue
+			}
+			lines = append(lines, bl)
+			haveHeader = false
+		case isBlameEntryHeader(raw):
+			f := strings.Fields(raw)
+			sha := f[0]
+			curFinal, _ = strconv.Atoi(f[2])
+			cur = bySHA[sha]
+			if cur == nil {
+				short := sha
+				if len(short) > 7 {
+					short = short[:7]
+				}
+				cur = &BlameLine{Commit: short}
+				bySHA[sha] = cur
+			}
+			haveHeader = true
+		default:
+			if cur == nil {
+				continue
+			}
+			key, val, _ := strings.Cut(raw, " ")
+			switch key {
+			case "author":
+				cur.Author = val
+			case "author-time":
+				if sec, err := strconv.ParseInt(val, 10, 64); err == nil {
+					cur.Time = time.Unix(sec, 0).UTC()
+				}
+			case "summary":
+				cur.Summary = val
+			}
+			// boundary (no value), previous, committer-*, filename:
+			// the filename line is followed by the content line,
+			// which the \t case above handles; the rest is not
+			// shown in the panel.
+		}
+	}
+	return lines
+}
+
+// isBlameEntryHeader reports whether line is a porcelain entry
+// header: a hex sha followed by three decimal line numbers.
+func isBlameEntryHeader(line string) bool {
+	f := strings.Fields(line)
+	if len(f) != 4 {
+		return false
+	}
+	for _, r := range f[0] {
+		if !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f') {
+			return false
+		}
+	}
+	for _, n := range f[1:] {
+		if _, err := strconv.Atoi(n); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
 // --- commit diff ---
 
 // CommitFile is one path a commit touched (diff-tree name-status).
