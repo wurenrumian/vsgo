@@ -70,6 +70,24 @@ func (a *App) View() {
 	ui.Watch(func() string { return a.searchQuery.Get() }, func(q, prev string) {
 		a.scheduleSearch()
 	})
+	// Picker choice: a changed query/mode/candidate set re-chooses
+	// the first row. In files mode a leading ">" switches the
+	// picker to commands and is stripped from the query (setting
+	// the query again re-fires this watch, which then just resets).
+	ui.Watch(func() string { return a.pickerQuery.Get() }, func(q, prev string) {
+		if a.pickerMode.Peek() == "files" && strings.HasPrefix(q, ">") {
+			a.pickerMode.Set("commands")
+			a.pickerQuery.Set(strings.TrimPrefix(q, ">"))
+			return
+		}
+		a.resetPickerSelection()
+	})
+	ui.Watch(func() string { return a.pickerMode.Get() }, func(mode, prev string) {
+		a.resetPickerSelection()
+	})
+	ui.Watch(func() int { return a.fileCandsVer.Get() }, func(v, prev int) {
+		a.resetPickerSelection()
+	})
 
 	// Reopen last session's project unless one was handed to us.
 	a.restoreLastProject()
@@ -82,6 +100,7 @@ func (a *App) View() {
 	// VS Code keybindings.
 	ui.Shortcut(ui.Cmd, ui.KeyS, func() { a.SaveActive() })
 	ui.Shortcut(ui.Cmd, ui.KeyP, func() { a.openFilesPicker() })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyP, func() { a.openCommandsPicker() })
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyO, func() { a.OpenOutline() })
 	ui.Shortcut(ui.Shift|ui.Alt, ui.KeyF, func() { a.FormatActive() })
 	ui.Shortcut(ui.Shift, ui.KeyF12, func() {
@@ -100,6 +119,9 @@ func (a *App) View() {
 	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { a.zoomBy(1) })
 	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { a.zoomBy(-1) })
 	ui.Shortcut(ui.Cmd, ui.Key0, func() { a.resetZoom() })
+	// keybindings.json (VS Code format) on top of the defaults:
+	// registered last, so its rows win a shared chord (commands.go).
+	a.registerKeybindings()
 
 	// Single-click activation for the Search and Source Control lists,
 	// via their Select signals (same reliable channel as the tree):
