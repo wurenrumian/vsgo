@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -228,6 +229,18 @@ type App struct {
 	sshBrowseLoading   *ui.Signal[bool]
 	sshBrowseTransport transport.Transport
 	sshBrowseGen       int
+	// Remote folder browser (remote_open.go): lists subdirectories
+	// of the CURRENT remote project root over the live transport
+	// (no temporary connection, unlike sshBrowse* above). Selecting
+	// a folder switches the single window to that root by redialing.
+	// remoteBrowseAbs is the optional absolute-path override input.
+	remoteBrowseOpen    *ui.Signal[bool]
+	remoteBrowsePath    *ui.Signal[string]
+	remoteBrowseEntries *ui.Signal[[]transport.DirEntry]
+	remoteBrowseErr     *ui.Signal[string]
+	remoteBrowseLoading *ui.Signal[bool]
+	remoteBrowseAbs     *ui.Signal[string]
+	remoteBrowseGen     int
 	// Test seams: empty means the real ~/.ssh paths.
 	sshConfigPath     string
 	sshKnownHostsPath string
@@ -434,6 +447,12 @@ func New() *App {
 	a.sshBrowseEntries = ui.NewSignalFunc([]transport.DirEntry(nil), func(x, y []transport.DirEntry) bool { return slices.Equal(x, y) })
 	a.sshBrowseErr = ui.NewSignal("")
 	a.sshBrowseLoading = ui.NewSignal(false)
+	a.remoteBrowseOpen = ui.NewSignal(false)
+	a.remoteBrowsePath = ui.NewSignal(".")
+	a.remoteBrowseEntries = ui.NewSignalFunc([]transport.DirEntry(nil), func(x, y []transport.DirEntry) bool { return slices.Equal(x, y) })
+	a.remoteBrowseErr = ui.NewSignal("")
+	a.remoteBrowseLoading = ui.NewSignal(false)
+	a.remoteBrowseAbs = ui.NewSignal("")
 	a.sshImportedHosts = ui.NewSignalFunc([]transport.SSHConfigHostEntry(nil), func(a, b []transport.SSHConfigHostEntry) bool { return slices.Equal(a, b) })
 	a.branches = ui.NewSignalFunc([]gitsvc.Branch(nil), func(x, y []gitsvc.Branch) bool { return slices.Equal(x, y) })
 	a.commits = ui.NewSignalFunc([]gitsvc.LogCommit(nil), func(x, y []gitsvc.LogCommit) bool { return slices.Equal(x, y) })
@@ -665,6 +684,9 @@ func (a *App) resetRemoteSession() {
 	a.remoteCfg = transport.SSHConfig{}
 	a.remoteLabel = ""
 	a.remoteHadPassword = false
+	// A project switch (local, or the remote redial landing)
+	// invalidates any open remote folder browser over the old root.
+	a.closeRemoteFolderBrowser()
 }
 
 // markRemoteConnected publishes a successful SSH session: the label is
@@ -876,6 +898,124 @@ func (a *App) prefillSSHPanel(cfg transport.SSHConfig, label string) {
 	a.sshPass.Set("")
 }
 
+// openFolder is the context-aware Open Folder entry (title bar,
+// welcome page, workbench.action.files.openFolder): a window is
+// either local or remote (VS Code's model), so with a remote
+// session marker present — connected or disconnected — it opens
+// the REMOTE folder browser over the live connection instead of
+// the local dialog, which would silently leave the remote
+// context. openLocalFolder is the explicit escape hatch.
+func (a *App) openFolder() {
+	if a.remoteHost != nil && a.remoteHost.Peek() != "" {
+		a.showRemoteFolderBrowser()
+		return
+	}
+	a.openLocalFolder()
+}
+
+// redialRemote dials cfg in the background and, on success, opens
+// the new transport as the project, restores docs (nil for a root
+// switch: the old root's documents do not belong under the new
+// root), re-marks the remote session and publishes the SSH status
+// text — the shared tail of remoteReconnect and
+// switchRemoteFolder. On failure the panel opens prefilled with
+// cfg (its Root already names the intended folder).
+func (a *App) redialRemote(cfg transport.SSHConfig, label string, docs []remoteDocSnapshot, active string, successToast func(host string) string, errPrefix string) {
+	a.remoteState.Set(remoteStateReconnecting)
+	a.dialSSHHandled(cfg, func(t transport.Transport) {
+		a.openProject(t)
+		a.restoreRemoteDocs(docs, active)
+		a.markRemoteConnected(cfg, label, t)
+		a.serverText.Set("SSH " + a.remoteHost.Peek())
+		if successToast != nil {
+			a.toastMsg(successToast(a.remoteHost.Peek()))
+		}
+	}, func(err error) {
+		a.remoteState.Set(remoteStateDisconnected)
+		a.prefillSSHPanel(cfg, label)
+		a.sshOpen.Set(true)
+		a.toastError(errPrefix + err.Error())
+	})
+}
+
+// remoteFolderTarget resolves a browser selection to the absolute
+// target root on the hosting machine: an absolute input is used
+// as-is (slash-cleaned); a relative selection joins the current
+// transport's RootAbs (slash semantics via path.Join, so a POSIX
+// remote root stays POSIX). "." resolves to the current root,
+// making a switch to it a plain reconnect to the same project.
+func (a *App) remoteFolderTarget(selected string) (string, bool) {
+	selected = strings.TrimSpace(selected)
+	if selected == "" {
+		a.toastMsg("open remote folder: no folder selected")
+		return "", false
+	}
+	if isAbsoluteRemotePath(selected) {
+		return path.Clean(filepath.ToSlash(selected)), true
+	}
+	if a.proj == nil || a.proj.T == nil {
+		a.toastMsg("open remote folder: no remote project is open")
+		return "", false
+	}
+	rel := cleanRemoteBrowseRel(selected)
+	root := filepath.ToSlash(a.proj.T.RootAbs())
+	if rel == "." {
+		return path.Clean(root), true
+	}
+	return path.Join(root, rel), true
+}
+
+// isAbsoluteRemotePath recognizes POSIX absolutes (a real SSH
+// root) and host-OS absolutes (a fake transport in tests), plus a
+// leading "~" which the SSH transport itself expands.
+func isAbsoluteRemotePath(p string) bool {
+	return path.IsAbs(p) || filepath.IsAbs(p) || strings.HasPrefix(p, "~/") || p == "~"
+}
+
+// switchRemoteFolder switches this single window to another folder
+// on the SAME remote host by redialing with a new Root (the
+// reconnect-proven path: markRemoteConnected rewrites cfg.Root to
+// the connected transport's RootAbs anyway). There is no
+// multi-window "keep the old remote project open" semantic — one
+// window, one project, as everywhere else in this app;
+// openProject's session restore keys off the new root, so the old
+// project's tabs stay isolated under its own key.
+func (a *App) switchRemoteFolder(selected string) {
+	if a.remoteHost.Peek() == "" {
+		a.toastMsg("No remote SSH session to switch folders on.")
+		return
+	}
+	cfg, label := a.remoteCfg, a.remoteLabel
+	if cfg.Host == "" {
+		a.toastMsg("open remote folder: no saved connection profile; use the SSH panel.")
+		a.sshOpen.Set(true)
+		return
+	}
+	target, ok := a.remoteFolderTarget(selected)
+	if !ok {
+		return
+	}
+	cfg.Root = target
+	a.closeRemoteFolderBrowser()
+	if a.remoteHadPassword {
+		// The password is never persisted, so a password session
+		// cannot be redialed silently (remoteReconnect's rule):
+		// open the SSH panel prefilled for the new root and let
+		// the user re-enter it. The browser selection is not
+		// applied until that connect succeeds.
+		a.remoteState.Set(remoteStateDisconnected)
+		a.prefillSSHPanel(cfg, label)
+		a.sshRoot.Set(target) // prefill already wrote cfg.Root; keep the target explicit
+		a.sshOpen.Set(true)
+		a.toastMsg("open remote folder: this session used a password that is not saved; enter it in the SSH panel to open " + target + ".")
+		return
+	}
+	a.saveSessionSoon() // snapshot the OLD root's session before openProject switches keys
+	a.redialRemote(cfg, label, nil, "", func(host string) string {
+		return "Opened " + target + " on " + host
+	}, "open remote folder: ")
+}
+
 // remoteReconnect redials the saved passwordless profile. A session
 // that was authenticated with a password cannot be revived silently
 // (the password is never persisted): it opens the SSH panel prefilled
@@ -901,19 +1041,9 @@ func (a *App) remoteReconnect() {
 	a.saveSessionSoon() // snapshot tabs before openProject rebuilds the stack
 	docs := a.captureRemoteDocs()
 	active := a.activeRel.Peek()
-	a.remoteState.Set(remoteStateReconnecting)
-	a.dialSSHHandled(cfg, func(t transport.Transport) {
-		a.openProject(t)
-		a.restoreRemoteDocs(docs, active)
-		a.markRemoteConnected(cfg, label, t)
-		a.serverText.Set("SSH " + a.remoteHost.Peek())
-		a.toastMsg("Reconnected to " + a.remoteHost.Peek())
-	}, func(err error) {
-		a.remoteState.Set(remoteStateDisconnected)
-		a.prefillSSHPanel(cfg, label)
-		a.sshOpen.Set(true)
-		a.toastError("reconnect: " + err.Error())
-	})
+	a.redialRemote(cfg, label, docs, active, func(host string) string {
+		return "Reconnected to " + host
+	}, "reconnect: ")
 }
 
 // projectKeyFor is the settings-session key of a transport's project.
