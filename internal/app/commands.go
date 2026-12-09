@@ -101,6 +101,8 @@ func (a *App) commandList() []Command {
 			Run: func() { a.zoomBy(-1) }},
 		{ID: "workbench.action.zoomReset", Title: "Reset Zoom", Category: "View", Keybinding: "Ctrl+0",
 			Run: func() { a.resetZoom() }},
+		{ID: "workbench.action.showErrors", Title: "View: Show Errors", Category: "View",
+			Run: func() { a.toggleErrors() }},
 	}
 }
 

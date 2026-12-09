@@ -45,7 +45,7 @@ const folderSettingsRel = ".vsgo/settings.json"
 // grouped by intent (a step toward the T-0018 Prefs/State split):
 //
 //	Prefs (user preferences): ThemeMode, EditorSoftWrap, EditorTabSize,
-//	  SidebarHidden. These could move to prefs.json untouched.
+//	  EditorFontSize, SidebarHidden. These could move to prefs.json untouched.
 //	State (window/session bookkeeping): SidebarWidth, Zoom, Recent,
 //	  Last, Sessions, ServerOverrides. These describe the window and
 //	  the projects it has seen.
@@ -61,6 +61,7 @@ type Settings struct {
 	ThemeMode      string `json:"themeMode,omitempty"`      // "system" (default) | "dark" | "light"
 	EditorSoftWrap *bool  `json:"editorSoftWrap,omitempty"` // nil = framework default (off)
 	EditorTabSize  int    `json:"editorTabSize,omitempty"`  // 0 = framework default
+	EditorFontSize int    `json:"editorFontSize,omitempty"` // 0 = framework default (13)
 	SidebarHidden  bool   `json:"sidebarHidden,omitempty"`  // activity-bar sidebar folded away
 
 	// State: window/session bookkeeping.
@@ -156,6 +157,9 @@ func loadSettings(path string) Settings {
 		}
 		if loaded.EditorTabSize < 0 || loaded.EditorTabSize > 32 {
 			loaded.EditorTabSize = 0
+		}
+		if loaded.EditorFontSize != 0 && (loaded.EditorFontSize < 9 || loaded.EditorFontSize > 24) {
+			loaded.EditorFontSize = 0
 		}
 		switch loaded.ThemeMode {
 		case "", "dark", "light", "system":
@@ -371,6 +375,13 @@ func (a *App) effectiveTabSize() int {
 	return a.settings.EditorTabSize
 }
 
+// effectiveEditorFontSize is the user editor font size in force:
+// 0 meaning the framework default (13). User-level only (no folder
+// override in this batch).
+func (a *App) effectiveEditorFontSize() int {
+	return a.settings.EditorFontSize
+}
+
 // applyEditorPrefs pushes the effective wrap/tab preferences onto every
 // open document (the settings panel's edit path; wireEditor does the
 // same for newly opened docs).
@@ -386,6 +397,7 @@ func (a *App) applyEditorPrefs() {
 		}
 		d.State.SoftWrap = wrap
 		d.State.TabSize = tab
+		d.State.Font.Size = float32(a.effectiveEditorFontSize())
 		d.State.Refresh()
 	}
 }

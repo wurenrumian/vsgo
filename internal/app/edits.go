@@ -76,7 +76,7 @@ func (a *App) FormatActive() {
 		edits, err := a.lspm.Format(ctx, uri, tabSize, true)
 		a.postRun(func() {
 			if err != nil {
-				a.toastMsg("format: " + err.Error())
+				a.toastError("format: " + err.Error())
 				return
 			}
 			if len(edits) == 0 {
@@ -165,7 +165,7 @@ func (a *App) ApplyRenamePanel() {
 		edits, err := a.lspm.Rename(ctx, uri, off, name)
 		a.postRun(func() {
 			if err != nil {
-				a.toastMsg("rename: " + err.Error())
+				a.toastError("rename: " + err.Error())
 				return
 			}
 			a.applyEdits(edits)
@@ -185,7 +185,7 @@ func (a *App) OpenOutline() {
 		syms, err := a.documentSymbols(ctx, uri)
 		a.postRun(func() {
 			if err != nil {
-				a.toastMsg("outline: " + err.Error())
+				a.toastError("outline: " + err.Error())
 				return
 			}
 			if len(syms) == 0 {
@@ -854,9 +854,110 @@ func globRegexp(pat string) (*regexp.Regexp, error) {
 	return regexp.Compile(b.String())
 }
 
+// compileReplaceRegex compiles one regex replace-all pattern.
+//
+// Replace uses Go's regexp (RE2 syntax), while search runs rg (PCRE
+// by default): lookaround and backreferences that rg accepts will
+// not compile here, and vice versa. The replacement still expands
+// $1/${name} via regexp.ExpandString. Mapping: match-case off adds
+// a (?i) prefix; whole-word wraps the pattern in \b(?:…)\b — RE2's
+// \b is an ASCII word boundary, so a pattern/line boundary next to a
+// non-ASCII word rune behaves differently from rg -w there.
+func compileReplaceRegex(o searchOptions) (*regexp.Regexp, error) {
+	pat := o.Query
+	if o.Word {
+		pat = `\b(?:` + pat + `)\b`
+	}
+	if !o.MatchCase {
+		pat = "(?i)" + pat
+	}
+	return regexp.Compile(pat)
+}
+
+// regexReplaceTextLF replaces re per line in LF-normalized text
+// (multiline mode is off, so a match never spans lines — the same
+// line-by-line shape rg search reports). Returns the new text and
+// the number of matches replaced.
+func regexReplaceTextLF(text string, re *regexp.Regexp, with string) (string, int) {
+	lines := strings.Split(text, "\n")
+	total := 0
+	for i, line := range lines {
+		total += len(re.FindAllStringIndex(line, -1))
+		lines[i] = re.ReplaceAllString(line, with)
+	}
+	return strings.Join(lines, "\n"), total
+}
+
+// replaceRegexInBuffer replaces all (per-line) regex matches in d as
+// one undo step. Must run on the UI thread.
+func replaceRegexInBuffer(d *buffers.Doc, re *regexp.Regexp, with string) int {
+	text := d.Buffer.String()
+	type repl struct {
+		start, end int
+		text       string
+	}
+	var edits []repl
+	for start := 0; start <= len(text); {
+		lineEnd := len(text)
+		if i := strings.IndexByte(text[start:], '\n'); i >= 0 {
+			lineEnd = start + i
+		}
+		coreEnd := lineEnd
+		if coreEnd > start && text[coreEnd-1] == '\r' {
+			coreEnd--
+		}
+		line := text[start:coreEnd]
+		for _, loc := range re.FindAllStringSubmatchIndex(line, -1) {
+			expanded := re.ExpandString(nil, with, line, loc)
+			edits = append(edits, repl{start + loc[0], start + loc[1], string(expanded)})
+		}
+		if lineEnd == len(text) {
+			break
+		}
+		start = lineEnd + 1
+	}
+	if len(edits) == 0 {
+		return 0
+	}
+	d.Buffer.Transact(func() {
+		for i := len(edits) - 1; i >= 0; i-- {
+			e := edits[i]
+			d.Buffer.Edit(editor.Edit{Start: e.start, End: e.end, Text: e.text})
+		}
+	})
+	return len(edits)
+}
+
+// replaceClosedText applies literal (re == nil) or regex replacement
+// to a closed file's text, preserving its dominant CRLF line ending
+// the way the original literal path did: normalize to LF, replace,
+// restore CRLF when the file used it.
+func replaceClosedText(text, q, with string, re *regexp.Regexp) (string, int) {
+	crlf := strings.Contains(text, "\r\n")
+	if crlf {
+		text = strings.ReplaceAll(text, "\r\n", "\n")
+	}
+	var n int
+	if re != nil {
+		text, n = regexReplaceTextLF(text, re, with)
+	} else {
+		n = strings.Count(text, q)
+		if n > 0 {
+			text = strings.ReplaceAll(text, q, with)
+		}
+	}
+	if crlf {
+		text = strings.ReplaceAll(text, "\n", "\r\n")
+	}
+	return text, n
+}
+
 // ReplaceAllInSearch replaces every match of the current results:
 // open documents change as one undo step (and stay dirty to save),
 // closed files are written directly. Asks first, like VS Code.
+// Regex mode compiles with RE2 before asking (an invalid pattern
+// toasts and writes nothing) and expands $1/${name} in the
+// replacement; literal mode keeps its original paths.
 func (a *App) ReplaceAllInSearch() {
 	q := strings.TrimSpace(a.searchQuery.Peek())
 	with := a.replaceQuery.Peek()
@@ -864,9 +965,16 @@ func (a *App) ReplaceAllInSearch() {
 	if q == "" || a.proj == nil || len(hits) == 0 {
 		return
 	}
-	if a.searchRegex.Peek() {
-		a.toastMsg("replace-all is not available for regex search yet")
-		return
+	opts := a.searchOptions()
+	opts.Query = q
+	var re *regexp.Regexp
+	if opts.Regex {
+		compiled, err := compileReplaceRegex(opts)
+		if err != nil {
+			a.toastError("replace: invalid regex: " + err.Error())
+			return
+		}
+		re = compiled
 	}
 	rels, seen := []string{}, map[string]bool{}
 	for _, h := range hits {
@@ -876,6 +984,9 @@ func (a *App) ReplaceAllInSearch() {
 		}
 	}
 	msg := fmt.Sprintf("Replace %d matches in %d files with %q?", len(hits), len(rels), with)
+	if re != nil {
+		msg += "\nRegex mode: RE2 syntax (search uses rg's PCRE); $1/${name} expand in the replacement. Matching is per line."
+	}
 	if closed := countClosed(a, rels); closed > 0 {
 		if closed == 1 {
 			msg += "\n1 closed file will be written to disk directly."
@@ -890,7 +1001,13 @@ func (a *App) ReplaceAllInSearch() {
 	var closed []string
 	for _, rel := range rels {
 		if d, ok := a.bufs.Get(rel); ok {
-			if n := replaceInBuffer(d, q, with); n > 0 {
+			n := 0
+			if re != nil {
+				n = replaceRegexInBuffer(d, re, with)
+			} else {
+				n = replaceInBuffer(d, q, with)
+			}
+			if n > 0 {
 				total += n
 				files++
 			}
@@ -906,30 +1023,30 @@ func (a *App) ReplaceAllInSearch() {
 	}
 	t := a.proj.T
 	go func() {
+		firstErr := ""
 		for _, rel := range closed {
 			data, err := t.Read(rel)
 			if err != nil {
+				if firstErr == "" {
+					firstErr = "replace: " + rel + ": " + err.Error()
+				}
 				continue
 			}
-			text := string(data)
-			crlf := strings.Contains(text, "\r\n")
-			if crlf {
-				text = strings.ReplaceAll(text, "\r\n", "\n")
-			}
-			n := strings.Count(text, q)
+			text, n := replaceClosedText(string(data), q, with, re)
 			if n == 0 {
 				continue
-			}
-			text = strings.ReplaceAll(text, q, with)
-			if crlf {
-				text = strings.ReplaceAll(text, "\n", "\r\n")
 			}
 			if err := t.Write(rel, []byte(text)); err == nil {
 				total += n
 				files++
+			} else if firstErr == "" {
+				firstErr = "replace: " + rel + ": " + err.Error()
 			}
 		}
 		a.postRun(func() {
+			if firstErr != "" {
+				a.toastError(firstErr)
+			}
 			a.toldReplaced(total, files)
 			a.refreshGitSoon()
 			a.scheduleSearch()

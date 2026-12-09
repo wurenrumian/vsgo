@@ -73,7 +73,12 @@ type App struct {
 	problemsVer     *ui.Signal[int]
 	problemSel      *ui.Signal[string]
 	problemRowsMemo *ui.Memo[[]problemRow]
-	serverText      *ui.Signal[string]
+	// Errors panel (errors.go): visibility and the recorded-failure
+	// history (capped at maxErrorEntries, oldest dropped).
+	showErrors   *ui.Signal[bool]
+	errorEntries *ui.Signal[[]errorEntry]
+	errorSeq     int
+	serverText   *ui.Signal[string]
 	// Remote SSH session (T-0025). remoteHost is the persistent
 	// "user@host" identity (user-typed alias/host), deliberately
 	// separate from serverText so LSP status can never hide it;
@@ -178,8 +183,12 @@ type App struct {
 	mruVer *ui.Signal[int]
 	// Symbols mode ("@") of the picker: the active document's outline,
 	// loaded on demand. symbolSource is a test seam over the LSP.
-	symItems      []pickItem
-	symVer        *ui.Signal[int]
+	symItems []pickItem
+	symVer   *ui.Signal[int]
+	// Picker loading state: set while file/symbol candidates are in
+	// flight, so "no candidates yet" reads as Loading… not empty.
+	pickerLoading *ui.Signal[bool]
+	pickerLoadGen int
 	symbolSource  func(context.Context, string) ([]lsp.Symbol, error)
 	pickerInputEl ui.Element
 	editorEl      ui.Element
@@ -277,6 +286,8 @@ func New() *App {
 		showProblems:    ui.NewSignal(false),
 		problemsVer:     ui.NewSignal(0),
 		problemSel:      ui.NewSignal(""),
+		showErrors:      ui.NewSignal(false),
+		errorEntries:    ui.NewSignalFunc([]errorEntry(nil), func(x, y []errorEntry) bool { return slices.Equal(x, y) }),
 		serverText:      ui.NewSignal(""),
 		remoteHost:      ui.NewSignal(""),
 		remoteState:     ui.NewSignal(""),
@@ -317,6 +328,7 @@ func New() *App {
 		sidebarVisible:  ui.NewSignal(!st.SidebarHidden),
 		mruVer:          ui.NewSignal(0),
 		symVer:          ui.NewSignal(0),
+		pickerLoading:   ui.NewSignal(false),
 	}
 	a.settingsMod = settingsFileModTime(settingsFile)
 	// Host-key trust prompt signals (assigned here, not in the literal
@@ -427,14 +439,16 @@ func (a *App) toastMsg(msg string) {
 
 // toastRateLimited shows msg at most once per 30 seconds: failure
 // paths that can repeat (a crashing language server, a search while
-// typing) must not stack toasts at the bottom of the window.
+// typing) must not stack toasts at the bottom of the window. Every
+// call site is a failure, so a shown (non-suppressed) message is also
+// recorded in the error history; suppressed repeats are not.
 func (a *App) toastRateLimited(msg string) {
 	now := time.Now()
 	if msg == a.toastLastMsg && now.Sub(a.toastLastAt) < 30*time.Second {
 		return
 	}
 	a.toastLastMsg, a.toastLastAt = msg, now
-	a.toastMsg(msg)
+	a.toastError(msg)
 }
 
 // sshLogf is the transport SSH log sink: routine connection chatter
@@ -698,7 +712,7 @@ func (a *App) remoteReconnect() {
 		a.remoteState.Set(remoteStateDisconnected)
 		a.prefillSSHPanel(cfg, label)
 		a.sshOpen.Set(true)
-		a.toastMsg("reconnect: " + err.Error())
+		a.toastError("reconnect: " + err.Error())
 	})
 }
 
@@ -749,7 +763,7 @@ func (a *App) restoreLastProject() {
 			a.serverText.Set("SSH " + a.remoteHost.Peek())
 		}, func(err error) {
 			a.remoteState.Set(remoteStateDisconnected)
-			a.toastMsg(err.Error())
+			a.toastError(err.Error())
 		})
 	}
 }
@@ -938,6 +952,9 @@ func (a *App) wireEditor(d *buffers.Doc) {
 	if ts := a.effectiveTabSize(); ts > 0 {
 		d.State.TabSize = ts
 	}
+	if fs := a.settings.EditorFontSize; fs > 0 {
+		d.State.Font.Size = float32(fs)
+	}
 	ctx := a.lspCtx
 	mgr := a.lspm
 	d.State.OnCompletion = func(r editor.CompletionRequest) {
@@ -1011,7 +1028,7 @@ func (a *App) openRel(rel string, pos *editor.Pos, pushJump bool) *buffers.Doc {
 	}
 	d, err := a.bufs.Open(rel)
 	if err != nil {
-		a.toastMsg(err.Error())
+		a.toastError(err.Error())
 		return nil
 	}
 	if pushJump {
@@ -1084,7 +1101,7 @@ func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
 		locs, err := a.lspm.Definition(ctx, uri, offset)
 		a.postRun(func() {
 			if err != nil {
-				a.toastMsg("definition: " + err.Error())
+				a.toastError("definition: " + err.Error())
 				return
 			}
 			if len(locs) == 0 {
@@ -1138,7 +1155,7 @@ func (a *App) findReferences(d *buffers.Doc, offset int) {
 		locs, err := a.lspm.References(ctx, uri, offset)
 		a.postRun(func() {
 			if err != nil {
-				a.toastMsg("references: " + err.Error())
+				a.toastError("references: " + err.Error())
 				return
 			}
 			if len(locs) == 0 {
@@ -1184,7 +1201,7 @@ func (a *App) SaveActive() {
 
 func (a *App) saveDoc(d *buffers.Doc) {
 	if err := a.bufs.Save(d); err != nil {
-		a.toastMsg("save: " + err.Error())
+		a.toastError("save: " + err.Error())
 		return
 	}
 	a.lspm.DidSave(d.URI())
@@ -1256,7 +1273,7 @@ func (a *App) gitStageSelected(stage bool) {
 		}
 		a.postRun(func() {
 			if err != nil {
-				a.toastMsg("git: " + err.Error())
+				a.toastError("git: " + err.Error())
 				return
 			}
 			a.refreshGitSoon()
@@ -1283,7 +1300,7 @@ func (a *App) gitDiscardSelected() {
 			err := t.Remove(rel)
 			a.postRun(func() {
 				if err != nil {
-					a.toastMsg("delete: " + err.Error())
+					a.toastError("delete: " + err.Error())
 					return
 				}
 				a.gitSel.Set("")
@@ -1300,7 +1317,7 @@ func (a *App) gitDiscardSelected() {
 		err := git.Discard(context.Background(), rel)
 		a.postRun(func() {
 			if err != nil {
-				a.toastMsg("git: " + err.Error())
+				a.toastError("git: " + err.Error())
 				return
 			}
 			a.refreshGitSoon()
@@ -1323,7 +1340,7 @@ func (a *App) gitCommitMessage() {
 		err := git.Commit(context.Background(), msg)
 		a.postRun(func() {
 			if err != nil {
-				a.toastMsg("commit: " + err.Error())
+				a.toastError("commit: " + err.Error())
 				return
 			}
 			a.commitMsg.Set("")
@@ -1364,7 +1381,7 @@ func (a *App) gitOp(busy string, fn func(context.Context, *gitsvc.Service) error
 		a.postRun(func() {
 			a.gitBusy.Set("")
 			if err != nil {
-				a.toastMsg(gitErrorText(err))
+				a.toastError(gitErrorText(err))
 				return
 			}
 			a.refreshGit()
@@ -1450,7 +1467,7 @@ func (a *App) loadBranches() {
 		bs, err := git.Branches(context.Background())
 		a.postRun(func() {
 			if err != nil {
-				a.toastMsg("branches: " + err.Error())
+				a.toastError("branches: " + err.Error())
 				a.branchPanel.Set(false)
 				return
 			}
@@ -1470,7 +1487,7 @@ func (a *App) showCommitStat(hash string) {
 		text, err := git.ShowStat(context.Background(), hash)
 		a.postRun(func() {
 			if err != nil {
-				a.toastMsg("git show: " + err.Error())
+				a.toastError("git show: " + err.Error())
 				return
 			}
 			a.commitStat.Set(text)
@@ -1553,7 +1570,7 @@ func (a *App) closeDocNow(rel string) {
 func (a *App) openProjectLocal(dir string) {
 	lt, err := transport.NewLocal(dir)
 	if err != nil {
-		a.toastMsg(err.Error())
+		a.toastError(err.Error())
 		return
 	}
 	a.openProject(lt)

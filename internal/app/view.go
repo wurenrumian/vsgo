@@ -309,7 +309,7 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 		}),
 		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.08))),
 		s.Pressed(s.Background(s.RGBA(255, 255, 255, 0.18))),
-	).FocusRing(false)
+	)
 	el.Children(func() {
 		ui.ZStack().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			ui.Icon(icon).Style(s.Width(24), s.Height(24), s.TextColor(ink))
@@ -340,7 +340,7 @@ func (a *App) themeToggleButton() {
 		s.Background(s.Transparent),
 		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.08))),
 		s.Pressed(s.Background(s.RGBA(255, 255, 255, 0.18))),
-	).FocusRing(false)
+	)
 	el.Children(func() {
 		ui.Icon(func() *ui.SVG {
 			switch a.effectiveThemeModeBound() {
@@ -363,7 +363,7 @@ func (a *App) themeToggleButton() {
 
 // flatButton is a borderless title-bar command (classic VS Code).
 func flatButton(label string, onClick func()) ui.Element {
-	return ui.Button(label).Style(styleFlatButton).FocusRing(false).OnClick(onClick)
+	return ui.Button(label).Style(styleFlatButton).OnClick(onClick)
 }
 
 func (a *App) titleBar(c *ui.Context) {
@@ -457,7 +457,7 @@ func (a *App) explorerView() {
 				s.Width(18), s.Height(18), s.Padding(0), s.Radius(4), s.BorderWidth(0),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.Cursor(s.CursorPointer), s.Justify(s.Center), s.Align(s.Center),
-			).FocusRing(false)
+			)
 			chev.Children(func() {
 				ui.Text(func() string {
 					if a.treeRootOpen.Get() {
@@ -488,7 +488,7 @@ func (a *App) explorerAction(label, tip string, onClick func()) {
 		s.Height(22), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0),
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 		s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer),
-	).FocusRing(false).Tooltip(tip).OnClick(onClick)
+	).Tooltip(tip).OnClick(onClick)
 }
 
 func (a *App) fileTree() {
@@ -597,7 +597,7 @@ func (a *App) searchView() {
 		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 			a.searchToggle("Aa", a.searchMatchCase, "Match Case")
 			a.searchToggle("ab", a.searchWord, "Whole Word")
-			a.searchToggle(".*", a.searchRegex, "Regex")
+			a.searchToggle(".*", a.searchRegex, "Regex (search: rg/PCRE, replace: RE2; $1/${name} expand)")
 			ui.Text(func() string {
 				if a.searchRunning.Get() {
 					return "Searching…"
@@ -634,13 +634,13 @@ func (a *App) searchView() {
 			exc.OnSubmit(func() { a.RunSearch() })
 			exc.Style(s.Grow(1), s.MinWidth(0), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 		})
-		// Replace row (literal mode; regex replace-all not offered).
+		// Replace row (literal, or regex with $1/${name} expansion).
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			rep := ui.TextInput(a.replaceQuery)
 			rep.Placeholder("Replace…")
 			rep.Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 			rep.OnSubmit(func() { a.ReplaceAllInSearch() })
-			ui.Button("Replace All").Style(styleBoxButton, s.Height(26)).OnClick(func() { a.ReplaceAllInSearch() })
+			ui.Button("Replace All").Style(styleBoxButton, s.Height(26)).Tooltip("Replace all matches; regex mode uses RE2 syntax and expands $1/${name}").OnClick(func() { a.ReplaceAllInSearch() })
 		})
 		list := ui.List(a.searchRowsMemo,
 			func(row searchRow) string { return row.ID },
@@ -771,7 +771,7 @@ func (a *App) searchToggle(label string, sig *ui.Signal[bool], tip string) ui.El
 			return colChromeMuted
 		}),
 		s.Hover(s.Background(colChromeHover)),
-	).FocusRing(false).Tooltip(tip).OnClick(func() {
+	).Tooltip(tip).OnClick(func() {
 		sig.Set(!sig.Peek())
 		a.scheduleSearch()
 	})
@@ -846,7 +846,7 @@ func (a *App) gitView() {
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText),
 				s.Justify(s.Start), s.SingleLine(true), s.Cursor(s.CursorPointer),
-			).FocusRing(false).Tooltip("Switch branch…").
+			).Tooltip("Switch branch…").
 				Disabled(func() bool { return a.gitBusy.Get() != "" }).
 				OnClick(func() { a.toggleBranchPanel() })
 			ui.Text(func() string {
@@ -927,13 +927,13 @@ func (a *App) gitView() {
 				}
 				return "No file selected"
 			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-			ui.Button("Stage").Style(styleBoxButton, s.Height(24)).FocusRing(false).
+			ui.Button("Stage").Style(styleBoxButton, s.Height(24)).
 				Tooltip("Stage the selected file").Disabled(func() bool { return a.gitSel.Get() == "" }).
 				OnClick(func() { a.gitStageSelected(true) })
-			ui.Button("Unstage").Style(styleBoxButton, s.Height(24)).FocusRing(false).
+			ui.Button("Unstage").Style(styleBoxButton, s.Height(24)).
 				Tooltip("Unstage the selected file").Disabled(func() bool { return a.gitSel.Get() == "" }).
 				OnClick(func() { a.gitStageSelected(false) })
-			ui.Button("Discard").Style(styleBoxButton, s.Height(24)).FocusRing(false).
+			ui.Button("Discard").Style(styleBoxButton, s.Height(24)).
 				Tooltip("Discard worktree changes (deletes untracked files after confirmation)").Disabled(func() bool { return a.gitSel.Get() == "" }).
 				OnClick(func() { a.gitDiscardSelected() })
 		})
@@ -948,7 +948,7 @@ func (a *App) scmAction(label, tip string, onClick func()) {
 		s.Height(20), s.Padding(0, 5), s.Radius(radiusControl), s.BorderWidth(0),
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 		s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer),
-	).FocusRing(false).Tooltip(tip).
+	).Tooltip(tip).
 		Disabled(func() bool { return a.gitBusy.Get() != "" }).
 		OnClick(onClick)
 }
@@ -1277,7 +1277,7 @@ func (a *App) mainArea() {
 						ui.Text("Recent").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
 						for _, r := range a.settings.Recent {
 							r := r
-							ui.Button(r.Label()).Style(s.Width(460), s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).FocusRing(false).Tooltip(r.Label()).OnClick(func() {
+							ui.Button(r.Label()).Style(s.Width(460), s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).Tooltip(r.Label()).OnClick(func() {
 								if r.Kind == "ssh" {
 									a.openRecentSSH(r)
 								} else {
@@ -1324,6 +1324,11 @@ func (a *App) mainArea() {
 		ui.Show(func() bool { return a.showProblems.Get() }, func() {
 			a.problemsPanel()
 		})
+		// Bottom Errors panel: independent of Problems (both may be
+		// open; they stack vertically in this column slot).
+		ui.Show(func() bool { return a.showErrors.Get() }, func() {
+			a.errorsPanel()
+		})
 		// Commit summary card (`git show --stat` from the COMMITS
 		// list): a quiet floating card over the editor, dismissed with
 		// ×, not a tab and not a toast that vanishes.
@@ -1338,7 +1343,7 @@ func (a *App) mainArea() {
 						ui.Box().Style(s.Grow(1))
 						ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl),
 							s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-							s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).
+							s.FontSize(13), s.TextColor(colChromeMuted)).
 							Tooltip("Close").OnClick(func() {
 							a.commitStat.Set("")
 							a.commitSel.Set("")
@@ -1485,7 +1490,7 @@ func (a *App) tab(d *buffers.Doc) {
 		})
 		ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 			s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-			s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).OnClick(func() { a.CloseDoc(d.Rel) })
+			s.FontSize(13), s.TextColor(colChromeMuted)).OnClick(func() { a.CloseDoc(d.Rel) })
 	})
 }
 
@@ -1545,7 +1550,7 @@ func (a *App) remoteChip() {
 		return text
 	}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-		s.FontSize(12), fg).FocusRing(false).
+		s.FontSize(12), fg).
 		Tooltip(func() string {
 			st := a.remoteState.Get()
 			if st == "" {
@@ -1602,8 +1607,19 @@ func (a *App) statusBar() {
 						return colError
 					}
 					return colChromeMuted
-				})).FocusRing(false).Tooltip("Problems (Ctrl+Shift+M)").
+				})).Tooltip("Problems (Ctrl+Shift+M)").
 				OnClick(func() { a.toggleProblems() })
+			ui.Show(func() bool { return len(a.errorEntries.Get()) > 0 }, func() {
+				ui.Button(func() string {
+					return fmt.Sprintf("Errors (%d)", len(a.errorEntries.Get()))
+				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+					s.FontSize(12), s.TextColor(colError)).
+					Tooltip(func() string {
+						return fmt.Sprintf("%d recorded errors. Click to show the Errors panel.", len(a.errorEntries.Get()))
+					}).
+					OnClick(func() { a.toggleErrors() })
+			})
 		})
 		ui.Row().Style(s.Gap(16)).Children(func() {
 			ui.Show(func() bool { return a.remoteHost.Get() != "" }, func() {
@@ -1616,7 +1632,7 @@ func (a *App) statusBar() {
 					Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 						s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 						s.FontSize(12), s.TextColor(colChromeText)).
-					FocusRing(false).Tooltip("Reset Zoom (Ctrl+0)").
+					Tooltip("Reset Zoom (Ctrl+0)").
 					OnClick(func() { a.resetZoom() })
 			})
 			ui.Text(func() string {

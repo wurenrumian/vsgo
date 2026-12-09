@@ -127,6 +127,12 @@ func (a *App) settingsRows() []settingsRow {
 			Reset:      func() { a.resetTabSizeSetting() },
 		},
 		{
+			Title:      "Editor: Font Size",
+			Build:      func() ui.Element { return a.editorFontSizeControl() },
+			ResetLabel: "Reset Font Size",
+			Reset:      func() { a.resetEditorFontSizeSetting() },
+		},
+		{
 			Title: "Window: Zoom",
 			Build: func() ui.Element {
 				return ui.Text(func() string { return zoomPercent(ui.Current().Zoom()) }).
@@ -277,6 +283,41 @@ func (a *App) effectiveTabDisplay() int {
 	return 4 // framework default when neither user nor folder set one
 }
 
+// editorFontSizeControl is "− N +" for the 9..24 editor font size;
+// 0 (unset) displays as "Default" (the framework's 13) and steps
+// from that default, like tabSizeControl steps from 4.
+func (a *App) editorFontSizeControl() ui.Element {
+	step := func(delta int) {
+		n := a.effectiveFontDisplay() + delta
+		if n < 9 {
+			n = 9
+		}
+		if n > 24 {
+			n = 24
+		}
+		a.setEditorFontSizeSetting(n)
+	}
+	label := "Default"
+	if n := a.settings.EditorFontSize; n > 0 {
+		label = fmt.Sprintf("%d", n)
+	}
+	return ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+		ui.Button("-").Style(styleBoxButton, s.Width(28), s.Padding(0)).
+			Tooltip("Smaller editor font").OnClick(func() { step(-1) })
+		ui.Text(label).
+			Style(s.FontSize(13), s.TextColor(colChromeText), s.Width(52), s.TextAlign(s.Center))
+		ui.Button("+").Style(styleBoxButton, s.Width(28), s.Padding(0)).
+			Tooltip("Larger editor font").OnClick(func() { step(1) })
+	})
+}
+
+func (a *App) effectiveFontDisplay() int {
+	if n := a.effectiveEditorFontSize(); n > 0 {
+		return n
+	}
+	return 13 // framework default when unset
+}
+
 // --- setting writers (user-level fields only; never the folder file) ---
 
 func (a *App) cycleThemeSetting() {
@@ -306,6 +347,16 @@ func (a *App) resetTabSizeSetting() {
 	a.settings.EditorTabSize = 0
 	a.applyEditorPrefs()
 	a.saveSettingsSoon()
+}
+
+func (a *App) setEditorFontSizeSetting(n int) {
+	a.settings.EditorFontSize = n
+	a.applyEditorPrefs()
+	a.saveSettingsSoon()
+}
+
+func (a *App) resetEditorFontSizeSetting() {
+	a.setEditorFontSizeSetting(0)
 }
 
 func (a *App) toggleSidebarSetting() {
