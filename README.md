@@ -8,7 +8,7 @@ VSGO 是一个用 Go + [MyGo](https://github.com/egoist/mygo) 构建的原生（
 `#4c7da8`、亮色主题 `#3d6fa8` 一带，克制的蓝灰）、圆角浮卡式面板（控件 6px、
 标签 8px、浮层 12px 圆角，面板之间只靠背景色阶区分、不画分隔线）、深浅双主题
 跟随系统自动切换，文件图标用 Catppuccin 两套风味随主题联动。应用图标为灰蓝
-双色圆角方砖 + 白色 Go 吉祥物（默认款 A3）；`resources/icon-candidates/` 里存有
+双色圆角方砖 + 白色 Go 吉祥物（默认款 A3）；`assets/icon-candidates/` 里存有
 全部候选图标与源图，后续可支持用户自选切换（见项目记忆 T-0031）。
 
 ## 功能面
