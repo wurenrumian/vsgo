@@ -87,6 +87,17 @@ type App struct {
 	sshKey  *ui.Signal[string]
 	sshPass *ui.Signal[string]
 	sshRoot *ui.Signal[string]
+	// Host-key trust prompt state (sshpanel.go): at most one is set.
+	sshTrustUnknown  *ui.Signal[*transport.UnknownHostKeyError]
+	sshTrustMismatch *ui.Signal[*transport.HostKeyMismatchError]
+	// sshPendingCfg/Host retain the last panel dial (including the
+	// password copy, after the password signal itself is cleared) so
+	// Trust & Remember / Replace & Trust can retry it verbatim.
+	sshPendingCfg  transport.SSHConfig
+	sshPendingHost string // user-typed host/alias, kept for the recent-project profile
+	// Test seams: empty means the real ~/.ssh paths.
+	sshConfigPath     string
+	sshKnownHostsPath string
 
 	// Generic prompt panel (fileops.go): new file/folder, rename.
 	promptOpen  *ui.Signal[bool]
@@ -178,7 +189,7 @@ func New() *App {
 		sshOpen:         ui.NewSignal(false),
 		sshHost:         ui.NewSignal(""),
 		sshUser:         ui.NewSignal(""),
-		sshPort:         ui.NewSignal("22"),
+		sshPort:         ui.NewSignal(""), // empty = unset so an ssh_config Port can fill it; transport defaults 0 to 22
 		sshKey:          ui.NewSignal(""),
 		sshPass:         ui.NewSignal(""),
 		sshRoot:         ui.NewSignal("."),
@@ -196,6 +207,11 @@ func New() *App {
 		pickerMode:      ui.NewSignal("files"),
 		fileCandsVer:    ui.NewSignal(0),
 	}
+	// Host-key trust prompt signals (assigned here, not in the literal
+	// above, to keep its alignment group untouched): nil until a
+	// panel dial fails closed with an unknown/changed host key.
+	a.sshTrustUnknown = ui.NewSignal[*transport.UnknownHostKeyError](nil)
+	a.sshTrustMismatch = ui.NewSignal[*transport.HostKeyMismatchError](nil)
 	if st.SidebarWidth > 0 {
 		a.sidebarW.Set(st.SidebarWidth)
 	}
