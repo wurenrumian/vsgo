@@ -131,6 +131,20 @@ func settingsPath() string {
 	return filepath.Join(dir, "vsgo", "settings.json")
 }
 
+// CrashLogDir is where main's top-level crash handler writes panic
+// logs: <dir of settingsPath>/crashlogs, i.e. next to settings.json
+// under <UserConfigDir>/vsgo. Deriving it from settingsPath keeps the
+// test isolation identical: $VSGO_SETTINGS redirects both, and with
+// settings disabled (bare `go test`) it is "" and crash logging is a
+// silent no-op.
+func CrashLogDir() string {
+	p := settingsPath()
+	if p == "" {
+		return ""
+	}
+	return filepath.Join(filepath.Dir(p), "crashlogs")
+}
+
 func defaultSettings() Settings {
 	return Settings{SidebarWidth: 264}
 }

@@ -97,6 +97,11 @@ type App struct {
 	// (when ui.Current() is available for posting).
 	pendingRoot transport.Transport
 
+	// pendingCrashLog is a crash-log path main found at startup
+	// (main.go scans app.CrashLogDir before New); restoreLastProject
+	// toasts it once on the first View and renames it ".seen".
+	pendingCrashLog string
+
 	hasProject   *ui.Signal[bool]
 	projectName  *ui.Signal[string]
 	treeSel      *ui.Signal[string]
@@ -520,6 +525,37 @@ func gitsvcEmpty() *gitsvc.Status {
 
 // OpenProjectSoon arranges for t to be opened when the view first runs.
 func (a *App) OpenProjectSoon(t transport.Transport) { a.pendingRoot = t }
+
+// NotifyCrashLogSoon arranges for a leftover crash log (found by main
+// before startup) to be toasted once when the first View runs.
+func (a *App) NotifyCrashLogSoon(path string) { a.pendingCrashLog = path }
+
+// SetThemeMode overrides the startup theme mode ("system" | "dark" |
+// "light"); main uses it for the -theme flag, which outranks
+// VSGO_THEME (already applied by New). Invalid values are ignored,
+// leaving New's env/settings resolution in force. Call before View.
+func (a *App) SetThemeMode(mode string) {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case "system", "dark", "light":
+		a.themeMode.Set(strings.ToLower(strings.TrimSpace(mode)))
+	}
+}
+
+// consumeCrashNotice toasts a pending crash log once and renames it
+// "<name>.seen" so the next launch does not repeat the notice. Both
+// the toast (initially often nil) and the rename are best-effort: a
+// lost rename only re-toasts next launch, never breaks startup.
+func (a *App) consumeCrashNotice() {
+	p := a.pendingCrashLog
+	if p == "" {
+		return
+	}
+	a.pendingCrashLog = ""
+	a.postRun(func() {
+		a.toastMsg("vsgo crashed last run; crash log: " + p)
+		_ = os.Rename(p, p+".seen")
+	})
+}
 
 // activeDoc returns the active buffer doc, or nil. For handlers.
 func (a *App) activeDoc() *buffers.Doc {
@@ -1068,6 +1104,7 @@ func (a *App) restoreLastProject() {
 		return
 	}
 	a.restoredLast = true
+	a.consumeCrashNotice()
 	last := a.settings.Last
 	if last == nil {
 		return
