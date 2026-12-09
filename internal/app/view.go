@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/style"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -231,7 +230,7 @@ func (a *App) activityBar() {
 
 func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 	active := func() bool { return a.activity.Get() == id }
-	ink := func() style.Color {
+	ink := func() s.Color {
 		if active() {
 			return s.Hex("#ffffff")
 		}
@@ -243,7 +242,7 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 	el := ui.Button("").Style(
 		s.Width(40), s.Height(40), s.Radius(10), s.BorderWidth(0), s.Padding(0), s.Cursor(s.CursorPointer),
 		s.Justify(s.Center), s.Align(s.Center),
-		s.Background(func() style.Color {
+		s.Background(func() s.Color {
 			if active() {
 				return s.RGBA(255, 255, 255, 0.14)
 			}
@@ -405,7 +404,7 @@ func (a *App) fileTree() {
 				} else {
 					a.fileIcon(n.Name)
 				}
-				ui.Text(n.Name).Style(s.FontSize(13), s.TextColor(func() style.Color {
+				ui.Text(n.Name).Style(s.FontSize(13), s.TextColor(func() s.Color {
 					return a.gitColor(n.Rel)
 				}))
 			})
@@ -527,13 +526,13 @@ func (a *App) searchView() {
 func (a *App) searchToggle(label string, sig *ui.Signal[bool], tip string) ui.Element {
 	return ui.Button(label).Style(
 		s.Height(24), s.Width(32), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.FontSize(12), s.Cursor(s.CursorPointer),
-		s.Background(func() style.Color {
+		s.Background(func() s.Color {
 			if sig.Get() {
 				return s.Palette.Accent
 			}
 			return s.Transparent
 		}),
-		s.TextColor(func() style.Color {
+		s.TextColor(func() s.Color {
 			if sig.Get() {
 				return s.Palette.AccentText
 			}
@@ -604,7 +603,7 @@ func (a *App) gitView() {
 				func(rel string, r ui.ListRow) {
 					// SingleLine: long paths truncate with … inside
 					// their 22px row instead of wrapping over rows.
-					ui.Text(rel).Style(s.FontSize(13), s.SingleLine(true), s.Padding(0, 8), s.TextColor(func() style.Color { return a.gitColor(rel) }))
+					ui.Text(rel).Style(s.FontSize(13), s.SingleLine(true), s.Padding(0, 8), s.TextColor(func() s.Color { return a.gitColor(rel) }))
 				})
 			st := list.Style(s.Width(s.Fill), s.Cursor(s.CursorPointer)).
 				Select(a.gitSel).
@@ -655,7 +654,7 @@ func (a *App) gitView() {
 }
 
 // gitColor maps a rel path's git status to a label color.
-func (a *App) gitColor(rel string) style.Color {
+func (a *App) gitColor(rel string) s.Color {
 	st := a.gitStatus.Get()
 	if st == nil || st.NotRepo {
 		return s.Palette.Text
@@ -829,7 +828,7 @@ func (a *App) tabBar() {
 // dot stands next to the close button.
 func (a *App) tab(d *buffers.Doc) {
 	active := func() bool { return a.activeRel.Get() == d.Rel }
-	ui.Row().Style(s.Height(28), s.Padding(0, 6, 0, 12), s.Gap(4), s.Align(s.Center), s.Radius(radiusTab), s.Cursor(s.CursorPointer), s.Background(func() style.Color {
+	ui.Row().Style(s.Height(28), s.Padding(0, 6, 0, 12), s.Gap(4), s.Align(s.Center), s.Radius(radiusTab), s.Cursor(s.CursorPointer), s.Background(func() s.Color {
 		if active() {
 			return colEditorBG
 		}
@@ -868,7 +867,7 @@ func (a *App) tab(d *buffers.Doc) {
 				_ = d.State.Version()
 				return d.Transient && !d.Buffer.Modified()
 			}),
-			s.FontSize(13), s.TextColor(func() style.Color {
+			s.FontSize(13), s.TextColor(func() s.Color {
 				if active() {
 					return colTabActiveText
 				}
@@ -942,7 +941,7 @@ func (a *App) statusBar() {
 				return "✓ 0"
 			}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-				s.FontSize(12), s.TextColor(func() style.Color {
+				s.FontSize(12), s.TextColor(func() s.Color {
 					if a.diagCount.Get() > 0 {
 						return colError
 					}

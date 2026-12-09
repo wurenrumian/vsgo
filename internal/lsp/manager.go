@@ -202,7 +202,6 @@ type server struct {
 	client  *rpcClient
 	mu      sync.Mutex
 	failed  bool
-	err     error
 	stdin   io.Closer
 	done    chan struct{}
 	// encoding is the negotiated position encoding: "utf-8" when the

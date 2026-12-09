@@ -51,15 +51,9 @@ jobs:
         run: go tool mygo vet .
 
       # staticcheck is pinned via the go.mod tool directive
-      # (honnef.co/go/tools v0.8.2). It currently reports 4 pre-existing
-      # findings on Windows (ST1019 duplicate style import x2 in
-      # internal/app/theme.go & view.go, U1000 unused colInputBorder and
-      # unused field err in internal/lsp/manager.go); per-platform counts
-      # may differ. Those files are outside the T-0015 slice, so this step
-      # is non-blocking until they are cleaned up — then remove
-      # continue-on-error. Do not add new findings in the meantime.
-      - name: staticcheck (non-blocking, pre-existing findings pending cleanup)
-        continue-on-error: true
+      # (honnef.co/go/tools v0.8.2). The pre-existing findings were
+      # cleaned up with the batch-1 integration, so this is a hard gate.
+      - name: staticcheck
         run: go tool staticcheck ./...
 
       - name: go test ./...

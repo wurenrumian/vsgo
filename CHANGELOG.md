@@ -5,6 +5,25 @@
 
 ## [Unreleased]
 
+### 新增（并行批次 1：T-0016 / T-0017 / T-0022 / T-0024 / T-0026）
+
+- **命令面板（Ctrl+Shift+P）与命令注册表**：19 条命令（打开文件夹、视图切换、
+  定义/引用、重命名、格式化、保存、主题循环、缩放等，VS Code 风格 ID）；Ctrl+P
+  输入 `>` 进命令模式。picker 补默认选中、↑↓/PageUp/PageDown、结果计数与空态。
+- **keybindings.json**：支持 VS Code 格式的单和弦重绑（`when`/多和弦/`args`
+  目前只解析跳过），文件缺省与设置同目录，`VSGO_KEYBINDINGS` 可覆盖路径。
+- **问题面板（Ctrl+Shift+M）**：诊断按文件分组、错误/警告着色，点击条目跳转到
+  对应行列；状态栏诊断计数可点击开关面板。
+- **编辑器菜单显性化**：右键菜单补查找/替换/定义/引用/自动换行等已有能力；
+  自动换行与 TabSize 持久化到设置文件。
+- **SSH 连接更可信**：主机密钥改为严格校验，未知主机显示指纹确认后写入
+  `known_hosts`（密钥变化显示新旧指纹对比）；`~/.ssh/config` 别名可直接解析
+  （HostName/User/端口/IdentityFile）；Connect 按钮不再被编辑区裁切。
+
+### 修复
+
+- staticcheck 存量 4 条清零（重复 import、未用变量/字段），CI 改为硬门禁。
+
 ### 工程护栏（T-0015）
 
 - 新增 README / LICENSE（MIT）/ CONTRIBUTING / AGENTS.md 与 PR 模板。

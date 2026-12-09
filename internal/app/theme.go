@@ -1,7 +1,6 @@
 package app
 
 import (
-	"github.com/egoist/mygo/style"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -22,7 +21,6 @@ var (
 	colActivityBG    = s.Hex("#333333")
 	colTitleBG       = s.LightDark(s.Hex("#dddddd"), s.Hex("#3c3c3c"))
 	colInputBG       = s.LightDark(s.Hex("#ffffff"), s.Hex("#3c3c3c"))
-	colInputBorder   = s.LightDark(s.Hex("#cecece"), s.Hex("#454545"))
 	colOverlayBG     = s.LightDark(s.Hex("#f3f3f3"), s.Hex("#252526"))
 	colChromeText    = s.LightDark(s.Hex("#333333"), s.Hex("#cccccc"))
 	colChromeMuted   = s.LightDark(s.Hex("#767676"), s.Hex("#8b8b8b"))
@@ -205,7 +203,7 @@ func (a *App) toggleTheme() {
 var classicEditorTheme = makeClassicEditorTheme()
 
 func makeClassicEditorTheme() *editor.Theme {
-	pair := func(light, dark string) style.Color {
+	pair := func(light, dark string) s.Color {
 		return s.LightDark(s.Hex(light), s.Hex(dark))
 	}
 	t := &editor.Theme{
