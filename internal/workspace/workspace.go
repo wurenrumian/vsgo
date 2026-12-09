@@ -48,6 +48,13 @@ func (p *Project) Children(rel string) []Node {
 		p.cache[rel] = []Node{}
 		return p.cache[rel]
 	}
+	kids := kidsOf(rel, ents)
+	p.cache[rel] = kids
+	return kids
+}
+
+// kidsOf builds a directory's sorted, .git-pruned child list.
+func kidsOf(rel string, ents []transport.DirEntry) []Node {
 	kids := make([]Node, 0, len(ents))
 	for _, e := range ents {
 		if e.Name == ".git" {
@@ -65,7 +72,6 @@ func (p *Project) Children(rel string) []Node {
 		}
 		return strings.ToLower(kids[i].Name) < strings.ToLower(kids[j].Name)
 	})
-	p.cache[rel] = kids
 	return kids
 }
 
@@ -98,6 +104,42 @@ func (p *Project) Invalidate() {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.cache = map[string][]Node{}
+}
+
+// InvalidateDir drops one directory's cached listing (the local
+// watcher's per-directory invalidation); other cached listings —
+// and their already-rendered rows — stay as they are.
+func (p *Project) InvalidateDir(rel string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	delete(p.cache, rel)
+}
+
+// Cached reports whether rel's listing is already in the cache
+// (prefetch/test surface; a cached empty listing from a failed
+// synchronous Children counts as cached, matching Children).
+func (p *Project) Cached(rel string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, ok := p.cache[rel]
+	return ok
+}
+
+// Prefetch fills rel's cache off the UI thread. Unlike Children, a
+// failed List caches nothing, so the synchronous UI path still
+// retries (and its failure-to-empty behavior is unchanged) when the
+// directory is actually expanded.
+func (p *Project) Prefetch(rel string) {
+	ents, err := p.T.List(rel)
+	if err != nil {
+		return
+	}
+	kids := kidsOf(rel, ents)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, ok := p.cache[rel]; !ok {
+		p.cache[rel] = kids
+	}
 }
 
 // WalkAll returns every file under the root (for the file finder when git

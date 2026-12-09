@@ -18,7 +18,14 @@ import (
 )
 
 // MaxOpenSize is the largest file the editor will open as editable text.
-const MaxOpenSize = 8 << 20 // 8 MiB
+// 16 MiB leaves room above the app's 10 MiB large-file toast
+// threshold (app watcher/openRel): files between the two open
+// normally after a warning, and only the truly huge are refused.
+// Transport.Read is a whole-file read — neither the transport nor
+// the framework offers a streaming/progress primitive — so there is
+// no honest progress bar to show for these; the toast is the whole
+// policy.
+const MaxOpenSize = 16 << 20 // 16 MiB
 
 // ImageExts are the extensions opened as read-only image previews
 // rather than editable text (T-0022): the bytes ride the Doc and the
@@ -117,6 +124,9 @@ func (m *Manager) Open(rel string) (*Doc, error) {
 	if d, ok := m.docs[rel]; ok {
 		return d, nil
 	}
+	// This Stat is the open path's one Stat: its Size gates
+	// MaxOpenSize here and lands on the Doc as DiskSize, which the
+	// app's large-file toast reads — no second Stat for that.
 	info, err := m.t.Stat(rel)
 	if err != nil {
 		return nil, err
@@ -245,21 +255,43 @@ const (
 	ReloadGone                         // file vanished
 )
 
-// CheckExternal stats the file; when it changed since we last read/wrote
-// it, reloads a clean buffer or flags a conflict on a dirty one.
-// Call on the UI thread (Buffer.Reset is a main-thread edit).
-func (m *Manager) CheckExternal(d *Doc) ReloadResult {
+// ExternalSnapshot is one background fetch of a doc's on-disk state:
+// the single Stat of the round plus, when it disagrees with what we
+// last read or wrote, the file's bytes. Splitting fetch from apply
+// is what lets the app poll off the UI thread with exactly one Stat
+// per file per round (the old poller Stat-ed to detect, then
+// CheckExternal Stat-ed again on the UI thread to reload).
+type ExternalSnapshot struct {
+	Info transport.Info
+	Data []byte
+}
+
+// FetchExternal stats d.Rel (the round's only Stat for this file)
+// and, when size/mtime say it changed since we last read or wrote
+// it, reads its bytes. ok is false when unchanged (or vanished:
+// the poller simply retries next round, as it always has).
+// Safe off the UI thread: it only reads d.DiskSize/DiskMod.
+func (m *Manager) FetchExternal(d *Doc) (ExternalSnapshot, bool) {
 	info, err := m.t.Stat(d.Rel)
 	if err != nil {
-		return ReloadGone
+		return ExternalSnapshot{}, false
 	}
-	if info.Size == d.DiskSize && !info.ModTime.IsZero() && info.ModTime.Equal(d.DiskMod) {
-		return ReloadNone
+	if info.Size == d.DiskSize && (info.ModTime.IsZero() || info.ModTime.Equal(d.DiskMod)) {
+		return ExternalSnapshot{}, false
 	}
 	data, err := m.t.Read(d.Rel)
 	if err != nil {
-		return ReloadNone
+		return ExternalSnapshot{}, false
 	}
+	return ExternalSnapshot{Info: info, Data: data}, true
+}
+
+// ApplyExternal runs the reload/conflict judgment on a snapshot
+// FetchExternal took. This is the former CheckExternal body minus
+// its Stat/Read — judgment unchanged. Call on the UI thread
+// (Buffer.Reset is a main-thread edit).
+func (m *Manager) ApplyExternal(d *Doc, snap ExternalSnapshot) ReloadResult {
+	info, data := snap.Info, snap.Data
 	if d.IsImage {
 		if bytes.Equal(data, d.ImageData) {
 			d.DiskSize = info.Size
@@ -288,6 +320,26 @@ func (m *Manager) CheckExternal(d *Doc) ReloadResult {
 	d.DiskMod = info.ModTime
 	d.Conflict = false
 	return Reloaded
+}
+
+// CheckExternal stats the file; when it changed since we last read/wrote
+// it, reloads a clean buffer or flags a conflict on a dirty one.
+// Call on the UI thread (Buffer.Reset is a main-thread edit).
+// Kept for direct callers; the app poller/watcher use
+// FetchExternal+ApplyExternal so their Stat stays off the UI thread.
+func (m *Manager) CheckExternal(d *Doc) ReloadResult {
+	info, err := m.t.Stat(d.Rel)
+	if err != nil {
+		return ReloadGone
+	}
+	if info.Size == d.DiskSize && !info.ModTime.IsZero() && info.ModTime.Equal(d.DiskMod) {
+		return ReloadNone
+	}
+	data, err := m.t.Read(d.Rel)
+	if err != nil {
+		return ReloadNone
+	}
+	return m.ApplyExternal(d, ExternalSnapshot{Info: info, Data: data})
 }
 
 func snapshotBytes(d *Doc) []byte {

@@ -243,6 +243,7 @@ func (a *App) View() {
 		if n, ok := a.proj.Find(rel); ok {
 			if n.IsDir {
 				a.treeOpen.Toggle(rel)
+				a.syncWatches() // watch the newly expanded dir (no-op remote)
 				a.saveSessionSoon()
 			} else {
 				// Single click previews (transient tab); editing,

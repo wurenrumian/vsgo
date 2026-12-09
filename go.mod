@@ -10,6 +10,7 @@ tool (
 require (
 	github.com/Microsoft/go-winio v0.6.4
 	github.com/egoist/mygo v1.0.0-beta.9
+	github.com/fsnotify/fsnotify v1.9.0
 	github.com/pkg/sftp v1.13.13
 	golang.org/x/crypto v0.57.0
 )

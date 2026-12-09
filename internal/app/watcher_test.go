@@ -1,0 +1,217 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/buffers"
+	"vsgo/internal/transport"
+	"vsgo/internal/workspace"
+)
+
+// waitFor polls cond until it holds or the 3s budget runs out.
+// Background goroutines (fsnotify flush, prefetch, poller posts)
+// are pumped by the tester between checks where a Tester is in
+// play; there is no fixed-sleep synchronization anywhere here.
+func waitFor(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		if cond() {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", what)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// statCountingTransport counts Stat calls around a real Local.
+type statCountingTransport struct {
+	transport.Transport
+	stats atomic.Int64
+}
+
+func (c *statCountingTransport) Stat(rel string) (transport.Info, error) {
+	c.stats.Add(1)
+	return c.Transport.Stat(rel)
+}
+
+func writeWatchFixture(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	files := map[string]string{
+		"top.go":        "package top\n",
+		"sub/keep.go":   "package sub\n\nfunc Keep() {}\n",
+		"sub/other.txt": "other\n",
+	}
+	for rel, content := range files {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// One poll round: exactly one Stat for the changed file (the old
+// poller Stat-ed to detect, then CheckExternal Stat-ed again on
+// the UI thread), a clean buffer reloads, and a dirty buffer takes
+// the existing conflict path instead of being overwritten.
+func TestPollExternalOnceSingleStatAndReload(t *testing.T) {
+	dir := writeWatchFixture(t)
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ct := &statCountingTransport{Transport: lt}
+	a := New()
+	a.proj = workspace.NewProject(ct)
+	a.bufs = buffers.NewManager(ct)
+	// post stays nil: postRun runs posted work inline, standing in
+	// for the UI thread the real c.Post would deliver to.
+
+	doc, err := a.bufs.Open("sub/keep.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirty, err := a.bufs.Open("sub/other.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// External edit to both files; dirty's buffer diverges too.
+	if err := os.WriteFile(filepath.Join(dir, "sub", "keep.go"), []byte("package sub\n\nfunc Changed() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "sub", "other.txt"), []byte("other edited\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dirty.Buffer.Edit(editor.Edit{Start: 0, End: len("other\n"), Text: "local edits\n"})
+
+	ct.stats.Store(0)
+	a.pollExternalOnce(a.bufs)
+	if n := ct.stats.Load(); n != 2 {
+		t.Fatalf("one round Stat count = %d, want 2 (one per open file)", n)
+	}
+	if got := doc.Buffer.String(); !strings.Contains(got, "Changed") {
+		t.Errorf("clean doc not reloaded from disk; buffer = %q", got)
+	}
+	if doc.Buffer.Modified() {
+		t.Error("reloaded doc should be clean")
+	}
+	if !dirty.Conflict {
+		t.Error("dirty doc + external change should flag Conflict (existing path)")
+	}
+	if got := dirty.Buffer.String(); got != "local edits\n" {
+		t.Errorf("dirty buffer must not be overwritten; got %q", got)
+	}
+
+	// A second round with nothing changed externally: still one
+	// Stat per file, and no reload churn.
+	ct.stats.Store(0)
+	a.pollExternalOnce(a.bufs)
+	if n := ct.stats.Load(); n != 2 {
+		t.Fatalf("quiet round Stat count = %d, want 2", n)
+	}
+}
+
+// The local watcher: expanding a directory puts it under watch;
+// creating a file there externally surfaces in the tree after the
+// debounce; saving an open file through the editor triggers no
+// false conflict (Save refreshed DiskSize/DiskMod, so the flush's
+// FetchExternal sees "unchanged").
+func TestLocalWatcherTreeRefreshAndOwnSave(t *testing.T) {
+	dir := writeWatchFixture(t)
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.OpenProjectSoon(lt)
+	tt := ui.NewTester(a.View, 1100, 750)
+	tt.Advance(200 * time.Millisecond)
+	if !tt.HasText("sub") {
+		t.Fatalf("tree missing sub/; texts=%q", tt.Texts())
+	}
+
+	if err := tt.Click("sub"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	if !tt.HasText("keep.go") {
+		t.Fatalf("sub did not expand; texts=%q", tt.Texts())
+	}
+	waitFor(t, "watch on sub/", func() bool {
+		return a.watcher != nil && a.watcher.watchedRel("sub")
+	})
+
+	// External create inside the watched, expanded directory.
+	if err := os.WriteFile(filepath.Join(dir, "sub", "fresh.go"), []byte("package sub\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "fresh.go in tree", func() bool {
+		tt.Advance(100 * time.Millisecond)
+		return tt.HasText("fresh.go")
+	})
+
+	// Own save must not be misread as an external change.
+	doc := a.openRel("sub/keep.go", nil, false)
+	if doc == nil {
+		t.Fatal("openRel(sub/keep.go) returned nil")
+	}
+	orig := doc.Buffer.String()
+	doc.Buffer.Edit(editor.Edit{Start: len(orig), End: len(orig), Text: "// saved by editor\n"})
+	a.SaveActive()
+	if doc.Buffer.Modified() {
+		t.Fatal("doc still modified after SaveActive")
+	}
+	errsBefore := len(a.errorEntries.Peek())
+	// Outlive the 300ms debounce plus margin, pumping the tester.
+	time.Sleep(700 * time.Millisecond)
+	tt.Advance(200 * time.Millisecond)
+	if doc.Conflict {
+		t.Error("own save flagged a conflict")
+	}
+	if got := doc.Buffer.String(); got != orig+"// saved by editor\n" {
+		t.Errorf("buffer changed after own-save flush; got %q", got)
+	}
+	if n := len(a.errorEntries.Peek()); n != errsBefore {
+		t.Errorf("error history grew after own save: %d -> %d", errsBefore, n)
+	}
+}
+
+// Prefetch: a session that had sub/ expanded reopens with the root
+// and sub/ listings already in the workspace cache (filled by the
+// background goroutine; assert by polling the cache, no sleeps).
+func TestPrefetchFillsExpandedCache(t *testing.T) {
+	dir := writeWatchFixture(t)
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.settings.Sessions = map[string]Session{
+		projectKeyFor(lt): {Expanded: []string{"sub"}},
+	}
+	a.openProject(lt)
+	if a.proj == nil {
+		t.Fatal("openProject left no project")
+	}
+	waitFor(t, "prefetched root+sub listings", func() bool {
+		return a.proj.Cached(".") && a.proj.Cached("sub")
+	})
+}
