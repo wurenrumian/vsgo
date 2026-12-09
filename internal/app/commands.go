@@ -75,6 +75,8 @@ func (a *App) commandList() []Command {
 					a.toggleBranchPanel()
 				}
 			}},
+		{ID: "git.blame", Title: "Git: Blame Current File", Category: "Git",
+			Run: func() { a.blameCurrentFile() }},
 		{ID: "editor.action.revealDefinition", Title: "Go to Definition", Category: "Editor", Keybinding: "F12",
 			Run: revealDef},
 		{ID: "editor.action.referenceSearch", Title: "Find All References", Category: "Editor", Keybinding: "Shift+F12",

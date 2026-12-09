@@ -214,6 +214,19 @@ func (a *App) View() {
 			}
 		}
 	})
+	// Blame list selection jumps to the blamed line (same Select
+	// channel as Problems).
+	ui.Watch(func() string { return a.blameSel.Get() }, func(id, prev string) {
+		if id == "" || id == prev {
+			return
+		}
+		for _, bl := range a.blameLines.Peek() {
+			if blameRowID(bl) == id {
+				a.jumpToBlame(bl)
+				return
+			}
+		}
+	})
 	ui.Watch(func() string { return a.searchSel.Get() }, func(id, prev string) {
 		if id == "" || id == prev {
 			return
@@ -975,6 +988,9 @@ func (a *App) gitView() {
 			ui.Button("Discard").Style(styleBoxButton, s.Height(24)).
 				Tooltip("Discard worktree changes (deletes untracked files after confirmation)").Disabled(func() bool { return a.gitSel.Get() == "" }).
 				OnClick(func() { a.gitDiscardSelected() })
+			ui.Button("Blame").Style(styleBoxButton, s.Height(24)).
+				Tooltip("Blame the selected file (committed version)").Disabled(func() bool { return a.gitSel.Get() == "" }).
+				OnClick(func() { a.blameFile(a.gitSel.Peek()) })
 		})
 		// Hunks of the selected file (unstaged only; untracked and
 		// conflicted files never reach here — see loadFileHunks).
@@ -997,6 +1013,54 @@ func (a *App) gitView() {
 			})
 		})
 		ui.Text("Click files for diffs · commits for stats.").Style(mutedText)
+	})
+}
+
+// blamePanel is the VS Code-style bottom panel for git blame: header
+// with a close button over one "Ln n  author  date  summary" row per
+// committed line. A dirty file gets the muted committed-version note
+// first; a failed fetch shows its error text as a row.
+func (a *App) blamePanel() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(180), s.Background(colSidebarBG),
+		s.Radius(radiusCard), s.Overflow(s.Clip), s.MarginBottom(8)).Children(func() {
+		ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text("BLAME").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+			ui.Text(func() string { return a.blameRel.Get() }).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
+			ui.Box().Style(s.Grow(1))
+			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+				s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).
+				Tooltip("Close Blame").
+				OnClick(func() { a.showBlame.Set(false) })
+		})
+		ui.Show(func() bool { return a.blameDirty.Get() }, func() {
+			ui.Text("Blame based on committed version").Style(mutedText, s.Padding(6, 12, 0))
+		})
+		ui.Show(func() bool { return a.blameErr.Get() != "" }, func() {
+			ui.Text(func() string { return a.blameErr.Get() }).Style(s.FontSize(12), s.TextColor(colError), s.SingleLine(true), s.Padding(6, 12))
+		})
+		ui.Show(func() bool {
+			return a.blameErr.Get() == "" && len(a.blameLines.Get()) == 0
+		}, func() {
+			ui.Text("No blame information").Style(mutedText, s.Padding(6, 12))
+		})
+		list := ui.List(a.blameLines,
+			blameRowID,
+			func(bl gitsvc.BlameLine, r ui.ListRow) {
+				ui.Row().Style(s.Gap(8), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
+					ui.Text(fmt.Sprintf("Ln %d", bl.Line)).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
+					ui.Text(bl.Author).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
+					ui.Text(bl.Time.Format("2006-01-02")).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
+					ui.Text(bl.Summary).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+				})
+			})
+		list.Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer)).
+			Select(a.blameSel).
+			SelectionColor(colSelection).
+			RowHeight(22).
+			RowLabel(func(bl gitsvc.BlameLine) string {
+				return fmt.Sprintf("Ln %d  %s  %s  %s", bl.Line, bl.Author, bl.Time.Format("2006-01-02"), bl.Summary)
+			})
 	})
 }
 
@@ -1448,6 +1512,11 @@ func (a *App) mainArea() {
 		// open; they stack vertically in this column slot).
 		ui.Show(func() bool { return a.showErrors.Get() }, func() {
 			a.errorsPanel()
+		})
+		// Bottom Blame panel: independent of Problems/Errors (they
+		// stack vertically in this column slot).
+		ui.Show(func() bool { return a.showBlame.Get() }, func() {
+			a.blamePanel()
 		})
 		// Commit summary card (`git show --stat` from the COMMITS
 		// list): a quiet floating card over the editor, dismissed with

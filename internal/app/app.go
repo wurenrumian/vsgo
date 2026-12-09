@@ -112,6 +112,16 @@ type App struct {
 	problemsVer     *ui.Signal[int]
 	problemSel      *ui.Signal[string]
 	problemRowsMemo *ui.Memo[[]problemRow]
+	// Blame panel: visibility, the file whose committed lines are
+	// shown, its blame rows (nil while loading or on error), the
+	// fetch error text ("" = none), whether the file had unsaved
+	// changes when blame ran, and the list selection.
+	showBlame  *ui.Signal[bool]
+	blameRel   *ui.Signal[string]
+	blameLines *ui.Signal[[]gitsvc.BlameLine]
+	blameErr   *ui.Signal[string]
+	blameDirty *ui.Signal[bool]
+	blameSel   *ui.Signal[string]
 	// Errors panel (errors.go): visibility and the recorded-failure
 	// history (capped at maxErrorEntries, oldest dropped).
 	showErrors   *ui.Signal[bool]
@@ -375,6 +385,12 @@ func New() *App {
 		problemsVer:     ui.NewSignal(0),
 		problemSel:      ui.NewSignal(""),
 		showErrors:      ui.NewSignal(false),
+		showBlame:       ui.NewSignal(false),
+		blameRel:        ui.NewSignal(""),
+		blameLines:      ui.NewSignalFunc([]gitsvc.BlameLine(nil), func(x, y []gitsvc.BlameLine) bool { return slices.Equal(x, y) }),
+		blameErr:        ui.NewSignal(""),
+		blameDirty:      ui.NewSignal(false),
+		blameSel:        ui.NewSignal(""),
 		errorEntries:    ui.NewSignalFunc([]errorEntry(nil), func(x, y []errorEntry) bool { return slices.Equal(x, y) }),
 		serverText:      ui.NewSignal(""),
 		remoteHost:      ui.NewSignal(""),
@@ -1752,6 +1768,84 @@ func (a *App) showCommitStat(hash string) {
 			}
 		})
 	}()
+}
+
+// blameCurrentFile is the git.blame command: blame the active file.
+// With no active file it toasts and the panel stays closed.
+func (a *App) blameCurrentFile() {
+	d := a.activeDoc()
+	if d == nil {
+		a.toastMsg("Git: Blame: no active file")
+		return
+	}
+	a.blameFile(d.Rel)
+}
+
+// blameFile opens the Blame panel for rel and fetches its committed
+// blame off the UI thread. A fetch failure shows in the panel as an
+// error row (not also a toast: the panel stays open with the text,
+// where a toast would vanish). blameDirty is the dirty state at
+// fetch time: blame covers only the committed version, so a file
+// with unsaved changes gets the panel's muted note.
+func (a *App) blameFile(rel string) {
+	if a.git == nil || rel == "" {
+		return
+	}
+	dirty := false
+	if a.bufs != nil {
+		if d, ok := a.bufs.Get(rel); ok && d.Buffer.Modified() {
+			dirty = true
+		}
+	}
+	if !dirty {
+		if st := a.gitStatus.Peek(); st != nil {
+			if fs, ok := st.Files[rel]; ok && fs.Dirty() {
+				dirty = true
+			}
+		}
+	}
+	a.blameRel.Set(rel)
+	a.blameLines.Set(nil)
+	a.blameErr.Set("")
+	a.blameDirty.Set(dirty)
+	a.blameSel.Set("")
+	a.showBlame.Set(true)
+	git := a.git
+	go func() {
+		lines, err := git.Blame(context.Background(), rel)
+		a.postRun(func() {
+			if a.blameRel.Peek() != rel {
+				return // superseded by a newer blame target
+			}
+			if err != nil {
+				a.blameErr.Set(err.Error())
+				return
+			}
+			a.blameLines.Set(lines)
+		})
+	}()
+}
+
+// blameRowID is the Blame list's row key for one line.
+func blameRowID(bl gitsvc.BlameLine) string {
+	return fmt.Sprintf("blame-%d", bl.Line)
+}
+
+// jumpToBlame permanently opens the blamed file and lands the caret
+// on the line — the same landing jumpToProblem uses (openRel plus
+// pendingGoto, with an immediate GoTo).
+func (a *App) jumpToBlame(bl gitsvc.BlameLine) {
+	rel := a.blameRel.Peek()
+	if rel == "" {
+		return
+	}
+	d := a.openRel(rel, nil, true)
+	if d == nil {
+		return
+	}
+	pos := editor.Pos{Line: bl.Line - 1, Col: 0}
+	a.pendingGoto[rel] = pos
+	d.State.GoTo(pos)
 }
 
 // openCommitDiff shows the parent-vs-commit diff of one file from
