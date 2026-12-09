@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -24,6 +26,43 @@ import (
 type jumpEntry struct {
 	rel string
 	pos editor.Pos
+}
+
+// imageCacheEntry is one decoded picture-preview source, keyed by the
+// doc's rel+size+modtime so an external reload decodes afresh.
+type imageCacheEntry struct {
+	src ui.ImageSource
+	key string
+}
+
+// imageSourceFor decodes (once per imported bytes version) the picture
+// in d.ImageData: ui.DecodeImage covers PNG/JPEG/GIF bitmaps and SVG
+// from bytes — the same Transport path for local and remote projects.
+// nil means the framework cannot decode this format (e.g. WebP/BMP);
+// the view then shows an unsupported placeholder instead of failing.
+func (a *App) imageSourceFor(d *buffers.Doc) ui.ImageSource {
+	if d == nil || !d.IsImage {
+		return nil
+	}
+	key := fmt.Sprintf("%s|%d|%d", d.Rel, d.DiskSize, d.DiskMod.UnixNano())
+	if a.imageCache == nil {
+		a.imageCache = map[string]imageCacheEntry{}
+	}
+	if e, ok := a.imageCache[d.Rel]; ok && e.key == key {
+		return e.src
+	}
+	src, _ := ui.DecodeImage(d.ImageData)
+	a.imageCache[d.Rel] = imageCacheEntry{src: src, key: key}
+	return src
+}
+
+// isMarkdownPath reports whether rel is a Markdown document.
+func isMarkdownPath(rel string) bool {
+	switch strings.ToLower(path.Ext(rel)) {
+	case ".md", ".markdown":
+		return true
+	}
+	return false
 }
 
 // Remote session lifecycle states (T-0025). The empty state means no
@@ -239,6 +278,17 @@ type App struct {
 	searchFoldVer   *ui.Signal[int]
 	searchRowsMemo  *ui.Memo[[]searchRow]
 	commitMsg       *ui.Signal[string]
+
+	// Editor views (T-0022/T-0017): Markdown preview toggle, the
+	// decoded-image cache (keyed by rel+size+modtime), a version bump
+	// when an image reloads externally, the live tree element (for
+	// Reveal scrolling), and the guard that stops Reveal's tree
+	// selection from re-opening the active file as a preview.
+	mdPreview   *ui.Signal[bool]
+	imageVer    *ui.Signal[int]
+	imageCache  map[string]imageCacheEntry
+	treeEl      *ui.TreeElement[workspace.Node, string]
+	revealGuard bool
 }
 
 func New() *App {
@@ -317,6 +367,9 @@ func New() *App {
 		sidebarVisible:  ui.NewSignal(!st.SidebarHidden),
 		mruVer:          ui.NewSignal(0),
 		symVer:          ui.NewSignal(0),
+		mdPreview:       ui.NewSignal(false),
+		imageVer:        ui.NewSignal(0),
+		imageCache:      map[string]imageCacheEntry{},
 	}
 	a.settingsMod = settingsFileModTime(settingsFile)
 	// Host-key trust prompt signals (assigned here, not in the literal
@@ -851,6 +904,9 @@ func (a *App) pollExternal(ctx context.Context) {
 						switch a.bufs.CheckExternal(doc) {
 						case buffers.Reloaded, buffers.ReloadConflict:
 							a.rootsVersion.Update(func(v int) int { return v + 1 })
+							if doc.IsImage {
+								a.imageVer.Update(func(v int) int { return v + 1 })
+							}
 							a.refreshGitSoon()
 						}
 					})
@@ -978,9 +1034,21 @@ func (a *App) wireEditor(d *buffers.Doc) {
 		m.Item("Save").Shortcut(ui.Cmd, ui.KeyS).OnClick(func() { a.saveDoc(d) })
 	}
 	// Keep Ctrl/Cmd+P for the file finder (added with the picker).
-	d.State.Bindings = []editor.Binding{
+	// Alt+Z likewise: the framework editor binds it to its private
+	// toggledWrap XOR (keymap.go pcCodeBindings, commands.go), which
+	// never writes back to EditorSoftWrap. A NoCommand app binding
+	// wins the editor keymap lookup (app list first) and makes the
+	// editor return the key unclaimed, so the window-level
+	// ui.Shortcut(Alt, KeyZ) in View is the single flip (T-0017).
+	// On macOS Alt+Z types a character and the framework binds wrap
+	// to Cmd+K Cmd+Z there, so leave it alone.
+	bindings := []editor.Binding{
 		{Mods: ui.Cmd, Key: ui.KeyP, Command: editor.NoCommand},
 	}
+	if runtime.GOOS != "darwin" {
+		bindings = append(bindings, editor.Binding{Mods: ui.Alt, Key: ui.KeyZ, Command: editor.NoCommand})
+	}
+	d.State.Bindings = bindings
 }
 
 // toggleSoftWrap flips the persisted word-wrap preference and applies
@@ -989,10 +1057,30 @@ func (a *App) wireEditor(d *buffers.Doc) {
 // flipping the user preference cannot win and the docs keep the
 // folder's value.
 func (a *App) toggleSoftWrap(d *buffers.Doc) {
-	if d == nil || d.State == nil {
+	a.toggleWordWrap()
+}
+
+// toggleWordWrap is the Alt+Z / menu / palette flip with no doc in
+// hand: it flips the persisted preference and applies the effective
+// value to every open doc (setWordWrapSetting).
+func (a *App) toggleWordWrap() {
+	a.setWordWrapSetting(!a.effectiveSoftWrapOn())
+}
+
+// toggleMarkdownPreview flips the read-only Markdown preview of the
+// active .md/.markdown document (editor.action.markdownPreview).
+// Other files say so instead of going blank.
+func (a *App) toggleMarkdownPreview() {
+	d := a.activeDoc()
+	if d == nil {
+		a.toastMsg("No active file to preview.")
 		return
 	}
-	a.setWordWrapSetting(!a.effectiveSoftWrapOn())
+	if !isMarkdownPath(d.Rel) {
+		a.toastMsg("Not a Markdown file: " + d.Rel)
+		return
+	}
+	a.mdPreview.Set(!a.mdPreview.Peek())
 }
 
 // setWordWrapSetting writes the user-level wrap preference (not a
@@ -1017,13 +1105,19 @@ func (a *App) openRel(rel string, pos *editor.Pos, pushJump bool) *buffers.Doc {
 	if pushJump {
 		a.pushCurrent()
 	}
-	a.wireEditor(d)
-	a.lspm.Track(d)
+	// Picture previews are not text: no editor wiring, no LSP track,
+	// no diff base, no goto landing. The tab/preview semantics are
+	// the same as text files.
+	if !d.IsImage {
+		a.wireEditor(d)
+		a.lspm.Track(d)
+	}
 	a.noteRecentFile(rel)
 	a.tabs.Set(a.bufs.Docs())
 	a.activeRel.Set(rel)
 	a.diffRel.Set("")
-	if pos != nil {
+	a.mdPreview.Set(false)
+	if pos != nil && !d.IsImage {
 		a.pendingGoto[rel] = *pos
 	}
 	// A permanent open pins the tab (preview replacement goes through
@@ -1032,7 +1126,9 @@ func (a *App) openRel(rel string, pos *editor.Pos, pushJump bool) *buffers.Doc {
 	if a.previewRel == rel {
 		a.previewRel = ""
 	}
-	a.attachBase(d)
+	if !d.IsImage {
+		a.attachBase(d)
+	}
 	a.saveSessionSoon()
 	return d
 }
@@ -1183,6 +1279,10 @@ func (a *App) SaveActive() {
 }
 
 func (a *App) saveDoc(d *buffers.Doc) {
+	if d.IsImage {
+		a.toastMsg("binary file, read-only preview")
+		return
+	}
 	if err := a.bufs.Save(d); err != nil {
 		a.toastMsg("save: " + err.Error())
 		return

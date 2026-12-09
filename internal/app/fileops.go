@@ -1,9 +1,15 @@
 package app
 
 import (
+	"context"
 	"fmt"
+	"os"
+	"os/exec"
 	"path"
+	"runtime"
 	"strings"
+
+	"vsgo/internal/procutil"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -187,7 +193,12 @@ func (a *App) deleteNode(n workspace.Node) {
 			}
 		}
 	}
-	if !confirmAction(a, fmt.Sprintf("Delete %s?", n.Rel), "Delete") {
+	_, isLocal := a.proj.T.(*transport.Local)
+	confirmMsg := fmt.Sprintf("Delete %s permanently? This cannot be undone.", n.Rel)
+	if isLocal {
+		confirmMsg = fmt.Sprintf("Delete %s? It will be moved to the Recycle Bin.", n.Rel)
+	}
+	if !confirmAction(a, confirmMsg, "Delete") {
 		return
 	}
 	if a.bufs != nil {
@@ -197,19 +208,70 @@ func (a *App) deleteNode(n workspace.Node) {
 			}
 		}
 	}
+	go a.performDelete(n.Rel, n.IsDir, isLocal)
+}
+
+// performDelete is deleteNode's execution half (after confirmation):
+// local projects recycle first and fall back to a permanent delete
+// with a toast saying so; remote projects delete permanently (the
+// confirm text already said so). Split out so tests can drive the
+// fallback without a dialog.
+func (a *App) performDelete(rel string, isDir, isLocal bool) {
 	t := a.proj.T
-	rel := n.Rel
-	go func() {
-		err := t.Remove(rel)
-		a.postRun(func() {
-			if err != nil {
-				a.toastMsg("delete: " + err.Error())
-				return
+	var err error
+	var note string
+	if isLocal {
+		if rerr := recycleBin(t.RelToAbs(rel), isDir); rerr != nil {
+			if rmErr := t.Remove(rel); rmErr != nil {
+				err = rmErr
+			} else {
+				note = fmt.Sprintf("Could not move to the Recycle Bin (%v); deleted permanently instead.", rerr)
 			}
-			a.invalidateTree()
-			a.refreshGitSoon()
-		})
-	}()
+		}
+	} else {
+		err = t.Remove(rel)
+	}
+	a.postRun(func() {
+		if err != nil {
+			a.toastMsg("delete: " + err.Error())
+			return
+		}
+		if note != "" {
+			a.toastMsg(note)
+		}
+		a.invalidateTree()
+		a.refreshGitSoon()
+	})
+}
+
+// recycleBin moves abs (a local absolute path) to the Windows Recycle
+// Bin via PowerShell + Microsoft.VisualBasic.FileIO. The path travels
+// in an environment variable, never in the script text, so quotes or
+// metacharacters in file names cannot inject into the shell. A test
+// seam: tests stub it to exercise the permanent-delete fallback.
+// Non-Windows returns an error and the caller falls back.
+var recycleBin = func(abs string, isDir bool) error {
+	if runtime.GOOS != "windows" {
+		return fmt.Errorf("recycle bin is Windows-only")
+	}
+	const script = `Add-Type -AssemblyName Microsoft.VisualBasic; ` +
+		`if ($env:VSGO_DELETE_ISDIR -eq '1') { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($env:VSGO_DELETE_PATH, [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs, [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin) } ` +
+		`else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($env:VSGO_DELETE_PATH, [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs, [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin) }`
+	dirFlag := "0"
+	if isDir {
+		dirFlag = "1"
+	}
+	cmd := procutil.NoWindow(exec.CommandContext(context.Background(), "powershell",
+		"-NoProfile", "-NonInteractive", "-Command", script))
+	cmd.Env = append(os.Environ(),
+		"VSGO_DELETE_PATH="+abs,
+		"VSGO_DELETE_ISDIR="+dirFlag,
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
 }
 
 // --- generic prompt panel (new file/folder, rename) ---
