@@ -45,7 +45,7 @@ const folderSettingsRel = ".vsgo/settings.json"
 // grouped by intent (a step toward the T-0018 Prefs/State split):
 //
 //	Prefs (user preferences): ThemeMode, EditorSoftWrap, EditorTabSize,
-//	  EditorFontSize, SidebarHidden. These could move to prefs.json untouched.
+//	  EditorFontSize, UiFontSize, SidebarHidden. These could move to prefs.json untouched.
 //	State (window/session bookkeeping): SidebarWidth, Zoom, Recent,
 //	  Last, Sessions, ServerOverrides. These describe the window and
 //	  the projects it has seen.
@@ -62,6 +62,7 @@ type Settings struct {
 	EditorSoftWrap *bool  `json:"editorSoftWrap,omitempty"` // nil = framework default (off)
 	EditorTabSize  int    `json:"editorTabSize,omitempty"`  // 0 = framework default
 	EditorFontSize int    `json:"editorFontSize,omitempty"` // 0 = framework default (13)
+	UiFontSize     int    `json:"uiFontSize,omitempty"`     // window UI font size, 0 = framework default (13); window-level like Zoom, no folder override
 	SidebarHidden  bool   `json:"sidebarHidden,omitempty"`  // activity-bar sidebar folded away
 
 	// State: window/session bookkeeping.
@@ -160,6 +161,9 @@ func loadSettings(path string) Settings {
 		}
 		if loaded.EditorFontSize != 0 && (loaded.EditorFontSize < 9 || loaded.EditorFontSize > 24) {
 			loaded.EditorFontSize = 0
+		}
+		if loaded.UiFontSize != 0 && (loaded.UiFontSize < 11 || loaded.UiFontSize > 16) {
+			loaded.UiFontSize = 0
 		}
 		switch loaded.ThemeMode {
 		case "", "dark", "light", "system":
@@ -380,6 +384,13 @@ func (a *App) effectiveTabSize() int {
 // override in this batch).
 func (a *App) effectiveEditorFontSize() int {
 	return a.settings.EditorFontSize
+}
+
+// effectiveUiFontSize is the user window font size in force: 0 meaning
+// the framework default (13). Window-level only (like Zoom): no folder
+// override, by design.
+func (a *App) effectiveUiFontSize() int {
+	return a.settings.UiFontSize
 }
 
 // applyEditorPrefs pushes the effective wrap/tab preferences onto every

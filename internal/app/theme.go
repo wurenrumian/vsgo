@@ -70,9 +70,19 @@ var styleBoxButton = s.Of(
 	s.Hover(s.Background(colButtonHover)),
 )
 
+// effectiveWindowFontSize resolves a window font size setting: 0 is
+// the framework default (13).
+func effectiveWindowFontSize(fontSize int) int {
+	if fontSize == 0 {
+		return 13
+	}
+	return fontSize
+}
+
 // vscodeDarkTheme is the classic Dark Modern palette mapped onto the
-// framework theme tokens (Background is the editor face).
-func vscodeDarkTheme() *ui.Theme {
+// framework theme tokens (Background is the editor face). fontSize 0
+// means the default 13.
+func vscodeDarkTheme(fontSize int) *ui.Theme {
 	return &ui.Theme{
 		Dark:            true,
 		Background:      s.Hex("#1e1e1e"),
@@ -96,13 +106,14 @@ func vscodeDarkTheme() *ui.Theme {
 		FocusRingOffset: 1,
 		Scrollbar:       s.RGBA(255, 255, 255, 0.35),
 		Radius:          radiusControl,
-		FontSize:        13,
+		FontSize:        float32(effectiveWindowFontSize(fontSize)),
 		Spacing:         4,
 	}
 }
 
-// vscodeLightTheme is the classic Light Modern palette.
-func vscodeLightTheme() *ui.Theme {
+// vscodeLightTheme is the classic Light Modern palette. fontSize 0
+// means the default 13.
+func vscodeLightTheme(fontSize int) *ui.Theme {
 	return &ui.Theme{
 		Background:      s.Hex("#ffffff"),
 		Surface:         s.Hex("#f3f3f3"),
@@ -125,7 +136,7 @@ func vscodeLightTheme() *ui.Theme {
 		FocusRingOffset: 1,
 		Scrollbar:       s.RGBA(0, 0, 0, 0.32),
 		Radius:          radiusControl,
-		FontSize:        13,
+		FontSize:        float32(effectiveWindowFontSize(fontSize)),
 		Spacing:         4,
 	}
 }
@@ -134,13 +145,14 @@ func vscodeLightTheme() *ui.Theme {
 // "dark" / "light" force one; "system" (and unset "") follows the
 // OS appearance live via SetThemes.
 func (a *App) applyTheme(c *ui.Context) {
+	fs := a.settings.UiFontSize
 	switch a.effectiveThemeMode() {
 	case "dark":
-		c.SetTheme(vscodeDarkTheme())
+		c.SetTheme(vscodeDarkTheme(fs))
 	case "light":
-		c.SetTheme(vscodeLightTheme())
+		c.SetTheme(vscodeLightTheme(fs))
 	default:
-		c.SetThemes(vscodeLightTheme(), vscodeDarkTheme())
+		c.SetThemes(vscodeLightTheme(fs), vscodeDarkTheme(fs))
 	}
 }
 

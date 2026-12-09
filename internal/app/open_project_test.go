@@ -4,10 +4,12 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/transport"
 )
@@ -133,6 +135,10 @@ func TestOpenRealRepoRoot(t *testing.T) {
 // VSGO_REPO_DIR=/path instead opens that real directory and shows its
 // Source Control view (long-path truncation checks).
 func TestScreenshotUI(t *testing.T) {
+	if dir := os.Getenv("VSGO_GALLERY"); dir != "" {
+		runGallery(t, dir)
+		return
+	}
 	out := os.Getenv("VSGO_SHOT")
 	if out == "" {
 		t.Skip("VSGO_SHOT not set")
@@ -216,6 +222,115 @@ func writeScreenshot(t *testing.T, tt *ui.Tester, out string) {
 		t.Fatal(err)
 	}
 	t.Logf("wrote %s", out)
+}
+
+// gallerySlugs are the nine gallery states, in capture order. File
+// names are "<slug>.png" under VSGO_GALLERY.
+var gallerySlugs = []string{
+	"welcome", "explorer", "search-empty", "source-control",
+	"problems", "errors", "ssh-panel", "settings", "commands",
+}
+
+// galleryProjectApp opens the tree fixture the same way the VSGO_SHOT
+// fixture branch does.
+func galleryProjectApp(t *testing.T) (*App, *ui.Tester) {
+	t.Helper()
+	dir := writeTreeFixture(t)
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.OpenProjectSoon(lt)
+	tt := ui.NewTester(a.View, 1280, 800)
+	tt.Advance(200 * time.Millisecond)
+	return a, tt
+}
+
+func galleryShot(t *testing.T, tt *ui.Tester, dir, slug string) {
+	t.Helper()
+	tt.Advance(150 * time.Millisecond)
+	writeScreenshot(t, tt, filepath.Join(dir, slug+".png"))
+}
+
+// runGallery renders the nine UI states to PNGs under dir (created
+// when missing), driving views/panels through the same entry points
+// the tests use. Only runs under VSGO_GALLERY (see TestScreenshotUI);
+// with no env the screenshot test keeps its old behavior.
+func runGallery(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Welcome page: no project open.
+	{
+		a := New()
+		tt := ui.NewTester(a.View, 1280, 800)
+		tt.Advance(200 * time.Millisecond)
+		galleryShot(t, tt, dir, "welcome")
+	}
+	a, tt := galleryProjectApp(t)
+	// Explorer with the fixture tree.
+	galleryShot(t, tt, dir, "explorer")
+	// Search empty state (no query run).
+	a.setActivity("search")
+	galleryShot(t, tt, dir, "search-empty")
+	// Source Control.
+	a.setActivity("git")
+	for i := 0; i < 100 && !tt.HasText("SOURCE CONTROL"); i++ {
+		time.Sleep(20 * time.Millisecond)
+		tt.Advance(100 * time.Millisecond)
+	}
+	galleryShot(t, tt, dir, "source-control")
+	a.setActivity("explorer")
+	// Problems panel with one injected diagnostic (problems_test way).
+	deep := a.openRel("src/sub/deep.go", nil, false)
+	if deep == nil {
+		t.Fatal("gallery: deep.go did not open")
+	}
+	off := strings.Index(deep.Snapshot().String(), "Deep")
+	injectDiag(t, a, "src/sub/deep.go", editor.Diagnostic{
+		Start: off, End: off + 4,
+		Severity: editor.SeverityError,
+		Message:  "undefined: Deep",
+		Source:   "gallery",
+	})
+	a.showProblems.Set(true)
+	galleryShot(t, tt, dir, "problems")
+	a.showProblems.Set(false)
+	tt.Advance(100 * time.Millisecond)
+	// Errors panel with one recorded failure (batch3_test way).
+	a.recordError("gallery: boom")
+	a.showErrors.Set(true)
+	galleryShot(t, tt, dir, "errors")
+	a.showErrors.Set(false)
+	tt.Advance(100 * time.Millisecond)
+	// SSH panel.
+	a.sshOpen.Set(true)
+	galleryShot(t, tt, dir, "ssh-panel")
+	a.sshOpen.Set(false)
+	tt.Advance(100 * time.Millisecond)
+	// Settings panel (Ctrl+, path).
+	a.openSettings()
+	galleryShot(t, tt, dir, "settings")
+	a.closeSettings()
+	tt.Advance(100 * time.Millisecond)
+	// Command palette (Ctrl+Shift+P path).
+	a.openCommandsPicker()
+	galleryShot(t, tt, dir, "commands")
+	a.closePicker()
+	// All nine files must exist and be non-empty.
+	for _, slug := range gallerySlugs {
+		p := filepath.Join(dir, slug+".png")
+		info, err := os.Stat(p)
+		if err != nil {
+			t.Fatalf("gallery: missing %s: %v", p, err)
+		}
+		if info.Size() == 0 {
+			t.Fatalf("gallery: %s is empty", p)
+		}
+	}
 }
 
 // The dialog path: openProjectLocal directly (as the Open Folder handler does).

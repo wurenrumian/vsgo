@@ -124,6 +124,15 @@ func (a *App) View() {
 			a.refreshSSHImportedHosts()
 		}
 	})
+	// Narrow window (T-0030): fold the sidebar below 900px and
+	// restore it at >=960px when the rule hid it. WatchFunc's equal
+	// compares width bands, so apply runs on band crossings (and
+	// once at registration, which is the startup-narrow edge) rather
+	// than per pixel; writing sidebarVisible in apply is legal.
+	winSize := c.Size()
+	ui.WatchFunc(func() int { return int(winSize.Get().Width) }, func(w, prev int) {
+		a.applyNarrowSidebar(w)
+	}, func(x, y int) bool { return narrowBand(x) == narrowBand(y) })
 
 	// Reopen last session's project unless one was handed to us.
 	a.restoreLastProject()
@@ -1602,6 +1611,7 @@ func (a *App) revealInExplorer() {
 		a.toastMsg("No active file to reveal.")
 		return
 	}
+	a.noteManualSidebar()
 	a.sidebarVisible.Set(true)
 	a.treeRootOpen.Set(true)
 	parts := strings.Split(rel, "/")
