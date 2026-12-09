@@ -76,6 +76,35 @@ func (a *App) linePickItems(query string) []pickItem {
 	}}
 }
 
+// beginPickerLoad marks candidate loading in flight and returns its
+// generation, so a stale completion cannot clear a newer load.
+func (a *App) beginPickerLoad() int {
+	a.pickerLoadGen++
+	a.pickerLoading.Set(true)
+	return a.pickerLoadGen
+}
+
+func (a *App) endPickerLoad(gen int) {
+	if gen == a.pickerLoadGen {
+		a.pickerLoading.Set(false)
+	}
+}
+
+// pickerShowLoading reports the loading empty-state: a load is in
+// flight (files or symbols mode) and no candidate has arrived yet.
+// A finished load with no matches keeps the "No matching…" texts.
+func (a *App) pickerShowLoading() bool {
+	if !a.pickerLoading.Get() {
+		return false
+	}
+	switch a.pickerEffectiveMode() {
+	case "files", "symbols":
+	default:
+		return false
+	}
+	return len(a.pickerItems.Get()) == 0
+}
+
 // loadSymbols loads the active document's outline for the "@" mode.
 func (a *App) loadSymbols() {
 	d := a.activeDoc()
@@ -85,6 +114,7 @@ func (a *App) loadSymbols() {
 	uri, rel := d.URI(), d.Rel
 	ctx := a.lspCtx
 	lspm, source := a.lspm, a.symbolSource
+	gen := a.beginPickerLoad()
 	go func() {
 		var syms []lsp.Symbol
 		var err error
@@ -114,6 +144,7 @@ func (a *App) loadSymbols() {
 				}
 				a.symItems = items
 			}
+			a.endPickerLoad(gen)
 			a.symVer.Update(func(v int) int { return v + 1 })
 			a.resetPickerSelection()
 		})
@@ -128,6 +159,7 @@ func (a *App) openFilesPicker() {
 	}
 	a.pickerMode.Set("files")
 	a.pickerQuery.Set("")
+	gen := a.beginPickerLoad()
 	a.pickerOpen.Set(true)
 	a.resetPickerSelection()
 	a.focusPickerInput()
@@ -139,6 +171,7 @@ func (a *App) openFilesPicker() {
 		}
 		a.postRun(func() {
 			a.fileCands = files
+			a.endPickerLoad(gen)
 			a.fileCandsVer.Update(func(v int) int { return v + 1 })
 		})
 	}()
@@ -486,6 +519,12 @@ func (a *App) pickerPanel() {
 			list.KeepFocus()
 			ui.Show(func() bool { return len(a.pickerItems.Get()) == 0 }, func() {
 				ui.Text(func() string {
+					if a.pickerShowLoading() {
+						if a.pickerEffectiveMode() == "symbols" {
+							return "Loading symbols…"
+						}
+						return "Loading…"
+					}
 					switch a.pickerEffectiveMode() {
 					case "commands":
 						return "No matching commands"
