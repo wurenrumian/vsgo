@@ -1,10 +1,14 @@
 package app
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"path"
 	"strconv"
 	"strings"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
@@ -26,6 +30,23 @@ func (a *App) sshPanel() {
 		s.Padding(14, 24, 0), s.Justify(s.Center)).Children(func() {
 		ui.Column().Style(s.Width(500), s.Padding(10), s.Gap(8), s.Background(colOverlayBG), s.Radius(radiusControl), s.Overflow(s.Clip), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).Children(func() {
 			ui.Text("Connect to SSH host").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
+			// Enter submits the form from any field (the prompt
+			// panel's OnSubmit pattern); Esc closes the panel (or
+			// cancels an in-flight dial) like the prompt panels.
+			submitOnEnter := func(input *ui.TextInputElement) {
+				input.OnSubmit(func() { a.connectSSH() })
+				input.OnKey(func(k ui.KeyEvent) bool {
+					if k.Key == ui.KeyEscape {
+						if a.sshConnecting.Peek() {
+							a.cancelSSHConnect()
+						} else {
+							a.closeSSHPanel()
+						}
+						return true
+					}
+					return false
+				})
+			}
 			row := func(label string, sig *ui.Signal[string], password bool) {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Text(label).Style(s.Width(110))
@@ -33,15 +54,39 @@ func (a *App) sshPanel() {
 					if password {
 						input.Password(true)
 					}
+					submitOnEnter(input)
 					input.Style(s.Width(320), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 				})
 			}
+			rowWithButton := func(label string, sig *ui.Signal[string], button string, onClick func()) {
+				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Text(label).Style(s.Width(110))
+					input := ui.TextInput(sig)
+					submitOnEnter(input)
+					input.Style(s.Width(236), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+					ui.Button(button).Style(styleBoxButton, s.Height(26)).OnClick(onClick)
+				})
+			}
 			row("Host", a.sshHost, false)
+			// Recent SSH hosts (T-0024): click fills the form only;
+			// it never connects by itself.
+			ui.Show(func() bool { return len(a.sshRecentHosts()) > 0 }, func() {
+				ui.Column().Style(s.Gap(4)).Children(func() {
+					ui.Text("Recent hosts").Style(mutedText)
+					for _, r := range a.sshRecentHosts() {
+						r := r
+						ui.Button(sshRecentLabel(r)).Style(s.Width(460), s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).FocusRing(false).OnClick(func() { a.fillSSHFromRecent(r) })
+					}
+				})
+			})
 			row("User", a.sshUser, false)
 			row("Port", a.sshPort, false)
-			row("Identity file", a.sshKey, false)
+			rowWithButton("Identity file", a.sshKey, "Browse…", func() { a.browseIdentityFile() })
 			row("Password", a.sshPass, true)
-			row("Remote folder", a.sshRoot, false)
+			rowWithButton("Remote folder", a.sshRoot, "Browse…", func() { a.openSSHBrowser() })
+			ui.Show(func() bool { return a.sshBrowseOpen.Get() }, func() {
+				a.sshBrowserView()
+			})
 			ui.Text("Leave user empty for the current account; identity file optional when using an agent or default keys. Password is never saved.").Style(mutedText)
 			// Host-key trust prompts (T-0026 MVP): the dial already
 			// failed closed; trusting writes known_hosts and retries.
@@ -73,10 +118,12 @@ func (a *App) sshPanel() {
 				})
 			})
 			ui.Row().Style(s.Gap(8)).Children(func() {
-				ui.PrimaryButton("Connect").Style(s.Height(28), s.Radius(radiusControl), s.Padding(0, 12), s.Cursor(s.CursorPointer)).OnClick(func() { a.connectSSH() })
-				ui.Button("Cancel").Style(styleBoxButton, s.Height(28)).OnClick(func() {
-					a.sshOpen.Set(false)
-					a.clearTrustPrompt()
+				ui.Show(func() bool { return a.sshConnecting.Get() }, func() {
+					ui.PrimaryButton("Connecting…").Style(s.Height(28), s.Radius(radiusControl), s.Padding(0, 12), s.Cursor(s.CursorPointer)).Disabled(true)
+					ui.Button("Cancel").Style(styleBoxButton, s.Height(28)).OnClick(func() { a.cancelSSHConnect() })
+				}, func() {
+					ui.PrimaryButton("Connect").Style(s.Height(28), s.Radius(radiusControl), s.Padding(0, 12), s.Cursor(s.CursorPointer)).OnClick(func() { a.connectSSH() })
+					ui.Button("Cancel").Style(styleBoxButton, s.Height(28)).OnClick(func() { a.closeSSHPanel() })
 				})
 			})
 		})
@@ -90,6 +137,320 @@ func (a *App) clearTrustPrompt() {
 	a.sshTrustMismatch.Set(nil)
 	a.sshPendingCfg = transport.SSHConfig{}
 	a.sshPendingHost = ""
+}
+
+// closeSSHPanel closes the connect form and every sub-state that
+// holds a dial copy (trust prompts, the folder browser's temporary
+// connection). The password signal is left as typed; it is dropped
+// at the next connect attempt per existing policy.
+func (a *App) closeSSHPanel() {
+	a.sshOpen.Set(false)
+	a.clearTrustPrompt()
+	a.closeSSHBrowser()
+}
+
+// sshRecentHosts is the panel's recent-host list: SSH profiles from
+// settings.Recent (most recent first), capped at 5.
+func (a *App) sshRecentHosts() []RecentProject {
+	var out []RecentProject
+	for _, r := range a.settings.Recent {
+		if r.Kind != "ssh" {
+			continue
+		}
+		out = append(out, r)
+		if len(out) == 5 {
+			break
+		}
+	}
+	return out
+}
+
+// sshRecentLabel is one recent-host row: user@hostLabel, then the
+// port when non-default, then the remote root when recorded.
+func sshRecentLabel(r RecentProject) string {
+	label := remoteHostLabel(r.User, r.Host)
+	if r.Port != 0 && r.Port != 22 {
+		label += fmt.Sprintf(":%d", r.Port)
+	}
+	if r.Root != "" {
+		label += "  " + r.Root
+	}
+	return label
+}
+
+// fillSSHFromRecent copies a recent SSH profile into the form
+// fields (never connects, never touches the password field).
+func (a *App) fillSSHFromRecent(r RecentProject) {
+	a.sshHost.Set(r.Host)
+	a.sshUser.Set(r.User)
+	if r.Port > 0 {
+		a.sshPort.Set(strconv.Itoa(r.Port))
+	} else {
+		a.sshPort.Set("")
+	}
+	a.sshKey.Set(r.Key)
+	if r.Root != "" {
+		a.sshRoot.Set(r.Root)
+	} else {
+		a.sshRoot.Set(".")
+	}
+}
+
+// browseIdentityFile picks a local identity file with the native
+// dialog. mygo's OpenDialogOptions.Directory=false (the default)
+// selects files, unlike openFolder's Directory=true; the seam
+// replaces it in tests.
+func (a *App) browseIdentityFile() {
+	var path string
+	var ok bool
+	if a.pickIdentityFile != nil {
+		path, ok = a.pickIdentityFile()
+	} else {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Select identity file"})
+		if err != nil || len(paths) == 0 {
+			return
+		}
+		path, ok = paths[0], true
+	}
+	if ok && path != "" {
+		a.sshKey.Set(path)
+	}
+}
+
+// buildSSHFormConfig reads the panel fields into a dial config:
+// ssh_config alias fields visibly fill the empty form fields, the
+// port is validated, and the password is peeked (not cleared, not
+// retained by the App). ok=false already toasted the reason.
+func (a *App) buildSSHFormConfig() (cfg transport.SSHConfig, typedHost string, ok bool) {
+	host := strings.TrimSpace(a.sshHost.Peek())
+	if host == "" {
+		a.toastMsg("ssh: host is required")
+		return transport.SSHConfig{}, "", false
+	}
+	res, found := a.resolveSSHHostAlias(host)
+	if found {
+		if strings.TrimSpace(a.sshUser.Peek()) == "" && res.User != "" {
+			a.sshUser.Set(res.User)
+		}
+		if strings.TrimSpace(a.sshPort.Peek()) == "" && res.Port > 0 {
+			a.sshPort.Set(strconv.Itoa(res.Port))
+		}
+		if strings.TrimSpace(a.sshKey.Peek()) == "" && res.IdentityFile != "" {
+			a.sshKey.Set(res.IdentityFile)
+		}
+	}
+	dialHost := host
+	if found && res.HostName != "" {
+		dialHost = res.HostName
+	}
+	port := 0
+	if p := strings.TrimSpace(a.sshPort.Peek()); p != "" {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 1 || n > 65535 {
+			a.toastMsg("ssh: invalid port " + p)
+			return transport.SSHConfig{}, "", false
+		}
+		port = n
+	}
+	if port == 0 {
+		port = 22
+	}
+	return transport.SSHConfig{
+		Host:           dialHost,
+		User:           strings.TrimSpace(a.sshUser.Peek()),
+		Port:           port,
+		IdentityFile:   strings.TrimSpace(a.sshKey.Peek()),
+		Password:       a.sshPass.Peek(),
+		Root:           strings.TrimSpace(a.sshRoot.Peek()),
+		Logf:           a.sshLogf,
+		KnownHostsPath: a.sshKnownHostsPath,
+	}, host, true
+}
+
+// cancelSSHConnect aborts the in-flight panel dial; its completion
+// (context.Canceled) runs the cancelled cleanup in dialPanelSSH.
+func (a *App) cancelSSHConnect() {
+	if a.sshDialCancel != nil {
+		a.sshDialCancel()
+	}
+}
+
+// openSSHBrowser dials a temporary connection from the current form
+// (password peeked, never retained on the App) and lists the typed
+// root's subdirectories inside the panel. Re-browsing closes the
+// previous temporary connection first. Dial failures land inline
+// in the browser area, not as a toast.
+func (a *App) openSSHBrowser() {
+	a.closeSSHBrowser()
+	cfg, _, ok := a.buildSSHFormConfig()
+	if !ok {
+		return
+	}
+	a.sshBrowseOpen.Set(true)
+	a.sshBrowseErr.Set("")
+	a.sshBrowseEntries.Set(nil)
+	a.sshBrowsePath.Set(".")
+	a.sshBrowseLoading.Set(true)
+	a.sshBrowseGen++
+	gen := a.sshBrowseGen
+	go func() {
+		t, err := a.dialNewTransportCtx(context.Background(), cfg)
+		a.postRun(func() {
+			if gen != a.sshBrowseGen {
+				if t != nil {
+					_ = t.Close()
+				}
+				return
+			}
+			if err != nil {
+				a.sshBrowseLoading.Set(false)
+				a.sshBrowseErr.Set(err.Error())
+				return
+			}
+			a.sshBrowseTransport = t
+			a.loadSSHBrowserDir(".")
+		})
+	}()
+}
+
+// closeSSHBrowser hides the browser and closes its temporary
+// transport (SSH Close is safe to call again: keepalive stop is
+// once-guarded and the remaining closes are nil/error-tolerant,
+// and callers ignore the error). Stale listings are gen-dropped.
+func (a *App) closeSSHBrowser() {
+	if a.sshBrowseTransport == nil && a.sshBrowseOpen != nil && !a.sshBrowseOpen.Peek() {
+		return
+	}
+	a.sshBrowseGen++
+	if a.sshBrowseTransport != nil {
+		_ = a.sshBrowseTransport.Close()
+		a.sshBrowseTransport = nil
+	}
+	if a.sshBrowseOpen != nil {
+		a.sshBrowseOpen.Set(false)
+		a.sshBrowseEntries.Set(nil)
+		a.sshBrowseErr.Set("")
+		a.sshBrowseLoading.Set(false)
+		a.sshBrowsePath.Set(".")
+	}
+}
+
+// loadSSHBrowserDir lists rel (relative to the browsed root) off
+// the UI thread and publishes only directories.
+func (a *App) loadSSHBrowserDir(rel string) {
+	t := a.sshBrowseTransport
+	if t == nil {
+		return
+	}
+	rel = cleanSSHRel(rel)
+	a.sshBrowseGen++
+	gen := a.sshBrowseGen
+	a.sshBrowsePath.Set(rel)
+	a.sshBrowseErr.Set("")
+	a.sshBrowseLoading.Set(true)
+	a.sshBrowseEntries.Set(nil)
+	go func() {
+		entries, err := t.List(rel)
+		a.postRun(func() {
+			if gen != a.sshBrowseGen {
+				return
+			}
+			a.sshBrowseLoading.Set(false)
+			if err != nil {
+				a.sshBrowseErr.Set(err.Error())
+				return
+			}
+			var dirs []transport.DirEntry
+			for _, e := range entries {
+				if e.IsDir {
+					dirs = append(dirs, e)
+				}
+			}
+			a.sshBrowseEntries.Set(dirs)
+		})
+	}()
+}
+
+// navigateSSHBrowser moves within the browsed root (rel is already
+// root-relative; ".." is resolved by the caller, never escaping).
+func (a *App) navigateSSHBrowser(rel string) {
+	a.loadSSHBrowserDir(rel)
+}
+
+// useSSHBrowserFolder writes the browsed folder back into the
+// Remote folder field and closes the browser (and its transport).
+// A "."/empty typed root takes the browsed relative path; an
+// absolute or ~ typed root keeps its base (Join), so the written
+// path still names the folder that was browsed.
+func (a *App) useSSHBrowserFolder() {
+	if a.sshBrowseTransport == nil {
+		return
+	}
+	rel := a.sshBrowsePath.Peek()
+	a.sshRoot.Set(sshBrowseWrittenPath(strings.TrimSpace(a.sshRoot.Peek()), rel))
+	a.closeSSHBrowser()
+}
+
+func sshBrowseWrittenPath(base, rel string) string {
+	rel = cleanSSHRel(rel)
+	if rel == "." {
+		if base == "" {
+			return "."
+		}
+		return base
+	}
+	if base == "" || base == "." {
+		return rel
+	}
+	return path.Join(base, rel)
+}
+
+// sshBrowserView is the in-panel folder browser: directories of the
+// current browsed path, ".." to go up, inline loading/error lines.
+func (a *App) sshBrowserView() {
+	ui.Column().Style(s.Gap(4), s.Padding(8), s.Radius(radiusControl), s.Background(colInputBG)).Children(func() {
+		ui.Text(func() string { return "Folder: " + a.sshBrowsePath.Get() }).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
+		ui.Show(func() bool { return a.sshBrowseLoading.Get() }, func() {
+			ui.Text("Loading…").Style(mutedText)
+		})
+		ui.Show(func() bool { return a.sshBrowseErr.Get() != "" }, func() {
+			ui.Text(a.sshBrowseErr).Style(s.FontSize(12), s.TextColor(colError))
+		})
+		// Dynamic: the entries/path signals change long after the
+		// panel first built; a plain loop here would freeze at the
+		// initial (empty) listing.
+		ui.Dynamic(func() {
+			ui.Show(func() bool { return a.sshBrowsePath.Get() != "." }, func() {
+				ui.Button("..").Style(s.Width(460), s.Height(24), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).FocusRing(false).OnClick(func() {
+					parent := path.Dir(a.sshBrowsePath.Peek())
+					a.navigateSSHBrowser(parent)
+				})
+			})
+			for _, e := range a.sshBrowseEntries.Get() {
+				e := e
+				ui.Button(e.Name).Style(s.Width(460), s.Height(24), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).FocusRing(false).OnClick(func() {
+					cur := a.sshBrowsePath.Peek()
+					rel := e.Name
+					if cur != "." {
+						rel = path.Join(cur, e.Name)
+					}
+					a.navigateSSHBrowser(rel)
+				})
+			}
+		})
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			ui.PrimaryButton("Use this folder").Style(s.Height(28), s.Radius(radiusControl), s.Padding(0, 12), s.Cursor(s.CursorPointer)).OnClick(func() { a.useSSHBrowserFolder() })
+		})
+	})
+}
+
+// cleanSSHRel normalizes a browser-relative path, "." on any error.
+func cleanSSHRel(rel string) string {
+	cleaned, err := transport.CleanRel(rel)
+	if err != nil {
+		return "."
+	}
+	return cleaned
 }
 
 func (a *App) sshConfigFile() string {
@@ -147,53 +508,14 @@ func (a *App) applySSHConfigAlias(cfg transport.SSHConfig) transport.SSHConfig {
 // stays open; unknown/mismatched host keys surface as trust prompts
 // instead of a raw toast.
 func (a *App) connectSSH() {
-	host := strings.TrimSpace(a.sshHost.Peek())
-	if host == "" {
-		a.toastMsg("ssh: host is required")
+	if a.sshConnecting.Peek() {
 		return
 	}
-	// ssh_config alias (T-0024 transport side): a matching Host block
-	// supplies the dial HostName, and User/Port/IdentityFile visibly
-	// fill only the form fields the user left empty. The recent-
-	// project profile below still records the alias as typed.
-	res, found := a.resolveSSHHostAlias(host)
-	if found {
-		if strings.TrimSpace(a.sshUser.Peek()) == "" && res.User != "" {
-			a.sshUser.Set(res.User)
-		}
-		if strings.TrimSpace(a.sshPort.Peek()) == "" && res.Port > 0 {
-			a.sshPort.Set(strconv.Itoa(res.Port))
-		}
-		if strings.TrimSpace(a.sshKey.Peek()) == "" && res.IdentityFile != "" {
-			a.sshKey.Set(res.IdentityFile)
-		}
+	cfg, host, ok := a.buildSSHFormConfig()
+	if !ok {
+		return
 	}
-	dialHost := host
-	if found && res.HostName != "" {
-		dialHost = res.HostName
-	}
-	port := 0
-	if p := strings.TrimSpace(a.sshPort.Peek()); p != "" {
-		n, err := strconv.Atoi(p)
-		if err != nil || n < 1 || n > 65535 {
-			a.toastMsg("ssh: invalid port " + p)
-			return
-		}
-		port = n
-	}
-	if port == 0 {
-		port = 22
-	}
-	cfg := transport.SSHConfig{
-		Host:           dialHost,
-		User:           strings.TrimSpace(a.sshUser.Peek()),
-		Port:           port,
-		IdentityFile:   strings.TrimSpace(a.sshKey.Peek()),
-		Password:       a.sshPass.Peek(),
-		Root:           strings.TrimSpace(a.sshRoot.Peek()),
-		Logf:           a.sshLogf,
-		KnownHostsPath: a.sshKnownHostsPath,
-	}
+	a.closeSSHBrowser()
 	a.sshPass.Set("") // in-memory only; drop the signal copy now
 	a.clearTrustPrompt()
 	a.sshPendingCfg = cfg
@@ -210,26 +532,64 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 	// must not mark that session disconnected (the panel is an
 	// overlay over the current project).
 	prevState := a.remoteState.Peek()
+	a.closeSSHBrowser()
+	ctx, cancel := context.WithCancel(context.Background())
+	a.sshDialGen++
+	gen := a.sshDialGen
+	a.sshDialCancel = cancel
+	a.sshConnecting.Set(true)
 	a.serverText.Set("connecting to " + originalHost + "…")
 	a.remoteState.Set(remoteStateConnecting)
-	a.dialSSHHandled(cfg, func(t transport.Transport) {
-		a.sshOpen.Set(false)
-		a.clearTrustPrompt()
-		a.openProject(t)
-		a.recordRecent(RecentProject{
-			Kind: "ssh", Host: originalHost, User: cfg.User, Port: cfg.Port,
-			Key: cfg.IdentityFile, Root: t.RootAbs(),
+	go func() {
+		t, err := a.dialNewTransportCtx(ctx, cfg)
+		a.postRun(func() {
+			if gen != a.sshDialGen {
+				if t != nil {
+					_ = t.Close()
+				}
+				return
+			}
+			// Capture cancellation BEFORE cancel() below: after it,
+			// ctx.Err() is Canceled for every outcome.
+			wasCancelled := errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled)
+			a.sshConnecting.Set(false)
+			a.sshDialCancel = nil
+			cancel()
+			if err != nil {
+				if wasCancelled {
+					// Cancelled dial: fields stay, panel stays, and
+					// the pre-dial state is restored — a first
+					// connect goes back to "" (no session, hence
+					// no disconnect banner), a live session keeps
+					// its state. The retained password copy drops.
+					a.remoteState.Set(prevState)
+					a.serverText.Set("")
+					a.clearTrustPrompt()
+					a.sshOpen.Set(true)
+					a.toastMsg("ssh: connection cancelled")
+					return
+				}
+				if prevState == remoteStateConnected {
+					a.remoteState.Set(remoteStateConnected)
+				} else if prevState == remoteStateDisconnected || prevState == remoteStateReconnecting {
+					a.remoteState.Set(prevState)
+				} else {
+					a.remoteState.Set(remoteStateDisconnected)
+				}
+				a.handlePanelDialError(cfg, originalHost, err)
+				return
+			}
+			a.sshOpen.Set(false)
+			a.clearTrustPrompt()
+			a.openProject(t)
+			a.recordRecent(RecentProject{
+				Kind: "ssh", Host: originalHost, User: cfg.User, Port: cfg.Port,
+				Key: cfg.IdentityFile, Root: t.RootAbs(),
+			})
+			a.markRemoteConnected(cfg, originalHost, t)
+			a.serverText.Set("SSH " + a.remoteHost.Peek())
 		})
-		a.markRemoteConnected(cfg, originalHost, t)
-		a.serverText.Set("SSH " + a.remoteHost.Peek())
-	}, func(err error) {
-		if prevState == remoteStateConnected {
-			a.remoteState.Set(remoteStateConnected)
-		} else {
-			a.remoteState.Set(remoteStateDisconnected)
-		}
-		a.handlePanelDialError(cfg, originalHost, err)
-	})
+	}()
 }
 
 // handlePanelDialError runs on the UI thread after a panel dial
@@ -314,13 +674,30 @@ func (a *App) trustSSHHostKey(replace bool) {
 // keepalive default is applied here (transport 0 means disabled, so
 // only this layer knows the production value).
 func (a *App) dialNewTransport(cfg transport.SSHConfig) (transport.Transport, error) {
+	return a.dialNewTransportCtx(context.Background(), cfg)
+}
+
+// dialNewTransportCtx is dialNewTransport with the attempt context:
+// the ctx seam wins, then the legacy seam (which cannot abort — the
+// panel flow gen-guards its late result instead), then the real
+// cancellable transport dial.
+func (a *App) dialNewTransportCtx(ctx context.Context, cfg transport.SSHConfig) (transport.Transport, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if cfg.KeepAliveSeconds == 0 {
 		cfg.KeepAliveSeconds = sshKeepAliveSeconds
 	}
+	if a.dialTransportCtx != nil {
+		return a.dialTransportCtx(ctx, cfg)
+	}
 	if a.dialTransport != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		return a.dialTransport(cfg)
 	}
-	return transport.NewSSH(cfg)
+	return transport.NewSSHContext(ctx, cfg)
 }
 
 // dialSSHHandled connects in the background and runs onSuccess on the

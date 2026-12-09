@@ -54,6 +54,8 @@ func (a *App) commandList() []Command {
 			Run: func() { a.remoteDisconnect() }},
 		{ID: "workbench.action.remote.reconnect", Title: "Remote: Reconnect to SSH Host", Category: "Remote",
 			Run: func() { a.remoteReconnect() }},
+		{ID: "workbench.action.remote.closeRemote", Title: "Remote: Close Remote Window", Category: "Remote",
+			Run: func() { a.clearRemoteProject() }},
 		{ID: "workbench.view.explorer", Title: "View: Show Explorer", Category: "View", Keybinding: "Ctrl+Shift+E",
 			Run: func() { a.setActivity("explorer") }},
 		{ID: "workbench.view.search", Title: "View: Show Search", Category: "View", Keybinding: "Ctrl+Shift+F",
