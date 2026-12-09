@@ -118,11 +118,13 @@ type App struct {
 	renameDoc   *buffers.Doc
 	renameOff   int
 
-	// Picker (Ctrl+P files, definition/reference locations).
+	// Picker (Ctrl+P files, Ctrl+Shift+P commands, locations).
 	pickerOpen    *ui.Signal[bool]
 	pickerQuery   *ui.Signal[string]
-	pickerMode    *ui.Signal[string] // "files" | "locations"
+	pickerMode    *ui.Signal[string] // "files" | "commands" | "locations"
+	pickerSel     *ui.Signal[string] // chosen row's ID (List Select)
 	pickerItems   *ui.Memo[[]pickItem]
+	keybinds      []resolvedKeybinding // keybindings.json rows applied in View
 	fileCands     []string
 	fileCandsVer  *ui.Signal[int]
 	locItems      []pickItem
@@ -215,6 +217,7 @@ func New() *App {
 		pickerOpen:      ui.NewSignal(false),
 		pickerQuery:     ui.NewSignal(""),
 		pickerMode:      ui.NewSignal("files"),
+		pickerSel:       ui.NewSignal(""),
 		fileCandsVer:    ui.NewSignal(0),
 	}
 	// Host-key trust prompt signals (assigned here, not in the literal
@@ -236,10 +239,15 @@ func New() *App {
 	}, func(x, y []problemRow) bool { return slices.Equal(x, y) })
 	a.pickerItems = ui.NewMemoFunc(func() []pickItem {
 		_ = a.fileCandsVer.Get() // candidates arrived: recompute
-		if a.pickerMode.Get() == "locations" {
-			return filterPickItems(a.locItems, a.pickerQuery.Get())
+		mode, query := pickerModeAndQuery(a.pickerMode.Get(), a.pickerQuery.Get())
+		switch mode {
+		case "locations":
+			return filterPickItems(a.locItems, query)
+		case "commands":
+			return filterPickItems(pickItemsFromCommands(a.commandList()), query)
+		default:
+			return filterPickItems(pickItemsFromFiles(a.fileCands), query)
 		}
-		return filterPickItems(pickItemsFromFiles(a.fileCands), a.pickerQuery.Get())
 	}, func(a, b []pickItem) bool { return slices.Equal(a, b) })
 	return a
 }
