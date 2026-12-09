@@ -131,6 +131,15 @@ type App struct {
 	pickerInputEl ui.Element
 	editorEl      ui.Element
 
+	// Settings panel (settings_ui.go): Ctrl+, overlay with a search
+	// field and reset rows.
+	settingsOpen    *ui.Signal[bool]
+	settingsQuery   *ui.Signal[string]
+	settingsInputEl ui.Element
+	// sidebarVisible folds the sidebar away (activity bar stays), a
+	// window-level user preference persisted as SidebarHidden.
+	sidebarVisible *ui.Signal[bool]
+
 	// Toast rate limiting: the same message at most once per 30s.
 	toastLastMsg string
 	toastLastAt  time.Time
@@ -138,10 +147,18 @@ type App struct {
 	// Persistence (settings.go): loaded in New, saved on changes.
 	settings     Settings
 	settingsFile string
+	settingsMod  time.Time // mtime recorded at load/save (external-change check)
 	saveTimer    *time.Timer
 	restoredLast bool
 	projectKey   string // settings session key of the current project
 	previewRel   string // rel of the transient (preview) tab, "" for none
+	// folder is the current project's .vsgo/settings.json subset (read
+	// through the project Transport on open); reset per project.
+	folder folderPrefs
+	// viewCtx is the window context, captured by View so project
+	// changes can re-apply the theme outside a View build (folders can
+	// override the theme mode).
+	viewCtx *ui.Context
 
 	// Search polish state.
 	searchRan       *ui.Signal[bool]
@@ -219,7 +236,11 @@ func New() *App {
 		pickerMode:      ui.NewSignal("files"),
 		pickerSel:       ui.NewSignal(""),
 		fileCandsVer:    ui.NewSignal(0),
+		settingsOpen:    ui.NewSignal(false),
+		settingsQuery:   ui.NewSignal(""),
+		sidebarVisible:  ui.NewSignal(!st.SidebarHidden),
 	}
+	a.settingsMod = settingsFileModTime(settingsFile)
 	// Host-key trust prompt signals (assigned here, not in the literal
 	// above, to keep its alignment group untouched): nil until a
 	// panel dial fails closed with an unknown/changed host key.
@@ -381,6 +402,12 @@ func (a *App) openProject(t transport.Transport) {
 	a.hasProject.Set(true)
 	a.projectName.Set(t.RootAbs())
 	a.projectKey = projectKeyFor(t)
+	// Folder-level settings (T-0018): .vsgo/settings.json through this
+	// project's Transport, so a remote project reads the remote file.
+	// Only window-independent fields override user preferences; the
+	// theme is re-applied here because it may now differ.
+	a.folder = loadFolderPrefs(t)
+	a.applyThemeNow()
 	if _, isLocal := t.(*transport.Local); isLocal {
 		a.recordRecent(RecentProject{Kind: "local", Path: t.RootAbs()})
 	}
@@ -597,13 +624,14 @@ func (a *App) wireEditor(d *buffers.Doc) {
 	if d.State.Theme == nil {
 		d.State.Theme = classicEditorTheme
 	}
-	// Persisted editor preferences (settings.go): nil/0 keep the
-	// framework defaults (State.SoftWrap off, TabSize per language).
-	if a.settings.EditorSoftWrap != nil {
-		d.State.SoftWrap = *a.settings.EditorSoftWrap
+	// Effective editor preferences: folder .vsgo/settings.json (when it
+	// set the field) over the user settings; nil/0 keep the framework
+	// defaults (State.SoftWrap off, TabSize per language).
+	if p := a.effectiveSoftWrapPtr(); p != nil {
+		d.State.SoftWrap = *p
 	}
-	if a.settings.EditorTabSize > 0 {
-		d.State.TabSize = a.settings.EditorTabSize
+	if ts := a.effectiveTabSize(); ts > 0 {
+		d.State.TabSize = ts
 	}
 	ctx := a.lspCtx
 	mgr := a.lspm
@@ -651,23 +679,23 @@ func (a *App) wireEditor(d *buffers.Doc) {
 }
 
 // toggleSoftWrap flips the persisted word-wrap preference and applies
-// it to every open doc (Alt+Z / editor context menu). The State field
-// is the source of truth we persist: flipping it flips the effective
-// wrap even when the framework's Alt+Z toggle flag is set, and a
-// reload starts from this field with the flag clear.
+// it to every open doc (Alt+Z / editor context menu). The effective
+// value is folder-override aware: when the current folder sets wrap,
+// flipping the user preference cannot win and the docs keep the
+// folder's value.
 func (a *App) toggleSoftWrap(d *buffers.Doc) {
 	if d == nil || d.State == nil {
 		return
 	}
-	next := !d.State.SoftWrap
-	v := next
+	a.setWordWrapSetting(!a.effectiveSoftWrapOn())
+}
+
+// setWordWrapSetting writes the user-level wrap preference (not a
+// folder file) and applies the effective value to all open docs.
+func (a *App) setWordWrapSetting(on bool) {
+	v := on
 	a.settings.EditorSoftWrap = &v
-	if a.bufs != nil {
-		for _, doc := range a.bufs.Docs() {
-			doc.State.SoftWrap = next
-			doc.State.Refresh()
-		}
-	}
+	a.applyEditorPrefs()
 	a.saveSettingsSoon()
 }
 
