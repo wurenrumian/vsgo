@@ -116,6 +116,14 @@ func (a *App) View() {
 	ui.Watch(func() int { return a.symVer.Get() }, func(v, prev int) {
 		a.resetPickerSelection()
 	})
+	// SSH panel opened: refresh the live ~/.ssh/config alias list
+	// (sshpanel.go). Centralized here so every sshOpen.Set(true)
+	// path (buttons, command toggle, reconnect) refreshes alike.
+	ui.Watch(func() bool { return a.sshOpen.Get() }, func(open, prev bool) {
+		if open {
+			a.refreshSSHImportedHosts()
+		}
+	})
 
 	// Reopen last session's project unless one was handed to us.
 	a.restoreLastProject()
