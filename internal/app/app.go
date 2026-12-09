@@ -89,6 +89,16 @@ type App struct {
 	// dialTransport is the SSH dial seam: tests inject a fake,
 	// production leaves it nil so transport.NewSSH is used.
 	dialTransport func(transport.SSHConfig) (transport.Transport, error)
+	// dialTransportCtx, when set, replaces dialTransport for
+	// cancellable dials (the SSH panel's Connect/Cancel): it receives
+	// the attempt context so a fake (or the real dial) can abort.
+	dialTransportCtx func(context.Context, transport.SSHConfig) (transport.Transport, error)
+	// pickIdentityFile, when set, replaces the native file dialog in
+	// the SSH panel (tests); nil uses mygo.Dialog.Open (files).
+	pickIdentityFile func() (string, bool)
+	// confirmDialog, when set, replaces confirmAction's native
+	// message dialog (tests drive Close Remote's dirty confirm).
+	confirmDialog func(message, okLabel string) bool
 	sidebarW      *ui.Signal[float32]
 	diffRel       *ui.Signal[string]
 
@@ -146,6 +156,22 @@ type App struct {
 	// Trust & Remember / Replace & Trust can retry it verbatim.
 	sshPendingCfg  transport.SSHConfig
 	sshPendingHost string // user-typed host/alias, kept for the recent-project profile
+	// Connecting/cancel state (sshpanel.go): sshConnecting disables
+	// Connect and shows Cancel; sshDialCancel aborts the in-flight
+	// dial; sshDialGen invalidates a stale completion.
+	sshConnecting *ui.Signal[bool]
+	sshDialCancel context.CancelFunc
+	sshDialGen    int
+	// Remote-folder browser (sshpanel.go): a temporary transport
+	// kept only while browsing, closed on panel close / formal
+	// connect / re-browse.
+	sshBrowseOpen      *ui.Signal[bool]
+	sshBrowsePath      *ui.Signal[string]
+	sshBrowseEntries   *ui.Signal[[]transport.DirEntry]
+	sshBrowseErr       *ui.Signal[string]
+	sshBrowseLoading   *ui.Signal[bool]
+	sshBrowseTransport transport.Transport
+	sshBrowseGen       int
 	// Test seams: empty means the real ~/.ssh paths.
 	sshConfigPath     string
 	sshKnownHostsPath string
@@ -324,6 +350,12 @@ func New() *App {
 	// panel dial fails closed with an unknown/changed host key.
 	a.sshTrustUnknown = ui.NewSignal[*transport.UnknownHostKeyError](nil)
 	a.sshTrustMismatch = ui.NewSignal[*transport.HostKeyMismatchError](nil)
+	a.sshConnecting = ui.NewSignal(false)
+	a.sshBrowseOpen = ui.NewSignal(false)
+	a.sshBrowsePath = ui.NewSignal(".")
+	a.sshBrowseEntries = ui.NewSignalFunc([]transport.DirEntry(nil), func(x, y []transport.DirEntry) bool { return slices.Equal(x, y) })
+	a.sshBrowseErr = ui.NewSignal("")
+	a.sshBrowseLoading = ui.NewSignal(false)
 	a.branches = ui.NewSignalFunc([]gitsvc.Branch(nil), func(x, y []gitsvc.Branch) bool { return slices.Equal(x, y) })
 	a.commits = ui.NewSignalFunc([]gitsvc.LogCommit(nil), func(x, y []gitsvc.LogCommit) bool { return slices.Equal(x, y) })
 	if st.SidebarWidth > 0 {
@@ -585,6 +617,105 @@ func (a *App) remoteDisconnect() {
 	}
 	a.remoteState.Set(remoteStateDisconnected)
 	a.toastMsg("Disconnected from " + a.remoteHost.Peek())
+}
+
+// hasDirtyDocs reports whether any open buffer has unsaved edits.
+func (a *App) hasDirtyDocs() bool {
+	if a.bufs == nil {
+		return false
+	}
+	for _, d := range a.bufs.Docs() {
+		if d.Buffer.Modified() {
+			return true
+		}
+	}
+	return false
+}
+
+// confirmCloseRemote asks the destructive-action question (native
+// dialog in production; confirmDialog seam in tests).
+func (a *App) confirmCloseRemote(message, okLabel string) bool {
+	if a.confirmDialog != nil {
+		return a.confirmDialog(message, okLabel)
+	}
+	return confirmAction(a, message, okLabel)
+}
+
+// clearRemoteProject closes the remote project entirely and returns
+// to the welcome page (Close Remote): dirty buffers confirm first,
+// then the transport, LSP, buffers, tree and git state are torn
+// down — the mirror of openProject's reset segment. The SSH
+// settings.Last is cleared so the next launch does not auto-redial
+// this host; Recent (including the SSH profile) and per-project
+// Sessions intentionally survive, as they do across project switches.
+// No saveSessionSoon: closing must not leave a session snapshot
+// behind for the welcome state.
+func (a *App) clearRemoteProject() {
+	if a.remoteHost.Peek() == "" || a.proj == nil {
+		a.toastMsg("No remote SSH session to close.")
+		return
+	}
+	if a.hasDirtyDocs() {
+		if !a.confirmCloseRemote("Close the remote project? Unsaved changes will be discarded.", "Close Remote") {
+			return
+		}
+	}
+	a.closeSSHBrowser()
+	if a.sshDialCancel != nil {
+		a.sshDialCancel()
+		a.sshDialCancel = nil
+	}
+	a.sshConnecting.Set(false)
+	if a.lspCancel != nil {
+		a.lspCancel()
+		a.lspCancel = nil
+	}
+	a.lspCtx = nil
+	if a.lspm != nil {
+		a.lspm.Close()
+		a.lspm = nil
+	}
+	_ = a.proj.T.Close()
+	a.proj = nil
+	a.bufs = nil
+	a.git = nil
+	a.folder = folderPrefs{}
+	a.applyThemeNow() // folder override gone: user theme applies again
+	a.hasProject.Set(false)
+	a.projectName.Set("")
+	a.projectKey = ""
+	a.treeSel.Set("")
+	a.treeOpen.Clear()
+	a.rootsVersion.Update(func(v int) int { return v + 1 })
+	a.tabs.Set(nil)
+	a.activeRel.Set("")
+	a.diffRel.Set("")
+	a.diffState = nil
+	a.serverText.Set("")
+	a.mru = nil
+	a.mruVer.Update(func(v int) int { return v + 1 })
+	a.backStack, a.fwdStack = nil, nil
+	a.wired = map[string]bool{}
+	a.pendingGoto = map[string]editor.Pos{}
+	a.previewRel = ""
+	a.diagCount.Set(0)
+	a.problemsVer.Update(func(v int) int { return v + 1 })
+	a.problemSel.Set("")
+	a.gitStatus.Set(gitsvcEmpty())
+	a.gitSel.Set("")
+	a.gitBusy.Set("")
+	a.branches.Set(nil)
+	a.branchPanel.Set(false)
+	a.branchSel.Set("")
+	a.commits.Set(nil)
+	a.commitSel.Set("")
+	a.commitStat.Set("")
+	if a.settings.Last != nil && a.settings.Last.Kind == "ssh" {
+		a.settings.Last = nil
+		a.saveSettings()
+	}
+	a.resetRemoteSession()
+	a.toastMsg("Remote project closed.")
 }
 
 // remoteDocSnapshot preserves an open document across the reconnect

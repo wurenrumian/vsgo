@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	osuser "os/user"
@@ -151,7 +152,20 @@ func expandHome(p string) string {
 	return p
 }
 
+// NewSSH dials with a background context (see NewSSHContext).
 func NewSSH(cfg SSHConfig) (*SSH, error) {
+	return NewSSHContext(context.Background(), cfg)
+}
+
+// NewSSHContext is NewSSH with a cancellable dial: x/crypto/ssh has
+// no package-level DialContext, so (like ssh.Dial's own recipe) the
+// TCP leg runs through net.Dialer.DialContext and the handshake
+// through ssh.NewClientConn. Cancelling ctx aborts a hung connect
+// (the app's SSH panel Cancel); ctx is not retained by the result.
+func NewSSHContext(ctx context.Context, cfg SSHConfig) (*SSH, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if cfg.Host == "" {
 		return nil, fmt.Errorf("ssh: host is required")
 	}
@@ -183,14 +197,31 @@ func NewSSH(cfg SSHConfig) (*SSH, error) {
 		Timeout:         15 * time.Second,
 	}
 	addr := cfg.Host + ":" + strconv.Itoa(cfg.Port)
-	conn, err := ssh.Dial("tcp", addr, clientCfg)
+	dialer := net.Dialer{Timeout: clientCfg.Timeout}
+	rawConn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, fmt.Errorf("ssh: dial %s: %w", addr, ctxErr)
+		}
+		return nil, fmt.Errorf("ssh: dial %s: %w", addr, err)
+	}
+	sshConn, chans, reqs, err := ssh.NewClientConn(rawConn, addr, clientCfg)
+	if err != nil {
+		_ = rawConn.Close()
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, fmt.Errorf("ssh: dial %s: %w", addr, ctxErr)
+		}
 		// Prefer the callback's own typed error so errors.As finds
-		// UnknownHostKeyError/HostKeyMismatchError even if Dial
-		// wrapped the callback error opaquely.
+		// UnknownHostKeyError/HostKeyMismatchError even if the
+		// handshake wrapped the callback error opaquely.
 		if typed := hkRec.recorded(); typed != nil {
 			return nil, fmt.Errorf("ssh: dial %s: %w", addr, typed)
 		}
+		return nil, fmt.Errorf("ssh: dial %s: %w", addr, err)
+	}
+	conn := ssh.NewClient(sshConn, chans, reqs)
+	if err := ctx.Err(); err != nil {
+		_ = conn.Close()
 		return nil, fmt.Errorf("ssh: dial %s: %w", addr, err)
 	}
 	sftpClient, err := sftp.NewClient(conn)
