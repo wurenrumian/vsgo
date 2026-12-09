@@ -36,6 +36,10 @@ var (
 	colChromePressed = s.LightDark(s.RGBA(0, 0, 0, 0.14), s.RGBA(255, 255, 255, 0.16))
 	colButtonBG      = s.LightDark(s.Hex("#f3f3f3"), s.Hex("#3c3c3c"))
 	colButtonHover   = s.LightDark(s.Hex("#e5e5e5"), s.Hex("#505050"))
+	// Problems panel severity ink: softened classic VS Code red/yellow
+	// (the editor theme's Error/Warning tokens, slightly muted for text).
+	colError   = s.LightDark(s.Hex("#cd3131"), s.Hex("#f44747"))
+	colWarning = s.LightDark(s.Hex("#bf8803"), s.Hex("#e6c419"))
 )
 
 // Corner-radius scale. The layout and keyboard model stay classic

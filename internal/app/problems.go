@@ -1,0 +1,205 @@
+package app
+
+import (
+	"fmt"
+	"slices"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/buffers"
+)
+
+// The Problems panel (bottom panel, Ctrl+Shift+M): diagnostics grouped
+// by file. The data source is the one LSP already feeds — each open
+// Doc's Diagnostics() (internal/buffers), populated by the manager's
+// OnDiagnostics callback in openProject and counted by
+// recountDiagnostics. No second pipeline.
+
+// problemItem is one diagnostic with its document position resolved.
+type problemItem struct {
+	Rel  string
+	Pos  editor.Pos // 0-based line/byte-column of diag.Start
+	Diag editor.Diagnostic
+}
+
+// problemGroup is one file's diagnostics, in document order.
+type problemGroup struct {
+	Rel   string
+	Items []problemItem
+}
+
+// problemRow is one flattened panel row: a file header or one item.
+type problemRow struct {
+	ID     string
+	Rel    string
+	Header bool
+	Count  int // header only
+	Item   problemItem
+}
+
+// problemGroups collects diagnostics from every open doc, sorted by
+// relative path (groups) then by start offset (items).
+func (a *App) problemGroups() []problemGroup {
+	if a.bufs == nil {
+		return nil
+	}
+	docs := slices.Clone(a.bufs.Docs())
+	slices.SortFunc(docs, func(x, y *buffers.Doc) int {
+		switch {
+		case x.Rel < y.Rel:
+			return -1
+		case x.Rel > y.Rel:
+			return 1
+		}
+		return 0
+	})
+	var groups []problemGroup
+	for _, d := range docs {
+		diags := slices.Clone(d.Diagnostics())
+		if len(diags) == 0 {
+			continue
+		}
+		slices.SortStableFunc(diags, func(x, y editor.Diagnostic) int {
+			switch {
+			case x.Start < y.Start:
+				return -1
+			case x.Start > y.Start:
+				return 1
+			}
+			return 0
+		})
+		snap := d.Snapshot()
+		g := problemGroup{Rel: d.Rel}
+		for _, dg := range diags {
+			g.Items = append(g.Items, problemItem{Rel: d.Rel, Pos: snap.Pos(dg.Start), Diag: dg})
+		}
+		groups = append(groups, g)
+	}
+	return groups
+}
+
+// buildProblemRows flattens groups into header + item rows.
+func buildProblemRows(groups []problemGroup) []problemRow {
+	var rows []problemRow
+	for _, g := range groups {
+		rows = append(rows, problemRow{ID: "h:" + g.Rel, Rel: g.Rel, Header: true, Count: len(g.Items)})
+		for i, it := range g.Items {
+			rows = append(rows, problemRow{
+				ID:   fmt.Sprintf("p:%s:%d:%d", g.Rel, it.Diag.Start, i),
+				Rel:  g.Rel,
+				Item: it,
+			})
+		}
+	}
+	return rows
+}
+
+// problemText is the one-line form: "Ln 3, Col 6  message (source)".
+func problemText(it problemItem) string {
+	text := fmt.Sprintf("Ln %d, Col %d  %s", it.Pos.Line+1, it.Pos.Col+1, it.Diag.Message)
+	if it.Diag.Source != "" {
+		text += fmt.Sprintf(" (%s)", it.Diag.Source)
+	}
+	return text
+}
+
+// problemRowLabel is the list row's accessible label.
+func problemRowLabel(r problemRow) string {
+	if r.Header {
+		return fmt.Sprintf("%s (%d)", r.Rel, r.Count)
+	}
+	return problemText(r.Item)
+}
+
+func severityColor(sev editor.Severity) s.Color {
+	switch sev {
+	case editor.SeverityError:
+		return colError
+	case editor.SeverityWarning:
+		return colWarning
+	}
+	return colChromeMuted
+}
+
+func severityGlyph(sev editor.Severity) string {
+	switch sev {
+	case editor.SeverityError:
+		return "✗"
+	case editor.SeverityWarning:
+		return "⚠"
+	}
+	return "•"
+}
+
+// toggleProblems shows or hides the bottom Problems panel.
+func (a *App) toggleProblems() {
+	a.showProblems.Set(!a.showProblems.Peek())
+}
+
+// jumpToProblem permanently opens the diagnostic's file and lands the
+// caret on it — the same landing jumpToLocation uses (openRel plus
+// pendingGoto, with an immediate GoTo).
+func (a *App) jumpToProblem(it problemItem) {
+	d := a.openRel(it.Rel, nil, true)
+	if d == nil {
+		return
+	}
+	a.pendingGoto[it.Rel] = it.Pos
+	d.State.GoTo(it.Pos)
+}
+
+// problemsPanel is the VS Code-style bottom panel: header with a close
+// button over a scrolling, file-grouped diagnostics list.
+func (a *App) problemsPanel() {
+	ui.Column().Style(s.Width(s.Fill), s.Height(180), s.Background(colSidebarBG),
+		s.Radius(radiusCard), s.Overflow(s.Clip), s.MarginBottom(8)).Children(func() {
+		ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text("PROBLEMS").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+			ui.Text(func() string {
+				if n := a.diagCount.Get(); n > 0 {
+					return fmt.Sprintf("(%d)", n)
+				}
+				return ""
+			}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+			ui.Box().Style(s.Grow(1))
+			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+				s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).
+				Tooltip("Close Problems (Ctrl+Shift+M)").
+				OnClick(func() { a.showProblems.Set(false) })
+		})
+		ui.Show(func() bool {
+			return len(a.problemRowsMemo.Get()) == 0
+		}, func() {
+			ui.Text("No problems found").Style(mutedText, s.Padding(6, 12))
+		})
+		list := ui.List(a.problemRowsMemo,
+			func(row problemRow) string { return row.ID },
+			func(row problemRow, r ui.ListRow) {
+				if row.Header {
+					ui.Row().Style(s.Gap(6), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
+						ui.Text(row.Rel).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+						ui.Text(fmt.Sprint(row.Count)).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+					})
+					return
+				}
+				it := row.Item
+				ink := severityColor(it.Diag.Severity)
+				ui.Row().Style(s.Gap(8), s.Padding(0, 8, 0, 28), s.Align(s.Center)).Children(func() {
+					ui.Text(severityGlyph(it.Diag.Severity)).Style(s.FontSize(12), s.TextColor(ink), s.SingleLine(true))
+					ui.Text(fmt.Sprintf("Ln %d, Col %d", it.Pos.Line+1, it.Pos.Col+1)).Style(s.FontSize(12), s.TextColor(ink), s.SingleLine(true))
+					ui.Text(it.Diag.Message).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+					if it.Diag.Source != "" {
+						ui.Text("("+it.Diag.Source+")").Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
+					}
+				})
+			})
+		list.Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer)).
+			Select(a.problemSel).
+			SelectionColor(colSelection).
+			RowHeight(22).
+			RowLabel(func(row problemRow) string { return problemRowLabel(row) })
+	})
+}
