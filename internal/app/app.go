@@ -25,6 +25,20 @@ type jumpEntry struct {
 	pos editor.Pos
 }
 
+// Remote session lifecycle states (T-0025). The empty state means no
+// remote session is open (local project or welcome page).
+const (
+	remoteStateConnecting   = "connecting"
+	remoteStateConnected    = "connected"
+	remoteStateDisconnected = "disconnected"
+	remoteStateReconnecting = "reconnecting"
+
+	// sshKeepAliveSeconds is what the app asks the transport for on
+	// real dials. transport.SSHConfig 0 still means "disabled"; only
+	// this app layer supplies the production default.
+	sshKeepAliveSeconds = 30
+)
+
 // App is the whole editor model. All fields that the view shows are
 // signals; plain fields below are main-thread-only bookkeeping.
 type App struct {
@@ -59,8 +73,23 @@ type App struct {
 	problemSel      *ui.Signal[string]
 	problemRowsMemo *ui.Memo[[]problemRow]
 	serverText      *ui.Signal[string]
-	sidebarW        *ui.Signal[float32]
-	diffRel         *ui.Signal[string]
+	// Remote SSH session (T-0025). remoteHost is the persistent
+	// "user@host" identity (user-typed alias/host), deliberately
+	// separate from serverText so LSP status can never hide it;
+	// remoteState drives the status-bar chip and the disconnect
+	// banner. remoteCfg is the passwordless reconnect profile
+	// (password never leaves the SSH panel signal / the in-flight
+	// dial), remoteLabel the host as originally typed.
+	remoteHost        *ui.Signal[string]
+	remoteState       *ui.Signal[string]
+	remoteCfg         transport.SSHConfig
+	remoteLabel       string
+	remoteHadPassword bool
+	// dialTransport is the SSH dial seam: tests inject a fake,
+	// production leaves it nil so transport.NewSSH is used.
+	dialTransport func(transport.SSHConfig) (transport.Transport, error)
+	sidebarW      *ui.Signal[float32]
+	diffRel       *ui.Signal[string]
 
 	wired       map[string]bool
 	pendingGoto map[string]editor.Pos
@@ -193,6 +222,8 @@ func New() *App {
 		problemsVer:     ui.NewSignal(0),
 		problemSel:      ui.NewSignal(""),
 		serverText:      ui.NewSignal(""),
+		remoteHost:      ui.NewSignal(""),
+		remoteState:     ui.NewSignal(""),
 		sidebarW:        ui.NewSignal[float32](264),
 		diffRel:         ui.NewSignal(""),
 		wired:           map[string]bool{},
@@ -387,12 +418,187 @@ func (a *App) openProject(t transport.Transport) {
 	a.tabs.Set(nil)
 	a.activeRel.Set("")
 	a.diffRel.Set("")
+	a.serverText.Set("") // stale LSP/SSH status never survives a project switch
 	a.backStack, a.fwdStack = nil, nil
 	a.wired = map[string]bool{}
 	a.pendingGoto = map[string]editor.Pos{}
 	a.rootsVersion.Update(func(v int) int { return v + 1 })
 	a.restoreSession()
 	a.refreshGit()
+	// Opening any project drops the previous remote session; SSH call
+	// sites re-mark the new one after this returns (markRemoteConnected).
+	a.resetRemoteSession()
+}
+
+// remoteHostLabel is the persistent status identity: "user@host".
+func remoteHostLabel(user, host string) string {
+	user = strings.TrimSpace(user)
+	host = strings.TrimSpace(host)
+	if user == "" {
+		return host
+	}
+	return user + "@" + host
+}
+
+// resetRemoteSession clears the remote chip/banner state and the saved
+// reconnect profile (openProject, and therefore switching to a local
+// folder, must not leave a stale host behind).
+func (a *App) resetRemoteSession() {
+	a.remoteHost.Set("")
+	a.remoteState.Set("")
+	a.remoteCfg = transport.SSHConfig{}
+	a.remoteLabel = ""
+	a.remoteHadPassword = false
+}
+
+// markRemoteConnected publishes a successful SSH session: the label is
+// the host as the user typed it (alias or literal), the user comes from
+// the connected transport (which defaults an empty user), and the
+// reconnect profile keeps the resolved root but never the password.
+// The password flag only drives the explicit "re-enter it" prompt.
+func (a *App) markRemoteConnected(cfg transport.SSHConfig, label string, t transport.Transport) {
+	user := cfg.User
+	if u, ok := t.(interface{ User() string }); ok && u.User() != "" {
+		user = u.User()
+	}
+	a.remoteHadPassword = cfg.Password != ""
+	cfg.Password = ""
+	cfg.Root = t.RootAbs()
+	a.remoteCfg = cfg
+	a.remoteLabel = label
+	a.remoteHost.Set(remoteHostLabel(user, label))
+	a.remoteState.Set(remoteStateConnected)
+}
+
+// remoteDisconnect closes the SSH transport but keeps the project and
+// every open document (including unsaved edits) in place. Saves then
+// fail through the dead transport and surface the usual save toast;
+// the banner offers Reconnect.
+func (a *App) remoteDisconnect() {
+	if a.remoteHost.Peek() == "" {
+		a.toastMsg("No remote SSH session to disconnect.")
+		return
+	}
+	if a.proj != nil && a.proj.T != nil {
+		_ = a.proj.T.Close()
+	}
+	a.remoteState.Set(remoteStateDisconnected)
+	a.toastMsg("Disconnected from " + a.remoteHost.Peek())
+}
+
+// remoteDocSnapshot preserves an open document across the reconnect
+// rebuild: text is the buffer snapshot (dirty edits included), and the
+// flag tells the restore whether the buffer must stay modified.
+type remoteDocSnapshot struct {
+	Rel       string
+	Text      string
+	Modified  bool
+	Transient bool
+}
+
+func (a *App) captureRemoteDocs() []remoteDocSnapshot {
+	if a.bufs == nil {
+		return nil
+	}
+	docs := a.bufs.Docs()
+	out := make([]remoteDocSnapshot, 0, len(docs))
+	for _, d := range docs {
+		out = append(out, remoteDocSnapshot{
+			Rel:       d.Rel,
+			Text:      d.Buffer.String(),
+			Modified:  d.Buffer.Modified(),
+			Transient: d.Transient,
+		})
+	}
+	return out
+}
+
+// restoreRemoteDocs reopens the captured tabs on the reconnected
+// transport (openProject already restored the session's clean files)
+// and re-applies unsaved text as an edit so it stays modified.
+func (a *App) restoreRemoteDocs(docs []remoteDocSnapshot, active string) {
+	if a.bufs == nil {
+		return
+	}
+	for _, s := range docs {
+		if _, ok := a.bufs.Get(s.Rel); !ok {
+			if _, err := a.bufs.Open(s.Rel); err != nil {
+				continue // deleted on the host since: skip quietly
+			}
+		}
+		d, ok := a.bufs.Get(s.Rel)
+		if !ok {
+			continue
+		}
+		a.wireEditor(d)
+		a.lspm.Track(d)
+		if s.Modified {
+			d.Buffer.Set(s.Text)
+		}
+		d.Transient = s.Transient
+		if s.Transient {
+			a.previewRel = s.Rel
+		}
+	}
+	a.tabs.Set(a.bufs.Docs())
+	if _, ok := a.bufs.Get(active); ok {
+		a.activeRel.Set(active)
+	}
+}
+
+// prefillSSHPanel puts a saved profile back into the Connect SSH form
+// (never the password) so a failed reconnect has an obvious next step.
+func (a *App) prefillSSHPanel(cfg transport.SSHConfig, label string) {
+	a.sshHost.Set(label)
+	a.sshUser.Set(cfg.User)
+	if cfg.Port > 0 {
+		a.sshPort.Set(fmt.Sprintf("%d", cfg.Port))
+	} else {
+		a.sshPort.Set("")
+	}
+	a.sshKey.Set(cfg.IdentityFile)
+	a.sshRoot.Set(cfg.Root)
+	a.sshPass.Set("")
+}
+
+// remoteReconnect redials the saved passwordless profile. A session
+// that was authenticated with a password cannot be revived silently
+// (the password is never persisted): it opens the SSH panel prefilled
+// for the user to re-enter it, instead of pretending to reconnect.
+func (a *App) remoteReconnect() {
+	if a.remoteHost.Peek() == "" {
+		a.toastMsg("No remote SSH session to reconnect.")
+		return
+	}
+	cfg, label := a.remoteCfg, a.remoteLabel
+	if cfg.Host == "" {
+		a.toastMsg("reconnect: no saved connection profile; use the SSH panel.")
+		a.sshOpen.Set(true)
+		return
+	}
+	if a.remoteHadPassword {
+		a.remoteState.Set(remoteStateDisconnected)
+		a.prefillSSHPanel(cfg, label)
+		a.sshOpen.Set(true)
+		a.toastMsg("reconnect: this session used a password that is not saved; enter it in the SSH panel.")
+		return
+	}
+	a.saveSessionSoon() // snapshot tabs before openProject rebuilds the stack
+	docs := a.captureRemoteDocs()
+	active := a.activeRel.Peek()
+	a.remoteState.Set(remoteStateReconnecting)
+	a.dialSSHHandled(cfg, func(t transport.Transport) {
+		a.openProject(t)
+		a.restoreRemoteDocs(docs, active)
+		a.markRemoteConnected(cfg, label, t)
+		a.serverText.Set("SSH " + a.remoteHost.Peek())
+		a.toastMsg("Reconnected to " + a.remoteHost.Peek())
+	}, func(err error) {
+		a.remoteState.Set(remoteStateDisconnected)
+		a.prefillSSHPanel(cfg, label)
+		a.sshOpen.Set(true)
+		a.toastMsg("reconnect: " + err.Error())
+	})
 }
 
 // projectKeyFor is the settings-session key of a transport's project.
@@ -432,10 +638,17 @@ func (a *App) restoreLastProject() {
 			IdentityFile: last.Key, Root: last.Root,
 			Logf: a.sshLogf,
 		}
-		a.postRun(func() { a.serverText.Set("connecting to " + last.Host + "…") })
-		a.dialSSH(cfg, func(st *transport.SSH) {
-			a.openProject(st)
-			a.serverText.Set(fmt.Sprintf("SSH %s@%s", cfg.User, cfg.Host))
+		a.postRun(func() {
+			a.serverText.Set("connecting to " + last.Host + "…")
+			a.remoteState.Set(remoteStateConnecting)
+		})
+		a.dialSSHHandled(cfg, func(t transport.Transport) {
+			a.openProject(t)
+			a.markRemoteConnected(cfg, last.Host, t)
+			a.serverText.Set("SSH " + a.remoteHost.Peek())
+		}, func(err error) {
+			a.remoteState.Set(remoteStateDisconnected)
+			a.toastMsg(err.Error())
 		})
 	}
 }
@@ -547,15 +760,33 @@ func (a *App) pollExternal(ctx context.Context) {
 }
 
 // refreshGit re-reads git status in the background and publishes it.
+// On a remote project a failed status whose transport probe also fails
+// is treated as a lost connection (the gitTimer path is the periodic
+// heartbeat the state machine listens to); the previous state must have
+// been connected so a not-a-repo folder is not mistaken for a drop.
 func (a *App) refreshGit() {
 	if a.git == nil {
 		return
 	}
 	git := a.git
+	var t transport.Transport
+	if a.proj != nil {
+		t = a.proj.T
+	}
 	go func() {
 		st := git.Refresh(context.Background())
+		lost := false
+		if st.NotRepo && t != nil {
+			if _, err := t.Stat("."); err != nil {
+				lost = true
+			}
+		}
 		a.postRun(func() {
 			a.gitStatus.Set(st)
+			if lost && a.remoteHost.Peek() != "" && a.remoteState.Peek() == remoteStateConnected {
+				a.remoteState.Set(remoteStateDisconnected)
+				a.toastRateLimited("SSH connection lost; use Reconnect in the banner.")
+			}
 			for _, d := range a.bufs.Docs() {
 				a.attachBase(d)
 			}

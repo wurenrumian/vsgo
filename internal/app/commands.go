@@ -48,6 +48,12 @@ func (a *App) commandList() []Command {
 			Run: func() { a.openFolder() }},
 		{ID: "workbench.action.remote.showConnectionDialog", Title: "Connect to SSH…", Category: "Remote",
 			Run: func() { a.sshOpen.Set(!a.sshOpen.Peek()) }},
+		// Remote session (T-0025): no default chord on purpose; the
+		// palette and the status-bar chip / banner buttons reach them.
+		{ID: "workbench.action.remote.disconnect", Title: "Remote: Disconnect from SSH Host", Category: "Remote",
+			Run: func() { a.remoteDisconnect() }},
+		{ID: "workbench.action.remote.reconnect", Title: "Remote: Reconnect to SSH Host", Category: "Remote",
+			Run: func() { a.remoteReconnect() }},
 		{ID: "workbench.view.explorer", Title: "View: Show Explorer", Category: "View", Keybinding: "Ctrl+Shift+E",
 			Run: func() { a.setActivity("explorer") }},
 		{ID: "workbench.view.search", Title: "View: Show Search", Category: "View", Keybinding: "Ctrl+Shift+F",

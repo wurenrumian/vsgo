@@ -46,6 +46,13 @@ type SSHConfig struct {
 	// KnownHostsPath overrides the default ~/.ssh/known_hosts used
 	// by strict verification (and by trust prompts). Empty = default.
 	KnownHostsPath string
+	// KeepAliveSeconds is the interval for keepalive@openssh.com
+	// probes on the live connection. 0 disables keepalive; the
+	// transport never invents a default (the app layer asks for 30).
+	// A failed probe closes the underlying client so later SFTP/exec
+	// calls fail naturally and the app can enter its disconnected
+	// state.
+	KeepAliveSeconds int
 }
 
 // SSH is a Transport over one SSH connection: SFTP for files, exec
@@ -60,6 +67,9 @@ type SSH struct {
 	home      string // remote login directory (SFTP Getwd at connect)
 	lookMu    sync.Mutex
 	lookCache map[string]string // command -> resolved path ("" = not found)
+	// keepalive (KeepAliveSeconds > 0): stop closes the probe loop.
+	keepAliveStop chan struct{}
+	keepAliveOnce sync.Once
 }
 
 func (c SSHConfig) logf(format string, args ...any) {
@@ -196,7 +206,47 @@ func NewSSH(cfg SSHConfig) (*SSH, error) {
 	}
 	s.root = root
 	cfg.logf("ssh: connected %s@%s, root %s", cfg.User, addr, root)
+	s.startKeepAlive()
 	return s, nil
+}
+
+// User returns the authenticated user name (defaulted to the local
+// account at connect when the caller left it empty).
+func (s *SSH) User() string { return s.cfg.User }
+
+// startKeepAlive runs the keepalive loop when the caller asked for it.
+// A failed probe closes the client: keepalive only detects a dead
+// connection, it never retries here (reconnect is the app's job).
+func (s *SSH) startKeepAlive() {
+	if s.cfg.KeepAliveSeconds <= 0 || s.conn == nil {
+		return
+	}
+	s.keepAliveStop = make(chan struct{})
+	interval := time.Duration(s.cfg.KeepAliveSeconds) * time.Second
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-s.keepAliveStop:
+				return
+			case <-ticker.C:
+				if _, _, err := s.conn.SendRequest("keepalive@openssh.com", true, nil); err != nil {
+					s.cfg.logf("ssh: keepalive failed: %v", err)
+					_ = s.conn.Close()
+					return
+				}
+			}
+		}
+	}()
+}
+
+// stopKeepAlive ends the probe loop (idempotent: Close may run twice).
+func (s *SSH) stopKeepAlive() {
+	if s.keepAliveStop == nil {
+		return
+	}
+	s.keepAliveOnce.Do(func() { close(s.keepAliveStop) })
 }
 
 // resolveRoot normalizes cfg.Root to an absolute remote POSIX path.
@@ -523,6 +573,7 @@ func (s *SSH) runRaw(ctx context.Context, dirRel, name string, args ...string) (
 }
 
 func (s *SSH) Close() error {
+	s.stopKeepAlive()
 	if s.sftp != nil {
 		_ = s.sftp.Close()
 	}
