@@ -20,6 +20,26 @@
   `known_hosts`（密钥变化显示新旧指纹对比）；`~/.ssh/config` 别名可直接解析
   （HostName/User/端口/IdentityFile）；Connect 按钮不再被编辑区裁切。
 
+### 新增（Orca 批次 2：T-0018 / T-0019 / T-0020 / T-0025 / T-0028 / T-0029）
+
+- **远程会话状态机**：连接状态（connecting/connected/disconnected/reconnecting）、
+  状态栏常驻 SSH host 标识（不被 LSP 文本覆盖）、Disconnect/Reconnect 命令、
+  断线横幅（保留编辑器与未保存修改）、SSH keepalive 探针；密码会话重连改为
+  预填面板提示重填，绝不静默假装成功。
+- **设置面板（Ctrl+,）**：搜索过滤、主题循环、自动换行、Tab 大小、缩放重置、
+  侧栏显隐，每行可重置；设置文件新增 `schemaVersion`（当前 2，旧文件容错迁移）；
+  项目根 `.vsgo/settings.json` 可做文件夹级覆盖（主题/自动换行/Tab，经 Transport
+  读取，远程项目同样生效）。
+- **搜索增强**：请求代际守卫（旧结果不覆盖新结果）、include/exclude 过滤、
+  命中词高亮、未保存缓冲走内存匹配、2000 条上限提示、查询框 ↑↓/Enter/Esc 键盘流。
+- **Quick Open 补全**：`@` 符号搜索、`:` 跳行、文件图标与目录弱色双行、
+  会话内最近文件前置。
+- **Git 深度与页面细节**：分支切换、Fetch/Pull/Push、ahead/behind、提交历史
+  （COMMITS 列表+show 摘要小卡片）；SCM 分组细分为 Staged/Changes/Untracked，
+  状态字母徽标、basename 优先的路径行、无选中时动作按钮禁用；Explorer 工具栏
+  （新建文件/文件夹、刷新、折叠全部）、可点项目折叠、git 状态字母与目录圆点、
+  ignored 文件变淡；活动栏 SCM 计数 badge。
+
 ### 修复
 
 - staticcheck 存量 4 条清零（重复 import、未用变量/字段），CI 改为硬门禁。
