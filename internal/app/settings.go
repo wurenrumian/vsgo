@@ -5,9 +5,27 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"testing"
+	"strings"
 	"time"
 )
+
+// underTest is set by settings_detect_test.go's init (test binaries of
+// this package only). Production code must not import testing just to
+// ask whether it runs under `go test`.
+var underTest bool
+
+// runningUnderTest reports whether this process is a test binary.
+// The underTest flag covers this package's own tests; the argv[0]
+// suffix covers other packages' test binaries that call app.New
+// (e.g. the root main tests) without compiling this package's
+// _test.go files.
+func runningUnderTest() bool {
+	if underTest {
+		return true
+	}
+	base := filepath.Base(os.Args[0])
+	return strings.HasSuffix(base, ".test") || strings.HasSuffix(base, ".test.exe")
+}
 
 // Settings is the persisted app state (basic experience basics, VS
 // Code style): forced theme, sidebar width, recent projects (which
@@ -71,7 +89,7 @@ func settingsPath() string {
 	if p := os.Getenv("VSGO_SETTINGS"); p != "" {
 		return p
 	}
-	if testing.Testing() {
+	if runningUnderTest() {
 		return ""
 	}
 	dir, err := os.UserConfigDir()

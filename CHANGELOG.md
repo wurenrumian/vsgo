@@ -1,0 +1,51 @@
+# Changelog
+
+本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 格式，版本号见
+`mygo.json` 的 `version`。
+
+## [Unreleased]
+
+### 工程护栏（T-0015）
+
+- 新增 README / LICENSE（MIT）/ CONTRIBUTING / AGENTS.md 与 PR 模板。
+- 新增 CI：Windows / Ubuntu / macOS 三平台并行跑 gofmt 检查、`go vet ./...`、
+  `go tool mygo vet .`、staticcheck、`go test ./...`。
+- staticcheck 以 `go tool` directive 固定（`honnef.co/go/tools` v0.8.2）。
+- `internal/app/settings.go` 不再在生产代码中 import `testing`：改由同包
+  `_test.go` 的 init 置位 `underTest`，并以可执行文件名后缀兜检其他包的
+  测试二进制（根包 `main_test.go`）。测试仍可通过 `VSGO_SETTINGS` 隔离，且
+  已验证测试前后真实 `settings.json` 的 hash 不变。
+- release identifier TBD：`mygo.json` 中 `com.example.vsgo` 仍是占位标识，
+  正式发布前需要确定。
+
+## [0.1.0] - 2026-12-09
+
+首个可运行版本：原生 MyGo 代码编辑器。
+
+### 新增
+
+- **本地工作区（M1–M2）**：Transport 接口（本地文件系统实现）、文件树、
+  打开/保存/标签页；Ctrl+P 模糊文件查找、跳转栈、定义/引用落点选择多结果 picker。
+- **本地 Git**：porcelain v2 状态表、分支、变更 base 与 diff 查看。
+- **本地 LSP（M2）**：gopls 进程管理、增量同步、UTF-16↔UTF-8 转换、诊断 /
+  悬停 / 补全 / 定义 / 引用；服务器回退链、格式化（Shift+Alt+F）、重命名（F2）、
+  大纲（Ctrl+Shift+O）、查找引用（Shift+F12）。
+- **活动栏三视图（VS Code 式补齐）**：资源管理器、搜索、源代码管理。
+  终端已明确决定不做。
+- **SSH 传输（M3）**：SSH 连接与 agent / 密钥 / 密码认证、known_hosts、
+  SFTP 操作、远程 Exec、路径与 URI 换算、连接对话框 UI；进程内 SSH 测试
+  服务器覆盖文件操作 + 远程 gopls 诊断链路。
+- **UI 精修（T-0012）**：自定义 Dark Modern / Light Modern 双主题（跟随系统、
+  活动栏底部一键切换、`VSGO_THEME` 强制）、扁平无描边标签/标题栏按钮、
+  居中截断标题、SVG 线性图标、22px 树行、面包屑、经典 VS Code token 配色；
+  明暗双截图回归（`VSGO_SHOT`）。
+- **基础回环打磨（T-0013/T-0014）**：Windows 子进程抑制控制台闪窗
+  （`procutil` CREATE_NO_WINDOW）、gopls 单飞锁防重复启动、未跟踪文件 diff、
+  持久化（主题/侧栏宽/最近项目/上次项目启动恢复/SSH 无密码档案/按项目 session
+  恢复，原子写 + 防抖）、搜索自动弹出 + 250ms 防抖 + Replace All、Git 面板
+  Staged Changes/Changes 分组与 Stage/Unstage/Discard。
+
+### 已知限制
+
+- 远程会话的断线重连与连接状态 UI、GUI 连接面板对真实主机的手动联调未做（T-0007）。
+- 命令面板本体（Ctrl+Shift+P）与 `keybindings.json` 未做（T-0016）。
