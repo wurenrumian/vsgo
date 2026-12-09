@@ -46,6 +46,12 @@ func (a *App) commandList() []Command {
 			Run: func() { a.setActivity("search") }},
 		{ID: "workbench.action.files.openFolder", Title: "Open Folder…", Category: "File",
 			Run: func() { a.openFolder() }},
+		// Explicit local escape hatch from a remote session:
+		// openFolder dispatches to the remote browser while a
+		// remote marker is present, so leaving for a local folder
+		// needs its own command.
+		{ID: "workbench.action.files.openLocalFolder", Title: "Open Local Folder…", Category: "File",
+			Run: func() { a.openLocalFolder() }},
 		{ID: "workbench.action.remote.showConnectionDialog", Title: "Connect to SSH…", Category: "Remote",
 			Run: func() { a.sshOpen.Set(!a.sshOpen.Peek()) }},
 		// Remote session (T-0025): no default chord on purpose; the

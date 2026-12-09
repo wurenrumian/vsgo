@@ -394,7 +394,16 @@ func (a *App) titleBar(c *ui.Context) {
 		return s.Of(s.Height(max(b.Height, 32)), s.Padding(0, max(b.Right, 8), 0, max(b.Left, 8)))
 	}), s.Width(s.Fill), s.Gap(2), s.Align(s.Center), s.Background(colTitleBG)).Children(func() {
 		ui.Text("vsgo").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(0, 6, 0, 2))
-		flatButton("Open Folder…", func() { a.openFolder() })
+		// Dynamic label (the zoom button's pattern): in a remote
+		// session Open Folder opens the remote folder browser, so
+		// the title-bar button says so; elsewhere it is the local
+		// dialog. Both reach openFolder(), which dispatches.
+		ui.Button(func() string {
+			if a.remoteHost.Get() != "" {
+				return "Open Remote Folder…"
+			}
+			return "Open Folder…"
+		}).Style(styleFlatButton).OnClick(func() { a.openFolder() })
 		flatButton("Connect SSH…", func() { a.sshOpen.Set(!a.sshOpen.Peek()) })
 		// Centered classic title ("deep.go - myproj - vsgo"), truncated
 		// with an ellipsis instead of pushing the bar wider.
@@ -420,7 +429,11 @@ func (a *App) titleBar(c *ui.Context) {
 	})
 }
 
-func (a *App) openFolder() {
+// openLocalFolder is the pre-existing local folder dialog (the
+// escape hatch from a remote session, via the "File: Open Local
+// Folder" command; openFolder dispatches here only with no
+// remote session marker).
+func (a *App) openLocalFolder() {
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true, Title: "Open project folder"})
 	if err != nil || len(paths) == 0 {
 		return
@@ -1329,6 +1342,11 @@ func (a *App) mainArea() {
 		})
 		ui.Show(func() bool { return a.sshOpen.Get() }, func() {
 			a.sshPanel()
+		})
+		// Remote folder browser (remote_open.go): same overlay
+		// layer as the SSH panel / picker, above the editor.
+		ui.Show(func() bool { return a.remoteBrowseOpen.Get() }, func() {
+			a.remoteFolderBrowserView()
 		})
 		// Remote disconnect banner (T-0025): its own Show above the
 		// editor, independent of the Problems slot at the bottom.
