@@ -57,6 +57,25 @@ func joinRel(dir, name string) (string, error) {
 	return transport.CleanRel(joined)
 }
 
+// treeTargetDir is the directory a toolbar "New File/Folder" lands in:
+// the selected tree folder, the folder of the selected file, or the
+// project root when nothing (or a vanished node) is selected.
+func (a *App) treeTargetDir() string {
+	sel := a.treeSel.Peek()
+	if sel == "" || a.proj == nil {
+		return "."
+	}
+	if n, ok := a.proj.Find(sel); ok {
+		if n.IsDir {
+			return n.Rel
+		}
+		if d := path.Dir(n.Rel); d != "" && d != "/" {
+			return d
+		}
+	}
+	return "."
+}
+
 func (a *App) promptNewFile(dir string) {
 	a.openPrompt("New File", "", func(name string) {
 		if name == "" {

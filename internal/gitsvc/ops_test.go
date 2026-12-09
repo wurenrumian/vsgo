@@ -1,0 +1,234 @@
+package gitsvc
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"vsgo/internal/transport"
+)
+
+// gitRun runs git in dir with a fixed identity, isolated from the
+// user's global config, and returns stdout.
+func gitRun(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(),
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
+		"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=t@example.com",
+		"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=t@example.com")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v: %v\n%s", args, err, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+func gitTry(dir string, args ...string) error {
+	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd.Env = append(os.Environ(),
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
+		"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=t@example.com",
+		"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=t@example.com")
+	return cmd.Run()
+}
+
+// newOpsRepo makes a committed local repository and a Service for it.
+func newOpsRepo(t *testing.T) (*Service, string) {
+	t.Helper()
+	dir := t.TempDir()
+	gitRun(t, dir, "init", "-q", "-b", "main")
+	gitRun(t, dir, "config", "user.email", "t@example.com")
+	gitRun(t, dir, "config", "user.name", "Test")
+	gitRun(t, dir, "config", "core.autocrlf", "false")
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", ".")
+	gitRun(t, dir, "commit", "-qm", "init")
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return New(lt), dir
+}
+
+func TestBranchesAndCheckout(t *testing.T) {
+	svc, dir := newOpsRepo(t)
+	gitRun(t, dir, "branch", "feature")
+	ctx := context.Background()
+
+	bs, err := svc.Branches(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]Branch{}
+	for _, b := range bs {
+		byName[b.Name] = b
+	}
+	if b, ok := byName["main"]; !ok || !b.Current || b.Remote {
+		t.Fatalf("main branch = %+v ok=%v; all=%+v", b, ok, bs)
+	}
+	if b, ok := byName["feature"]; !ok || b.Current || b.Remote {
+		t.Fatalf("feature branch = %+v ok=%v", b, ok)
+	}
+
+	if err := svc.Checkout(ctx, "feature"); err != nil {
+		t.Fatal(err)
+	}
+	if st := svc.Refresh(ctx); st.Branch != "feature" {
+		t.Fatalf("branch after checkout = %q, want feature", st.Branch)
+	}
+	if err := svc.Checkout(ctx, "no-such-branch"); err == nil {
+		t.Fatal("checkout of a missing branch should fail")
+	}
+}
+
+func TestLogParsesRealHistory(t *testing.T) {
+	svc, dir := newOpsRepo(t)
+	for _, name := range []string{"second", "third"} {
+		if err := os.WriteFile(filepath.Join(dir, name+".txt"), []byte(name), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		gitRun(t, dir, "add", ".")
+		gitRun(t, dir, "commit", "-qm", name+" commit")
+	}
+	cs, err := svc.Log(context.Background(), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cs) != 2 {
+		t.Fatalf("log = %+v, want 2", cs)
+	}
+	if cs[0].Subject != "third commit" || cs[1].Subject != "second commit" {
+		t.Fatalf("order = %q, %q", cs[0].Subject, cs[1].Subject)
+	}
+	if len(cs[0].Date) != 10 || !strings.HasPrefix(cs[0].Hash, cs[0].Short) {
+		t.Fatalf("commit fields = %+v", cs[0])
+	}
+	if cs[0].Author != "Test" {
+		t.Errorf("author = %q", cs[0].Author)
+	}
+	stat, err := svc.ShowStat(context.Background(), cs[0].Hash)
+	if err != nil {
+		t.Fatalf("show --stat: %v", err)
+	}
+	for _, want := range []string{"third commit", "third.txt"} {
+		if !strings.Contains(stat, want) {
+			t.Errorf("show --stat missing %q:\n%s", want, stat)
+		}
+	}
+}
+
+func TestIgnoredPathsStayOutOfFiles(t *testing.T) {
+	svc, dir := newOpsRepo(t)
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("build/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", ".gitignore")
+	gitRun(t, dir, "commit", "-qm", "ignore build")
+	if err := os.MkdirAll(filepath.Join(dir, "build"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "build", "out.bin"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	st := svc.Refresh(context.Background())
+	if st.NotRepo {
+		t.Fatal("repo not recognized")
+	}
+	if !st.Ignored["build"] {
+		t.Errorf("Ignored = %v, want build", st.Ignored)
+	}
+	for p := range st.Files {
+		if p == "build" || strings.HasPrefix(p, "build/") {
+			t.Errorf("ignored path %q leaked into Files", p)
+		}
+	}
+}
+
+// syncFixture makes a repository with a bare origin and its main
+// pushed with an upstream.
+func syncFixture(t *testing.T) (*Service, string, string) {
+	t.Helper()
+	svc, dir := newOpsRepo(t)
+	remote := t.TempDir()
+	gitRun(t, remote, "init", "-q", "--bare", "-b", "main")
+	gitRun(t, dir, "remote", "add", "origin", filepath.ToSlash(remote))
+	gitRun(t, dir, "push", "-q", "-u", "origin", "main")
+	return svc, dir, remote
+}
+
+func TestFetchPushPull(t *testing.T) {
+	svc, dir, remote := syncFixture(t)
+	ctx := context.Background()
+
+	if err := svc.Fetch(ctx); err != nil {
+		t.Fatalf("fetch: %v", err)
+	}
+	// A local commit reaches the remote with Push.
+	if err := os.WriteFile(filepath.Join(dir, "local.txt"), []byte("l"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, dir, "add", ".")
+	gitRun(t, dir, "commit", "-qm", "local")
+	if err := svc.Push(ctx); err != nil {
+		t.Fatalf("push: %v", err)
+	}
+	local := gitRun(t, dir, "rev-parse", "HEAD")
+	if got := gitRun(t, remote, "rev-parse", "main"); got != local {
+		t.Fatalf("remote main = %s, want %s", got, local)
+	}
+
+	// Another clone advances the remote; Pull fast-forwards us to it.
+	other := t.TempDir()
+	gitRun(t, other, "clone", "-q", filepath.ToSlash(remote), ".")
+	gitRun(t, other, "config", "user.email", "t@example.com")
+	gitRun(t, other, "config", "user.name", "Test")
+	gitRun(t, other, "commit", "-q", "--allow-empty", "-m", "remote")
+	gitRun(t, other, "push", "-q")
+	remoteHead := gitRun(t, other, "rev-parse", "HEAD")
+	if err := svc.Pull(ctx); err != nil {
+		t.Fatalf("pull: %v", err)
+	}
+	if got := gitRun(t, dir, "rev-parse", "HEAD"); got != remoteHead {
+		t.Fatalf("after pull HEAD = %s, want %s", got, remoteHead)
+	}
+}
+
+func TestSyncErrorsAreDistinguishable(t *testing.T) {
+	svc, dir := newOpsRepo(t)
+	ctx := context.Background()
+	if err := svc.Fetch(ctx); !errors.Is(err, ErrNoRemote) {
+		t.Fatalf("fetch without remote = %v, want ErrNoRemote", err)
+	}
+	if err := svc.Push(ctx); !errors.Is(err, ErrNoRemote) {
+		t.Fatalf("push without remote = %v, want ErrNoRemote", err)
+	}
+	if err := svc.Pull(ctx); !errors.Is(err, ErrNoRemote) {
+		t.Fatalf("pull without remote = %v, want ErrNoRemote", err)
+	}
+
+	// A remote without an upstream: Fetch works, Push/Pull name the
+	// missing upstream instead of guessing one.
+	remote := t.TempDir()
+	gitRun(t, remote, "init", "-q", "--bare", "-b", "main")
+	gitRun(t, dir, "remote", "add", "origin", filepath.ToSlash(remote))
+	if err := svc.Fetch(ctx); err != nil {
+		t.Fatalf("fetch with remote: %v", err)
+	}
+	if err := svc.Push(ctx); !errors.Is(err, ErrNoUpstream) {
+		t.Fatalf("push without upstream = %v, want ErrNoUpstream", err)
+	}
+	if err := svc.Pull(ctx); !errors.Is(err, ErrNoUpstream) {
+		t.Fatalf("pull without upstream = %v, want ErrNoUpstream", err)
+	}
+	// Nothing was pushed behind the user's back.
+	if err := gitTry(remote, "rev-parse", "--verify", "-q", "main"); err == nil {
+		t.Fatal("push created main on the remote without an upstream")
+	}
+}
