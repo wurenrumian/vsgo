@@ -11,6 +11,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+	"github.com/egoist/mygo/ui/markdown"
 
 	"vsgo/internal/buffers"
 	"vsgo/internal/gitsvc"
@@ -149,6 +150,12 @@ func (a *App) View() {
 	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { a.zoomBy(1) })
 	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { a.zoomBy(-1) })
 	ui.Shortcut(ui.Cmd, ui.Key0, func() { a.resetZoom() })
+	ui.Shortcut(ui.Alt, ui.KeyZ, func() { a.toggleWordWrap() })
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		if a.mdPreview.Peek() {
+			a.mdPreview.Set(false)
+		}
+	})
 	// Settings panel: Ctrl+, (VS Code), an overlay over the editor.
 	ui.Shortcut(ui.Cmd, ui.KeyComma, func() { a.toggleSettings() })
 	// keybindings.json (VS Code format) on top of the defaults:
@@ -222,7 +229,7 @@ func (a *App) View() {
 	// toggle) — the list's own pointer handling swallows row-child
 	// click handlers, so the selection signal is the reliable channel.
 	ui.Watch(func() string { return a.treeSel.Get() }, func(rel, prev string) {
-		if rel == "" || rel == prev || a.proj == nil {
+		if rel == "" || rel == prev || a.proj == nil || a.revealGuard {
 			return
 		}
 		if n, ok := a.proj.Find(rel); ok {
@@ -447,6 +454,7 @@ func (a *App) explorerView() {
 			a.explorerAction("New File", "New File in the selected folder", func() { a.promptNewFile(a.treeTargetDir()) })
 			a.explorerAction("New Folder", "New Folder in the selected folder", func() { a.promptNewFolder(a.treeTargetDir()) })
 			ui.Box().Style(s.Grow(1))
+			a.explorerAction("Reveal", "Reveal the active file in Explorer", func() { a.revealInExplorer() })
 			a.explorerAction("Refresh", "Refresh Explorer (re-read the tree and git status)", a.refreshExplorer)
 			a.explorerAction("Collapse", "Collapse All Folders", a.collapseTree)
 		})
@@ -555,6 +563,7 @@ func (a *App) fileTree() {
 	// first, as a statement: it returns the base list element, which
 	// would drop the tree's own chainable methods.)
 	tree.SelectionColor(colSelection)
+	a.treeEl = tree
 	tree.Style(s.Grow(1), s.Width(s.Fill), s.Padding(2, 6), s.Cursor(s.CursorPointer)).
 		Indent(14).
 		RowHeight(26).
@@ -1367,6 +1376,41 @@ func (a *App) mainArea() {
 				})
 				return
 			}
+			if doc.IsImage {
+				_ = a.imageVer.Get()
+				ui.Column().Style(editorPane).Children(func() {
+					a.breadcrumbs(doc.Rel)
+					ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault)).Children(func() {
+						if src := a.imageSourceFor(doc); src != nil {
+							img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
+							img.Label("image-preview")
+							img.Style(s.Width(s.Fill), s.Height(s.Fill))
+						} else {
+							ui.Text("Cannot display this image (unsupported format)").Style(s.FontSize(13), s.TextColor(colChromeMuted))
+							ui.Text(doc.Rel).Style(mutedText)
+						}
+					})
+				})
+				return
+			}
+			if a.mdPreview.Get() && isMarkdownPath(doc.Rel) {
+				ui.Column().Style(editorPane).Children(func() {
+					a.breadcrumbs(doc.Rel)
+					ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
+						flatButton("← Editor", func() { a.mdPreview.Set(false) })
+						ui.Text(doc.Rel + " (preview)").Style(mutedText)
+					})
+					ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+						ui.Column().Style(s.Width(s.Fill), s.Padding(16, 24, 24)).Children(func() {
+							markdown.View(func() string {
+								_ = doc.State.Version()
+								return doc.Buffer.String()
+							}, nil)
+						})
+					})
+				})
+				return
+			}
 			ui.Column().Style(editorPane).Children(func() {
 				a.breadcrumbs(doc.Rel)
 				// CursorPointer on the editor root: the editor's own
@@ -1459,9 +1503,118 @@ func (a *App) breadcrumbs(rel string) {
 			if i == len(parts)-1 {
 				ink = colChromeText
 			}
-			ui.Text(p).Style(s.FontSize(13), s.TextColor(ink))
+			last := i == len(parts)-1
+			seg := p
+			ui.Button(seg).Style(s.Height(20), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
+				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+				s.FontSize(13), s.TextColor(ink), s.Cursor(s.CursorPointer),
+				s.Justify(s.Center), s.Align(s.Center)).FocusRing(false).
+				Label("crumb:" + strings.Join(parts[:i+1], "/")).
+				Tooltip(func() string {
+					if last {
+						return rel
+					}
+					return strings.Join(parts[:i+1], "/") + "/"
+				}).
+				OnClick(func() {
+					if last {
+						a.openSymbolsPicker()
+						return
+					}
+					a.openFilesPickerAt(strings.Join(parts[:i+1], "/") + "/")
+				})
 		}
 	})
+}
+
+// openFilesPickerAt opens the files picker prefilled with a directory
+// prefix (a breadcrumb segment click, T-0022). A prefix starting with
+// a picker mode sigil (>, @, :) cannot be prefilled — the picker's own
+// query watch would switch modes — so it opens unprefilled instead.
+func (a *App) openFilesPickerAt(prefix string) {
+	a.openFilesPicker()
+	if prefix == "" || strings.ContainsRune(">@:", rune(prefix[0])) {
+		return
+	}
+	a.pickerQuery.Set(prefix)
+	a.resetPickerSelection()
+}
+
+// openSymbolsPicker opens the picker's "@" symbols mode for the active
+// document (a breadcrumb file-segment click, T-0022), reusing the
+// batch-2 mode entry: mode + loadSymbols, same as typing "@".
+func (a *App) openSymbolsPicker() {
+	d := a.activeDoc()
+	if d == nil {
+		return
+	}
+	if d.IsImage {
+		a.toastMsg("binary file, read-only preview")
+		return
+	}
+	a.pickerMode.Set("symbols")
+	a.pickerQuery.Set("")
+	a.pickerOpen.Set(true)
+	a.loadSymbols()
+	a.resetPickerSelection()
+	a.focusPickerInput()
+}
+
+// revealInExplorer shows the active file in the Explorer tree
+// (workbench.action.revealInExplorer): sidebar visible, explorer
+// view, every ancestor folder expanded, the file selected and the
+// tree scrolled to its row. The treeSel watch is guarded so the
+// selection does not re-open the active file as a preview.
+func (a *App) revealInExplorer() {
+	rel := a.activeRel.Peek()
+	if rel == "" || a.proj == nil {
+		a.toastMsg("No active file to reveal.")
+		return
+	}
+	a.sidebarVisible.Set(true)
+	a.treeRootOpen.Set(true)
+	parts := strings.Split(rel, "/")
+	for i := 1; i < len(parts); i++ {
+		a.treeOpen.Add(strings.Join(parts[:i], "/"))
+	}
+	a.setActivity("explorer")
+	a.revealGuard = true
+	a.treeSel.Set(rel)
+	a.revealGuard = false
+	a.saveSessionSoon()
+	if a.treeEl != nil {
+		if idx := a.visibleTreeIndex(rel); idx >= 0 {
+			a.treeEl.ScrollTo(idx, s.Center)
+		}
+	}
+}
+
+// visibleTreeIndex is rel's row in the flattened visible tree (the
+// roots with expanded folders opened), or -1 when not showing.
+func (a *App) visibleTreeIndex(rel string) int {
+	if a.proj == nil || !a.treeRootOpen.Peek() {
+		return -1
+	}
+	idx := 0
+	found := -1
+	var walk func(nodes []workspace.Node)
+	walk = func(nodes []workspace.Node) {
+		for _, n := range nodes {
+			if n.Rel == rel {
+				found = idx
+				return
+			}
+			idx++
+			if n.IsDir && a.treeOpen.Has(n.Rel) {
+				walk(a.proj.Children(n.Rel))
+				if found >= 0 {
+					return
+				}
+			}
+		}
+	}
+	walk(a.proj.Roots())
+	return found
 }
 
 // renamePanel is the F2 inline rename input (VS Code style).
@@ -1551,6 +1704,7 @@ func (a *App) tab(d *buffers.Doc) {
 			})).FocusRing(false).Tooltip(d.Rel).OnClick(func() {
 			a.activeRel.Set(d.Rel)
 			a.diffRel.Set("")
+			a.mdPreview.Set(false)
 		}).OnPointer(func(ev ui.PointerEvent) {
 			// Middle-click on the tab label closes it (the button
 			// itself takes the press, so the handler lives here,
