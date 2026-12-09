@@ -4,9 +4,19 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 )
+
+// maxSSHConfigListHosts caps ListSSHConfigHosts: a pathological
+// config with thousands of Host blocks must not flood the panel.
+const maxSSHConfigListHosts = 100
+
+// maxSSHIncludeDepth bounds Include nesting (OpenSSH itself imposes
+// no limit; the visited set below stops cycles, this stops absurd
+// chains).
+const maxSSHIncludeDepth = 5
 
 // SSHConfigHost is the subset of one ~/.ssh/config resolution we use:
 // the effective HostName/User/Port/IdentityFile for an alias after
@@ -37,28 +47,83 @@ type sshConfigBlock struct {
 	setIdent bool
 }
 
-// ResolveSSHConfig parses the ssh_config file at path and resolves
-// alias. A missing file resolves to (zero, false, nil): the config is
+// SSHConfigHostEntry is one concrete host alias listed from an
+// ssh_config file together with its effective resolution.
+type SSHConfigHostEntry struct {
+	Alias string
+	Host  SSHConfigHost
+}
+
+// ResolveSSHConfig parses the ssh_config file at path (following
+// Include directives, see loadSSHConfigBlocks) and resolves alias.
+// A missing file resolves to (zero, false, nil): the config is
 // optional. found reports whether any block — a matching Host block or
 // the pre-Host global section — matched; HostName may still be empty
 // (e.g. only global defaults matched), so callers should apply fields
 // individually. Directives may use whitespace or '=' separators and
-// keys are case-insensitive. Include directives are NOT followed in
-// this round (deferred); Match blocks never match.
+// keys are case-insensitive. Match blocks never match.
 func ResolveSSHConfig(path string, alias string) (SSHConfigHost, bool, error) {
 	alias = strings.TrimSpace(alias)
 	if alias == "" || path == "" {
 		return SSHConfigHost{}, false, nil
 	}
-	data, err := os.ReadFile(path)
+	blocks, err := loadSSHConfigBlocks(path)
 	if err != nil {
-		if os.IsNotExist(err) {
-			return SSHConfigHost{}, false, nil
-		}
-		return SSHConfigHost{}, false, fmt.Errorf("ssh: reading ssh_config %s: %w", path, err)
+		return SSHConfigHost{}, false, err
 	}
-	blocks := parseSSHConfig(string(data))
+	out, matched := resolveFromBlocks(blocks, alias)
+	return out, matched, nil
+}
 
+// ListSSHConfigHosts enumerates the concrete host aliases defined by
+// the ssh_config file at path (following Include like
+// ResolveSSHConfig). Candidates are the positive, wildcard-free
+// patterns of every Host block, in first-appearance order, deduped
+// by alias (matching is case-insensitive, so dedup is too; the first
+// spelling wins). Pure-wildcard blocks (Host *, Host *.corp) and
+// negated patterns list nothing, but their values still join every
+// entry's resolution. Each entry's Host comes from resolveFromBlocks,
+// so a repeated alias's later blocks still contribute unset fields
+// (first obtained value wins). The result is capped at
+// maxSSHConfigListHosts entries. A missing file (or empty path)
+// yields an empty list and nil error, mirroring ResolveSSHConfig.
+// IdentityFile values keep their raw form (e.g. "~/..."): the auth
+// layer (expandHome in ssh.go) already expands ~ when reading the
+// key, exactly as for the alias-fill fields.
+func ListSSHConfigHosts(path string) ([]SSHConfigHostEntry, error) {
+	if strings.TrimSpace(path) == "" {
+		return nil, nil
+	}
+	blocks, err := loadSSHConfigBlocks(path)
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]bool)
+	var out []SSHConfigHostEntry
+	for _, b := range blocks {
+		for _, p := range b.patterns {
+			if strings.HasPrefix(p, "!") || strings.ContainsAny(p, "*?") {
+				continue
+			}
+			key := strings.ToLower(p)
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			host, _ := resolveFromBlocks(blocks, p)
+			out = append(out, SSHConfigHostEntry{Alias: p, Host: host})
+			if len(out) == maxSSHConfigListHosts {
+				return out, nil
+			}
+		}
+	}
+	return out, nil
+}
+
+// resolveFromBlocks merges every block matching alias in file order,
+// first obtained value winning per directive (the global section is
+// first). Shared by ResolveSSHConfig and ListSSHConfigHosts.
+func resolveFromBlocks(blocks []*sshConfigBlock, alias string) (SSHConfigHost, bool) {
 	var out SSHConfigHost
 	var setHN, setUser, setPort, setIdent bool
 	matched := false
@@ -67,8 +132,6 @@ func ResolveSSHConfig(path string, alias string) (SSHConfigHost, bool, error) {
 			continue
 		}
 		matched = true
-		// First obtained value wins, per directive, across blocks
-		// in file order (the global section is first).
 		if !setHN && b.setHN {
 			out.HostName, setHN = b.values.HostName, true
 		}
@@ -82,7 +145,90 @@ func ResolveSSHConfig(path string, alias string) (SSHConfigHost, bool, error) {
 			out.IdentityFile, setIdent = b.values.IdentityFile, true
 		}
 	}
-	return out, matched, nil
+	return out, matched
+}
+
+// loadSSHConfigBlocks reads path and splices any Include targets
+// into the block stream at the position of the Include line
+// (OpenSSH semantics: as if inlined there). A missing top-level file
+// yields (nil, nil); other read errors are reported. Unreadable or
+// nonexistent include targets are silently skipped.
+func loadSSHConfigBlocks(path string) ([]*sshConfigBlock, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("ssh: reading ssh_config %s: %w", path, err)
+	}
+	visited := map[string]bool{canonicalConfigPath(path): true}
+	content := expandSSHIncludes(string(data), filepath.Dir(path), 0, visited)
+	return parseSSHConfig(content), nil
+}
+
+// canonicalConfigPath normalizes p for the include visited set:
+// absolute, cleaned, symlinks resolved when the target exists.
+func canonicalConfigPath(p string) string {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		abs = filepath.Clean(p)
+	}
+	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+		return resolved
+	}
+	return abs
+}
+
+// expandSSHIncludes returns content with each Include directive
+// replaced by the (recursively expanded) contents of its targets.
+// Patterns are space-separated; a leading ~ expands to the user's
+// home directory, relative patterns are rooted at dir (the directory
+// of the file containing the Include), and each pattern is globbed
+// in lexicographic order. Targets already visited (canonical absolute
+// paths) are skipped, as is expansion beyond maxSSHIncludeDepth.
+func expandSSHIncludes(content, dir string, depth int, visited map[string]bool) string {
+	var out []string
+	for _, raw := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
+		trimmed := strings.TrimSpace(raw)
+		key, value, ok := splitSSHConfigDirective(trimmed)
+		if !ok || !strings.EqualFold(key, "include") {
+			out = append(out, raw)
+			continue
+		}
+		if depth >= maxSSHIncludeDepth {
+			continue
+		}
+		for _, pattern := range strings.Fields(value) {
+			// expandHome (ssh.go) handles ~ and ~/; normalize a
+			// Windows-style ~\ to ~/ first.
+			if strings.HasPrefix(pattern, "~\\") {
+				pattern = "~/" + pattern[2:]
+			}
+			pat := filepath.FromSlash(expandHome(pattern))
+			if !filepath.IsAbs(pat) {
+				pat = filepath.Join(dir, pat)
+			}
+			matches, err := filepath.Glob(pat)
+			if err != nil {
+				continue // bad pattern: silently skip
+			}
+			sort.Strings(matches)
+			for _, m := range matches {
+				canon := canonicalConfigPath(m)
+				if visited[canon] {
+					continue
+				}
+				data, err := os.ReadFile(m)
+				if err != nil {
+					continue // missing/unreadable/directory: skip
+				}
+				visited[canon] = true
+				sub := expandSSHIncludes(string(data), filepath.Dir(m), depth+1, visited)
+				out = append(out, strings.Split(sub, "\n")...)
+			}
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 func parseSSHConfig(content string) []*sshConfigBlock {
@@ -117,9 +263,10 @@ func parseSSHConfig(content string) []*sshConfigBlock {
 			cur = &sshConfigBlock{patterns: nil}
 			curIn = false
 		case "include":
-			// Include is deferred (T-0024 later slice): included
-			// files are not read, and an Include line does not
-			// otherwise affect the current block.
+			// Normally consumed by expandSSHIncludes before
+			// parsing; any Include reaching here (past the depth
+			// cap) is ignored and does not affect the current
+			// block.
 			continue
 		default:
 			ensure()

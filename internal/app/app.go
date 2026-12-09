@@ -200,6 +200,10 @@ type App struct {
 	sshKey  *ui.Signal[string]
 	sshPass *ui.Signal[string]
 	sshRoot *ui.Signal[string]
+	// sshImportedHosts is the live ~/.ssh/config alias list shown in
+	// the panel (sshpanel.go): refreshed every time the panel opens,
+	// never persisted.
+	sshImportedHosts *ui.Signal[[]transport.SSHConfigHostEntry]
 	// Host-key trust prompt state (sshpanel.go): at most one is set.
 	sshTrustUnknown  *ui.Signal[*transport.UnknownHostKeyError]
 	sshTrustMismatch *ui.Signal[*transport.HostKeyMismatchError]
@@ -430,6 +434,7 @@ func New() *App {
 	a.sshBrowseEntries = ui.NewSignalFunc([]transport.DirEntry(nil), func(x, y []transport.DirEntry) bool { return slices.Equal(x, y) })
 	a.sshBrowseErr = ui.NewSignal("")
 	a.sshBrowseLoading = ui.NewSignal(false)
+	a.sshImportedHosts = ui.NewSignalFunc([]transport.SSHConfigHostEntry(nil), func(a, b []transport.SSHConfigHostEntry) bool { return slices.Equal(a, b) })
 	a.branches = ui.NewSignalFunc([]gitsvc.Branch(nil), func(x, y []gitsvc.Branch) bool { return slices.Equal(x, y) })
 	a.commits = ui.NewSignalFunc([]gitsvc.LogCommit(nil), func(x, y []gitsvc.LogCommit) bool { return slices.Equal(x, y) })
 	a.commitFiles = ui.NewSignalFunc([]gitsvc.CommitFile(nil), func(x, y []gitsvc.CommitFile) bool { return slices.Equal(x, y) })

@@ -79,6 +79,26 @@ func (a *App) sshPanel() {
 					}
 				})
 			})
+			// OpenSSH config hosts (live ~/.ssh/config list,
+			// refreshed on panel open): click fills the form
+			// only; it never connects by itself.
+			ui.Show(func() bool { return len(a.sshImportedHosts.Get()) > 0 }, func() {
+				entries := a.sshImportedHosts.Peek()
+				ui.Column().Style(s.Gap(4)).Children(func() {
+					ui.Text("OpenSSH config").Style(mutedText)
+					shown := len(entries)
+					if shown > sshImportedPanelMax {
+						shown = sshImportedPanelMax
+					}
+					for _, e := range entries[:shown] {
+						e := e
+						ui.Button(sshImportedLabel(e)).Style(s.Width(460), s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).Tooltip(sshImportedTooltip(e)).FocusRing(false).OnClick(func() { a.fillSSHFromImported(e) })
+					}
+					if len(entries) > sshImportedPanelMax {
+						ui.Text(fmt.Sprintf("+%d more in ~/.ssh/config", len(entries)-sshImportedPanelMax)).Style(mutedText)
+					}
+				})
+			})
 			row("User", a.sshUser, false)
 			row("Port", a.sshPort, false)
 			rowWithButton("Identity file", a.sshKey, "Browse…", func() { a.browseIdentityFile() })
@@ -194,6 +214,91 @@ func (a *App) fillSSHFromRecent(r RecentProject) {
 	} else {
 		a.sshRoot.Set(".")
 	}
+}
+
+// sshImportedPanelMax caps the OpenSSH config rows in the panel;
+// the rest collapse into one muted "+N more" line (the panel has
+// limited height — batch 1 already had to fix clipping there).
+const sshImportedPanelMax = 6
+
+// refreshSSHImportedHosts re-reads the ssh_config alias list into
+// its signal. Called from the sshOpen watch in View (view.go), never
+// from rendering. Any read error just empties the list: the section
+// hides and the rest of the panel is unaffected.
+func (a *App) refreshSSHImportedHosts() {
+	if a.sshImportedHosts == nil {
+		return
+	}
+	path := a.sshConfigFile()
+	if path == "" {
+		a.sshImportedHosts.Set(nil)
+		return
+	}
+	entries, err := transport.ListSSHConfigHosts(path)
+	if err != nil {
+		entries = nil
+	}
+	a.sshImportedHosts.Set(entries)
+}
+
+// sshImportedLabel is one imported-host row: the alias, plus a muted
+// " — user@hostname(:port)" suffix when the resolution differs from
+// the bare alias or carries a user/non-default port. Port 0 and 22
+// never print.
+func sshImportedLabel(e transport.SSHConfigHostEntry) string {
+	h := e.Host
+	if (h.HostName == "" || strings.EqualFold(h.HostName, e.Alias)) && h.User == "" && (h.Port == 0 || h.Port == 22) {
+		return e.Alias
+	}
+	host := h.HostName
+	if host == "" {
+		host = e.Alias
+	}
+	dest := host
+	if h.User != "" {
+		dest = h.User + "@" + host
+	}
+	if h.Port != 0 && h.Port != 22 {
+		dest += fmt.Sprintf(":%d", h.Port)
+	}
+	return e.Alias + " — " + dest
+}
+
+// sshImportedTooltip is the row's full resolution: every resolved
+// field that is set, after the alias.
+func sshImportedTooltip(e transport.SSHConfigHostEntry) string {
+	h := e.Host
+	parts := []string{e.Alias}
+	if h.HostName != "" {
+		parts = append(parts, "HostName "+h.HostName)
+	}
+	if h.User != "" {
+		parts = append(parts, "User "+h.User)
+	}
+	if h.Port != 0 {
+		parts = append(parts, fmt.Sprintf("Port %d", h.Port))
+	}
+	if h.IdentityFile != "" {
+		parts = append(parts, "IdentityFile "+h.IdentityFile)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// fillSSHFromImported copies an imported ssh_config entry into the
+// form fields wholesale (never connects). Unlike the alias
+// auto-fill in buildSSHFormConfig — which only fills EMPTY fields
+// at connect time — an explicit click adopts the entry's resolved
+// values entire: empty User/Port/IdentityFile clear stale fields.
+// sshRoot and sshPass are left untouched.
+func (a *App) fillSSHFromImported(e transport.SSHConfigHostEntry) {
+	a.sshHost.Set(e.Alias)
+	a.sshUser.Set(e.Host.User)
+	if e.Host.Port > 0 {
+		a.sshPort.Set(strconv.Itoa(e.Host.Port))
+	} else {
+		a.sshPort.Set("")
+	}
+	a.sshKey.Set(e.Host.IdentityFile)
 }
 
 // browseIdentityFile picks a local identity file with the native
