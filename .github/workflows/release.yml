@@ -1,0 +1,59 @@
+name: Release
+
+# Push a v* tag (e.g. v0.2.0) to build release assets and attach them to the
+# GitHub Release. Windows assets are attached to the release; macOS/Linux
+# jobs upload workflow artifacts for now (their mygo build output layout is
+# verified from the run logs before attaching them here).
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build (mygo)
+        run: go tool mygo build
+
+      - name: List build outputs
+        if: always()
+        shell: bash
+        run: find build -type f | sort || true
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vsgo-${{ matrix.os }}
+          path: build/
+          if-no-files-found: error
+
+      # Create the release (with auto-generated notes; a maintainer can
+      # rewrite the body afterwards) and attach the Windows assets.
+      - name: Attach assets to GitHub Release (Windows)
+        if: matrix.os == 'windows-latest' && startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ github.ref_name }}" \
+            --title "VSGO ${{ github.ref_name }}" \
+            --generate-notes || true
+          gh release upload "${{ github.ref_name }}" \
+            build/windows-amd64/vsgo.exe \
+            build/windows-amd64/vsgo-setup-*.exe --clobber
