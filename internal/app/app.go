@@ -92,6 +92,11 @@ type App struct {
 	git       *gitsvc.Service
 	lspCtx    context.Context
 	lspCancel context.CancelFunc
+	// watcher is the local-project fsnotify watcher (nil for remote
+	// projects and before the first open); warnedLarge remembers
+	// which rels already got the large-file toast in this project.
+	watcher     *localWatcher
+	warnedLarge map[string]bool
 
 	// pendingRoot is a project transport to open on the first view run
 	// (when ui.Current() is available for posting).
@@ -658,6 +663,7 @@ func (a *App) sshLogf(format string, args ...any) {
 }
 
 func (a *App) openProject(t transport.Transport) {
+	a.closeWatcher() // previous project's watcher dies with its ctx below
 	if a.lspCancel != nil {
 		a.lspCancel()
 	}
@@ -701,7 +707,13 @@ func (a *App) openProject(t transport.Transport) {
 	ctx, cancel := context.WithCancel(context.Background())
 	a.lspCtx, a.lspCancel = ctx, cancel
 	go a.lspm.SyncLoop(ctx)
-	go a.pollExternal(ctx)
+	go a.pollExternal(ctx, a.bufs)
+	// Local projects additionally get the fsnotify watcher
+	// (watcher.go); remote projects rely on pollExternal above.
+	// Both live on this same ctx, cancelled at the next switch.
+	if lt, isLocal := t.(*transport.Local); isLocal {
+		a.watcher = a.startLocalWatcher(ctx, lt, a.proj, a.bufs)
+	}
 
 	a.hasProject.Set(true)
 	a.projectName.Set(t.RootAbs())
@@ -720,12 +732,17 @@ func (a *App) openProject(t transport.Transport) {
 	a.diffRel.Set("")
 	a.serverText.Set("") // stale LSP/SSH status never survives a project switch
 	a.mru = nil          // session-local, but never across projects
+	a.warnedLarge = nil  // per-project large-file toasts re-arm
 	a.mruVer.Update(func(v int) int { return v + 1 })
 	a.backStack, a.fwdStack = nil, nil
 	a.wired = map[string]bool{}
 	a.pendingGoto = map[string]editor.Pos{}
 	a.rootsVersion.Update(func(v int) int { return v + 1 })
 	a.restoreSession()
+	a.syncWatches() // root (+ session-expanded dirs) under watch now
+	// treeOpen is final for this open: prefetch root + expanded
+	// listings off the UI thread so first paint/expand is a cache hit.
+	a.prefetchTree(ctx, a.proj)
 	a.refreshGit()
 	if a.activity.Peek() == "git" {
 		a.refreshCommits()
@@ -836,6 +853,7 @@ func (a *App) clearRemoteProject() {
 		}
 	}
 	a.closeSSHBrowser()
+	a.closeWatcher()
 	if a.sshDialCancel != nil {
 		a.sshDialCancel()
 		a.sshDialCancel = nil
@@ -1242,8 +1260,12 @@ func (a *App) recountDiagnostics() {
 	a.problemsVer.Update(func(v int) int { return v + 1 })
 }
 
-// pollExternal watches open files for changes made outside the editor.
-func (a *App) pollExternal(ctx context.Context) {
+// pollExternal watches open files for changes made outside the
+// editor. The 2s ticker and this goroutine run off the UI thread
+// (started from openProject on the project ctx, so a project switch
+// cancels it); bufs is captured so a dying poller can never touch
+// the next project's manager.
+func (a *App) pollExternal(ctx context.Context, bufs *buffers.Manager) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -1251,29 +1273,41 @@ func (a *App) pollExternal(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			if a.bufs == nil {
-				continue
-			}
-			for _, d := range a.bufs.Docs() {
-				info, err := a.proj.T.Stat(d.Rel)
-				if err != nil {
-					continue
-				}
-				if info.Size != d.DiskSize || (info.ModTime != d.DiskMod && !info.ModTime.IsZero()) {
-					doc := d
-					a.postRun(func() {
-						switch a.bufs.CheckExternal(doc) {
-						case buffers.Reloaded, buffers.ReloadConflict:
-							a.rootsVersion.Update(func(v int) int { return v + 1 })
-							if doc.IsImage {
-								a.imageVer.Update(func(v int) int { return v + 1 })
-							}
-							a.refreshGitSoon()
-						}
-					})
-				}
-			}
+			a.pollExternalOnce(bufs)
 		}
+	}
+}
+
+// pollExternalOnce is one background round: for each open doc,
+// FetchExternal does the round's single Stat (plus the Read when
+// changed) on this goroutine — the old code Stat-ed here to detect
+// and then Stat-ed again inside CheckExternal on the UI thread.
+// Only the reload/conflict application is posted to the UI thread,
+// via the same postRun mechanism the LSP diagnostics callback uses.
+// It also re-syncs watcher coverage once per round (UI thread,
+// where treeOpen reads are safe) so expansion paths that never
+// touch a watcher hook still get watched within one tick.
+func (a *App) pollExternalOnce(bufs *buffers.Manager) {
+	if bufs == nil {
+		return
+	}
+	a.postRun(func() { a.syncWatches() })
+	for _, d := range bufs.Docs() {
+		snap, changed := bufs.FetchExternal(d)
+		if !changed {
+			continue
+		}
+		doc := d
+		a.postRun(func() {
+			switch bufs.ApplyExternal(doc, snap) {
+			case buffers.Reloaded, buffers.ReloadConflict:
+				a.rootsVersion.Update(func(v int) int { return v + 1 })
+				if doc.IsImage {
+					a.imageVer.Update(func(v int) int { return v + 1 })
+				}
+				a.refreshGitSoon()
+			}
+		})
 	}
 }
 
@@ -1468,6 +1502,18 @@ func (a *App) openRel(rel string, pos *editor.Pos, pushJump bool) *buffers.Doc {
 	if err != nil {
 		a.toastError(err.Error())
 		return nil
+	}
+	// Large-file advisory (T-0027): DiskSize came from the Stat
+	// buffers.Open already did — no extra Stat here. Warns once
+	// per rel per project, then opens normally. There is no
+	// progress bar to show instead: Transport.Read is a whole-file
+	// read and the framework has no streaming/progress primitive.
+	if d.DiskSize > largeFileToastBytes && !a.warnedLarge[d.Rel] {
+		if a.warnedLarge == nil {
+			a.warnedLarge = map[string]bool{}
+		}
+		a.warnedLarge[d.Rel] = true
+		a.toastMsg(fmt.Sprintf("%s is large (%d MiB) and may open slowly.", rel, d.DiskSize>>20))
 	}
 	if pushJump {
 		a.pushCurrent()
