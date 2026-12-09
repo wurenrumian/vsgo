@@ -51,9 +51,16 @@ type App struct {
 	activeRel    *ui.Signal[string]
 	gitStatus    *ui.Signal[*gitsvc.Status]
 	diagCount    *ui.Signal[int]
-	serverText   *ui.Signal[string]
-	sidebarW     *ui.Signal[float32]
-	diffRel      *ui.Signal[string]
+	// Problems panel (problems.go): visibility, a version bumped on
+	// every diagnostics recount (so the panel re-reads buffer docs),
+	// the list selection, and the flattened grouped rows memo.
+	showProblems    *ui.Signal[bool]
+	problemsVer     *ui.Signal[int]
+	problemSel      *ui.Signal[string]
+	problemRowsMemo *ui.Memo[[]problemRow]
+	serverText      *ui.Signal[string]
+	sidebarW        *ui.Signal[float32]
+	diffRel         *ui.Signal[string]
 
 	wired       map[string]bool
 	pendingGoto map[string]editor.Pos
@@ -180,6 +187,9 @@ func New() *App {
 		activeRel:       ui.NewSignal(""),
 		gitStatus:       ui.NewSignal(gitsvcEmpty()),
 		diagCount:       ui.NewSignal(0),
+		showProblems:    ui.NewSignal(false),
+		problemsVer:     ui.NewSignal(0),
+		problemSel:      ui.NewSignal(""),
 		serverText:      ui.NewSignal(""),
 		sidebarW:        ui.NewSignal[float32](264),
 		diffRel:         ui.NewSignal(""),
@@ -219,6 +229,11 @@ func New() *App {
 		_ = a.searchFoldVer.Get()
 		return buildSearchRows(a.searchResults.Get(), a.searchCollapsed)
 	}, func(x, y []searchRow) bool { return slices.Equal(x, y) })
+	a.problemRowsMemo = ui.NewMemoFunc(func() []problemRow {
+		_ = a.problemsVer.Get() // diagnostics arrived/cleared: recompute
+		_ = a.diagCount.Get()
+		return buildProblemRows(a.problemGroups())
+	}, func(x, y []problemRow) bool { return slices.Equal(x, y) })
 	a.pickerItems = ui.NewMemoFunc(func() []pickItem {
 		_ = a.fileCandsVer.Get() // candidates arrived: recompute
 		if a.pickerMode.Get() == "locations" {
@@ -488,6 +503,7 @@ func (a *App) recountDiagnostics() {
 		n += len(d.Diagnostics())
 	}
 	a.diagCount.Set(n)
+	a.problemsVer.Update(func(v int) int { return v + 1 })
 }
 
 // pollExternal watches open files for changes made outside the editor.
@@ -573,6 +589,14 @@ func (a *App) wireEditor(d *buffers.Doc) {
 	if d.State.Theme == nil {
 		d.State.Theme = classicEditorTheme
 	}
+	// Persisted editor preferences (settings.go): nil/0 keep the
+	// framework defaults (State.SoftWrap off, TabSize per language).
+	if a.settings.EditorSoftWrap != nil {
+		d.State.SoftWrap = *a.settings.EditorSoftWrap
+	}
+	if a.settings.EditorTabSize > 0 {
+		d.State.TabSize = a.settings.EditorTabSize
+	}
 	ctx := a.lspCtx
 	mgr := a.lspm
 	d.State.OnCompletion = func(r editor.CompletionRequest) {
@@ -600,15 +624,43 @@ func (a *App) wireEditor(d *buffers.Doc) {
 		a.gotoDefinition(d, offset)
 	}
 	d.State.ContextMenu = func(m *ui.Menu) {
-		m.Item("Go to Definition").OnClick(func() { a.gotoDefinition(d, d.State.Cursor()) })
-		m.Item("Find References").OnClick(func() { a.findReferences(d, d.State.Cursor()) })
+		// Find/Replace go through the framework editor's own command
+		// dispatch (State.Run), exactly as Ctrl+F / Ctrl+H do.
+		m.Item("Find").Shortcut(ui.Cmd, ui.KeyF).OnClick(func() { d.State.Run(editor.Find) })
+		m.Item("Replace").Shortcut(ui.Cmd, ui.KeyH).OnClick(func() { d.State.Run(editor.FindReplace) })
+		m.Separator()
+		m.Item("Go to Definition").Shortcut(0, ui.KeyF12).OnClick(func() { a.gotoDefinition(d, d.State.Cursor()) })
+		m.Item("Find All References").Shortcut(ui.Shift, ui.KeyF12).OnClick(func() { a.findReferences(d, d.State.Cursor()) })
+		m.Separator()
 		m.Item("Format Document").Shortcut(ui.Shift|ui.Alt, ui.KeyF).OnClick(func() { a.FormatActive() })
+		m.Item("Toggle Word Wrap").Shortcut(ui.Alt, ui.KeyZ).OnClick(func() { a.toggleSoftWrap(d) })
 		m.Item("Save").Shortcut(ui.Cmd, ui.KeyS).OnClick(func() { a.saveDoc(d) })
 	}
 	// Keep Ctrl/Cmd+P for the file finder (added with the picker).
 	d.State.Bindings = []editor.Binding{
 		{Mods: ui.Cmd, Key: ui.KeyP, Command: editor.NoCommand},
 	}
+}
+
+// toggleSoftWrap flips the persisted word-wrap preference and applies
+// it to every open doc (Alt+Z / editor context menu). The State field
+// is the source of truth we persist: flipping it flips the effective
+// wrap even when the framework's Alt+Z toggle flag is set, and a
+// reload starts from this field with the flag clear.
+func (a *App) toggleSoftWrap(d *buffers.Doc) {
+	if d == nil || d.State == nil {
+		return
+	}
+	next := !d.State.SoftWrap
+	v := next
+	a.settings.EditorSoftWrap = &v
+	if a.bufs != nil {
+		for _, doc := range a.bufs.Docs() {
+			doc.State.SoftWrap = next
+			doc.State.Refresh()
+		}
+	}
+	a.saveSettingsSoon()
 }
 
 // openRel opens (or focuses) a file, optionally landing at pos.

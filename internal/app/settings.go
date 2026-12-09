@@ -34,7 +34,9 @@ func runningUnderTest() bool {
 type Settings struct {
 	ThemeMode       string             `json:"themeMode,omitempty"` // "system" (default) | "dark" | "light"
 	SidebarWidth    float32            `json:"sidebarWidth,omitempty"`
-	Zoom            float32            `json:"zoom,omitempty"` // window zoom, 0 = 100%
+	Zoom            float32            `json:"zoom,omitempty"`           // window zoom, 0 = 100%
+	EditorSoftWrap  *bool              `json:"editorSoftWrap,omitempty"` // nil = framework default (off)
+	EditorTabSize   int                `json:"editorTabSize,omitempty"`  // 0 = framework default
 	Recent          []RecentProject    `json:"recent,omitempty"`
 	Last            *RecentProject     `json:"last,omitempty"`
 	Sessions        map[string]Session `json:"sessions,omitempty"`
@@ -122,6 +124,9 @@ func loadSettings(path string) Settings {
 		}()
 		if loaded.Zoom < 0.25 || loaded.Zoom > 5 {
 			loaded.Zoom = 0
+		}
+		if loaded.EditorTabSize < 0 || loaded.EditorTabSize > 32 {
+			loaded.EditorTabSize = 0
 		}
 		switch loaded.ThemeMode {
 		case "", "dark", "light", "system":

@@ -96,6 +96,9 @@ func (a *App) View() {
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyE, func() { a.setActivity("explorer") })
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyF, func() { a.setActivity("search") })
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyG, func() { a.setActivity("git") })
+	// Problems panel: Ctrl+Shift+M (distinct from the editor's
+	// Ctrl+M bracket jump — the Shift makes them different chords).
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyM, func() { a.toggleProblems() })
 	// Window zoom: Ctrl+= / Ctrl+- / Ctrl+0 (VS Code), persisted.
 	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { a.zoomBy(1) })
 	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { a.zoomBy(-1) })
@@ -109,6 +112,19 @@ func (a *App) View() {
 			return
 		}
 		a.openDiff(rel)
+	})
+	// Problems list selection jumps to the diagnostic (same reliable
+	// Select channel as search/git: row children swallow clicks).
+	ui.Watch(func() string { return a.problemSel.Get() }, func(id, prev string) {
+		if id == "" || id == prev {
+			return
+		}
+		for _, row := range a.problemRowsMemo.Peek() {
+			if row.ID == id && !row.Header {
+				a.jumpToProblem(row.Item)
+				return
+			}
+		}
 	})
 	ui.Watch(func() string { return a.searchSel.Get() }, func(id, prev string) {
 		if id == "" || id == prev {
@@ -720,6 +736,10 @@ func (a *App) mainArea() {
 				}
 			})
 		})
+		// Bottom Problems panel (Ctrl+Shift+M): above the status bar.
+		ui.Show(func() bool { return a.showProblems.Get() }, func() {
+			a.problemsPanel()
+		})
 		// Quick-pick last (paints on top) and absolutely positioned
 		// in pickerPanel: overlays the editor instead of squeezing
 		// it — VS Code's quick input floats, the editor stays put.
@@ -893,17 +913,20 @@ func (a *App) statusBar() {
 					return text
 				}).Style(fg, small)
 			})
-			ui.Text(func() string {
+			ui.Button(func() string {
 				if n := a.diagCount.Get(); n > 0 {
 					return fmt.Sprintf("✗ %d", n)
 				}
 				return "✓ 0"
-			}).Style(s.TextColor(func() style.Color {
-				if a.diagCount.Get() > 0 {
-					return s.Palette.Danger
-				}
-				return colChromeMuted
-			}), small)
+			}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+				s.FontSize(12), s.TextColor(func() style.Color {
+					if a.diagCount.Get() > 0 {
+						return colError
+					}
+					return colChromeMuted
+				})).FocusRing(false).Tooltip("Problems (Ctrl+Shift+M)").
+				OnClick(func() { a.toggleProblems() })
 		})
 		ui.Row().Style(s.Gap(16)).Children(func() {
 			// Zoom indicator, only while zoomed (click resets, like
