@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -15,18 +16,108 @@ import (
 	"vsgo/internal/lsp"
 )
 
-// pickItem is one picker row: a file, an LSP location, or a
-// command (commands mode). CmdID/Keybinding/Search serve commands;
-// Search, when set, joins Title as fallback fuzzy text.
+// pickItem is one picker row: a file, an LSP location, a symbol, a
+// line, or a command (commands mode). CmdID/Keybinding/Search serve
+// commands; Search, when set, joins Title as fallback fuzzy text.
 type pickItem struct {
 	ID         string
 	Title      string
 	Sub        string
-	Rel        string // files mode
+	Rel        string // files/symbols/line modes
+	File       bool   // files mode: draw the type icon and a two-tone path
+	Line       int    // line mode: 1-based target line
 	Loc        *lsp.Location
 	CmdID      string // commands mode: registry ID to run
 	Keybinding string // commands mode: right-aligned hint, e.g. "Ctrl+Shift+F"
 	Search     string // extra fuzzy text (category, ID)
+}
+
+// mruLimit caps the session's most-recently-opened file list.
+const mruLimit = 20
+
+// noteRecentFile moves rel to the front of the session MRU.
+func (a *App) noteRecentFile(rel string) {
+	if rel == "" || (len(a.mru) > 0 && a.mru[0] == rel) {
+		return
+	}
+	next := make([]string, 0, min(len(a.mru)+1, mruLimit))
+	next = append(next, rel)
+	for _, r := range a.mru {
+		if r != rel && len(next) < mruLimit {
+			next = append(next, r)
+		}
+	}
+	a.mru = next
+	a.mruVer.Update(func(v int) int { return v + 1 })
+}
+
+// linePickItems is the ":" mode row: the typed line number clamped to
+// the active document. Empty/invalid input shows no row.
+func (a *App) linePickItems(query string) []pickItem {
+	d := a.activeDoc()
+	if d == nil {
+		return nil
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(query))
+	if err != nil {
+		return nil
+	}
+	total := d.Snapshot().LineCount()
+	if total < 1 {
+		total = 1
+	}
+	n = max(1, min(n, total))
+	return []pickItem{{
+		ID:    fmt.Sprintf("line:%d", n),
+		Title: fmt.Sprintf("Go to line %d", n),
+		Sub:   d.Rel,
+		Rel:   d.Rel,
+		Line:  n,
+	}}
+}
+
+// loadSymbols loads the active document's outline for the "@" mode.
+func (a *App) loadSymbols() {
+	d := a.activeDoc()
+	if d == nil {
+		return
+	}
+	uri, rel := d.URI(), d.Rel
+	ctx := a.lspCtx
+	lspm, source := a.lspm, a.symbolSource
+	go func() {
+		var syms []lsp.Symbol
+		var err error
+		switch {
+		case source != nil:
+			syms, err = source(ctx, uri)
+		case lspm != nil:
+			syms, err = lspm.DocumentSymbols(ctx, uri)
+		default:
+			err = fmt.Errorf("no language server")
+		}
+		a.postRun(func() {
+			a.symItems = nil
+			if err != nil {
+				a.toastRateLimited("symbols: " + err.Error())
+			} else {
+				items := make([]pickItem, 0, len(syms))
+				for _, sy := range syms {
+					loc := lsp.Location{URI: uri, Line: sy.Line, Character: sy.Character, Encoding: sy.Encoding}
+					items = append(items, pickItem{
+						ID:    fmt.Sprintf("sym-%s-%d-%d", sy.Name, sy.Line, sy.Character),
+						Title: strings.Repeat("  ", sy.Depth) + sy.Name,
+						Sub:   fmt.Sprintf("Ln %d", sy.Line+1),
+						Rel:   rel,
+						Loc:   &loc,
+					})
+				}
+				a.symItems = items
+			}
+			a.symVer.Update(func(v int) int { return v + 1 })
+			a.resetPickerSelection()
+		})
+	}()
 }
 
 // openFilesPicker loads candidates (git ls-files, else a walk) in the
@@ -90,12 +181,21 @@ func (a *App) openCommandsPicker() {
 }
 
 // pickerModeAndQuery resolves the effective mode: in files mode a
-// query starting with ">" means commands (the ">" is stripped for
-// filtering; the View watch also switches the mode and strips the
-// signal itself, this covers the interim).
+// leading ">" means commands, "@" the active document's symbols and
+// ":" a line number (the prefix is stripped for filtering; the View
+// watch also switches the mode and strips the signal itself, this
+// covers the interim).
 func pickerModeAndQuery(mode, query string) (string, string) {
-	if mode == "files" && strings.HasPrefix(query, ">") {
+	if mode != "files" || query == "" {
+		return mode, query
+	}
+	switch query[0] {
+	case '>':
 		return "commands", query[1:]
+	case '@':
+		return "symbols", query[1:]
+	case ':':
+		return "line", query[1:]
 	}
 	return mode, query
 }
@@ -165,6 +265,24 @@ func (a *App) closePicker() {
 }
 
 func (a *App) choosePick(it pickItem) {
+	if it.Line > 0 && it.Rel != "" {
+		a.pickerOpen.Set(false)
+		line := it.Line
+		if d, ok := a.bufs.Get(it.Rel); ok {
+			total := d.Snapshot().LineCount()
+			if total < 1 {
+				total = 1
+			}
+			line = max(1, min(line, total))
+		}
+		pos := editor.Pos{Line: line - 1, Col: 0}
+		if d := a.openRel(it.Rel, &pos, true); d != nil {
+			// The document may already be active (no rebuild to apply
+			// pendingGoto): move its caret directly too.
+			d.State.GoTo(pos)
+		}
+		return
+	}
 	if it.CmdID != "" {
 		// Close (refocusing the editor) before running: the command
 		// may itself open a picker, e.g. Quick Open.
@@ -283,6 +401,10 @@ func (a *App) pickerPanel() {
 					return "> Type a command"
 				case "locations":
 					return "Filter results"
+				case "symbols":
+					return "@ Type a symbol name"
+				case "line":
+					return ": Type a line number"
 				default:
 					return "Search files by name"
 				}
@@ -330,6 +452,19 @@ func (a *App) pickerPanel() {
 				func(it pickItem) string { return it.ID },
 				func(it pickItem, r ui.ListRow) {
 					ui.Row().Style(s.Gap(8), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
+						if it.File {
+							// Icon, then the file name and its directory in
+							// two tones (VS Code's quick open); the full
+							// path stays the row label/tooltip.
+							a.fileIcon(path.Base(it.Rel))
+							ui.Text(path.Base(it.Rel)).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))
+							if dir := path.Dir(it.Rel); dir != "." {
+								ui.Text(dir).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+							} else {
+								ui.Box().Style(s.Grow(1))
+							}
+							return
+						}
 						ui.Text(it.Title).Style(s.FontSize(13), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 						if it.Keybinding != "" {
 							ui.Text(it.Keybinding).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
@@ -356,6 +491,10 @@ func (a *App) pickerPanel() {
 						return "No matching commands"
 					case "locations":
 						return "No matching results"
+					case "symbols":
+						return "No symbols in the active file"
+					case "line":
+						return "Type a line number"
 					default:
 						return "No matching files"
 					}
@@ -364,6 +503,3 @@ func (a *App) pickerPanel() {
 		})
 	})
 }
-
-var _ = path.Base
-var _ editor.Pos

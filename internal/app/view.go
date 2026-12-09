@@ -66,19 +66,39 @@ func (a *App) View() {
 			a.saveSettingsSoon()
 		}
 	})
-	// Auto-search: re-run a short pause after the query changes.
+	// Auto-search: re-run a short pause after the query or the
+	// include/exclude globs change.
 	ui.Watch(func() string { return a.searchQuery.Get() }, func(q, prev string) {
 		a.scheduleSearch()
 	})
+	ui.Watch(func() string { return a.searchInclude.Get() }, func(v, prev string) {
+		a.scheduleSearch()
+	})
+	ui.Watch(func() string { return a.searchExclude.Get() }, func(v, prev string) {
+		a.scheduleSearch()
+	})
 	// Picker choice: a changed query/mode/candidate set re-chooses
-	// the first row. In files mode a leading ">" switches the
-	// picker to commands and is stripped from the query (setting
-	// the query again re-fires this watch, which then just resets).
+	// the first row. In files mode a leading ">", "@" or ":" switches
+	// the picker to commands/symbols/line mode and is stripped from
+	// the query (setting the query again re-fires this watch, which
+	// then just resets).
 	ui.Watch(func() string { return a.pickerQuery.Get() }, func(q, prev string) {
-		if a.pickerMode.Peek() == "files" && strings.HasPrefix(q, ">") {
-			a.pickerMode.Set("commands")
-			a.pickerQuery.Set(strings.TrimPrefix(q, ">"))
-			return
+		if a.pickerMode.Peek() == "files" && q != "" {
+			switch q[0] {
+			case '>':
+				a.pickerMode.Set("commands")
+				a.pickerQuery.Set(q[1:])
+				return
+			case '@':
+				a.pickerMode.Set("symbols")
+				a.pickerQuery.Set(q[1:])
+				a.loadSymbols()
+				return
+			case ':':
+				a.pickerMode.Set("line")
+				a.pickerQuery.Set(q[1:])
+				return
+			}
 		}
 		a.resetPickerSelection()
 	})
@@ -86,6 +106,9 @@ func (a *App) View() {
 		a.resetPickerSelection()
 	})
 	ui.Watch(func() int { return a.fileCandsVer.Get() }, func(v, prev int) {
+		a.resetPickerSelection()
+	})
+	ui.Watch(func() int { return a.symVer.Get() }, func(v, prev int) {
 		a.resetPickerSelection()
 	})
 
@@ -451,6 +474,20 @@ func (a *App) searchView() {
 		q := ui.SearchField(a.searchQuery)
 		q.Ref(&a.searchInputEl)
 		q.OnSubmit(func() { a.RunSearch() })
+		// Down moves into the results (first match), Up to the last;
+		// the list then owns the arrows, Enter and Esc.
+		q.OnKey(func(k ui.KeyEvent) bool {
+			switch {
+			case k.Mods != 0:
+			case k.Key == ui.KeyDown:
+				a.focusSearchResults(false)
+				return true
+			case k.Key == ui.KeyUp:
+				a.focusSearchResults(true)
+				return true
+			}
+			return false
+		})
 		q.Style(s.Width(s.Fill), s.Height(28), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 		if a.searchFocus {
 			a.searchFocus = false
@@ -476,11 +513,26 @@ func (a *App) searchView() {
 				for _, h := range hits {
 					files[h.Rel] = true
 				}
-				if len(files) == 1 {
-					return fmt.Sprintf("%d results in 1 file", len(hits))
+				n := fmt.Sprint(len(hits))
+				if a.searchCapped.Get() {
+					n += "+"
 				}
-				return fmt.Sprintf("%d results in %d files", len(hits), len(files))
+				if len(files) == 1 {
+					return fmt.Sprintf("%s results in 1 file", n)
+				}
+				return fmt.Sprintf("%s results in %d files", n, len(files))
 			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+		})
+		// Include/exclude globs (rg -g semantics, comma-separated).
+		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+			inc := ui.TextInput(a.searchInclude)
+			inc.Placeholder("files to include")
+			inc.OnSubmit(func() { a.RunSearch() })
+			inc.Style(s.Grow(1), s.MinWidth(0), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+			exc := ui.TextInput(a.searchExclude)
+			exc.Placeholder("files to exclude")
+			exc.OnSubmit(func() { a.RunSearch() })
+			exc.Style(s.Grow(1), s.MinWidth(0), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 		})
 		// Replace row (literal mode; regex replace-all not offered).
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
@@ -505,12 +557,28 @@ func (a *App) searchView() {
 							ui.Text(filepath.ToSlash(dir)).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 						}
 						ui.Text(fmt.Sprint(row.Count)).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+						// Unsaved-buffer marker: this group's matches came
+						// from the editor's memory, not the file on disk.
+						if row.Dirty {
+							ui.Text("•").Style(s.FontSize(11), s.TextColor(colChromeMuted)).
+								Tooltip("Unsaved buffer: matches from editor memory")
+						}
 					})
 					return
 				}
 				ui.Row().Style(s.Gap(6), s.Padding(0, 8, 0, 28)).Children(func() {
 					ui.Text(fmt.Sprint(row.Line)).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
-					ui.Text(row.Text).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+					if pre, hit, post := splitHighlight(row.Text, row.Col, row.Len); hit != "" {
+						if pre != "" {
+							ui.Text(pre).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
+						}
+						ui.Text(hit).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.SingleLine(true))
+						if post != "" {
+							ui.Text(post).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+						}
+					} else {
+						ui.Text(row.Text).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+					}
 				})
 			})
 		list.Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer)).
@@ -518,21 +586,71 @@ func (a *App) searchView() {
 			SelectionColor(colSelection).
 			RowHeight(22).
 			RowLabel(func(row searchRow) string { return row.Rel }).
-			OnActivate(func(row searchRow) {
-				if row.Header {
-					a.searchCollapsed[row.Rel] = !a.searchCollapsed[row.Rel]
-					a.searchFoldVer.Update(func(v int) int { return v + 1 })
-					return
-				}
-				pos := editor.Pos{Line: row.Line - 1, Col: 0}
-				a.openRel(row.Rel, &pos, false)
-			})
+			OnActivate(func(row searchRow) { a.activateSearchRow(row) })
+		a.searchListEl = list.Element
+		list.OnKey(func(k ui.KeyEvent) bool {
+			if k.Key == ui.KeyEscape && k.Mods == 0 {
+				a.focusSearchQuery()
+				return true
+			}
+			return false
+		})
+		ui.Show(func() bool {
+			return a.searchCapped.Get()
+		}, func() {
+			ui.Text(fmt.Sprintf("Showing the first %d matches. Narrow the search or add include/exclude filters.", searchMaxHits)).
+				Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
+		})
 		ui.Show(func() bool {
 			return a.searchQuery.Get() == "" && !a.searchRan.Get()
 		}, func() {
 			ui.Text("Type to search the project. Results appear as you type.").Style(mutedText, s.Padding(0, 4))
 		})
 	})
+}
+
+// activateSearchRow opens one result row (or folds a file group).
+func (a *App) activateSearchRow(row searchRow) {
+	if row.Header {
+		a.searchCollapsed[row.Rel] = !a.searchCollapsed[row.Rel]
+		a.searchFoldVer.Update(func(v int) int { return v + 1 })
+		return
+	}
+	pos := editor.Pos{Line: row.Line - 1, Col: 0}
+	a.openRel(row.Rel, &pos, false)
+}
+
+// focusSearchResults moves the selection to the first (last=false) or
+// last match row — headers are skipped — and gives the results list
+// the keyboard focus. No matches leaves the focus where it is.
+func (a *App) focusSearchResults(last bool) {
+	rows := a.searchRowsMemo.Peek()
+	idx := -1
+	for i := range rows {
+		j := i
+		if last {
+			j = len(rows) - 1 - i
+		}
+		if !rows[j].Header {
+			idx = j
+			break
+		}
+	}
+	if idx < 0 {
+		return
+	}
+	a.searchSel.Set(rows[idx].ID)
+	if a.searchListEl.Valid() {
+		a.searchListEl.Focus()
+	}
+}
+
+// focusSearchQuery returns the keyboard to the search input (Esc in
+// the results list).
+func (a *App) focusSearchQuery() {
+	if a.searchInputEl.Valid() {
+		a.searchInputEl.Focus()
+	}
 }
 
 // searchToggle is one Aa/ab/.* option toggle button; active shows
