@@ -1,51 +1,78 @@
 # VSGO
 
-VSGO 是一个用 Go + [MyGo](https://github.com/egoist/mygo) 构建的原生（非 Electron）
-代码编辑器，界面走经典 VS Code 式布局：活动栏（资源管理器 / 搜索 / 源代码管理）、
-编辑器标签页、状态栏、命令与快捷键体系。没有内置终端——这是产品决策，不是缺漏。
+[![CI](https://github.com/wurenrumian/vsgo/actions/workflows/ci.yml/badge.svg)](https://github.com/wurenrumian/vsgo/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/wurenrumian/vsgo)](https://github.com/wurenrumian/vsgo/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-视觉上它是「经典 VS Code 的骨架 + 更柔和的现代语汇」：钢蓝色强调色（暗色主题
-`#4c7da8`、亮色主题 `#3d6fa8` 一带，克制的蓝灰）、圆角浮卡式面板（控件 6px、
-标签 8px、浮层 12px 圆角，面板之间只靠背景色阶区分、不画分隔线）、深浅双主题
-跟随系统自动切换，文件图标用 Catppuccin 两套风味随主题联动。应用图标为灰蓝
-双色圆角方砖 + 白色 Go 吉祥物（默认款 A3）；`assets/icon-candidates/` 里存有
-全部候选图标与源图，后续可支持用户自选切换（见项目记忆 T-0031）。
+> A fast native code editor in Go (MyGo) — local + SSH remote workspaces, LSP, and Git. No Electron. No terminal. Just editing.
+
+VSGO 是用 Go + [MyGo](https://github.com/egoist/mygo) 构建的原生（非 Electron）代码编辑器，
+界面与操作遵循经典 VS Code 的布局和习惯：活动栏（资源管理器 / 搜索 / 源代码管理）、
+编辑器标签页、状态栏、命令面板与完整的快捷键体系。它的定位不是全家桶 IDE，而是一台
+轻量、安静、打开就能干活的日常编辑器——刻意不做内置终端，这是产品决策，不是缺漏。
 
 ![VSGO 界面（源代码管理视图）](assets/screenshot.png)
 
-## 功能面
+## 特性
 
-- **本地 + SSH 工作区**：打开本地目录，或通过 SSH（agent / 密钥 / 密码认证，
-  SFTP + 远程 exec）连接远程主机，在远端浏览、编辑、搜索文件并运行语言服务。
-  远程连接档案（主机识别信息，不含密码）会随最近项目一起持久化，可一键重连。
-- **LSP 语言智能**：语言服务器进程管理与回退链（如 Go 的 gopls），支持诊断、
-  悬停、补全（增量同步）、跳转定义、查找引用、Shift+Alt+F 格式化、F2 重命名、
-  Ctrl+Shift+O 大纲、Shift+F12 引用。
-- **Git**：在项目所在机器（本地或远程）执行 git，状态分组（已暂存 / 变更）、
-  暂存 / 取消暂存 / 丢弃、提交、分支查看与变更 diff。
-- **经典 VS Code 式 UI**：Dark Modern / Light Modern 双主题（跟随系统，可在活动栏
-  底部一键切换，也可用 `VSGO_THEME` 强制）；Ctrl+P 模糊文件查找、Ctrl+Shift+F
-  搜索与替换（Aa/ab/.*、按文件分组、Replace All）、面包屑、文件图标、每项目
-  会话恢复（打开的文件、活动标签、树展开状态、侧栏视图与宽度）。
+- **本地 + SSH 远程工作区**：打开本地目录，或通过 SSH 连接远程主机——文件走 SFTP，
+  Git、搜索与语言服务器运行在远端主机上，本地只负责编辑与渲染。连接面板支持从
+  `~/.ssh/config` 一键导入主机点选、主机密钥指纹确认、远程目录浏览、断线横幅与
+  免密重连、Close Remote；远程会话标识在状态栏常驻，不会被 LSP 状态覆盖。
+- **LSP 语言智能**：每种语言按「最成熟且最快」原则选服务器并带回退链（Go 的 gopls、
+  Python 的 ty、TypeScript 的 vtsls、C/C++ 的 clangd、C# 的 Roslyn、Java 的 jdtls），
+  支持诊断、悬停、补全（增量同步）、跳转定义、查找引用、格式化、重命名、文档大纲。
+- **搜索与替换**：全局搜索支持大小写 / 整词 / 正则、包含与排除过滤、命中高亮、
+  未保存缓冲的内存匹配、结果分组与键盘流转，正则模式也可批量替换（一步撤销）。
+- **Git**：在项目所在机器（本地或远程）执行 git——状态分组（已暂存 / 变更 /
+  未跟踪 / 合并冲突）、状态字母与 basename 行、分支切换、Fetch / Pull / Push、
+  提交、历史与提交 diff、逐 hunk 暂存与还原、blame 面板、变更 diff 查看。
+- **命令体系**：Ctrl+P 快速打开（`>` 进命令模式、`@` 符号、`:`
+  行号、最近文件优先）、Ctrl+Shift+P 命令面板（全部命令可搜）、`keybindings.json`
+  自定义快捷键、问题面板（Ctrl+Shift+M）、持久错误中心、设置面板（Ctrl+,）。
+- **编辑器体验**：预览标签与中间键关闭、标签/文件右键菜单、面包屑可点击跳转、
+  Reveal in Explorer、图片与 Markdown 预览、可点目标文件跳转、本地删除进回收站；
+  本地项目有 fsnotify 实时刷新，远程靠后台轮询跟随磁盘变化。
+- **设置与外观**：深浅双主题默认跟随系统（也可手动锁定）、窗口缩放（Ctrl+=/-/0）
+  并持久化、窗口与编辑器字号、文件夹级 `.vsgo/settings.json` 覆盖（经传输层读取，
+  远程项目同样生效）、每项目会话恢复（打开文件、活动标签、树展开状态）。
 
-持久化设置默认写在 `<UserConfigDir>/vsgo/settings.json`
-（Windows 上为 `%AppData%\vsgo\settings.json`），原子写（临时文件 + rename）。
+## 快速开始
 
-## 构建与运行
+### 下载预编译版
 
-需要 Go（版本见 `go.mod`，目前 `go 1.27.5`；若本机 Go 较旧会自动切换 toolchain）。
+首版提供 Windows 安装包与便携版 exe，见 [Releases](https://github.com/wurenrumian/vsgo/releases/latest)。
+macOS / Linux 构建正在验证中。
+
+### 从源码构建
+
+需要 Go（版本见 `go.mod`，较旧版本会自动切换 toolchain）：
 
 ```powershell
-# 构建生产版（产物按 mygo.json 的 out 配置输出到 build/，如 build\windows-amd64\vsgo.exe）
-go tool mygo build
-
-# 开发构建（热重载）
-go tool mygo dev
+git clone https://github.com/wurenrumian/vsgo.git
+cd vsgo
+go tool mygo build   # 产物输出到 build/，如 build\windows-amd64\vsgo.exe
+go tool mygo dev     # 开发构建（热重载）
 ```
 
-也可以构建后直接运行产物，例如 Windows：`build\windows-amd64\vsgo.exe`。
+## 环境变量
 
-## 测试
+| 变量 | 说明 |
+|---|---|
+| `VSGO_PROJECT` | 启动时自动打开的项目目录（本地路径），如 `VSGO_PROJECT=D:\Project\foo`。 |
+| `VSGO_THEME` | 强制主题：`dark` / `light` / `system`，覆盖设置文件中的主题模式。 |
+
+开发调试变量（`VSGO_SETTINGS` 设置文件重定向、`VSGO_SHOT` / `VSGO_GALLERY` 截图）见下方「开发」。
+
+## 设计语言
+
+经典 VS Code 的骨架 + 更柔和的现代语汇：克制的钢蓝强调色、圆角浮卡式面板
+（控件 6px、标签 8px、浮层 12px 圆角，面板之间只靠背景色阶区分、不画分隔线）、
+深浅双主题跟随系统，文件图标用 Catppuccin 两套风味随主题联动。应用图标为灰蓝
+双色圆角方砖 + 白色 Go 吉祥物；仓库 `assets/icon-candidates/` 里存有全部候选图标
+与源图。
+
+## 开发
 
 ```powershell
 go test ./... -count=1
@@ -54,17 +81,11 @@ go tool mygo vet .
 go tool staticcheck ./...
 ```
 
-截图回归：设置环境变量 `VSGO_SHOT=<png 路径>` 后运行
-`TestScreenshotUI`（`internal/app`）会把当前界面渲染为 PNG；未设置时自动跳过。
-
-## 环境变量
-
-| 变量 | 说明 |
-|---|---|
-| `VSGO_PROJECT` | 启动时自动打开的项目目录（本地路径），如 `VSGO_PROJECT=D:\Project\foo`。 |
-| `VSGO_THEME` | 强制主题：`dark` / `light` / `system`，覆盖设置文件中的 themeMode。 |
-| `VSGO_SETTINGS` | 设置文件完整路径。测试用它指向临时文件，保证测试不读写真实用户配置；未指向时测试进程也不会写真实设置。 |
-| `VSGO_SHOT` | PNG 输出路径，启用 `TestScreenshotUI` 截图回归；可选配合 `VSGO_VIEW`（如 `picker` / `search`）与 `VSGO_REPO_DIR`（对真实仓库截图）。 |
+界面截图回归：`VSGO_SHOT=<png 路径>` 运行 `TestScreenshotUI` 生成单图，
+`VSGO_GALLERY=<目录>` 一次生成欢迎页、资源管理器、搜索、源代码管理、问题/错误面板、
+SSH 面板、设置面板与命令面板共九张状态图。持久化设置默认写在
+`<UserConfigDir>/vsgo/settings.json`（Windows 上为 `%AppData%\vsgo\settings.json`），
+原子写（临时文件 + rename）；测试用 `VSGO_SETTINGS` 指向临时文件隔离，绝不读写真实设置。
 
 ## 许可
 
