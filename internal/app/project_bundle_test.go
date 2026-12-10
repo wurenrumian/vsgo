@@ -72,10 +72,10 @@ func TestBundleParkActivateRetainsState(t *testing.T) {
 	}
 	bA := openBundleDir(t, a, dirA)
 	if !pollUntil(tt, func() bool {
-		st := a.gitStatus.Peek()
+		st := a.gitState.status.Peek()
 		return st != nil && !st.NotRepo
 	}) {
-		t.Fatalf("git status for A never arrived: %+v", a.gitStatus.Peek())
+		t.Fatalf("git status for A never arrived: %+v", a.gitState.status.Peek())
 	}
 	doc := a.openRel("main.go", nil, false)
 	if doc == nil {
@@ -93,10 +93,10 @@ func TestBundleParkActivateRetainsState(t *testing.T) {
 		t.Fatal("sub did not expand via tree click")
 	}
 	a.treeSel.Set("untracked.go")
-	a.searchQuery.Set("dirty")
-	a.searchRan.Set(true)
-	a.searchResults.Set([]searchHit{{ID: "h1", Rel: "main.go", Line: 1, Text: "x"}})
-	stA := a.gitStatus.Peek()
+	a.search.query.Set("dirty")
+	a.search.ran.Set(true)
+	a.search.results.Set([]searchHit{{ID: "h1", Rel: "main.go", Line: 1, Text: "x"}})
+	stA := a.gitState.status.Peek()
 	bufsA, tA, lspmA := a.bufs, a.proj.T, a.lspm
 	wantActive := a.activeRel.Peek()
 
@@ -150,11 +150,11 @@ func TestBundleParkActivateRetainsState(t *testing.T) {
 	if a.treeSel.Peek() != "untracked.go" {
 		t.Fatalf("treeSel = %q, want untracked.go", a.treeSel.Peek())
 	}
-	if a.searchQuery.Peek() != "dirty" || !a.searchRan.Peek() || len(a.searchResults.Peek()) != 1 {
+	if a.search.query.Peek() != "dirty" || !a.search.ran.Peek() || len(a.search.results.Peek()) != 1 {
 		t.Fatalf("search snapshot lost: q=%q ran=%v results=%d",
-			a.searchQuery.Peek(), a.searchRan.Peek(), len(a.searchResults.Peek()))
+			a.search.query.Peek(), a.search.ran.Peek(), len(a.search.results.Peek()))
 	}
-	if a.gitStatus.Peek() != stA {
+	if a.gitState.status.Peek() != stA {
 		t.Fatal("gitStatus is not A's parked snapshot pointer")
 	}
 	// Tear down now rather than in cleanup: this test registers

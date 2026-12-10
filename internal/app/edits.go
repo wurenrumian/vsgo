@@ -62,9 +62,9 @@ func (a *App) applyEdits(edits []lsp.Edit) {
 		// (applyEdits' openRel above already pinned the target;
 		// this keeps the rule explicit if that ever changes.)
 		a.pinEditedPreview(d)
-		if a.blameInlayRel == rel {
+		if a.gitState.blameInlayRel == rel {
 			a.clearBlameInlays()
-			a.blameDirty.Set(true)
+			a.gitState.blameDirty.Set(true)
 		}
 	}
 }
@@ -399,10 +399,10 @@ func buildSearchRows(hits []searchHit, collapsed map[string]bool) []searchRow {
 func (a *App) showSearch() {
 	if d := a.activeDoc(); d != nil {
 		if txt := d.State.SelectedText(); txt != "" && !strings.Contains(txt, "\n") && len(txt) < 200 {
-			a.searchQuery.Set(txt)
+			a.search.query.Set(txt)
 		}
 	}
-	a.searchFocus = true
+	a.search.focus = true
 }
 
 // searchMaxHits is the collection-layer cap: rg still limits each
@@ -491,42 +491,42 @@ func globEscape(s string) string {
 // searchOptionsFromUI snapshots the search signals.
 func (a *App) searchOptions() searchOptions {
 	return searchOptions{
-		Query:     strings.TrimSpace(a.searchQuery.Peek()),
-		MatchCase: a.searchMatchCase.Peek(),
-		Word:      a.searchWord.Peek(),
-		Regex:     a.searchRegex.Peek(),
-		Includes:  splitSearchPatterns(a.searchInclude.Peek()),
-		Excludes:  splitSearchPatterns(a.searchExclude.Peek()),
+		Query:     strings.TrimSpace(a.search.query.Peek()),
+		MatchCase: a.search.matchCase.Peek(),
+		Word:      a.search.word.Peek(),
+		Regex:     a.search.regex.Peek(),
+		Includes:  splitSearchPatterns(a.search.include.Peek()),
+		Excludes:  splitSearchPatterns(a.search.exclude.Peek()),
 	}
 }
 
 // beginSearch starts a new request generation, invalidating results
 // still in flight. Returns the new generation.
 func (a *App) beginSearch() int {
-	a.searchGen++
-	return a.searchGen
+	a.search.gen++
+	return a.search.gen
 }
 
 // searchCurrent reports whether gen is still the newest request.
-func (a *App) searchCurrent(gen int) bool { return gen == a.searchGen }
+func (a *App) searchCurrent(gen int) bool { return gen == a.search.gen }
 
 // scheduleSearch (re)arms the debounced auto-search: it runs a pause
 // after the last query/filter change, like VS Code's live search. It
 // bumps the request generation at once, so a slow in-flight result
 // cannot win against the query the user is typing.
 func (a *App) scheduleSearch() {
-	if a.searchTimer != nil {
-		a.searchTimer.Stop()
+	if a.search.timer != nil {
+		a.search.timer.Stop()
 	}
 	gen := a.beginSearch()
-	if strings.TrimSpace(a.searchQuery.Peek()) == "" {
-		a.searchResults.Set(nil)
-		a.searchCapped.Set(false)
-		a.searchRan.Set(false)
-		a.searchRunning.Set(false)
+	if strings.TrimSpace(a.search.query.Peek()) == "" {
+		a.search.results.Set(nil)
+		a.search.capped.Set(false)
+		a.search.ran.Set(false)
+		a.search.running.Set(false)
 		return
 	}
-	a.searchTimer = bg.AfterFunc(250*time.Millisecond, func() {
+	a.search.timer = bg.AfterFunc(250*time.Millisecond, func() {
 		a.postRun(func() { a.runSearch(gen) })
 	})
 }
@@ -534,9 +534,9 @@ func (a *App) scheduleSearch() {
 // RunSearch runs the current search now (Enter in the query), also
 // invalidating whatever was in flight.
 func (a *App) RunSearch() {
-	if a.searchTimer != nil {
-		a.searchTimer.Stop()
-		a.searchTimer = nil
+	if a.search.timer != nil {
+		a.search.timer.Stop()
+		a.search.timer = nil
 	}
 	a.runSearch(a.beginSearch())
 }
@@ -548,13 +548,13 @@ func (a *App) runSearch(gen int) {
 	if !a.searchCurrent(gen) {
 		return
 	}
-	q := strings.TrimSpace(a.searchQuery.Peek())
+	q := strings.TrimSpace(a.search.query.Peek())
 	if q == "" || a.proj == nil {
 		if q == "" {
-			a.searchResults.Set(nil)
-			a.searchCapped.Set(false)
-			a.searchRan.Set(false)
-			a.searchRunning.Set(false)
+			a.search.results.Set(nil)
+			a.search.capped.Set(false)
+			a.search.ran.Set(false)
+			a.search.running.Set(false)
 		}
 		return
 	}
@@ -563,7 +563,7 @@ func (a *App) runSearch(gen int) {
 	m, _ := newSearchMatcher(o) // a bad regex is reported by rg itself
 	dirtyRels, dirtyHits := a.dirtySearchData(o, m)
 	args := buildSearchArgs(o, dirtyRels)
-	a.searchRunning.Set(true)
+	a.search.running.Set(true)
 	t := a.proj.T
 	bundle := a.activeBundle
 	bg.Go(func() {
@@ -583,14 +583,14 @@ func (a *App) deliverSearch(gen int, out []byte, err error, dirty []searchHit, d
 	if !a.searchCurrent(gen) {
 		return false
 	}
-	a.searchRunning.Set(false)
-	a.searchRan.Set(true)
+	a.search.running.Set(false)
+	a.search.ran.Set(true)
 	detail := searchErrorDetail(err)
 	if detail != "" && len(out) == 0 {
 		a.toastRateLimited("search: " + detail)
 		if len(dirty) == 0 {
-			a.searchResults.Set(nil)
-			a.searchCapped.Set(false)
+			a.search.results.Set(nil)
+			a.search.capped.Set(false)
 			return true
 		}
 	}
@@ -628,8 +628,8 @@ func (a *App) deliverSearch(gen int, out []byte, err error, dirty []searchHit, d
 	if capped {
 		hits = hits[:searchMaxHits]
 	}
-	a.searchResults.Set(hits)
-	a.searchCapped.Set(capped)
+	a.search.results.Set(hits)
+	a.search.capped.Set(capped)
 	return true
 }
 
@@ -1089,9 +1089,9 @@ func replaceClosedText(text, q, with string, re *regexp.Regexp) (string, int) {
 // toasts and writes nothing) and expands $1/${name} in the
 // replacement; literal mode keeps its original paths.
 func (a *App) ReplaceAllInSearch() {
-	q := strings.TrimSpace(a.searchQuery.Peek())
-	with := a.replaceQuery.Peek()
-	hits := a.searchResults.Peek()
+	q := strings.TrimSpace(a.search.query.Peek())
+	with := a.search.replace.Peek()
+	hits := a.search.results.Peek()
 	if q == "" || a.proj == nil || len(hits) == 0 {
 		return
 	}

@@ -161,7 +161,7 @@ func (a *App) commandList() []Command {
 		{ID: "git.checkout", Title: "Git: Switch Branch…", Category: "Git",
 			Run: func() {
 				a.setActivity("git")
-				if !a.branchPanel.Peek() {
+				if !a.gitState.branchPanel.Peek() {
 					a.toggleBranchPanel()
 				}
 			}},

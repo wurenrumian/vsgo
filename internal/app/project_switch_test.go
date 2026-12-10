@@ -127,18 +127,18 @@ func TestOpenProjectForcesSessionSnapshot(t *testing.T) {
 // no confirm at all.
 func TestProjectSwitchClearsResidualState(t *testing.T) {
 	a, _ := openTreeApp(t)
-	a.commitDiff.Set("src/top.go")
+	a.gitState.commitDiff.Set("src/top.go")
 	a.diffState = &editor.DiffState{}
 	a.diagCount.Set(9)
 	a.treeSel.Set("src")
 	a.previewRel = "README.md"
-	a.searchQuery.Set("hello")
-	a.searchResults.Set([]searchHit{{Rel: "README.md", Line: 1}})
-	a.searchSel.Set("x")
-	a.gitSel.Set("README.md")
-	a.branches.Set(nil)
-	a.blameRel.Set("README.md")
-	genBefore := a.searchGen
+	a.search.query.Set("hello")
+	a.search.results.Set([]searchHit{{Rel: "README.md", Line: 1}})
+	a.search.sel.Set("x")
+	a.gitState.sel.Set("README.md")
+	a.gitState.branches.Set(nil)
+	a.gitState.blameRel.Set("README.md")
+	genBefore := a.search.gen
 
 	confirms := 0
 	a.confirmDialog = func(string, string) bool { confirms++; return true }
@@ -147,7 +147,7 @@ func TestProjectSwitchClearsResidualState(t *testing.T) {
 	if confirms != 0 {
 		t.Fatalf("clean switch asked %d confirms, want 0", confirms)
 	}
-	if got := a.commitDiff.Peek(); got != "" {
+	if got := a.gitState.commitDiff.Peek(); got != "" {
 		t.Errorf("commitDiff = %q after switch, want empty", got)
 	}
 	if a.diffState != nil {
@@ -162,16 +162,16 @@ func TestProjectSwitchClearsResidualState(t *testing.T) {
 	if a.previewRel != "" {
 		t.Errorf("previewRel = %q after switch, want empty", a.previewRel)
 	}
-	if got := a.searchResults.Peek(); len(got) != 0 {
+	if got := a.search.results.Peek(); len(got) != 0 {
 		t.Errorf("searchResults = %v after switch, want empty", got)
 	}
-	if a.searchGen <= genBefore {
-		t.Errorf("searchGen = %d, want > %d (in-flight results invalidated)", a.searchGen, genBefore)
+	if a.search.gen <= genBefore {
+		t.Errorf("searchGen = %d, want > %d (in-flight results invalidated)", a.search.gen, genBefore)
 	}
-	if got := a.gitSel.Peek(); got != "" {
+	if got := a.gitState.sel.Peek(); got != "" {
 		t.Errorf("gitSel = %q after switch, want empty", got)
 	}
-	if got := a.blameRel.Peek(); got != "" {
+	if got := a.gitState.blameRel.Peek(); got != "" {
 		t.Errorf("blameRel = %q after switch, want empty", got)
 	}
 }

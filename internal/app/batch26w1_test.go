@@ -107,8 +107,8 @@ func TestSearchReclickResultReopens(t *testing.T) {
 	a, tt := openTreeApp(t)
 	a.activity.Set("search")
 	tt.Advance(100 * time.Millisecond)
-	a.searchQuery.Set("deep")
-	if !pollUntil(tt, func() bool { return len(a.searchResults.Peek()) > 0 }) {
+	a.search.query.Set("deep")
+	if !pollUntil(tt, func() bool { return len(a.search.results.Peek()) > 0 }) {
 		t.Fatal("search produced no results")
 	}
 	tt.Advance(150 * time.Millisecond)
@@ -142,26 +142,26 @@ func TestSourceControlReclickReopensDiff(t *testing.T) {
 	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	if !pollUntil(tt, func() bool {
-		st := a.gitStatus.Peek()
+		st := a.gitState.status.Peek()
 		return st != nil && !st.NotRepo && len(st.Files) > 0
 	}) {
-		t.Fatalf("git status never arrived: %+v", a.gitStatus.Peek())
+		t.Fatalf("git status never arrived: %+v", a.gitState.status.Peek())
 	}
 	a.activity.Set("git")
 	tt.Advance(150 * time.Millisecond)
 	if err := tt.Click("untracked.go"); err != nil {
 		t.Fatal(err)
 	}
-	if !pollUntil(tt, func() bool { return a.diffRel.Peek() == "untracked.go" }) {
-		t.Fatalf("first click did not open diff (diffRel=%q)", a.diffRel.Peek())
+	if !pollUntil(tt, func() bool { return a.gitState.diffRel.Peek() == "untracked.go" }) {
+		t.Fatalf("first click did not open diff (diffRel=%q)", a.gitState.diffRel.Peek())
 	}
-	a.diffRel.Set("")
+	a.gitState.diffRel.Set("")
 	tt.Advance(100 * time.Millisecond)
 	if err := tt.Click("untracked.go"); err != nil {
 		t.Fatal(err)
 	}
-	if !pollUntil(tt, func() bool { return a.diffRel.Peek() == "untracked.go" }) {
-		t.Fatalf("re-click on selected row did not reopen diff (diffRel=%q)", a.diffRel.Peek())
+	if !pollUntil(tt, func() bool { return a.gitState.diffRel.Peek() == "untracked.go" }) {
+		t.Fatalf("re-click on selected row did not reopen diff (diffRel=%q)", a.gitState.diffRel.Peek())
 	}
 }
 
@@ -172,13 +172,13 @@ func TestCommitRowReclickReshowsCard(t *testing.T) {
 	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	openCommitCard(t, a, tt)
-	a.commitStat.Set("")
+	a.gitState.commitStat.Set("")
 	tt.Advance(100 * time.Millisecond)
 	if err := tt.Click("init"); err != nil {
 		t.Fatal(err)
 	}
-	if !pollUntil(tt, func() bool { return strings.Contains(a.commitStat.Peek(), "init") }) {
-		t.Fatalf("re-click on selected commit did not reshow stats: %q", a.commitStat.Peek())
+	if !pollUntil(tt, func() bool { return strings.Contains(a.gitState.commitStat.Peek(), "init") }) {
+		t.Fatalf("re-click on selected commit did not reshow stats: %q", a.gitState.commitStat.Peek())
 	}
 }
 
@@ -256,7 +256,7 @@ func TestBlameRowReclickJumpsAgain(t *testing.T) {
 	if !a.runCommandByID("git.blame") {
 		t.Fatal("git.blame command missing")
 	}
-	if !pollUntil(tt, func() bool { return len(a.blameLines.Peek()) == 3 }) {
+	if !pollUntil(tt, func() bool { return len(a.gitState.blameLines.Peek()) == 3 }) {
 		t.Fatal("blame never loaded")
 	}
 	tt.Advance(150 * time.Millisecond)

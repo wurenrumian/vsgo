@@ -13,7 +13,7 @@ import (
 
 // statusOf returns the current status for a fixture path.
 func statusOf(a *App, rel string) (bool, bool) {
-	st := a.gitStatus.Peek()
+	st := a.gitState.status.Peek()
 	f, ok := st.Files[rel]
 	return ok, f.Untracked
 }
@@ -43,12 +43,12 @@ func TestSCMGroupsCountsAndBasename(t *testing.T) {
 	}
 	a.refreshGit()
 	if !pollUntil(tt, func() bool {
-		st := a.gitStatus.Peek()
+		st := a.gitState.status.Peek()
 		_, deepOK := st.Files["internal/app/catppuccin/latte/_file.scss"]
 		f, tracked := st.Files["main.go"]
 		return deepOK && tracked && f.Worktree == 'M' && st.Files["untracked.go"].Staged == 'A'
 	}) {
-		t.Fatalf("status never matched; files=%+v", a.gitStatus.Peek().Files)
+		t.Fatalf("status never matched; files=%+v", a.gitState.status.Peek().Files)
 	}
 
 	if err := tt.Click("Source Control"); err != nil {
@@ -73,14 +73,14 @@ func TestSCMGroupsCountsAndBasename(t *testing.T) {
 	}
 
 	// Clicking a COMMITS row shows its `git show --stat` summary.
-	if !pollUntil(tt, func() bool { return len(a.commits.Peek()) > 0 }) {
+	if !pollUntil(tt, func() bool { return len(a.gitState.commits.Peek()) > 0 }) {
 		t.Fatalf("commits never loaded")
 	}
 	if err := tt.Click("init"); err != nil {
 		t.Fatal(err)
 	}
-	if !pollUntil(tt, func() bool { return strings.Contains(a.commitStat.Peek(), "init") }) {
-		t.Fatalf("commit click did not show stats: %q", a.commitStat.Peek())
+	if !pollUntil(tt, func() bool { return strings.Contains(a.gitState.commitStat.Peek(), "init") }) {
+		t.Fatalf("commit click did not show stats: %q", a.gitState.commitStat.Peek())
 	}
 	// The card renders the parsed header (subject + hash·author·
 	// date meta + totals + labelled file list), not the raw
@@ -173,17 +173,17 @@ func TestSCMBranchButtonsNoRemote(t *testing.T) {
 	}
 	tt.Advance(100 * time.Millisecond)
 	if !pollUntil(tt, func() bool {
-		st := a.gitStatus.Peek()
+		st := a.gitState.status.Peek()
 		return st != nil && !st.NotRepo && st.Branch != ""
 	}) {
-		t.Fatalf("git status never loaded: %+v", a.gitStatus.Peek())
+		t.Fatalf("git status never loaded: %+v", a.gitState.status.Peek())
 	}
 	for _, label := range []string{"Fetch", "Pull", "Push"} {
 		if !tt.HasText(label) {
 			t.Fatalf("branch button %q missing; texts=%q", label, tt.Texts())
 		}
 	}
-	before := a.gitStatus.Peek()
+	before := a.gitState.status.Peek()
 	if err := tt.Click("Pull"); err != nil {
 		t.Fatal(err)
 	}
@@ -197,10 +197,10 @@ func TestSCMBranchButtonsNoRemote(t *testing.T) {
 	}) {
 		t.Fatalf("Pull without a remote did not report it; toasts=%q", toasts)
 	}
-	if !pollUntil(tt, func() bool { return a.gitBusy.Peek() == "" }) {
-		t.Fatalf("gitBusy stuck at %q", a.gitBusy.Peek())
+	if !pollUntil(tt, func() bool { return a.gitState.busy.Peek() == "" }) {
+		t.Fatalf("gitBusy stuck at %q", a.gitState.busy.Peek())
 	}
-	after := a.gitStatus.Peek()
+	after := a.gitState.status.Peek()
 	if after == nil || after.NotRepo || after.Branch != before.Branch {
 		t.Fatalf("status changed after failed Pull: before=%+v after=%+v", before, after)
 	}
@@ -225,31 +225,31 @@ func TestSCMBranchSwitch(t *testing.T) {
 	}
 	tt.Advance(100 * time.Millisecond)
 	if !pollUntil(tt, func() bool {
-		st := a.gitStatus.Peek()
+		st := a.gitState.status.Peek()
 		return st != nil && !st.NotRepo && st.Branch != ""
 	}) {
-		t.Fatalf("git status never loaded: %+v", a.gitStatus.Peek())
+		t.Fatalf("git status never loaded: %+v", a.gitState.status.Peek())
 	}
-	baseBranch := a.gitStatus.Peek().Branch
+	baseBranch := a.gitState.status.Peek().Branch
 	if err := tt.Click(baseBranch); err != nil {
 		t.Fatal(err)
 	}
-	if !pollUntil(tt, func() bool { return a.branchPanel.Peek() && branchShown(a, "feature") }) {
-		t.Fatalf("branch panel did not list feature; open=%v branches=%+v", a.branchPanel.Peek(), a.branches.Peek())
+	if !pollUntil(tt, func() bool { return a.gitState.branchPanel.Peek() && branchShown(a, "feature") }) {
+		t.Fatalf("branch panel did not list feature; open=%v branches=%+v", a.gitState.branchPanel.Peek(), a.gitState.branches.Peek())
 	}
 	if err := tt.Click("feature"); err != nil {
 		t.Fatal(err)
 	}
 	if !pollUntil(tt, func() bool {
-		st := a.gitStatus.Peek()
+		st := a.gitState.status.Peek()
 		return st != nil && st.Branch == "feature"
 	}) {
-		t.Fatalf("checkout did not switch the branch; status=%+v", a.gitStatus.Peek())
+		t.Fatalf("checkout did not switch the branch; status=%+v", a.gitState.status.Peek())
 	}
 }
 
 func branchShown(a *App, name string) bool {
-	for _, b := range a.branches.Peek() {
+	for _, b := range a.gitState.branches.Peek() {
 		if b.Name == name {
 			return true
 		}

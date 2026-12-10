@@ -90,13 +90,13 @@ func (a *App) View() {
 	})
 	// Auto-search: re-run a short pause after the query or the
 	// include/exclude globs change.
-	ui.Watch(func() string { return a.searchQuery.Get() }, func(q, prev string) {
+	ui.Watch(func() string { return a.search.query.Get() }, func(q, prev string) {
 		a.scheduleSearch()
 	})
-	ui.Watch(func() string { return a.searchInclude.Get() }, func(v, prev string) {
+	ui.Watch(func() string { return a.search.include.Get() }, func(v, prev string) {
 		a.scheduleSearch()
 	})
-	ui.Watch(func() string { return a.searchExclude.Get() }, func(v, prev string) {
+	ui.Watch(func() string { return a.search.exclude.Get() }, func(v, prev string) {
 		a.scheduleSearch()
 	})
 	// Picker choice: a changed query/mode/candidate set re-chooses
@@ -200,7 +200,7 @@ func (a *App) View() {
 	// Single-click activation for the Search and Source Control lists,
 	// via their Select signals (same reliable channel as the tree):
 	// VS Code opens the hit/diff on the first click, not the second.
-	ui.Watch(func() string { return a.gitSel.Get() }, func(rel, prev string) {
+	ui.Watch(func() string { return a.gitState.sel.Get() }, func(rel, prev string) {
 		if rel == "" || rel == prev {
 			return
 		}
@@ -209,11 +209,11 @@ func (a *App) View() {
 	})
 	// Branch panel choice (same Select channel as the SCM file lists:
 	// clicking a row's text must still select the row).
-	ui.Watch(func() string { return a.branchSel.Get() }, func(name, prev string) {
+	ui.Watch(func() string { return a.gitState.branchSel.Get() }, func(name, prev string) {
 		if name == "" || name == prev {
 			return
 		}
-		for _, b := range a.branches.Peek() {
+		for _, b := range a.gitState.branches.Peek() {
 			if b.Name == name {
 				a.selectBranch(b)
 				return
@@ -222,7 +222,7 @@ func (a *App) View() {
 	})
 	// A single click on a COMMITS row opens its `git show --stat` card
 	// (the list's OnActivate needs a double click / Enter).
-	ui.Watch(func() string { return a.commitSel.Get() }, func(hash, prev string) {
+	ui.Watch(func() string { return a.gitState.commitSel.Get() }, func(hash, prev string) {
 		if hash == "" || hash == prev {
 			return
 		}
@@ -243,28 +243,28 @@ func (a *App) View() {
 	})
 	// Blame list selection jumps to the blamed line (same Select
 	// channel as Problems).
-	ui.Watch(func() string { return a.blameSel.Get() }, func(id, prev string) {
+	ui.Watch(func() string { return a.gitState.blameSel.Get() }, func(id, prev string) {
 		if id == "" || id == prev {
 			return
 		}
-		for _, bl := range a.blameLines.Peek() {
+		for _, bl := range a.gitState.blameLines.Peek() {
 			if blameRowID(bl) == id {
 				a.jumpToBlame(bl)
 				return
 			}
 		}
 	})
-	ui.Watch(func() string { return a.searchSel.Get() }, func(id, prev string) {
+	ui.Watch(func() string { return a.search.sel.Get() }, func(id, prev string) {
 		if id == "" || id == prev {
 			return
 		}
-		for _, row := range a.searchRowsMemo.Peek() {
+		for _, row := range a.search.rowsMemo.Peek() {
 			if row.ID != id {
 				continue
 			}
 			if row.Header {
-				a.searchCollapsed[row.Rel] = !a.searchCollapsed[row.Rel]
-				a.searchFoldVer.Update(func(v int) int { return v + 1 })
+				a.search.collapsed[row.Rel] = !a.search.collapsed[row.Rel]
+				a.search.foldVer.Update(func(v int) int { return v + 1 })
 				return
 			}
 			pos := editor.Pos{Line: row.Line - 1, Col: 0}
@@ -424,8 +424,8 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 			// Source Control is the only rail view with a count badge
 			// (VS Code's SCM badge); Explorer and Search stay plain.
 			if id == "git" {
-				ui.Show(func() bool { return gitChangeCount(a.gitStatus.Get()) > 0 }, func() {
-					ui.Text(func() string { return badgeCount(gitChangeCount(a.gitStatus.Get())) }).Style(
+				ui.Show(func() bool { return gitChangeCount(a.gitState.status.Get()) > 0 }, func() {
+					ui.Text(func() string { return badgeCount(gitChangeCount(a.gitState.status.Get())) }).Style(
 						s.MinWidth(14), s.Height(14), s.Padding(0, 3), s.Radius(7),
 						s.Background(s.Hex("#4c7da8")), s.TextColor(s.Hex("#ffffff")),
 						s.FontSize(9), s.TextAlign(s.Center), s.SingleLine(true),
@@ -691,8 +691,8 @@ func (a *App) fileTree() {
 func (a *App) searchView() {
 	ui.Column().Style(fill, s.Padding(8), s.Gap(8)).Children(func() {
 		ui.Text("SEARCH").Style(sectionHead)
-		q := ui.SearchField(a.searchQuery)
-		q.Ref(&a.searchInputEl)
+		q := ui.SearchField(a.search.query)
+		q.Ref(&a.search.inputEl)
 		q.OnSubmit(func() { a.RunSearch() })
 		// Down moves into the results (first match), Up to the last;
 		// the list then owns the arrows, Enter and Esc.
@@ -709,22 +709,22 @@ func (a *App) searchView() {
 			return false
 		})
 		q.Style(s.Width(s.Fill), s.Height(28), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
-		if a.searchFocus {
-			a.searchFocus = false
+		if a.search.focus {
+			a.search.focus = false
 			q.Focus()
 		}
 		// Options row (classic VS Code toggles) + state.
 		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-			a.searchToggle("Aa", a.searchMatchCase, "Match Case")
-			a.searchToggle("ab", a.searchWord, "Whole Word")
-			a.searchToggle(".*", a.searchRegex, "Regex (search: rg/PCRE, replace: RE2; $1/${name} expand)")
+			a.searchToggle("Aa", a.search.matchCase, "Match Case")
+			a.searchToggle("ab", a.search.word, "Whole Word")
+			a.searchToggle(".*", a.search.regex, "Regex (search: rg/PCRE, replace: RE2; $1/${name} expand)")
 			ui.Text(func() string {
-				if a.searchRunning.Get() {
+				if a.search.running.Get() {
 					return "Searching…"
 				}
-				hits := a.searchResults.Get()
+				hits := a.search.results.Get()
 				if len(hits) == 0 {
-					if a.searchRan.Get() {
+					if a.search.ran.Get() {
 						return "No results found"
 					}
 					return ""
@@ -734,7 +734,7 @@ func (a *App) searchView() {
 					files[h.Rel] = true
 				}
 				n := fmt.Sprint(len(hits))
-				if a.searchCapped.Get() {
+				if a.search.capped.Get() {
 					n += "+"
 				}
 				if len(files) == 1 {
@@ -745,33 +745,33 @@ func (a *App) searchView() {
 		})
 		// Include/exclude globs (rg -g semantics, comma-separated).
 		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-			inc := ui.TextInput(a.searchInclude)
+			inc := ui.TextInput(a.search.include)
 			inc.Placeholder("files to include")
 			inc.OnSubmit(func() { a.RunSearch() })
 			inc.Style(s.Grow(1), s.MinWidth(0), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
-			exc := ui.TextInput(a.searchExclude)
+			exc := ui.TextInput(a.search.exclude)
 			exc.Placeholder("files to exclude")
 			exc.OnSubmit(func() { a.RunSearch() })
 			exc.Style(s.Grow(1), s.MinWidth(0), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 		})
 		// Replace row (literal, or regex with $1/${name} expansion).
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			rep := ui.TextInput(a.replaceQuery)
+			rep := ui.TextInput(a.search.replace)
 			rep.Placeholder("Replace…")
 			rep.Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 			rep.OnSubmit(func() { a.ReplaceAllInSearch() })
 			ui.Button("Replace All").Style(styleBoxButton, s.Height(26)).Tooltip("Replace all matches; regex mode uses RE2 syntax and expands $1/${name}").OnClick(func() { a.ReplaceAllInSearch() })
 		})
-		list := ui.List(a.searchRowsMemo,
+		list := ui.List(a.search.rowsMemo,
 			func(row searchRow) string { return row.ID },
 			func(row searchRow, r ui.ListRow) {
 				// Re-click of the already-selected row (T-0073): same
 				// entry the Select watch performs on a change —
 				// header folds, result previews at its line.
-				armRowReclick(r.Element(), func() bool { return a.searchSel.Peek() == row.ID }, func() {
+				armRowReclick(r.Element(), func() bool { return a.search.sel.Peek() == row.ID }, func() {
 					if row.Header {
-						a.searchCollapsed[row.Rel] = !a.searchCollapsed[row.Rel]
-						a.searchFoldVer.Update(func(v int) int { return v + 1 })
+						a.search.collapsed[row.Rel] = !a.search.collapsed[row.Rel]
+						a.search.foldVer.Update(func(v int) int { return v + 1 })
 						return
 					}
 					pos := editor.Pos{Line: row.Line - 1, Col: 0}
@@ -779,7 +779,7 @@ func (a *App) searchView() {
 				})
 				if row.Header {
 					ui.Row().Style(s.Gap(6), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
-						if a.searchCollapsed[row.Rel] {
+						if a.search.collapsed[row.Rel] {
 							ui.Box().Style(s.Width(14), s.Height(14))
 						} else {
 							ui.Icon(iconChevronDown).Style(s.Width(14), s.Height(14), s.TextColor(colChromeMuted))
@@ -814,12 +814,12 @@ func (a *App) searchView() {
 				})
 			})
 		list.Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer)).
-			Select(a.searchSel).
+			Select(a.search.sel).
 			SelectionColor(colSelection).
 			RowHeight(22).
 			RowLabel(func(row searchRow) string { return row.Rel }).
 			OnActivate(func(row searchRow) { a.activateSearchRow(row) })
-		a.searchListEl = list.Element
+		a.search.listEl = list.Element
 		list.OnKey(func(k ui.KeyEvent) bool {
 			if k.Key == ui.KeyEscape && k.Mods == 0 {
 				a.focusSearchQuery()
@@ -828,13 +828,13 @@ func (a *App) searchView() {
 			return false
 		})
 		ui.Show(func() bool {
-			return a.searchCapped.Get()
+			return a.search.capped.Get()
 		}, func() {
 			ui.Text(fmt.Sprintf("Showing the first %d matches. Narrow the search or add include/exclude filters.", searchMaxHits)).
 				Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
 		})
 		ui.Show(func() bool {
-			return a.searchQuery.Get() == "" && !a.searchRan.Get()
+			return a.search.query.Get() == "" && !a.search.ran.Get()
 		}, func() {
 			ui.Text("Type to search the project. Results appear as you type.").Style(mutedText, s.Padding(0, 4))
 		})
@@ -844,8 +844,8 @@ func (a *App) searchView() {
 // activateSearchRow opens one result row (or folds a file group).
 func (a *App) activateSearchRow(row searchRow) {
 	if row.Header {
-		a.searchCollapsed[row.Rel] = !a.searchCollapsed[row.Rel]
-		a.searchFoldVer.Update(func(v int) int { return v + 1 })
+		a.search.collapsed[row.Rel] = !a.search.collapsed[row.Rel]
+		a.search.foldVer.Update(func(v int) int { return v + 1 })
 		return
 	}
 	pos := editor.Pos{Line: row.Line - 1, Col: 0}
@@ -856,7 +856,7 @@ func (a *App) activateSearchRow(row searchRow) {
 // last match row — headers are skipped — and gives the results list
 // the keyboard focus. No matches leaves the focus where it is.
 func (a *App) focusSearchResults(last bool) {
-	rows := a.searchRowsMemo.Peek()
+	rows := a.search.rowsMemo.Peek()
 	idx := -1
 	for i := range rows {
 		j := i
@@ -871,17 +871,17 @@ func (a *App) focusSearchResults(last bool) {
 	if idx < 0 {
 		return
 	}
-	a.searchSel.Set(rows[idx].ID)
-	if a.searchListEl.Valid() {
-		a.searchListEl.Focus()
+	a.search.sel.Set(rows[idx].ID)
+	if a.search.listEl.Valid() {
+		a.search.listEl.Focus()
 	}
 }
 
 // focusSearchQuery returns the keyboard to the search input (Esc in
 // the results list).
 func (a *App) focusSearchQuery() {
-	if a.searchInputEl.Valid() {
-		a.searchInputEl.Focus()
+	if a.search.inputEl.Valid() {
+		a.search.inputEl.Focus()
 	}
 }
 
@@ -944,7 +944,7 @@ func (a *App) mainArea() {
 		})
 		// Remote folder browser (remote_open.go): same overlay
 		// layer as the SSH panel / picker, above the editor.
-		ui.Show(func() bool { return a.remoteBrowseOpen.Get() }, func() {
+		ui.Show(func() bool { return a.remoteBrowse.open.Get() }, func() {
 			a.remoteFolderBrowserView()
 		})
 		// Remote disconnect banner (T-0025): its own Show above the
@@ -986,7 +986,7 @@ func (a *App) mainArea() {
 					ui.Show(func() bool { return a.showErrors.Get() }, func() {
 						a.errorsPanel()
 					})
-					ui.Show(func() bool { return a.showBlame.Get() }, func() {
+					ui.Show(func() bool { return a.gitState.blameOpen.Get() }, func() {
 						a.blamePanel()
 					})
 				})
@@ -1054,7 +1054,7 @@ func (a *App) mainArea() {
 					s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
 					s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}),
 					s.Height(func() float32 {
-						h := 168 + float32(len(a.commitFiles.Get()))*24
+						h := 168 + float32(len(a.gitState.commitFiles.Get()))*24
 						if h > 440 {
 							h = 440
 						}
@@ -1075,10 +1075,10 @@ func (a *App) mainArea() {
 					ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 						ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 							ui.Text(func() string {
-								return parseCommitStat(a.commitStat.Get()).Subject
+								return parseCommitStat(a.gitState.commitStat.Get()).Subject
 							}).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(colChromeText))
 							ui.Text(func() string {
-								info := parseCommitStat(a.commitStat.Get())
+								info := parseCommitStat(a.gitState.commitStat.Get())
 								var parts []string
 								for _, p := range []string{info.Short, info.Author, info.Date} {
 									if p != "" {
@@ -1088,16 +1088,16 @@ func (a *App) mainArea() {
 								return strings.Join(parts, " · ")
 							}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
 							ui.Text(func() string {
-								return parseCommitStat(a.commitStat.Get()).Summary
+								return parseCommitStat(a.gitState.commitStat.Get()).Summary
 							}).Style(s.FontSize(12), s.TextColor(colChromeMuted))
-							ui.Show(func() bool { return len(a.commitFiles.Get()) > 0 }, func() {
+							ui.Show(func() bool { return len(a.gitState.commitFiles.Get()) > 0 }, func() {
 								ui.Text(func() string {
-									return fmt.Sprintf("Files (%d)", len(a.commitFiles.Get()))
+									return fmt.Sprintf("Files (%d)", len(a.gitState.commitFiles.Get()))
 								}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText), s.Padding(4, 0, 0))
 							})
-							hash := a.commitSel.Peek()
+							hash := a.gitState.commitSel.Peek()
 							ui.Dynamic(func() {
-								for _, f := range a.commitFiles.Get() {
+								for _, f := range a.gitState.commitFiles.Get() {
 									f := f
 									letter, ink := commitFileChip(f)
 									btn := ui.Button("").Style(s.Width(s.Fill), s.Height(22), s.Padding(0, 6), s.Radius(radiusControl),
@@ -1158,14 +1158,14 @@ func (a *App) paneView(pane int) {
 				effRel = previewRel
 			}
 			focused := a.focusedPanePeek() == pane
-			if focused && a.commitDiff.Get() != "" && a.diffState != nil {
+			if focused && a.gitState.commitDiff.Get() != "" && a.diffState != nil {
 				ui.Column().Style(editorPane).Children(func() {
 					ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
 						flatButton("← Source Control", func() {
-							a.commitDiff.Set("")
+							a.gitState.commitDiff.Set("")
 							a.setActivity("git")
 						})
-						ui.Text(func() string { return a.commitDiff.Get() }).Style(mutedText)
+						ui.Text(func() string { return a.gitState.commitDiff.Get() }).Style(mutedText)
 					})
 					editor.DiffView(a.diffState).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
 				})
@@ -1189,10 +1189,10 @@ func (a *App) paneView(pane int) {
 				a.markdownSurface(doc, func() { a.panePreviewSig(pane).Set("") })
 				return
 			}
-			if a.diffRel.Get() == doc.Rel && a.diffState != nil {
+			if a.gitState.diffRel.Get() == doc.Rel && a.diffState != nil {
 				ui.Column().Style(editorPane).Children(func() {
 					ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
-						flatButton("← Editor", func() { a.diffRel.Set("") })
+						flatButton("← Editor", func() { a.gitState.diffRel.Set("") })
 						ui.Text(doc.DisplayPath()).Style(mutedText)
 					})
 					editor.DiffView(a.diffState).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))

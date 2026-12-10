@@ -18,14 +18,14 @@ func openCommitCard(t *testing.T, a *App, tt *ui.Tester) {
 		t.Fatal(err)
 	}
 	tt.Advance(150 * time.Millisecond)
-	if !pollUntil(tt, func() bool { return len(a.commits.Peek()) > 0 }) {
+	if !pollUntil(tt, func() bool { return len(a.gitState.commits.Peek()) > 0 }) {
 		t.Fatalf("commits never loaded")
 	}
 	if err := tt.Click("init"); err != nil {
 		t.Fatal(err)
 	}
-	if !pollUntil(tt, func() bool { return strings.Contains(a.commitStat.Peek(), "init") }) {
-		t.Fatalf("commit click did not show stats: %q", a.commitStat.Peek())
+	if !pollUntil(tt, func() bool { return strings.Contains(a.gitState.commitStat.Peek(), "init") }) {
+		t.Fatalf("commit click did not show stats: %q", a.gitState.commitStat.Peek())
 	}
 	if !tt.HasText("Files (2)") {
 		t.Fatalf("commit card missing before switch; texts=%q", tt.Texts())
@@ -54,8 +54,8 @@ func TestCommitCardDismissedOnViewSwitch(t *testing.T) {
 			t.Fatalf("click %s: %v; texts=%q", view, err, tt.Texts())
 		}
 		tt.Advance(200 * time.Millisecond)
-		if a.commitStat.Peek() != "" {
-			t.Fatalf("commitStat survived switch to %s: %q", view, a.commitStat.Peek())
+		if a.gitState.commitStat.Peek() != "" {
+			t.Fatalf("commitStat survived switch to %s: %q", view, a.gitState.commitStat.Peek())
 		}
 		if tt.HasText("Files (2)") {
 			t.Fatalf("commit card still rendered in %s view; texts=%q", view, tt.Texts())
@@ -67,12 +67,12 @@ func TestCommitCardDismissedOnViewSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(200 * time.Millisecond)
-	if !pollUntil(tt, func() bool { return len(a.commits.Peek()) > 0 }) {
+	if !pollUntil(tt, func() bool { return len(a.gitState.commits.Peek()) > 0 }) {
 		t.Fatalf("commits never reloaded")
 	}
 	tt.Advance(150 * time.Millisecond)
-	if a.commitStat.Peek() != "" || tt.HasText("Files (2)") {
-		t.Fatalf("commit card revived on return to git view; stat=%q texts=%q", a.commitStat.Peek(), tt.Texts())
+	if a.gitState.commitStat.Peek() != "" || tt.HasText("Files (2)") {
+		t.Fatalf("commit card revived on return to git view; stat=%q texts=%q", a.gitState.commitStat.Peek(), tt.Texts())
 	}
 	// ...but a fresh click reopens it.
 	openCommitCard(t, a, tt)
@@ -84,7 +84,7 @@ func TestCommitCardClearedOnProjectSwitch(t *testing.T) {
 	t.Setenv("VSGO_SETTINGS", filepath.Join(t.TempDir(), "settings.json"))
 	a, tt := openGitFixture(t)
 	openCommitCard(t, a, tt)
-	if a.commitStatProject == "" {
+	if a.gitState.commitStatProject == "" {
 		t.Fatalf("commitStatProject not recorded at open")
 	}
 
@@ -94,8 +94,8 @@ func TestCommitCardClearedOnProjectSwitch(t *testing.T) {
 	}
 	a.openProject(lt)
 	tt.Advance(200 * time.Millisecond)
-	if a.commitStat.Peek() != "" || a.commitStatProject != "" {
-		t.Fatalf("commit card survived project switch; stat=%q project=%q", a.commitStat.Peek(), a.commitStatProject)
+	if a.gitState.commitStat.Peek() != "" || a.gitState.commitStatProject != "" {
+		t.Fatalf("commit card survived project switch; stat=%q project=%q", a.gitState.commitStat.Peek(), a.gitState.commitStatProject)
 	}
 	if tt.HasText("Files (2)") {
 		t.Fatalf("commit card still rendered after project switch; texts=%q", tt.Texts())
@@ -115,26 +115,26 @@ func TestCommitCardClickOutsideCloses(t *testing.T) {
 
 	// Inside click: the first file row opens its diff (and the
 	// diff path closes the card, as before the scrim).
-	files := a.commitFiles.Peek()
+	files := a.gitState.commitFiles.Peek()
 	if len(files) == 0 {
-		t.Fatalf("commit card has no files to click; stat=%q", a.commitStat.Peek())
+		t.Fatalf("commit card has no files to click; stat=%q", a.gitState.commitStat.Peek())
 	}
 	if err := tt.Click(files[0].Path); err != nil {
 		t.Fatal(err)
 	}
-	if !pollUntil(tt, func() bool { return a.commitDiff.Peek() == files[0].Path }) {
-		t.Fatalf("file-row click inside the card did not open its diff; commitDiff=%q texts=%q", a.commitDiff.Peek(), tt.Texts())
+	if !pollUntil(tt, func() bool { return a.gitState.commitDiff.Peek() == files[0].Path }) {
+		t.Fatalf("file-row click inside the card did not open its diff; commitDiff=%q texts=%q", a.gitState.commitDiff.Peek(), tt.Texts())
 	}
-	if a.commitStat.Peek() != "" {
-		t.Fatalf("card still open after diff opened; stat=%q", a.commitStat.Peek())
+	if a.gitState.commitStat.Peek() != "" {
+		t.Fatalf("card still open after diff opened; stat=%q", a.gitState.commitStat.Peek())
 	}
 
 	// Reopen, then Esc closes it.
 	openCommitCard(t, a, tt)
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(150 * time.Millisecond)
-	if a.commitStat.Peek() != "" || tt.HasText("Files (2)") {
-		t.Fatalf("Esc did not close the commit card; stat=%q texts=%q", a.commitStat.Peek(), tt.Texts())
+	if a.gitState.commitStat.Peek() != "" || tt.HasText("Files (2)") {
+		t.Fatalf("Esc did not close the commit card; stat=%q texts=%q", a.gitState.commitStat.Peek(), tt.Texts())
 	}
 
 	// Reopen, then a click well below/right of the card (in
@@ -147,10 +147,10 @@ func TestCommitCardClickOutsideCloses(t *testing.T) {
 	}
 	tt.ClickAt(ui.Point{X: anchor.X + 590, Y: anchor.Y + 250})
 	tt.Advance(150 * time.Millisecond)
-	if a.commitStat.Peek() != "" || tt.HasText("Files (2)") {
-		t.Fatalf("click outside the card did not close it; stat=%q texts=%q", a.commitStat.Peek(), tt.Texts())
+	if a.gitState.commitStat.Peek() != "" || tt.HasText("Files (2)") {
+		t.Fatalf("click outside the card did not close it; stat=%q texts=%q", a.gitState.commitStat.Peek(), tt.Texts())
 	}
-	if a.commitSel.Peek() != "" {
-		t.Fatalf("outside click leaked selection state; commitSel=%q", a.commitSel.Peek())
+	if a.gitState.commitSel.Peek() != "" {
+		t.Fatalf("outside click leaked selection state; commitSel=%q", a.gitState.commitSel.Peek())
 	}
 }
