@@ -12,6 +12,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/transport"
 )
 
@@ -513,7 +514,7 @@ func (a *App) openSSHBrowser() {
 	a.sshBrowseLoading.Set(true)
 	a.sshBrowseGen++
 	gen := a.sshBrowseGen
-	go func() {
+	bg.Go(func() {
 		t, err := a.dialNewTransportCtx(context.Background(), cfg)
 		a.postRun(func() {
 			if gen != a.sshBrowseGen {
@@ -530,7 +531,7 @@ func (a *App) openSSHBrowser() {
 			a.sshBrowseTransport = t
 			a.loadSSHBrowserDir(".")
 		})
-	}()
+	})
 }
 
 // closeSSHBrowser hides the browser and closes its temporary
@@ -569,7 +570,7 @@ func (a *App) loadSSHBrowserDir(rel string) {
 	a.sshBrowseErr.Set("")
 	a.sshBrowseLoading.Set(true)
 	a.sshBrowseEntries.Set(nil)
-	go func() {
+	bg.Go(func() {
 		entries, err := t.List(rel)
 		a.postRun(func() {
 			if gen != a.sshBrowseGen {
@@ -589,7 +590,7 @@ func (a *App) loadSSHBrowserDir(rel string) {
 			sortBrowseDirs(dirs)
 			a.sshBrowseEntries.Set(dirs)
 		})
-	}()
+	})
 }
 
 // navigateSSHBrowser moves within the browsed root (rel is already
@@ -767,7 +768,7 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 	a.sshConnecting.Set(true)
 	a.serverText.Set("connecting to " + originalHost + "…")
 	a.remoteState.Set(remoteStateConnecting)
-	go func() {
+	bg.Go(func() {
 		t, err := a.dialNewTransportCtx(ctx, cfg)
 		a.postRun(func() {
 			if gen != a.sshDialGen {
@@ -806,6 +807,19 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 				a.handlePanelDialError(cfg, originalHost, err)
 				return
 			}
+			// Dial succeeded; settle the outgoing project before
+			// destroying it (T-0059). A refused discard confirm
+			// closes the new transport and returns to the panel
+			// with the pre-dial remote state restored — the old
+			// project (if any) is untouched.
+			if !a.settleBeforeProjectSwitch() {
+				_ = t.Close()
+				a.remoteState.Set(prevState)
+				a.serverText.Set("")
+				a.clearTrustPrompt()
+				a.sshOpen.Set(true)
+				return
+			}
 			a.sshOpen.Set(false)
 			a.clearTrustPrompt()
 			a.openProject(t)
@@ -816,7 +830,7 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 			a.markRemoteConnected(cfg, originalHost, t)
 			a.serverText.Set("SSH " + a.remoteHost.Peek())
 		})
-	}()
+	})
 }
 
 // handlePanelDialError runs on the UI thread after a panel dial
@@ -933,7 +947,7 @@ func (a *App) dialNewTransportCtx(ctx context.Context, cfg transport.SSHConfig) 
 // the recent-projects list, and startup restore); nil onError keeps
 // the original behavior (clear the connecting text, toast the error).
 func (a *App) dialSSHHandled(cfg transport.SSHConfig, onSuccess func(transport.Transport), onError func(error)) {
-	go func() {
+	bg.Go(func() {
 		t, err := a.dialNewTransport(cfg)
 		a.postRun(func() {
 			if err != nil {
@@ -947,7 +961,7 @@ func (a *App) dialSSHHandled(cfg transport.SSHConfig, onSuccess func(transport.T
 			}
 			onSuccess(t)
 		})
-	}()
+	})
 }
 
 // openRecentSSH dials a saved SSH recent entry. The profile stores
@@ -961,9 +975,19 @@ func (a *App) openRecentSSH(r RecentProject) {
 		KnownHostsPath: a.sshKnownHostsPath,
 	}
 	cfg = a.applySSHConfigAlias(cfg)
+	prevState := a.remoteState.Peek()
 	a.serverText.Set("connecting to " + r.Host + "…")
 	a.remoteState.Set(remoteStateConnecting)
 	a.dialSSHHandled(cfg, func(t transport.Transport) {
+		// Settle the outgoing project before destroying it
+		// (T-0059); a refusal closes the new transport and
+		// restores the pre-dial remote state/project untouched.
+		if !a.settleBeforeProjectSwitch() {
+			_ = t.Close()
+			a.remoteState.Set(prevState)
+			a.serverText.Set("")
+			return
+		}
 		a.openProject(t)
 		a.recordRecent(r)
 		a.markRemoteConnected(cfg, r.Host, t)

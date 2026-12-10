@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/transport"
 )
 
@@ -110,15 +112,104 @@ func skipIfNoRg(t *testing.T) {
 	}
 }
 
+// settleStep is one pump of the tester clock while real background
+// goroutines run in wall-clock time: sleep a little so they can land,
+// then Advance, which runs a frame and drains what they posted to the
+// UI thread through postRun.
+func settleStep(tt *ui.Tester) {
+	time.Sleep(20 * time.Millisecond)
+	tt.Advance(50 * time.Millisecond)
+}
+
+// bgBaseline records, per key (a test's Tester for settle, its *testing.T
+// for waitFor), the bg.Running() seen the first time settle machinery
+// runs for that test, and returns it on every later call. mayoi's
+// harness holds the same notion ("held"): the counter is process-wide,
+// and earlier tests in this binary leak counted jobs that never return
+// (attachBase git subprocesses blocked in exec Wait past their test's
+// teardown — see bgStacks), so an absolute zero is unreachable in a
+// full-suite run even when this test's own work is done. Relative to
+// the baseline is the reachable, honest condition: work this test
+// started after its first settle sight must drain back to baseline.
+// Capturing lazily at first sight means a job launched just before
+// that first call is counted into the baseline; cond-driven callers
+// (pollUntil) are unaffected since their cond still gates the return.
+var bgBaselines = struct {
+	sync.Mutex
+	m map[any]int64
+}{m: map[any]int64{}}
+
+func bgBaseline(key any) int64 {
+	bgBaselines.Lock()
+	defer bgBaselines.Unlock()
+	base, ok := bgBaselines.m[key]
+	if !ok {
+		base = bg.Running()
+		bgBaselines.m[key] = base
+	}
+	return base
+}
+
+// settle waits until the counted background work this test started
+// (internal/bg Running above its baseline) is done and nothing it
+// posted is left undrained, then returns. The tester's posted queue
+// is not exported, so queue emptiness is proven the way a frame
+// proves it: each Advance drains the queue, and a counted job posts
+// before it stops counting, so Running() back at baseline right
+// after an Advance means its post was drained by that Advance. Two
+// such confirming Advances are required, as a drained post's callback
+// can itself start counted work (a refresh timer, a follow-up read).
+// Uncounted long-lived loops (pollExternal, the fsnotify watchers,
+// the LSP sync loop) deliberately do not hold settle open.
+// Hard deadline: on timeout it fails with the count still running.
+func settle(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	base := bgBaseline(tt)
+	deadline := time.Now().Add(10 * time.Second)
+	for idle := 0; idle < 2; {
+		if time.Now().After(deadline) {
+			t.Fatalf("settle: timed out after 10s with bg.Running()=%d (baseline %d)\n%s", bg.Running(), base, bgStacks())
+		}
+		if bg.Running() > base {
+			idle = 0
+			settleStep(tt)
+		}
+		tt.Advance(50 * time.Millisecond)
+		if bg.Running() <= base {
+			idle++
+		} else {
+			idle = 0
+		}
+	}
+}
+
+// bgStacks returns the stacks of goroutines bg started, so a settle
+// timeout names the job it waited on in vain (a leaked blocked job
+// from an earlier test shows up here under its own call site).
+func bgStacks() string {
+	buf := make([]byte, 1<<22)
+	n := runtime.Stack(buf, true)
+	stacks := string(buf[:n])
+	var keep []string
+	for _, g := range strings.Split(stacks, "\n\n") {
+		if strings.Contains(g, "vsgo/internal/bg.") {
+			keep = append(keep, g)
+		}
+	}
+	return strings.Join(keep, "\n\n")
+}
+
 // pollUntil advances the tester clock until cond holds (real goroutines
-// for git/LSP complete in wall-clock time between advances).
+// for git/LSP complete in wall-clock time between advances). Each step
+// is settleStep, the same pump settle uses; cond is checked before any
+// step, so an already-true cond returns without moving the clock.
 func pollUntil(tt *ui.Tester, cond func() bool) bool {
-	for i := 0; i < 100; i++ {
+	bgBaseline(tt) // pin this test's baseline while its early work is still the known set
+	for range 100 {
 		if cond() {
 			return true
 		}
-		time.Sleep(20 * time.Millisecond)
-		tt.Advance(50 * time.Millisecond)
+		settleStep(tt)
 	}
 	return cond()
 }

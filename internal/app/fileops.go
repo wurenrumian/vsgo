@@ -14,6 +14,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/transport"
 	"vsgo/internal/workspace"
 )
@@ -209,7 +210,7 @@ func (a *App) deleteNode(n workspace.Node) {
 			}
 		}
 	}
-	go a.performDelete(n.Rel, n.IsDir, isLocal)
+	bg.Go(func() { a.performDelete(n.Rel, n.IsDir, isLocal) })
 }
 
 // performDelete is deleteNode's execution half (after confirmation):

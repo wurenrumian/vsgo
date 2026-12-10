@@ -11,24 +11,31 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
 	"vsgo/internal/transport"
 	"vsgo/internal/workspace"
 )
 
-// waitFor polls cond until it holds or the 3s budget runs out.
-// Background goroutines (fsnotify flush, prefetch, poller posts)
-// are pumped by the tester between checks where a Tester is in
-// play; there is no fixed-sleep synchronization anywhere here.
+// waitFor polls cond until it holds, counted background work
+// (internal/bg) is back at this test's baseline (see bgBaseline), or
+// the 3s budget runs out. Background goroutines (prefetch, git
+// refresh, debounces) are counted and so gate the return; the
+// fsnotify watcher loop and its 300ms debounce settle window are NOT
+// counted (long-lived loops stay off the bg counter), so cond itself
+// remains the fsnotify path's only signal and this stays a poll, not a settle. There is no Tester here to
+// pump: posted applies land through postRun inline when post is nil,
+// or wait for the caller's next Advance.
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
+	base := bgBaseline(t)
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		if cond() {
+		if cond() && bg.Running() <= base {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
+			t.Fatalf("timed out waiting for %s (bg.Running()=%d, baseline %d)", what, bg.Running(), base)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

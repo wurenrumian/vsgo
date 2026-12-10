@@ -42,14 +42,9 @@ func TestPickerOpensAndFiltersFiles(t *testing.T) {
 	tt.Advance(100 * time.Millisecond)
 
 	a.openFilesPicker()
-	// The candidate goroutine runs in real time while the tester clock is
-	// virtual; poll until its Post lands.
-	deadline := time.Now().Add(10 * time.Second)
-	for a.fileCandsVer.Peek() == 0 && time.Now().Before(deadline) {
-		tt.Advance(16 * time.Millisecond)
-		time.Sleep(10 * time.Millisecond)
-	}
-	if a.fileCandsVer.Peek() == 0 {
+	// The candidate goroutine (bg-counted) runs in real time while the
+	// tester clock is virtual; poll until its Post lands.
+	if !pollUntil(tt, func() bool { return a.fileCandsVer.Peek() > 0 }) {
 		t.Fatalf("candidates never arrived; fileCands=%v", a.fileCands)
 	}
 	tt.Advance(100 * time.Millisecond)
