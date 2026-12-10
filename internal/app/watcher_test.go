@@ -108,7 +108,7 @@ func TestPollExternalOnceSingleStatAndReload(t *testing.T) {
 	dirty.Buffer.Edit(editor.Edit{Start: 0, End: len("other\n"), Text: "local edits\n"})
 
 	ct.stats.Store(0)
-	a.pollExternalOnce(a.bufs)
+	a.pollExternalOnce(a.bufs, a.activeBundle)
 	if n := ct.stats.Load(); n != 2 {
 		t.Fatalf("one round Stat count = %d, want 2 (one per open file)", n)
 	}
@@ -128,7 +128,7 @@ func TestPollExternalOnceSingleStatAndReload(t *testing.T) {
 	// A second round with nothing changed externally: still one
 	// Stat per file, and no reload churn.
 	ct.stats.Store(0)
-	a.pollExternalOnce(a.bufs)
+	a.pollExternalOnce(a.bufs, a.activeBundle)
 	if n := ct.stats.Load(); n != 2 {
 		t.Fatalf("quiet round Stat count = %d, want 2", n)
 	}

@@ -100,6 +100,20 @@ type App struct {
 	watcher     *localWatcher
 	warnedLarge map[string]bool
 
+	// Project bundles (T-0061, project_bundle.go): every open
+	// project is a resident *projectBundle; activeBundle is the one
+	// whose services the proj/bufs/git/lspm fields above currently
+	// mirror. bundlesVer bumps on create/destroy/activate so the
+	// title-bar capsules re-render; projectsOpen is the narrow
+	// window's project-list card.
+	bundles          []*projectBundle
+	activeBundle     *projectBundle
+	bundleSeq        int
+	bundlesVer       *ui.Signal[int]
+	projectsOpen     *ui.Signal[bool]
+	seedStubsDone    bool
+	startupFrontDone bool
+
 	// pendingRoot is a project transport to open on the first view run
 	// (when ui.Current() is available for posting).
 	pendingRoot transport.Transport
@@ -530,6 +544,8 @@ func New() *App {
 		pickerQuery:     ui.NewSignal(""),
 		pickerMode:      ui.NewSignal("files"),
 		pickerSel:       ui.NewSignal(""),
+		bundlesVer:      ui.NewSignal(0),
+		projectsOpen:    ui.NewSignal(false),
 		fileCandsVer:    ui.NewSignal(0),
 		kbReloadVer:     ui.NewSignal(0),
 		settingsOpen:    ui.NewSignal(false),
@@ -595,6 +611,8 @@ func New() *App {
 			return filterPickItems(pickItemsFromCommands(a.commandList()), query)
 		case "recent":
 			return filterPickItems(pickItemsFromRecents(a.settings.Recent), query)
+		case "addproject":
+			return filterPickItems(addProjectPickItems(), query)
 		case "symbols":
 			return filterPickItems(a.symItems, query)
 		case "line":
@@ -810,7 +828,7 @@ func (a *App) recountDiagnostics() {
 // (started from openProject on the project ctx, so a project switch
 // cancels it); bufs is captured so a dying poller can never touch
 // the next project's manager.
-func (a *App) pollExternal(ctx context.Context, bufs *buffers.Manager) {
+func (a *App) pollExternal(ctx context.Context, bufs *buffers.Manager, bundle *projectBundle) {
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
 	for {
@@ -818,7 +836,7 @@ func (a *App) pollExternal(ctx context.Context, bufs *buffers.Manager) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			a.pollExternalOnce(bufs)
+			a.pollExternalOnce(bufs, bundle)
 		}
 	}
 }
@@ -832,11 +850,15 @@ func (a *App) pollExternal(ctx context.Context, bufs *buffers.Manager) {
 // It also re-syncs watcher coverage once per round (UI thread,
 // where treeOpen reads are safe) so expansion paths that never
 // touch a watcher hook still get watched within one tick.
-func (a *App) pollExternalOnce(bufs *buffers.Manager) {
+func (a *App) pollExternalOnce(bufs *buffers.Manager, bundle *projectBundle) {
 	if bufs == nil {
 		return
 	}
-	a.postRun(func() { a.syncWatches() })
+	a.postRun(func() {
+		if a.bundleIsActive(bundle) {
+			a.syncWatches()
+		}
+	})
 	for _, d := range bufs.Docs() {
 		snap, changed := bufs.FetchExternal(d)
 		if !changed {
@@ -844,6 +866,12 @@ func (a *App) pollExternalOnce(bufs *buffers.Manager) {
 		}
 		doc := d
 		a.postRun(func() {
+			if bundle != nil && bundle.destroyed {
+				return
+			}
+			if !a.bundleIsActive(bundle) {
+				return // parked: the next poll round after activation catches up
+			}
 			switch bufs.ApplyExternal(doc, snap) {
 			case buffers.Reloaded, buffers.ReloadConflict:
 				a.rootsVersion.Update(func(v int) int { return v + 1 })
@@ -884,6 +912,12 @@ func (a *App) refreshGit() {
 	if a.git == nil {
 		return
 	}
+	bundle := a.activeBundle
+	missingOnly := false
+	if bundle != nil && bundle.attachMissingOnly {
+		missingOnly = true
+		bundle.attachMissingOnly = false
+	}
 	git := a.git
 	ctx := a.gitCtx()
 	var t transport.Transport
@@ -902,6 +936,12 @@ func (a *App) refreshGit() {
 			return // project switched/torn down mid-refresh: publish nothing
 		}
 		a.postRun(func() {
+			if bundle != nil && bundle.destroyed {
+				return
+			}
+			if !a.bundleIsActive(bundle) {
+				return
+			}
 			a.gitStatus.Set(st)
 			if sel := a.gitSel.Peek(); sel != "" {
 				a.loadFileHunks(sel)
@@ -915,6 +955,9 @@ func (a *App) refreshGit() {
 			// macOS CI run of TestCloseRemoteReturnsToWelcome).
 			if a.bufs != nil {
 				for _, d := range a.bufs.Docs() {
+					if missingOnly && d.State != nil && d.State.DiffBase != nil {
+						continue
+					}
 					a.attachBase(d)
 				}
 			}
@@ -926,16 +969,26 @@ func (a *App) refreshGitSoon() {
 	if a.gitTimer != nil {
 		a.gitTimer.Stop()
 	}
-	a.gitTimer = bg.AfterFunc(300*time.Millisecond, func() { a.refreshGit() })
+	bundle := a.activeBundle
+	a.gitTimer = bg.AfterFunc(300*time.Millisecond, func() {
+		if !a.bundleIsActive(bundle) {
+			return
+		}
+		a.refreshGit()
+	})
 }
 
 // attachBase fetches the HEAD text for a doc and installs it as DiffBase.
 func (a *App) attachBase(d *buffers.Doc) {
+	bundle := a.activeBundle
 	git := a.git
 	ctx := a.gitCtx()
 	bg.Go(func() {
 		base, ok := git.BaseText(ctx, d.Rel)
 		a.postRun(func() {
+			if bundle != nil && bundle.destroyed {
+				return
+			}
 			if !ok {
 				d.State.DiffBase = nil
 			} else {
@@ -983,6 +1036,7 @@ func (a *App) openDiff(rel string) {
 	}
 	ctx := a.gitCtx()
 	git := a.git
+	bundle := a.activeBundle
 	bg.Go(func() {
 		base, ok := git.BaseText(ctx, d.Rel)
 		if !ok {
@@ -992,6 +1046,9 @@ func (a *App) openDiff(rel string) {
 			base = ""
 		}
 		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
 			baseBuf := editor.NewBuffer(base)
 			baseBuf.SetLanguage(editor.LanguageFor(d.Rel))
 			ds := &editor.DiffState{Old: baseBuf, New: d.Buffer, Editable: true, Bindings: a.editorBindings()}
@@ -1010,6 +1067,7 @@ func (a *App) gitStageRel(rel string, stage bool) {
 		return
 	}
 	git := a.git
+	bundle := a.activeBundle
 	bg.Go(func() {
 		var err error
 		if stage {
@@ -1018,6 +1076,9 @@ func (a *App) gitStageRel(rel string, stage bool) {
 			err = git.Unstage(context.Background(), rel)
 		}
 		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
 			if err != nil {
 				a.toastError("git: " + err.Error())
 				return
@@ -1042,9 +1103,13 @@ func (a *App) gitDiscardRel(rel string) {
 			return
 		}
 		t := a.proj.T
+		bundle := a.activeBundle
 		bg.Go(func() {
 			err := t.Remove(rel)
 			a.postRun(func() {
+				if !a.bundleIsActive(bundle) {
+					return
+				}
 				if err != nil {
 					a.toastError("delete: " + err.Error())
 					return
@@ -1059,9 +1124,13 @@ func (a *App) gitDiscardRel(rel string) {
 		return
 	}
 	git := a.git
+	bundle := a.activeBundle
 	bg.Go(func() {
 		err := git.Discard(context.Background(), rel)
 		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
 			if err != nil {
 				a.toastError("git: " + err.Error())
 				return
@@ -1082,9 +1151,13 @@ func (a *App) gitCommitMessage() {
 		return
 	}
 	git := a.git
+	bundle := a.activeBundle
 	bg.Go(func() {
 		err := git.Commit(context.Background(), msg)
 		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
 			if err != nil {
 				a.toastError("commit: " + err.Error())
 				return
@@ -1122,9 +1195,13 @@ func (a *App) gitOp(busy string, fn func(context.Context, *gitsvc.Service) error
 	}
 	a.gitBusy.Set(busy)
 	git := a.git
+	bundle := a.activeBundle
 	bg.Go(func() {
 		err := fn(context.Background(), git)
 		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
 			a.gitBusy.Set("")
 			if err != nil {
 				a.toastError(gitErrorText(err))
@@ -1182,13 +1259,18 @@ func (a *App) refreshCommits() {
 		return
 	}
 	git := a.git
+	bundle := a.activeBundle
 	ctx := a.gitCtx()
 	bg.Go(func() {
 		cs, err := git.Log(ctx, 20, a.settings.ScmAllBranches)
 		if err != nil {
 			return
 		}
-		a.postRun(func() { a.commits.Set(cs) })
+		a.postRun(func() {
+			if a.bundleIsActive(bundle) {
+				a.commits.Set(cs)
+			}
+		})
 	})
 }
 
@@ -1210,10 +1292,14 @@ func (a *App) loadBranches() {
 		return
 	}
 	git := a.git
+	bundle := a.activeBundle
 	ctx := a.gitCtx()
 	bg.Go(func() {
 		bs, err := git.Branches(ctx)
 		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
 			if err != nil {
 				a.toastError("branches: " + err.Error())
 				a.branchPanel.Set(false)
@@ -1310,6 +1396,7 @@ func (a *App) showCommitStat(hash string) {
 	project := a.currentProjectID()
 	a.commitStatProject = project
 	git := a.git
+	bundle := a.activeBundle
 	ctx := a.gitCtx()
 	bg.Go(func() {
 		text, err := git.ShowStat(ctx, hash)
@@ -1317,6 +1404,9 @@ func (a *App) showCommitStat(hash string) {
 		a.postRun(func() {
 			// A close, view switch, project switch, or a newer
 			// click superseded this fetch while it ran (T-0042).
+			if !a.bundleIsActive(bundle) {
+				return
+			}
 			if a.commitStatGen != gen || a.currentProjectID() != project {
 				return
 			}
@@ -1377,10 +1467,14 @@ func (a *App) blameFile(rel string) {
 	a.blameSel.Set("")
 	a.showBlame.Set(true)
 	git := a.git
+	bundle := a.activeBundle
 	ctx := a.gitCtx()
 	bg.Go(func() {
 		lines, err := git.Blame(ctx, rel)
 		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
 			if a.blameRel.Peek() != rel {
 				return // superseded by a newer blame target
 			}
@@ -1424,10 +1518,14 @@ func (a *App) openCommitDiff(hash, rel string) {
 		return
 	}
 	git := a.git
+	bundle := a.activeBundle
 	ctx := a.gitCtx()
 	bg.Go(func() {
 		before, after, err := git.CommitTextPair(ctx, hash, rel)
 		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
 			if err != nil {
 				if errors.Is(err, gitsvc.ErrBinaryFile) {
 					a.toastMsg("Binary file - diff not supported: " + rel)
@@ -1469,10 +1567,14 @@ func (a *App) loadFileHunks(rel string) {
 		}
 	}
 	git := a.git
+	bundle := a.activeBundle
 	ctx := a.gitCtx()
 	bg.Go(func() {
 		hs, err := git.FileHunks(ctx, rel)
 		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
 			if a.gitSel.Peek() != rel {
 				return
 			}
@@ -1507,9 +1609,13 @@ func (a *App) gitHunkOp(op func(context.Context, *gitsvc.Service, string) error)
 		return
 	}
 	git := a.git
+	bundle := a.activeBundle
 	bg.Go(func() {
 		err := op(context.Background(), git, rel)
 		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
 			if err != nil {
 				a.toastMsg("git: " + err.Error())
 				return

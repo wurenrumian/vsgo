@@ -132,6 +132,9 @@ func (a *App) loadSymbols() {
 			err = fmt.Errorf("no language server")
 		}
 		a.postRun(func() {
+			if gen != a.pickerLoadGen {
+				return // superseded or parked (park bumps the generation)
+			}
 			a.symItems = nil
 			if err != nil {
 				a.toastRateLimited("symbols: " + err.Error())
@@ -175,6 +178,9 @@ func (a *App) openFilesPicker() {
 			files = proj.WalkAll()
 		}
 		a.postRun(func() {
+			if gen != a.pickerLoadGen {
+				return
+			}
 			a.fileCands = files
 			a.endPickerLoad(gen)
 			a.fileCandsVer.Update(func(v int) int { return v + 1 })
@@ -321,6 +327,26 @@ func (a *App) openCommandsPicker() {
 // title-bar capsule (T-0061) reuses this mode and data source.
 func (a *App) openRecentPicker() {
 	a.pickerMode.Set("recent")
+	a.pickerQuery.Set("")
+	a.pickerOpen.Set(true)
+	a.resetPickerSelection()
+	a.focusPickerInput()
+}
+
+// addProjectPickItems is the title-bar [+] picker's fixed two rows
+// (T-0061): a local folder through the local dialog (never
+// openFolder, which dispatches to the remote browser in a remote
+// session) or the SSH connect panel.
+func addProjectPickItems() []pickItem {
+	return []pickItem{
+		{ID: "addproject-local", Title: "Open Local Folder…"},
+		{ID: "addproject-ssh", Title: "Connect SSH…"},
+	}
+}
+
+// openAddProjectPicker shows the [+] two-choice picker.
+func (a *App) openAddProjectPicker() {
+	a.pickerMode.Set("addproject")
 	a.pickerQuery.Set("")
 	a.pickerOpen.Set(true)
 	a.resetPickerSelection()
@@ -476,6 +502,16 @@ func (a *App) choosePick(it pickItem) {
 		a.runCommandByID(it.CmdID)
 		return
 	}
+	if it.ID == "addproject-local" {
+		a.closePicker()
+		a.openLocalFolder()
+		return
+	}
+	if it.ID == "addproject-ssh" {
+		a.closePicker()
+		a.sshOpen.Set(true)
+		return
+	}
 	if it.Recent != nil {
 		// Close before switching, like the command branch: the
 		// switch tears down the row's project (and, over SSH,
@@ -620,6 +656,8 @@ func (a *App) pickerPanel() {
 					return "> Type a command"
 				case "recent":
 					return "Type a project path or host"
+				case "addproject":
+					return "Open a local folder or connect SSH"
 				case "locations":
 					return "Filter results"
 				case "symbols":
@@ -733,6 +771,8 @@ func (a *App) pickerPanel() {
 						return "No matching commands"
 					case "recent":
 						return "No recent projects"
+					case "addproject":
+						return "No matching choices"
 					case "locations":
 						return "No matching results"
 					case "symbols":

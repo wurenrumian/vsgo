@@ -254,6 +254,12 @@ func (s *SSH) Host() string { return s.cfg.Host }
 // reports 0; key builders still normalize defensively).
 func (s *SSH) Port() int { return s.cfg.Port }
 
+// IdentityFile returns the configured private-key path ("" when the
+// dial used the agent/default keys). Bundle persistence (T-0061)
+// needs it to rebuild a RecentProject-shaped desc from a live SSH
+// transport, mirroring User/Host/Port above.
+func (s *SSH) IdentityFile() string { return s.cfg.IdentityFile }
+
 // startKeepAlive runs the keepalive loop when the caller asked for it.
 // A failed probe closes the client: keepalive only detects a dead
 // connection, it never retries here (reconnect is the app's job).

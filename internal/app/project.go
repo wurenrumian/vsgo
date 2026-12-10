@@ -1,169 +1,33 @@
 package app
 
 import (
-	"context"
 	"fmt"
-	"maps"
 	"path"
 	"path/filepath"
 	"strings"
 
-	"github.com/egoist/mygo/ui/editor"
-
-	"vsgo/internal/buffers"
-	"vsgo/internal/gitsvc"
-	"vsgo/internal/lsp"
 	"vsgo/internal/transport"
-	"vsgo/internal/workspace"
 )
 
+// openProject is the transport entry point (T-0061 bundle model):
+// it keeps its signature and its forced outgoing-session snapshot
+// (T-0059 fallback for missed entries), but the project it opens
+// is now a resident bundle. A transport whose session key already
+// has a live bundle closes the duplicate and activates that bundle
+// (no rebuild, no re-dial); a new key cold-builds a bundle and
+// activates it, then runs the LRU limit check. Test scaffolding
+// calling openProject directly keeps the old no-settle semantics.
 func (a *App) openProject(t transport.Transport) {
-	a.saveSessionSoon() // forced snapshot of the outgoing project before teardown (T-0059): entry points settle+confirm first (settleBeforeProjectSwitch); this keeps any missed entry from losing the session layer (tabs/cursor/expansion). Pure snapshot: no-op with no project open.
-	a.closeWatcher()    // previous project's watcher dies with its ctx below
-	if a.lspCancel != nil {
-		a.lspCancel()
+	a.saveSessionSoon()
+	key := projectKeyFor(t)
+	if existing := a.bundleByKey(key); existing != nil {
+		_ = t.Close()
+		a.activateBundle(existing)
+		return
 	}
-	if a.lspm != nil {
-		a.lspm.Close()
-	}
-	if a.proj != nil {
-		_ = a.proj.T.Close()
-	}
-	a.proj = workspace.NewProject(t)
-	a.bufs = buffers.NewManager(t)
-	a.git = gitsvc.New(t)
-	a.lspm = lsp.NewManager(t)
-	if len(a.settings.ServerOverrides) > 0 {
-		a.lspm.CommandOverride = a.settings.ServerOverrides
-	}
-	// Deliberately no lspm.Logf: routine server logs (encoding
-	// negotiated, server exited…) are not user prompts — showing
-	// each as a toast made the bottom of the window flash constantly.
-	a.lspm.OnServerState = func(spec string, running bool, err error) {
-		a.postRun(func() {
-			next := maps.Clone(a.lspStates.Peek())
-			if next == nil {
-				next = map[string]string{}
-			}
-			switch {
-			case running:
-				next[spec] = "running"
-			case err != nil:
-				next[spec] = "failed"
-			default:
-				delete(next, spec)
-			}
-			a.lspStates.Set(next)
-			if running {
-				a.serverText.Set(spec + " running")
-			} else if err != nil {
-				a.serverText.Set(spec + " failed")
-				a.toastRateLimited(spec + ": " + err.Error())
-			}
-		})
-	}
-	a.lspm.OnDiagnostics = func(uri string, diags []editor.Diagnostic) {
-		a.postRun(func() {
-			doc, ok := a.bufs.ByURI(uri)
-			if !ok {
-				return
-			}
-			doc.SetDiagnostics(diags)
-			doc.State.SetDiagnostics(doc.Buffer.Version(), diags)
-			a.recountDiagnostics()
-		})
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	a.lspCtx, a.lspCancel = ctx, cancel
-	go a.lspm.SyncLoop(ctx)
-	go a.pollExternal(ctx, a.bufs)
-	// Local projects additionally get the fsnotify watcher
-	// (watcher.go); remote projects rely on pollExternal above.
-	// Both live on this same ctx, cancelled at the next switch.
-	if lt, isLocal := t.(*transport.Local); isLocal {
-		a.watcher = a.startLocalWatcher(ctx, lt, a.proj, a.bufs)
-	}
-
-	a.hasProject.Set(true)
-	a.projectName.Set(t.RootAbs())
-	a.projectKey = projectKeyFor(t)
-	// Folder-level settings (T-0018): .vsgo/settings.json through this
-	// project's Transport, so a remote project reads the remote file.
-	// Only window-independent fields override user preferences; the
-	// theme is re-applied here because it may now differ.
-	a.folder = loadFolderPrefs(t)
-	a.applyThemeNow()
-	if _, isLocal := t.(*transport.Local); isLocal {
-		a.recordRecent(RecentProject{Kind: "local", Path: t.RootAbs()})
-	}
-	a.tabs.Set(nil)
-	// The commit card belongs to the previous project; it must not
-	// survive a project switch (T-0042).
-	a.closeCommitStat()
-	// Residual per-project state the session does not restore: clear
-	// it all here, BEFORE restoreSession below repopulates the new
-	// project's session (previewRel in particular is re-set there for
-	// a restored transient tab). Mirrors clearRemoteProject's teardown
-	// list (T-0059); refreshGit/refreshCommits below refill git state.
-	a.treeSel.Set("")
-	a.previewRel = ""
-	a.diffState = nil
-	a.commitDiff.Set("") // closeCommitStat clears the card, not the standalone commit diff; the main view gates on commitDiff!="" && diffState!=nil, so a leftover pair flashes the old project's diff
-	a.diagCount.Set(0)   // recountDiagnostics after restoreSession recomputes from the new project's docs
-	a.problemSel.Set("")
-	a.searchQuery.Set("")
-	a.searchResults.Set(nil)
-	a.searchSel.Set("")
-	a.searchGen++ // invalidate any in-flight search from the old project (the query watch's scheduleSearch may bump it again; either way stale results lose)
-	a.searchCapped.Set(false)
-	a.searchRan.Set(false)
-	a.searchRunning.Set(false)
-	a.gitStatus.Set(gitsvcEmpty())
-	a.gitSel.Set("")
-	a.gitBusy.Set("")
-	a.branches.Set(nil)
-	a.branchPanel.Set(false)
-	a.branchSel.Set("")
-	a.commits.Set(nil)
-	a.fileHunks.Set(nil)
-	a.blameRel.Set("")
-	a.blameLines.Set(nil)
-	a.blameErr.Set("")
-	a.blameDirty.Set(false)
-	a.blameSel.Set("")
-	a.showBlame.Set(false)
-	a.activeRel.Set("")
-	a.diffRel.Set("")
-	a.serverText.Set("") // stale LSP/SSH status never survives a project switch
-	a.lspStates.Set(nil)
-	a.mru = nil         // session-local, but never across projects
-	a.warnedLarge = nil // per-project large-file toasts re-arm
-	// Expanded folders are per-project state too: restoreSession
-	// below repopulates from THIS project's saved session. Left
-	// over from the previous project they made syncWatches try to
-	// watch nonexistent dirs under the new root (toast spam).
-	// The outgoing project's snapshot was taken at the top of this
-	// function (and by settleBeforeProjectSwitch at the entry points).
-	a.treeOpen.Clear()
-	a.mruVer.Update(func(v int) int { return v + 1 })
-	a.backStack, a.fwdStack = nil, nil
-	a.wired = map[string]bool{}
-	a.pendingGoto = map[string]editor.Pos{}
-	a.pendingScroll = map[string]int{}
-	a.rootsVersion.Update(func(v int) int { return v + 1 })
-	a.restoreSession()
-	a.recountDiagnostics() // diagCount was zeroed above; recompute from the restored docs (usually 0 until the new LSP reports)
-	a.syncWatches()        // root (+ session-expanded dirs) under watch now
-	// treeOpen is final for this open: prefetch root + expanded
-	// listings off the UI thread so first paint/expand is a cache hit.
-	a.prefetchTree(ctx, a.proj)
-	a.refreshGit()
-	if a.activity.Peek() == "git" {
-		a.refreshCommits()
-	}
-	// Opening any project drops the previous remote session; SSH call
-	// sites re-mark the new one after this returns (markRemoteConnected).
-	a.resetRemoteSession()
+	b := a.buildBundle(t, descForTransport(t))
+	a.activateBundle(b)
+	a.enforceBundleLimit()
 }
 
 // remoteHostLabel is the persistent status identity: "user@host".
@@ -207,6 +71,10 @@ func (a *App) markRemoteConnected(cfg transport.SSHConfig, label string, t trans
 	a.remoteLabel = label
 	a.remoteHost.Set(remoteHostLabel(user, label))
 	a.remoteState.Set(remoteStateConnected)
+	a.syncRemotePlainToActiveBundle()
+	if a.activeBundle != nil {
+		a.activeBundle.disconnected = false
+	}
 }
 
 // remoteDisconnect closes the SSH transport but keeps the project and
@@ -220,6 +88,14 @@ func (a *App) remoteDisconnect() {
 	}
 	if a.proj != nil && a.proj.T != nil {
 		_ = a.proj.T.Close()
+	}
+	if a.activeBundle != nil {
+		// The bundle keeps its documents and snapshot; only the
+		// transport reference dies (t=nil marks the disconnect for
+		// the capsule; proj.T still points at the closed transport,
+		// as before bundles).
+		a.activeBundle.disconnected = true
+		a.activeBundle.t = nil
 	}
 	a.remoteState.Set(remoteStateDisconnected)
 	a.toastMsg("Disconnected from " + a.remoteHost.Peek())
@@ -254,15 +130,7 @@ func (a *App) hasDirtyDocs() bool {
 // on a refused switch. openProject itself only force-snapshots.
 func (a *App) settleBeforeProjectSwitch() bool {
 	a.saveSessionSoon()
-	if a.bufs == nil {
-		return true
-	}
-	for _, d := range a.bufs.Docs() {
-		if d.Buffer.Modified() && !a.confirmDiscardDoc(d) {
-			return false
-		}
-	}
-	return true
+	return a.settleDocs(a.bufs)
 }
 
 // confirmCloseRemote asks the destructive-action question (native
@@ -274,15 +142,14 @@ func (a *App) confirmCloseRemote(message, okLabel string) bool {
 	return confirmAction(a, message, okLabel)
 }
 
-// clearRemoteProject closes the remote project entirely and returns
-// to the welcome page (Close Remote): dirty buffers confirm first,
-// then the transport, LSP, buffers, tree and git state are torn
-// down — the mirror of openProject's reset segment. The SSH
-// settings.Last is cleared so the next launch does not auto-redial
-// this host; Recent (including the SSH profile) and per-project
-// Sessions intentionally survive, as they do across project switches.
-// No saveSessionSoon: closing must not leave a session snapshot
-// behind for the welcome state.
+// clearRemoteProject closes the ACTIVE bundle when it is a remote
+// session (Close Remote, T-0061 narrowed semantics): dirty buffers
+// confirm first (the historical single confirm), then the bundle
+// is destroyed. With no other bundle resident this is exactly the
+// pre-bundle behaviour (welcome page via resetToWelcome, SSH
+// settings.Last cleared, Recent and per-project Sessions survive,
+// no session snapshot for the welcome state). With other bundles
+// resident the MRU one activates instead of the welcome page.
 func (a *App) clearRemoteProject() {
 	if a.remoteHost.Peek() == "" || a.proj == nil {
 		a.toastMsg("No remote SSH session to close.")
@@ -294,63 +161,38 @@ func (a *App) clearRemoteProject() {
 		}
 	}
 	a.closeSSHBrowser()
-	a.closeWatcher()
 	if a.sshDialCancel != nil {
 		a.sshDialCancel()
 		a.sshDialCancel = nil
 	}
 	a.sshConnecting.Set(false)
-	if a.lspCancel != nil {
-		a.lspCancel()
-		a.lspCancel = nil
+	clearLastAndToast := func() {
+		if a.settings.Last != nil && a.settings.Last.Kind == "ssh" {
+			a.settings.Last = nil
+			a.saveSettings()
+		}
+		a.toastMsg("Remote project closed.")
 	}
-	a.lspCtx = nil
-	if a.lspm != nil {
-		a.lspm.Close()
-		a.lspm = nil
+	b := a.activeBundle
+	if b == nil {
+		// Defensive: every open creates a bundle, so this is the
+		// pre-bundle teardown shape only.
+		a.closeWatcher()
+		if a.lspCancel != nil {
+			a.lspCancel()
+			a.lspCancel = nil
+		}
+		if a.lspm != nil {
+			a.lspm.Close()
+		}
+		if a.proj != nil && a.proj.T != nil {
+			_ = a.proj.T.Close()
+		}
+		a.resetToWelcome()
+		clearLastAndToast()
+		return
 	}
-	_ = a.proj.T.Close()
-	a.proj = nil
-	a.bufs = nil
-	a.git = nil
-	a.folder = folderPrefs{}
-	a.applyThemeNow() // folder override gone: user theme applies again
-	a.hasProject.Set(false)
-	a.projectName.Set("")
-	a.projectKey = ""
-	a.treeSel.Set("")
-	a.treeOpen.Clear()
-	a.rootsVersion.Update(func(v int) int { return v + 1 })
-	a.tabs.Set(nil)
-	a.activeRel.Set("")
-	a.diffRel.Set("")
-	a.diffState = nil
-	a.serverText.Set("")
-	a.lspStates.Set(nil)
-	a.mru = nil
-	a.mruVer.Update(func(v int) int { return v + 1 })
-	a.backStack, a.fwdStack = nil, nil
-	a.wired = map[string]bool{}
-	a.pendingGoto = map[string]editor.Pos{}
-	a.pendingScroll = map[string]int{}
-	a.previewRel = ""
-	a.diagCount.Set(0)
-	a.problemsVer.Update(func(v int) int { return v + 1 })
-	a.problemSel.Set("")
-	a.gitStatus.Set(gitsvcEmpty())
-	a.gitSel.Set("")
-	a.gitBusy.Set("")
-	a.branches.Set(nil)
-	a.branchPanel.Set(false)
-	a.branchSel.Set("")
-	a.commits.Set(nil)
-	a.closeCommitStat()
-	if a.settings.Last != nil && a.settings.Last.Kind == "ssh" {
-		a.settings.Last = nil
-		a.saveSettings()
-	}
-	a.resetRemoteSession()
-	a.toastMsg("Remote project closed.")
+	a.closeActiveBundle(b, clearLastAndToast)
 }
 
 // remoteDocSnapshot preserves an open document across the reconnect
@@ -464,7 +306,37 @@ func (a *App) redialRemote(cfg transport.SSHConfig, label string, docs []remoteD
 			a.remoteState.Set(remoteStateConnected) // old session never went away
 			return
 		}
-		a.openProject(t)
+		if preserveDirty {
+			if b := a.activeBundle; b != nil {
+				// Same bundle, new transport (T-0061): services
+				// swap in place, documents/snapshots survive.
+				// Never openProject here — its key dedup would
+				// close the fresh transport and activate the
+				// bundle still bound to the dead connection.
+				a.rebuildBundleTransport(b, t)
+				a.restoreRemoteDocs(docs, active)
+				a.recountDiagnostics()
+				a.prefetchTree(b.ctx, b.proj)
+				a.refreshGit()
+				a.markRemoteConnected(cfg, label, t)
+				a.serverText.Set("SSH " + a.remoteHost.Peek())
+				a.recordOpenProjects()
+				if successToast != nil {
+					a.toastMsg(successToast(a.remoteHost.Peek()))
+				}
+				return
+			}
+		}
+		// Root switch (or no active bundle): the settled old
+		// bundle is destroyed after the new one activates —
+		// parking it would resurrect the discarded root in the
+		// capsule list.
+		oldB := a.activeBundle
+		nb := a.buildBundle(t, descForTransport(t))
+		a.activateBundle(nb)
+		if oldB != nil && oldB != nb {
+			a.destroyBundle(oldB)
+		}
 		a.restoreRemoteDocs(docs, active)
 		a.markRemoteConnected(cfg, label, t)
 		a.serverText.Set("SSH " + a.remoteHost.Peek())

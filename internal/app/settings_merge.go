@@ -319,6 +319,65 @@ func unionRecent(disk, cur map[string]json.RawMessage) ([]RecentProject, error) 
 	return merged, nil
 }
 
+// mergeOpenProjectsInto resolves openProjects when both writers
+// changed it since the snapshot (T-0061): union by
+// RecentProject.key(), cur entries first in cur order (the latest
+// writer's order wins), then disk-only entries in disk order.
+// One-sided changes are already handled by the scalar splice in
+// mergeSettingsPartitions (cur-only takes cur wholesale, disk-only
+// keeps disk), and activeProject rides that same scalar splice —
+// the later save wins, mirroring how "last" resolves one-sidedly.
+func mergeOpenProjectsInto(out, disk, cur, snap map[string]json.RawMessage) error {
+	curChanged := !mapKeyEqual(cur, snap, "openProjects")
+	diskChanged := !mapKeyEqual(disk, snap, "openProjects")
+	if !curChanged || !diskChanged {
+		return nil
+	}
+	decode := func(part map[string]json.RawMessage) ([]RecentProject, error) {
+		raw, ok := part["openProjects"]
+		if !ok {
+			return nil, nil
+		}
+		var list []RecentProject
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return nil, fmt.Errorf("openProjects: %w", err)
+		}
+		return list, nil
+	}
+	curList, err := decode(cur)
+	if err != nil {
+		return err
+	}
+	diskList, err := decode(disk)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	merged := make([]RecentProject, 0, len(curList)+len(diskList))
+	for _, r := range curList {
+		if k := r.key(); !seen[k] {
+			seen[k] = true
+			merged = append(merged, r)
+		}
+	}
+	for _, r := range diskList {
+		if k := r.key(); !seen[k] {
+			seen[k] = true
+			merged = append(merged, r)
+		}
+	}
+	if len(merged) == 0 {
+		delete(out, "openProjects")
+		return nil
+	}
+	raw, err := json.Marshal(merged)
+	if err != nil {
+		return err
+	}
+	out["openProjects"] = raw
+	return nil
+}
+
 // mergeSettingsPartitions is the pure merge: disk partitions (just
 // read) + this instance's current partitions + the last-synced
 // snapshot partitions -> the partitions to write. Scalar keys are
@@ -362,6 +421,9 @@ func mergeSettingsPartitions(diskPrefs, diskState, curPrefs, curState, snapPrefs
 		}
 	}
 	if err := mergeRecentInto(state, diskState, curState, snapState); err != nil {
+		return nil, nil, err
+	}
+	if err := mergeOpenProjectsInto(state, diskState, curState, snapState); err != nil {
 		return nil, nil, err
 	}
 	return prefs, state, nil
