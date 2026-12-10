@@ -4,15 +4,16 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"os"
 	"path"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -313,15 +314,26 @@ type App struct {
 	renameOff   int
 
 	// Picker (Ctrl+P files, Ctrl+Shift+P commands, locations).
-	pickerOpen   *ui.Signal[bool]
-	pickerQuery  *ui.Signal[string]
-	pickerMode   *ui.Signal[string] // "files" | "commands" | "locations" | "symbols" | "line"
-	pickerSel    *ui.Signal[string] // chosen row's ID (List Select)
-	pickerItems  *ui.Memo[[]pickItem]
-	keybinds     []resolvedKeybinding // keybindings.json rows applied in View
-	fileCands    []string
-	fileCandsVer *ui.Signal[int]
-	locItems     []pickItem
+	pickerOpen  *ui.Signal[bool]
+	pickerQuery *ui.Signal[string]
+	pickerMode  *ui.Signal[string] // "files" | "commands" | "locations" | "symbols" | "line"
+	pickerSel   *ui.Signal[string] // chosen row's ID (List Select)
+	pickerItems *ui.Memo[[]pickItem]
+	keybinds    []resolvedKeybinding // keybindings.json rows applied in View
+	// B2 keybinding model snapshot (last successfully parsed
+	// keybindings.json) and its counters for the B3 settings UI.
+	// kbRegistered is the previous round's app single-chord rows,
+	// kept so reloadKeybindings can tombstone every old chord.
+	kbModel                     keybindingModel
+	kbRegistered                []resolvedKeybinding
+	keybindingUnrecognizedCount int
+	keybindingAppTwoCount       int
+	keybindingEditorCount       int
+	kbReloadVer                 *ui.Signal[int]
+	kbWatchWired                bool
+	fileCands                   []string
+	fileCandsVer                *ui.Signal[int]
+	locItems                    []pickItem
 	// File MRU (most recently opened first), in memory for this
 	// session: the files picker lists them before the rest.
 	mru    []string
@@ -363,6 +375,12 @@ type App struct {
 	settingsFile string
 	settingsMod  time.Time // mtime recorded at load/save (external-change check)
 	saveTimer    *time.Timer
+	// settingsMergeMu serializes merge saves (settings_merge.go)
+	// against snapshot updates; it is held across the whole
+	// read-splice-write cycle of one save.
+	settingsMergeMu   sync.Mutex
+	settingsSnapPrefs map[string]json.RawMessage
+	settingsSnapState map[string]json.RawMessage
 	// settingsWatchStop stops the fsnotify watcher on the user
 	// settings file (settings_watch.go); nil when not watching.
 	settingsWatchStop func()
@@ -503,6 +521,7 @@ func New() *App {
 		pickerMode:      ui.NewSignal("files"),
 		pickerSel:       ui.NewSignal(""),
 		fileCandsVer:    ui.NewSignal(0),
+		kbReloadVer:     ui.NewSignal(0),
 		settingsOpen:    ui.NewSignal(false),
 		settingsQuery:   ui.NewSignal(""),
 		sidebarVisible:  ui.NewSignal(!st.SidebarHidden),
@@ -514,6 +533,7 @@ func New() *App {
 		pickerLoading:   ui.NewSignal(false),
 	}
 	a.settingsMod = settingsFileModTime(settingsFile)
+	a.captureSyncSnapshot(st) // merge-layer sync point 1: initial load (settings_merge.go)
 	a.startSettingsWatch()
 	// Host-key trust prompt signals (assigned here, not in the literal
 	// above, to keep its alignment group untouched): nil until a
@@ -1617,22 +1637,12 @@ func (a *App) wireEditor(d *buffers.Doc) {
 		saveCmd, _ := a.commandByID("workbench.action.files.save")
 		m.Item("Save").Shortcut(saveCmd.DefaultMods, saveCmd.DefaultKey).OnClick(func() { a.saveDoc(d) })
 	}
-	// Keep Ctrl/Cmd+P for the file finder (added with the picker).
-	// Alt+Z likewise: the framework editor binds it to its private
-	// toggledWrap XOR (keymap.go pcCodeBindings, commands.go), which
-	// never writes back to EditorSoftWrap. A NoCommand app binding
-	// wins the editor keymap lookup (app list first) and makes the
-	// editor return the key unclaimed, so the window-level
-	// ui.Shortcut(Alt, KeyZ) in View is the single flip (T-0017).
-	// On macOS Alt+Z types a character and the framework binds wrap
-	// to Cmd+K Cmd+Z there, so leave it alone.
-	bindings := []editor.Binding{
-		{Mods: ui.Cmd, Key: ui.KeyP, Command: editor.NoCommand},
-	}
-	if runtime.GOOS != "darwin" {
-		bindings = append(bindings, editor.Binding{Mods: ui.Alt, Key: ui.KeyZ, Command: editor.NoCommand})
-	}
-	d.State.Bindings = bindings
+	// Editor overlay: built-in reservations (Cmd+P for the file
+	// finder; Alt+Z off macOS so the window toggle is the single
+	// wrap flip) plus the keybindings.json editor.* translation.
+	// A user editor row on a reserved chord makes the reservation
+	// yield (translateEditorModel). See commands.go.
+	d.State.Bindings = a.editorBindings()
 }
 
 // toggleSoftWrap flips word wrap for an open doc (editor context
@@ -1934,7 +1944,7 @@ func (a *App) openDiff(rel string) {
 		a.postRun(func() {
 			baseBuf := editor.NewBuffer(base)
 			baseBuf.SetLanguage(editor.LanguageFor(d.Rel))
-			ds := &editor.DiffState{Old: baseBuf, New: d.Buffer, Editable: true}
+			ds := &editor.DiffState{Old: baseBuf, New: d.Buffer, Editable: true, Bindings: a.editorBindings()}
 			a.applyEditorFontToDiffState(ds)
 			a.diffState = ds
 			a.commitDiff.Set("")
@@ -2375,7 +2385,7 @@ func (a *App) openCommitDiff(hash, rel string) {
 			oldBuf.SetLanguage(editor.LanguageFor(rel))
 			newBuf := editor.NewBuffer(after)
 			newBuf.SetLanguage(editor.LanguageFor(rel))
-			ds := &editor.DiffState{Old: oldBuf, New: newBuf}
+			ds := &editor.DiffState{Old: oldBuf, New: newBuf, Bindings: a.editorBindings()}
 			a.applyEditorFontToDiffState(ds)
 			a.diffState = ds
 			a.diffRel.Set("")

@@ -342,43 +342,8 @@ func saveSettingsFile(path string, s Settings) error {
 	if path == "" {
 		return nil
 	}
-	s.SchemaVersion = settingsSchemaVersion
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	full, err := json.Marshal(s)
-	if err != nil {
-		return err
-	}
-	var all map[string]json.RawMessage
-	if err := json.Unmarshal(full, &all); err != nil {
-		return err
-	}
-	prefsObj := map[string]json.RawMessage{"schemaVersion": all["schemaVersion"]}
-	for _, k := range prefsKeys() {
-		if v, ok := all[k]; ok {
-			prefsObj[k] = v
-		}
-	}
-	stateObj := make(map[string]json.RawMessage)
-	for _, k := range stateSettingKeys() {
-		if v, ok := all[k]; ok {
-			stateObj[k] = v
-		}
-	}
-	prefsData, err := json.MarshalIndent(prefsObj, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := writeFileAtomic(path, prefsData, "settings-*.tmp"); err != nil {
-		return err
-	}
-	stateData, err := json.MarshalIndent(stateObj, "", "  ")
-	if err != nil {
-		return err
-	}
-	return writeFileAtomic(statePathFor(path), stateData, "state-*.tmp")
+	prefsObj, stateObj := partitionSettingsMaps(s)
+	return writeSettingsPartitions(path, prefsObj, stateObj)
 }
 
 // writeFileAtomic writes data to path via a temp file + rename in the
@@ -420,14 +385,20 @@ func (s *Settings) recordRecent(r RecentProject) {
 	s.Last = &cp
 }
 
-// saveSettings persists the app's current settings snapshot. Errors are
-// deliberately quiet: a settings write failure must never interrupt
-// editing (callers may run on drag/toggle paths).
+// saveSettings persists the app's current settings snapshot through
+// the lightweight merge layer (settings_merge.go): changes made
+// since the last synced snapshot are spliced into the on-disk
+// partitions instead of overwriting them wholesale, so a second
+// instance's or a hand editor's unrelated edits survive. Errors
+// are deliberately quiet (a future-version refusal toasts instead):
+// a settings write failure must never interrupt editing (callers
+// may run on drag/toggle paths). A disabled settings path (""
+// under bare `go test`) is a no-op, as saveSettingsFile's was.
 func (a *App) saveSettings() {
-	if err := saveSettingsFile(a.settingsFile, a.settings); err == nil {
-		a.settingsMod = settingsFileModTime(a.settingsFile)
-		a.noteSettingsWritten() // watcher ignores this echo (settings_watch.go)
+	if a.settingsFile == "" {
+		return
 	}
+	a.saveSettingsMerged()
 }
 
 // saveSettingsSoon debounces settings writes (sidebar drags fire many
