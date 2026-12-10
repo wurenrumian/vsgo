@@ -1028,28 +1028,66 @@ func (a *App) refreshGitSoon() {
 }
 
 // attachBase fetches the HEAD text for a doc and installs it as DiffBase.
+//
+// Local projects install synchronously: a local `git show` is a few
+// milliseconds, and installing before the first frame paints keeps
+// the framework editor's gutter slot constant — its gutterWidth
+// grows 6px once DiffBase lands, so the async install visibly
+// shifted the text right on open. Session restore opens files in a
+// batch, so local restore pays one synchronous git show per file —
+// the same few-ms magnitude each, accepted for zero shift.
+//
+// Remote (SSH) projects keep the background path: a synchronous SSH
+// round trip sits on the open-file critical path and would stall the
+// UI on network latency, so remote opens keep that one 6px jump as
+// an accepted trade-off.
+//
+// A constant gutter reservation in the framework would avoid the
+// shift without this, but the framework is an external dependency
+// with no clean vs-go-side hook, and an empty placeholder buffer as
+// DiffBase would mark every line as added — a fabricated diff.
 func (a *App) attachBase(d *buffers.Doc) {
 	if d.External() {
 		return // no git base outside the project (T-0032③)
 	}
 	bundle := a.activeBundle
 	git := a.git
+	if git == nil {
+		return
+	}
 	ctx := a.gitCtx()
+	install := func(base string, ok bool) {
+		if bundle != nil && bundle.destroyed {
+			return
+		}
+		if !ok {
+			d.State.DiffBase = nil
+		} else {
+			baseBuf := editor.NewBuffer(base)
+			baseBuf.SetLanguage(editor.LanguageFor(d.Rel))
+			d.State.DiffBase = baseBuf
+		}
+		d.State.Refresh()
+	}
+	// Local predicate along the existing convention
+	// (project_bundle.go, fileops.go): bundle.t, falling back to
+	// a.proj.T — after a remote disconnect bundle.t is nil while
+	// proj.T still points at the closed SSH transport, which is not
+	// Local and correctly stays on the async path.
+	var t transport.Transport
+	if bundle != nil {
+		t = bundle.t
+	}
+	if t == nil && a.proj != nil {
+		t = a.proj.T
+	}
+	if _, isLocal := t.(*transport.Local); isLocal {
+		install(git.BaseText(ctx, d.Rel))
+		return
+	}
 	bg.Go(func() {
 		base, ok := git.BaseText(ctx, d.Rel)
-		a.postRun(func() {
-			if bundle != nil && bundle.destroyed {
-				return
-			}
-			if !ok {
-				d.State.DiffBase = nil
-			} else {
-				baseBuf := editor.NewBuffer(base)
-				baseBuf.SetLanguage(editor.LanguageFor(d.Rel))
-				d.State.DiffBase = baseBuf
-			}
-			d.State.Refresh()
-		})
+		a.postRun(func() { install(base, ok) })
 	})
 }
 
