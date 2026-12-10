@@ -105,3 +105,79 @@ func TestTitleBarRightButtonsFoldNarrow(t *testing.T) {
 		t.Fatalf("left actions missing at narrow width; texts=%q", tt.Texts())
 	}
 }
+
+// T-0068: the logo cell spans the activity card's column, so
+// the logo centers on the activity buttons' center x; a large
+// left inset (macOS traffic lights) clamps the cell to the
+// logo's content width instead of overlapping the controls.
+func TestLogoCellWidth(t *testing.T) {
+	for _, tc := range []struct {
+		inset, content, want float32
+	}{
+		{8, 18, 48},   // Windows/Linux: the card's full 48px span
+		{8, 36, 48},   // text fallback at the common inset
+		{20, 18, 36},  // narrower span, still above content
+		{38, 18, 18},  // span below content: clamp to content
+		{84, 18, 18},  // macOS traffic-light inset: clamp
+		{84, 36, 36},  // macOS traffic-light inset, text logo
+		{200, 18, 18}, // extreme inset never goes negative
+	} {
+		if got := logoCellWidth(tc.inset, tc.content); got != tc.want {
+			t.Errorf("logoCellWidth(%v, %v) = %v, want %v", tc.inset, tc.content, got, tc.want)
+		}
+	}
+}
+
+// T-0068: at a normal window the title-bar logo's center x
+// matches the activity bar's Explorer button center x.
+func TestTitleBarLogoCentersOnActivityColumn(t *testing.T) {
+	a := New()
+	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1280, 800)
+	tt.Advance(100 * time.Millisecond)
+	logo, ok := tt.Find("vsgo")
+	if !ok {
+		t.Fatalf("title-bar logo not found; texts=%q", tt.Texts())
+	}
+	explorer, ok := tt.Find("Explorer")
+	if !ok {
+		t.Fatalf("Explorer button not found; texts=%q", tt.Texts())
+	}
+	lc := float64(logo.X) + float64(logo.W)/2
+	ec := float64(explorer.X) + float64(explorer.W)/2
+	if diff := lc - ec; diff < -1 || diff > 1 {
+		t.Fatalf("logo center %.1f != activity center %.1f (diff %.1f); logo=%+v explorer=%+v",
+			lc, ec, diff, logo, explorer)
+	}
+}
+
+// T-0068: while a remote session is active the Open Local icon
+// button stays present and clickable below the 900px fold
+// threshold (it is exempt from titleActionsVisible — the only
+// visible way back to the local host), while Commands,
+// Settings and Theme still fold away.
+func TestTitleBarOpenLocalVisibleNarrowRemote(t *testing.T) {
+	a := New()
+	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 800, 700)
+	tt.Advance(100 * time.Millisecond)
+	a.remoteHost.Set("rumian")
+	tt.Advance(100 * time.Millisecond)
+	r, ok := tt.Find("Open Local Folder…")
+	if !ok {
+		t.Fatalf("Open Local button missing at 800px in a remote session; texts=%q", tt.Texts())
+	}
+	if r.X < 0 || r.Y < 0 || float64(r.X)+float64(r.W) > 800 {
+		t.Fatalf("Open Local button rect %v escapes the 800px window", r)
+	}
+	for _, gone := range []string{"Commands", "Settings", "Theme"} {
+		for _, got := range tt.Texts() {
+			if got == gone {
+				t.Fatalf("%q should still fold at 800px even in a remote session; texts=%q", gone, tt.Texts())
+			}
+		}
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked reads: %v", u)
+	}
+}

@@ -319,6 +319,15 @@ func (a *App) View() {
 	})
 }
 
+// Activity-bar card geometry, shared with the title-bar logo cell
+// (T-0068): the card sits 8px inside the frame air and is 48px
+// wide, so its icon column spans absolute x 8..56 — the title-bar
+// logo centers on the same span (see logoCellWidth in titlebar.go).
+const (
+	activityCardInset = 8
+	activityCardWidth = 48
+)
+
 // activityBar is the narrow icon strip on the far left (classic
 // VS Code: a dark 48px bar in both themes, line icons, the theme
 // toggle at its foot where VS Code keeps its gear) — as a floating
@@ -329,8 +338,8 @@ func (a *App) activityBar() {
 	// stretched row child, this card's bottom corners painted square
 	// with a spike artifact. The frame is the outer padding; the
 	// pill buttons inset by the inner padding paint nothing outside.
-	ui.Column().Style(s.Height(s.Fill), s.Padding(8)).Children(func() {
-		ui.Column().Style(s.Width(48), s.Height(s.Fill), s.Background(colActivityBG),
+	ui.Column().Style(s.Height(s.Fill), s.Padding(activityCardInset)).Children(func() {
+		ui.Column().Style(s.Width(activityCardWidth), s.Height(s.Fill), s.Background(colActivityBG),
 			s.Radius(radiusCard), s.Padding(8, 4, 8, 4), s.Align(s.Center), s.Gap(4)).Children(func() {
 			a.activityButton("explorer", iconFiles, "Explorer")
 			a.activityButton("search", iconSearch, "Search")
@@ -1082,12 +1091,25 @@ func (a *App) mainArea() {
 		// COMMITS list): subject, hash·author·date meta, the
 		// totals line, then clickable files with status chips —
 		// not the raw stat text dump, which duplicated every path
-		// the file list below it already showed. Dismissed with ×
-		// or Esc; not a tab, not a vanishing toast. Padded 36
-		// like the picker so it clears the breadcrumb path row.
+		// the file list below it already showed. Dismissed with ×,
+		// Esc, leaving Source Control, or a click outside the
+		// card (T-0069); not a tab, not a vanishing toast.
+		// path row: the wrapper now spans the whole mainArea
+		// (Top/Bottom 0), so its top padding is the old
+		// Top(36)+Padding(36) combined — card position unchanged.
 		ui.Show(func() bool { return a.commitStatVisible() }, func() {
-			ui.Row().Style(s.Position(s.Absolute), s.Top(36), s.Left(0), s.Right(0), s.ZIndex(40),
-				s.Padding(36, 24, 0), s.Justify(s.Center)).Children(func() {
+			ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(40),
+				s.Padding(72, 24, 0), s.Justify(s.Center)).Children(func() {
+				// Click-outside scrim (T-0069, the picker's
+				// T-0055 pattern): a transparent full-area layer
+				// under the card. Like the picker/settings
+				// scrims it CONSUMES the outside click — the
+				// card closes and the click does not penetrate
+				// to the editor/tab bar underneath. The card
+				// hit-tests above it, so clicks inside (file
+				// rows into diffs) are unchanged.
+				ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
+					s.Background(s.Transparent)).OnClick(func() { a.closeCommitStat() })
 				card := ui.Column().Style(s.Width(680), s.Padding(14, 16), s.Gap(8),
 					s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
 					s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}),
@@ -1465,7 +1487,11 @@ func (a *App) tab(d *buffers.Doc) {
 			s.Justify(s.Center), s.Align(s.Center),
 			s.Background(s.Transparent), s.Hover(s.Background(s.Transparent)),
 			s.Pressed(s.Background(s.Transparent)),
-			// Preview (transient) tabs are italic until edited.
+			// Preview tabs are italic. The !Modified guard is not
+			// the pin mechanism (pinEditedPreview pins live edits
+			// instantly, T-0071 rule 4); it only covers a restored
+			// dirty transient (session/remote restore), which
+			// legitimately stays transient until edited again.
 			s.Italic(func() bool {
 				_ = a.activeRel.Get()
 				_ = d.State.Version()
