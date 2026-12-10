@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -139,6 +140,12 @@ type App struct {
 	errorEntries *ui.Signal[[]errorEntry]
 	errorSeq     int
 	serverText   *ui.Signal[string]
+	// lspStates is the last OnServerState per spec name ("running" /
+	// "failed"), fed by the manager's own callbacks; the status bar
+	// derives the active document's language-server state from it.
+	// Separate from serverText, which SSH status also writes, so a
+	// per-language reading can never be a leftover SSH line.
+	lspStates *ui.Signal[map[string]string]
 	// Remote SSH session (T-0025). remoteHost is the persistent
 	// "user@host" identity (user-typed alias/host), deliberately
 	// separate from serverText so LSP status can never hide it;
@@ -432,6 +439,7 @@ func New() *App {
 		blameSel:        ui.NewSignal(""),
 		errorEntries:    ui.NewSignalFunc([]errorEntry(nil), func(x, y []errorEntry) bool { return slices.Equal(x, y) }),
 		serverText:      ui.NewSignal(""),
+		lspStates:       ui.NewSignalFunc[map[string]string](nil, maps.Equal),
 		remoteHost:      ui.NewSignal(""),
 		remoteState:     ui.NewSignal(""),
 		sidebarW:        ui.NewSignal[float32](264),
@@ -748,6 +756,19 @@ func (a *App) openProject(t transport.Transport) {
 	// each as a toast made the bottom of the window flash constantly.
 	a.lspm.OnServerState = func(spec string, running bool, err error) {
 		a.postRun(func() {
+			next := maps.Clone(a.lspStates.Peek())
+			if next == nil {
+				next = map[string]string{}
+			}
+			switch {
+			case running:
+				next[spec] = "running"
+			case err != nil:
+				next[spec] = "failed"
+			default:
+				delete(next, spec)
+			}
+			a.lspStates.Set(next)
 			if running {
 				a.serverText.Set(spec + " running")
 			} else if err != nil {
@@ -794,6 +815,7 @@ func (a *App) openProject(t transport.Transport) {
 	a.activeRel.Set("")
 	a.diffRel.Set("")
 	a.serverText.Set("") // stale LSP/SSH status never survives a project switch
+	a.lspStates.Set(nil)
 	a.mru = nil          // session-local, but never across projects
 	a.warnedLarge = nil  // per-project large-file toasts re-arm
 	a.mruVer.Update(func(v int) int { return v + 1 })
@@ -949,6 +971,7 @@ func (a *App) clearRemoteProject() {
 	a.diffRel.Set("")
 	a.diffState = nil
 	a.serverText.Set("")
+	a.lspStates.Set(nil)
 	a.mru = nil
 	a.mruVer.Update(func(v int) int { return v + 1 })
 	a.backStack, a.fwdStack = nil, nil
