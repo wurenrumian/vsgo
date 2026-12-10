@@ -1647,151 +1647,151 @@ func (a *App) mainArea() {
 		// The editor area as a closure so the bottom-panel split
 		// below can mount it as its first pane (see the panel area).
 		editorArea := func() {
-		ui.Dynamic(func() {
-			doc := a.activeDocBound()
-			if a.commitDiff.Get() != "" && a.diffState != nil {
-				ui.Column().Style(editorPane).Children(func() {
-					ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
-						flatButton("← Source Control", func() {
-							a.commitDiff.Set("")
-							a.setActivity("git")
-						})
-						ui.Text(func() string { return a.commitDiff.Get() }).Style(mutedText)
-					})
-					editor.DiffView(a.diffState).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
-				})
-				return
-			}
-			if doc == nil {
-				ui.Column().Style(editorPane, s.Align(s.Center), s.Justify(s.Center), s.Gap(16)).Children(func() {
-					if src := appIconSource(); src != nil {
-						img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
-						img.Label("vsgo").Style(s.Width(96), s.Height(96))
-					} else {
-						ui.Text("vsgo").Style(s.FontSize(28), s.FontWeight(s.Bold), s.TextColor(colChromeMuted))
-					}
-					ui.Text("Open a folder to get started").Style(mutedText)
-					ui.Row().Style(s.Gap(8)).Children(func() {
-						ui.PrimaryButton("Open Folder…").Style(s.Height(30), s.Padding(0, 14), s.Radius(radiusControl), s.Cursor(s.CursorPointer)).OnClick(func() { a.openFolder() })
-						ui.Button("Connect SSH…").Style(styleBoxButton, s.Height(30)).OnClick(func() { a.sshOpen.Set(true) })
-					})
-					ui.Text("Ctrl+P Quick Open  ·  Ctrl+Shift+P Command Palette  ·  Ctrl+, Settings").Style(s.FontSize(12), s.TextColor(colChromeMuted))
-					if len(a.settings.Recent) > 0 {
-						ui.Text("Recent").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
-						for _, r := range a.settings.Recent {
-							r := r
-							ui.Button(r.Label()).Style(s.Width(460), s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).Tooltip(r.Label()).OnClick(func() {
-								if r.Kind == "ssh" {
-									a.openRecentSSH(r)
-								} else {
-									a.openProjectLocal(r.Path)
-								}
+			ui.Dynamic(func() {
+				doc := a.activeDocBound()
+				if a.commitDiff.Get() != "" && a.diffState != nil {
+					ui.Column().Style(editorPane).Children(func() {
+						ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
+							flatButton("← Source Control", func() {
+								a.commitDiff.Set("")
+								a.setActivity("git")
 							})
-						}
-					}
-				})
-				return
-			}
-			if a.diffRel.Get() == doc.Rel && a.diffState != nil {
-				ui.Column().Style(editorPane).Children(func() {
-					ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
-						flatButton("← Editor", func() { a.diffRel.Set("") })
-						ui.Text(doc.Rel).Style(mutedText)
+							ui.Text(func() string { return a.commitDiff.Get() }).Style(mutedText)
+						})
+						editor.DiffView(a.diffState).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
 					})
-					editor.DiffView(a.diffState).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
-				})
-				return
-			}
-			if doc.IsImage {
-				_ = a.imageVer.Get()
-				ui.Column().Style(editorPane).Children(func() {
-					a.breadcrumbs(doc.Rel)
-					ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault)).Children(func() {
-						if src := a.imageSourceFor(doc); src != nil {
+					return
+				}
+				if doc == nil {
+					ui.Column().Style(editorPane, s.Align(s.Center), s.Justify(s.Center), s.Gap(16)).Children(func() {
+						if src := appIconSource(); src != nil {
 							img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
-							img.Label("image-preview")
-							img.Style(s.Width(s.Fill), s.Height(s.Fill))
+							img.Label("vsgo").Style(s.Width(96), s.Height(96))
 						} else {
-							ui.Text("Cannot display this image (unsupported format)").Style(s.FontSize(13), s.TextColor(colChromeMuted))
-							ui.Text(doc.Rel).Style(mutedText)
+							ui.Text("vsgo").Style(s.FontSize(28), s.FontWeight(s.Bold), s.TextColor(colChromeMuted))
+						}
+						ui.Text("Open a folder to get started").Style(mutedText)
+						ui.Row().Style(s.Gap(8)).Children(func() {
+							ui.PrimaryButton("Open Folder…").Style(s.Height(30), s.Padding(0, 14), s.Radius(radiusControl), s.Cursor(s.CursorPointer)).OnClick(func() { a.openFolder() })
+							ui.Button("Connect SSH…").Style(styleBoxButton, s.Height(30)).OnClick(func() { a.sshOpen.Set(true) })
+						})
+						ui.Text("Ctrl+P Quick Open  ·  Ctrl+Shift+P Command Palette  ·  Ctrl+, Settings").Style(s.FontSize(12), s.TextColor(colChromeMuted))
+						if len(a.settings.Recent) > 0 {
+							ui.Text("Recent").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
+							for _, r := range a.settings.Recent {
+								r := r
+								ui.Button(r.Label()).Style(s.Width(460), s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).Tooltip(r.Label()).OnClick(func() {
+									if r.Kind == "ssh" {
+										a.openRecentSSH(r)
+									} else {
+										a.openProjectLocal(r.Path)
+									}
+								})
+							}
 						}
 					})
-				})
-				return
-			}
-			if doc.IsBinary {
-				ui.Column().Style(editorPane).Children(func() {
-					a.breadcrumbs(doc.Rel)
-					ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault), s.Gap(6)).Children(func() {
-						ui.Text("Binary file").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText))
-						ui.Text(doc.Rel).Style(mutedText)
-						ui.Text(fmt.Sprintf("%s · preview not available for this format", formatBytes(doc.DiskSize))).Style(mutedText)
+					return
+				}
+				if a.diffRel.Get() == doc.Rel && a.diffState != nil {
+					ui.Column().Style(editorPane).Children(func() {
+						ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
+							flatButton("← Editor", func() { a.diffRel.Set("") })
+							ui.Text(doc.Rel).Style(mutedText)
+						})
+						editor.DiffView(a.diffState).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
 					})
-				})
-				return
-			}
-			if a.mdPreview.Get() && isMarkdownPath(doc.Rel) {
-				ui.Column().Style(editorPane).Children(func() {
-					a.breadcrumbs(doc.Rel)
-					ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
-						flatButton("← Editor", func() { a.mdPreview.Set(false) })
-						ui.Text(doc.Rel + " (preview)").Style(mutedText)
+					return
+				}
+				if doc.IsImage {
+					_ = a.imageVer.Get()
+					ui.Column().Style(editorPane).Children(func() {
+						a.breadcrumbs(doc.Rel)
+						ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault)).Children(func() {
+							if src := a.imageSourceFor(doc); src != nil {
+								img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
+								img.Label("image-preview")
+								img.Style(s.Width(s.Fill), s.Height(s.Fill))
+							} else {
+								ui.Text("Cannot display this image (unsupported format)").Style(s.FontSize(13), s.TextColor(colChromeMuted))
+								ui.Text(doc.Rel).Style(mutedText)
+							}
+						})
 					})
-					ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-						ui.Column().Style(s.Width(s.Fill), s.Padding(16, 24, 24), s.Gap(14)).Children(func() {
-							// Mermaid fences render as diagrams in
-							// place (pele-go, mermaid.go); every
-							// other segment keeps the stock
-							// Markdown view. The Dynamic re-splits
-							// on each edit (State.Version).
-							ui.Dynamic(func() {
-								_ = doc.State.Version()
-								for _, chunk := range splitMermaidChunksFor(doc.Buffer.String(), a.effectivePreviewMermaid()) {
-									chunk := chunk
-									if chunk.diagram {
-										a.mermaidDiagramView(chunk.text)
-										continue
+					return
+				}
+				if doc.IsBinary {
+					ui.Column().Style(editorPane).Children(func() {
+						a.breadcrumbs(doc.Rel)
+						ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault), s.Gap(6)).Children(func() {
+							ui.Text("Binary file").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+							ui.Text(doc.Rel).Style(mutedText)
+							ui.Text(fmt.Sprintf("%s · preview not available for this format", formatBytes(doc.DiskSize))).Style(mutedText)
+						})
+					})
+					return
+				}
+				if a.mdPreview.Get() && isMarkdownPath(doc.Rel) {
+					ui.Column().Style(editorPane).Children(func() {
+						a.breadcrumbs(doc.Rel)
+						ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
+							flatButton("← Editor", func() { a.mdPreview.Set(false) })
+							ui.Text(doc.Rel + " (preview)").Style(mutedText)
+						})
+						ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+							ui.Column().Style(s.Width(s.Fill), s.Padding(16, 24, 24), s.Gap(14)).Children(func() {
+								// Mermaid fences render as diagrams in
+								// place (pele-go, mermaid.go); every
+								// other segment keeps the stock
+								// Markdown view. The Dynamic re-splits
+								// on each edit (State.Version).
+								ui.Dynamic(func() {
+									_ = doc.State.Version()
+									for _, chunk := range splitMermaidChunksFor(doc.Buffer.String(), a.effectivePreviewMermaid()) {
+										chunk := chunk
+										if chunk.diagram {
+											a.mermaidDiagramView(chunk.text)
+											continue
+										}
+										text := chunk.text
+										markdown.View(func() string {
+											_ = doc.State.Version()
+											return text
+										}, nil)
 									}
-									text := chunk.text
-									markdown.View(func() string {
-										_ = doc.State.Version()
-										return text
-									}, nil)
-								}
+								})
 							})
 						})
 					})
+					return
+				}
+				ui.Column().Style(editorPane).Children(func() {
+					a.breadcrumbs(doc.Rel)
+					// CursorPointer on the editor root: the editor's own
+					// dynamic cursor still yields Text over the text and
+					// Pointer over links, while its internal chrome
+					// (Ctrl+F find bar buttons) inherits Pointer instead
+					// of the root's Text cursor.
+					el := editor.View(doc.State).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
+					a.editorEl = el
+					if pos, ok := a.pendingGoto[doc.Rel]; ok {
+						delete(a.pendingGoto, doc.Rel)
+						doc.State.GoTo(pos)
+					}
+					if line, ok := a.pendingScroll[doc.Rel]; ok {
+						delete(a.pendingScroll, doc.Rel)
+						// After GoTo on purpose: GoTo reveals the caret
+						// centered, ScrollTo then drops that reveal and
+						// puts the saved first line back on top.
+						doc.State.ScrollTo(line)
+					}
+					// Preview tabs don't steal the keyboard: focus stays in
+					// the tree/search that opened them (arrows keep moving
+					// through previews, Enter pins). Permanent opens focus.
+					if !doc.Transient {
+						el.Focus()
+					}
 				})
-				return
-			}
-			ui.Column().Style(editorPane).Children(func() {
-				a.breadcrumbs(doc.Rel)
-				// CursorPointer on the editor root: the editor's own
-				// dynamic cursor still yields Text over the text and
-				// Pointer over links, while its internal chrome
-				// (Ctrl+F find bar buttons) inherits Pointer instead
-				// of the root's Text cursor.
-				el := editor.View(doc.State).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
-				a.editorEl = el
-				if pos, ok := a.pendingGoto[doc.Rel]; ok {
-					delete(a.pendingGoto, doc.Rel)
-					doc.State.GoTo(pos)
-				}
-				if line, ok := a.pendingScroll[doc.Rel]; ok {
-					delete(a.pendingScroll, doc.Rel)
-					// After GoTo on purpose: GoTo reveals the caret
-					// centered, ScrollTo then drops that reveal and
-					// puts the saved first line back on top.
-					doc.State.ScrollTo(line)
-				}
-				// Preview tabs don't steal the keyboard: focus stays in
-				// the tree/search that opened them (arrows keep moving
-				// through previews, Enter pins). Permanent opens focus.
-				if !doc.Transient {
-					el.Focus()
-				}
 			})
-		})
 		}
 		// Bottom panel area (Problems Ctrl+Shift+M, Errors, Blame;
 		// T-0048): whichever panels are open share one resizable

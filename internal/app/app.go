@@ -176,13 +176,13 @@ type App struct {
 	bottomPanelH  *ui.Signal[float32]
 	// Bottom-panel grip pill drag state (view.go): on the
 	// App so it survives re-renders mid-drag.
-	gripDragOn   bool
-	gripStartY   float32
-	gripStartH   float32
+	gripDragOn     bool
+	gripStartY     float32
+	gripStartH     float32
 	gripSideOn     bool
 	gripSideStartX float32
 	gripSideStartW float32
-	diffRel       *ui.Signal[string]
+	diffRel        *ui.Signal[string]
 
 	wired         map[string]bool
 	pendingGoto   map[string]editor.Pos
@@ -841,8 +841,8 @@ func (a *App) openProject(t transport.Transport) {
 	a.diffRel.Set("")
 	a.serverText.Set("") // stale LSP/SSH status never survives a project switch
 	a.lspStates.Set(nil)
-	a.mru = nil          // session-local, but never across projects
-	a.warnedLarge = nil  // per-project large-file toasts re-arm
+	a.mru = nil         // session-local, but never across projects
+	a.warnedLarge = nil // per-project large-file toasts re-arm
 	a.mruVer.Update(func(v int) int { return v + 1 })
 	a.backStack, a.fwdStack = nil, nil
 	a.wired = map[string]bool{}
