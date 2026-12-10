@@ -853,6 +853,25 @@ func (a *App) pollExternalOnce(bufs *buffers.Manager) {
 	}
 }
 
+// gitCtx is the context for background git subprocesses: the
+// project lifecycle ctx (cancelled on project switch/teardown),
+// so a status refresh in flight at teardown is killed instead of
+// outliving its project — with Background it kept writing .git
+// (index refresh) after the app had moved on, which also raced
+// test TempDir cleanup on macOS CI. Falls back to Background
+// when no project ctx exists yet (pre-open calls).
+func (a *App) gitCtx() context.Context {
+	if a.lspCtx != nil {
+		return a.lspCtx
+	}
+	return context.Background()
+}
+
+// refreshGit re-reads git status in the background and publishes it.
+// On a remote project a failed status whose transport probe also fails
+// is treated as a lost connection (the gitTimer path is the periodic
+// heartbeat the state machine listens to); the previous state must have
+// been connected so a not-a-repo folder is not mistaken for a drop.
 // refreshGit re-reads git status in the background and publishes it.
 // On a remote project a failed status whose transport probe also fails
 // is treated as a lost connection (the gitTimer path is the periodic
@@ -863,17 +882,21 @@ func (a *App) refreshGit() {
 		return
 	}
 	git := a.git
+	ctx := a.gitCtx()
 	var t transport.Transport
 	if a.proj != nil {
 		t = a.proj.T
 	}
 	go func() {
-		st := git.Refresh(context.Background())
+		st := git.Refresh(ctx)
 		lost := false
 		if st.NotRepo && t != nil {
 			if _, err := t.Stat("."); err != nil {
 				lost = true
 			}
+		}
+		if ctx.Err() != nil {
+			return // project switched/torn down mid-refresh: publish nothing
 		}
 		a.postRun(func() {
 			a.gitStatus.Set(st)
@@ -906,8 +929,9 @@ func (a *App) refreshGitSoon() {
 // attachBase fetches the HEAD text for a doc and installs it as DiffBase.
 func (a *App) attachBase(d *buffers.Doc) {
 	git := a.git
+	ctx := a.gitCtx()
 	go func() {
-		base, ok := git.BaseText(context.Background(), d.Rel)
+		base, ok := git.BaseText(ctx, d.Rel)
 		a.postRun(func() {
 			if !ok {
 				d.State.DiffBase = nil
@@ -954,8 +978,10 @@ func (a *App) openDiff(rel string) {
 	if d == nil {
 		return
 	}
+	ctx := a.gitCtx()
+	git := a.git
 	go func() {
-		base, ok := a.git.BaseText(context.Background(), d.Rel)
+		base, ok := git.BaseText(ctx, d.Rel)
 		if !ok {
 			// No HEAD version (untracked/new file): diff against the
 			// empty base so every line shows as added, as VS Code's
@@ -1153,8 +1179,9 @@ func (a *App) refreshCommits() {
 		return
 	}
 	git := a.git
+	ctx := a.gitCtx()
 	go func() {
-		cs, err := git.Log(context.Background(), 20, a.settings.ScmAllBranches)
+		cs, err := git.Log(ctx, 20, a.settings.ScmAllBranches)
 		if err != nil {
 			return
 		}
@@ -1180,8 +1207,9 @@ func (a *App) loadBranches() {
 		return
 	}
 	git := a.git
+	ctx := a.gitCtx()
 	go func() {
-		bs, err := git.Branches(context.Background())
+		bs, err := git.Branches(ctx)
 		a.postRun(func() {
 			if err != nil {
 				a.toastError("branches: " + err.Error())
@@ -1279,9 +1307,10 @@ func (a *App) showCommitStat(hash string) {
 	project := a.currentProjectID()
 	a.commitStatProject = project
 	git := a.git
+	ctx := a.gitCtx()
 	go func() {
-		text, err := git.ShowStat(context.Background(), hash)
-		files, ferr := git.CommitFiles(context.Background(), hash)
+		text, err := git.ShowStat(ctx, hash)
+		files, ferr := git.CommitFiles(ctx, hash)
 		a.postRun(func() {
 			// A close, view switch, project switch, or a newer
 			// click superseded this fetch while it ran (T-0042).
@@ -1345,8 +1374,9 @@ func (a *App) blameFile(rel string) {
 	a.blameSel.Set("")
 	a.showBlame.Set(true)
 	git := a.git
+	ctx := a.gitCtx()
 	go func() {
-		lines, err := git.Blame(context.Background(), rel)
+		lines, err := git.Blame(ctx, rel)
 		a.postRun(func() {
 			if a.blameRel.Peek() != rel {
 				return // superseded by a newer blame target
@@ -1391,8 +1421,9 @@ func (a *App) openCommitDiff(hash, rel string) {
 		return
 	}
 	git := a.git
+	ctx := a.gitCtx()
 	go func() {
-		before, after, err := git.CommitTextPair(context.Background(), hash, rel)
+		before, after, err := git.CommitTextPair(ctx, hash, rel)
 		a.postRun(func() {
 			if err != nil {
 				if errors.Is(err, gitsvc.ErrBinaryFile) {
@@ -1435,8 +1466,9 @@ func (a *App) loadFileHunks(rel string) {
 		}
 	}
 	git := a.git
+	ctx := a.gitCtx()
 	go func() {
-		hs, err := git.FileHunks(context.Background(), rel)
+		hs, err := git.FileHunks(ctx, rel)
 		a.postRun(func() {
 			if a.gitSel.Peek() != rel {
 				return
