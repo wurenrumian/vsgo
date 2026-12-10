@@ -211,7 +211,7 @@ func kbConflictTooltip(c *keybindingConflict) string {
 func (a *App) kbValidateRecorder(ownID string, ownParts []chordPart) func(ui.KeyShortcut) error {
 	return func(ks ui.KeyShortcut) error {
 		if ks.Key == ui.KeyEscape && ks.Mods == 0 {
-			return fmt.Errorf("Escape closes panels and cannot be a shortcut")
+			return fmt.Errorf("escape closes panels and cannot be a shortcut")
 		}
 		if formatChordForFile(ks.Mods, ks.Key) == "" {
 			return fmt.Errorf("this key cannot be recorded as a shortcut")
@@ -225,7 +225,7 @@ func (a *App) kbValidateRecorder(ownID string, ownParts []chordPart) func(ui.Key
 				continue
 			}
 			if partsEqual(target, row.Parts) {
-				return fmt.Errorf("Used by %s", row.Cmd.Title)
+				return fmt.Errorf("used by %s", row.Cmd.Title)
 			}
 		}
 		return nil
