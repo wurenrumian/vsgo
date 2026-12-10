@@ -152,14 +152,28 @@ func TestBlameDirtyNoteAndNoActiveFile(t *testing.T) {
 // asserted here is DiffBase vs Buffer lines — the exact input the
 // status is computed from (equal => no hunks; one differing line =>
 // that line's hunk). Three states: clean, one line edited, restored.
+//
+// attachBase installs synchronously on local projects (batch 21:
+// the async install landed a frame late and the framework's +6px
+// gutter slot visibly shifted the text on open), so the tracked
+// assertions below run with no poll: DiffBase must already be in
+// place when openRel returns, and an untracked file must come up
+// with none.
 func TestGutterMarksAgainstHead(t *testing.T) {
 	a, tt, dir := openBlameApp(t)
 	d := a.openRel("blame.go", nil, false)
 	if d == nil {
 		t.Fatal("openRel nil")
 	}
-	if !pollUntil(tt, func() bool { return d.State.DiffBase != nil }) {
-		t.Fatal("DiffBase never installed for a tracked file")
+	if d.State.DiffBase == nil {
+		t.Fatal("DiffBase not installed synchronously for a tracked file")
+	}
+	headNow, err := os.ReadFile(filepath.Join(dir, "blame.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := d.State.DiffBase.String(), string(headNow); got != want || len(strings.Split(got, "\n")) != len(strings.Split(want, "\n")) {
+		t.Fatalf("DiffBase = %q, want HEAD %q (line count included)", got, want)
 	}
 	tt.Advance(100 * time.Millisecond)
 
@@ -204,5 +218,18 @@ func TestGutterMarksAgainstHead(t *testing.T) {
 	tt.Advance(100 * time.Millisecond)
 	if got := marked(); len(got) != 0 {
 		t.Fatalf("restored file marked lines %v, want none", got)
+	}
+
+	// Untracked file: no HEAD version, so the synchronous install
+	// leaves DiffBase nil — asserted directly, still no poll.
+	if err := os.WriteFile(filepath.Join(dir, "untracked.go"), []byte("package main\n\nfunc C() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ud := a.openRel("untracked.go", nil, false)
+	if ud == nil {
+		t.Fatal("openRel untracked nil")
+	}
+	if ud.State.DiffBase != nil {
+		t.Fatalf("untracked file DiffBase = %q, want nil", ud.State.DiffBase.String())
 	}
 }

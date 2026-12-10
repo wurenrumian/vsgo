@@ -13,8 +13,16 @@ jobs:
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
+      # No macos-latest: GitHub macOS runners are capacity-starved
+      # (jobs cancelled/queued for ~15m twice in a row, 2026-12-10),
+      # so the macOS leg gave no reliable signal. Darwin build breaks
+      # are still gated by the cross-compile check below; macOS
+      # runtime/GUI coverage was never in CI anyway (real-machine
+      # smoke remains a manual/repo milestone). The release workflow
+      # keeps its macOS job (dmg packaging needs macOS tooling and
+      # only runs on tags).
       matrix:
-        os: [windows-latest, ubuntu-latest, macos-latest]
+        os: [windows-latest, ubuntu-latest]
     steps:
       - uses: actions/checkout@v4
 
@@ -56,6 +64,17 @@ jobs:
       # cleaned up with the batch-1 integration, so this is a hard gate.
       - name: staticcheck
         run: go tool staticcheck ./...
+
+      # Darwin (arm64) cross-compile from the Linux runner: gates
+      # build breaks in darwin-only files (e.g. ssh_agent_unix.go)
+      # without needing a macOS runner. Verified locally 2026-12-10.
+      - name: darwin cross-compile check (Linux only)
+        if: runner.os == 'Linux'
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+          CGO_ENABLED: "0"
+        run: go build ./...
 
       # Search executes a real rg on the host; the runners
       # ship without it, so install it explicitly.
