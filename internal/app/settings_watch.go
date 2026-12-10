@@ -220,6 +220,7 @@ func (a *App) applyWatchedSettings(loaded Settings, hash [sha256.Size]byte) {
 	a.themeMode.Set(loaded.ThemeMode)
 	a.applyEditorPrefs()
 	a.applyThemeNow()
+	a.applyAppIcon()
 }
 
 // settingsPrefsEqual reports whether every Prefs field of two

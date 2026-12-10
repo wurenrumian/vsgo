@@ -90,5 +90,5 @@ func (a *App) setBottomPanelHeight(h float32) {
 // it reads all three signals so a Show bound on it re-runs when any
 // panel toggles.
 func (a *App) anyBottomPanelOpen() bool {
-	return a.showProblems.Get() || a.showErrors.Get() || a.showBlame.Get()
+	return a.showProblems.Get() || a.showErrors.Get() || a.gitState.blameOpen.Get()
 }

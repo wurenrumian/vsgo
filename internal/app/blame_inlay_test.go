@@ -85,33 +85,33 @@ func TestBlameInlaysLifecycle(t *testing.T) {
 	}
 	tt.Advance(200 * time.Millisecond)
 	a.blameFile("blame.go")
-	if !pollUntil(tt, func() bool { return a.blameInlayRel == "blame.go" && len(a.blameInlays) == 3 }) {
+	if !pollUntil(tt, func() bool { return a.gitState.blameInlayRel == "blame.go" && len(a.gitState.blameInlays) == 3 }) {
 		t.Fatalf("inlays never applied: rel=%q n=%d lines=%v err=%q",
-			a.blameInlayRel, len(a.blameInlays), a.blameLines.Peek(), a.blameErr.Peek())
+			a.gitState.blameInlayRel, len(a.gitState.blameInlays), a.gitState.blameLines.Peek(), a.gitState.blameErr.Peek())
 	}
-	for _, in := range a.blameInlays {
+	for _, in := range a.gitState.blameInlays {
 		if !strings.Contains(in.Text, "•") || !(strings.Contains(in.Text, "Alice") || strings.Contains(in.Text, "Bob")) {
 			t.Fatalf("unexpected inlay text %q", in.Text)
 		}
 	}
 	// Edit the doc via real input: the tail must clear.
 	tt.Type("x")
-	if !pollUntil(tt, func() bool { return a.blameInlays == nil && a.blameInlayRel == "" }) {
-		t.Fatalf("inlays not cleared after edit: rel=%q n=%d", a.blameInlayRel, len(a.blameInlays))
+	if !pollUntil(tt, func() bool { return a.gitState.blameInlays == nil && a.gitState.blameInlayRel == "" }) {
+		t.Fatalf("inlays not cleared after edit: rel=%q n=%d", a.gitState.blameInlayRel, len(a.gitState.blameInlays))
 	}
-	if !a.blameDirty.Peek() {
+	if !a.gitState.blameDirty.Peek() {
 		t.Error("blameDirty = false after edit, want true (committed-version note)")
 	}
 	// Re-blame (panel reload), then close via the panel's own path.
 	a.blameFile("blame.go")
-	if !pollUntil(tt, func() bool { return len(a.blameInlays) == 3 }) {
-		t.Fatalf("inlays not re-applied: n=%d err=%q", len(a.blameInlays), a.blameErr.Peek())
+	if !pollUntil(tt, func() bool { return len(a.gitState.blameInlays) == 3 }) {
+		t.Fatalf("inlays not re-applied: n=%d err=%q", len(a.gitState.blameInlays), a.gitState.blameErr.Peek())
 	}
 	a.closeBlamePanel()
-	if a.showBlame.Peek() {
+	if a.gitState.blameOpen.Peek() {
 		t.Error("showBlame still true after closeBlamePanel")
 	}
-	if a.blameInlayRel != "" || a.blameInlays != nil {
-		t.Errorf("inlays not cleared on panel close: rel=%q n=%d", a.blameInlayRel, len(a.blameInlays))
+	if a.gitState.blameInlayRel != "" || a.gitState.blameInlays != nil {
+		t.Errorf("inlays not cleared on panel close: rel=%q n=%d", a.gitState.blameInlayRel, len(a.gitState.blameInlays))
 	}
 }

@@ -313,13 +313,13 @@ func (a *App) titleBar(c *ui.Context) {
 		ui.Row().Style(s.Dynamic(func() s.Attr {
 			b := bar.Get()
 			content := float32(18)
-			if appIconSource() == nil {
+			if a.appIconSourcePeek() == nil {
 				content = 36
 			}
 			return s.Of(s.Width(logoCellWidth(max(b.Left, 8), content)))
 		}), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			if src := appIconSource(); src != nil {
-				img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
+			if src := a.appIconSourcePeek(); src != nil {
+				img := ui.Image(func() ui.ImageSource { return a.appIconSource() }).Fit(ui.Contain)
 				img.Label("vsgo").Style(s.Width(18), s.Height(18))
 			} else {
 				ui.Text("vsgo").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))

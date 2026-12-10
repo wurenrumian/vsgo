@@ -109,7 +109,7 @@ func TestBatch20StashPickerChoosesEntry(t *testing.T) {
 	if a.pickerOpen.Peek() {
 		t.Fatal("picker still open after choosing a stash entry")
 	}
-	if a.stashPick != nil {
+	if a.gitState.stashPick != nil {
 		t.Fatal("stashPick callback not cleared after choosing")
 	}
 }

@@ -34,8 +34,8 @@ func TestSearchShortcutAndAutoSearch(t *testing.T) {
 	}
 	// Lower-case query: default options are case-insensitive, and the
 	// search runs by itself (debounced) without clicking Search.
-	a.searchQuery.Set("deep")
-	if !pollUntil(tt, func() bool { return len(a.searchResults.Peek()) > 0 }) {
+	a.search.query.Set("deep")
+	if !pollUntil(tt, func() bool { return len(a.search.results.Peek()) > 0 }) {
 		t.Fatal("auto-search produced no results for 'deep' (case-insensitive)")
 	}
 	tt.Advance(100 * time.Millisecond)
@@ -53,7 +53,7 @@ func TestGitStageCommitDiscard(t *testing.T) {
 	ctx := context.Background()
 
 	if !pollUntil(tt, func() bool {
-		st := a.gitStatus.Peek()
+		st := a.gitState.status.Peek()
 		_, ok := st.Files["untracked.go"]
 		return ok && st.Files["untracked.go"].Untracked
 	}) {
@@ -64,18 +64,18 @@ func TestGitStageCommitDiscard(t *testing.T) {
 	}
 	a.refreshGit()
 	if !pollUntil(tt, func() bool {
-		st := a.gitStatus.Peek()
+		st := a.gitState.status.Peek()
 		f, ok := st.Files["untracked.go"]
 		return ok && !f.Untracked && f.Staged == 'A'
 	}) {
-		t.Fatalf("untracked.go not staged: %+v", a.gitStatus.Peek().Files["untracked.go"])
+		t.Fatalf("untracked.go not staged: %+v", a.gitState.status.Peek().Files["untracked.go"])
 	}
 	if err := a.git.Commit(ctx, "add untracked"); err != nil {
 		t.Fatal(err)
 	}
 	a.refreshGit()
 	if !pollUntil(tt, func() bool {
-		_, ok := a.gitStatus.Peek().Files["untracked.go"]
+		_, ok := a.gitState.status.Peek().Files["untracked.go"]
 		return !ok
 	}) {
 		t.Fatal("untracked.go still dirty after commit")
@@ -107,7 +107,7 @@ func TestSourceControlGroupsAndUnstage(t *testing.T) {
 	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	if !pollUntil(tt, func() bool {
-		st := a.gitStatus.Peek()
+		st := a.gitState.status.Peek()
 		_, ok := st.Files["untracked.go"]
 		return ok
 	}) {
@@ -118,7 +118,7 @@ func TestSourceControlGroupsAndUnstage(t *testing.T) {
 	}
 	a.refreshGit()
 	if !pollUntil(tt, func() bool {
-		f, ok := a.gitStatus.Peek().Files["untracked.go"]
+		f, ok := a.gitState.status.Peek().Files["untracked.go"]
 		return ok && f.Staged == 'A'
 	}) {
 		t.Fatal("stage never reflected in status")
@@ -134,9 +134,9 @@ func TestSourceControlGroupsAndUnstage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !pollUntil(tt, func() bool {
-		f, ok := a.gitStatus.Peek().Files["untracked.go"]
+		f, ok := a.gitState.status.Peek().Files["untracked.go"]
 		return ok && f.Untracked
 	}) {
-		t.Fatalf("Unstage button did not unstage: %+v", a.gitStatus.Peek().Files["untracked.go"])
+		t.Fatalf("Unstage button did not unstage: %+v", a.gitState.status.Peek().Files["untracked.go"])
 	}
 }

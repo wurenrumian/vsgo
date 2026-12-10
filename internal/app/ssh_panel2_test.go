@@ -203,8 +203,8 @@ func TestSSHFolderBrowserUseThisFolder(t *testing.T) {
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			tt.Advance(50 * time.Millisecond)
-			if a.sshBrowsePath.Peek() == wantPath && !a.sshBrowseLoading.Peek() && a.sshBrowseErr.Peek() == "" {
-				for _, e := range a.sshBrowseEntries.Peek() {
+			if a.sshBrowse.path.Peek() == wantPath && !a.sshBrowse.loading.Peek() && a.sshBrowse.err.Peek() == "" {
+				for _, e := range a.sshBrowse.entries.Peek() {
 					if e.Name == wantEntry {
 						return
 					}
@@ -213,10 +213,10 @@ func TestSSHFolderBrowserUseThisFolder(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 		t.Fatalf("browser never reached %q with %q: path=%q entries=%v err=%q texts=%q",
-			wantPath, wantEntry, a.sshBrowsePath.Peek(), a.sshBrowseEntries.Peek(), a.sshBrowseErr.Peek(), tt.Texts())
+			wantPath, wantEntry, a.sshBrowse.path.Peek(), a.sshBrowse.entries.Peek(), a.sshBrowse.err.Peek(), tt.Texts())
 	}
 	waitBrowse(".", "sub")
-	for _, e := range a.sshBrowseEntries.Peek() {
+	for _, e := range a.sshBrowse.entries.Peek() {
 		if e.Name == "root.txt" {
 			t.Fatal("browser listed a file, want directories only")
 		}
@@ -232,9 +232,9 @@ func TestSSHFolderBrowserUseThisFolder(t *testing.T) {
 	if got := a.sshRoot.Peek(); got != "sub" {
 		t.Errorf("root after Use this folder = %q, want sub", got)
 	}
-	if a.sshBrowseOpen.Peek() || a.sshBrowseTransport != nil {
+	if a.sshBrowse.open.Peek() || a.sshBrowseTransport != nil {
 		t.Errorf("browser still open (open=%v transport=%v), want closed and transport released",
-			a.sshBrowseOpen.Peek(), a.sshBrowseTransport != nil)
+			a.sshBrowse.open.Peek(), a.sshBrowseTransport != nil)
 	}
 }
 
@@ -253,16 +253,16 @@ func TestSSHFolderBrowserDialErrorInline(t *testing.T) {
 
 	a.openSSHBrowser()
 	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) && a.sshBrowseErr.Peek() == "" {
+	for time.Now().Before(deadline) && a.sshBrowse.err.Peek() == "" {
 		tt.Advance(50 * time.Millisecond)
 		time.Sleep(10 * time.Millisecond)
 	}
-	if a.sshBrowseErr.Peek() == "" {
+	if a.sshBrowse.err.Peek() == "" {
 		t.Fatalf("browse error never surfaced inline; texts=%q", tt.Texts())
 	}
 	tt.Advance(50 * time.Millisecond)
-	if !tt.HasText(a.sshBrowseErr.Peek()) {
-		t.Fatalf("browse error %q not rendered; texts=%q", a.sshBrowseErr.Peek(), tt.Texts())
+	if !tt.HasText(a.sshBrowse.err.Peek()) {
+		t.Fatalf("browse error %q not rendered; texts=%q", a.sshBrowse.err.Peek(), tt.Texts())
 	}
 	if !a.sshOpen.Peek() {
 		t.Error("SSH panel closed after browse dial failure")

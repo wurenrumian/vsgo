@@ -15,7 +15,7 @@ import (
 // (rowH-textH)/2 above center.
 func TestCommitAndChangeRowTextsCenteredInSlot(t *testing.T) {
 	a, tt := openTreeApp(t)
-	a.commits.Set([]gitsvc.LogCommit{{Hash: "abc1234full", Short: "abc1234", Subject: "fix the thing", Author: "x", Date: "2026-01-01"}})
+	a.gitState.commits.Set([]gitsvc.LogCommit{{Hash: "abc1234full", Short: "abc1234", Subject: "fix the thing", Author: "x", Date: "2026-01-01"}})
 	a.setActivity("git")
 	tt.Advance(300 * time.Millisecond)
 	row, ok := tt.Find("abc1234 fix the thing")
@@ -37,7 +37,7 @@ func TestCommitAndChangeRowTextsCenteredInSlot(t *testing.T) {
 	st := &gitsvc.Status{Branch: "main", Files: map[string]gitsvc.FileStatus{
 		"src/top.go": {Worktree: 'M'},
 	}}
-	a.gitStatus.Set(st)
+	a.gitState.status.Set(st)
 	tt.Advance(150 * time.Millisecond)
 	crow, ok := tt.Find("src/top.go")
 	if !ok {

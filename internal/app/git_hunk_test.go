@@ -65,18 +65,18 @@ func TestSCMHunkStage(t *testing.T) {
 	}
 	a.refreshGit()
 	if !pollUntil(tt, func() bool {
-		st := a.gitStatus.Peek()
+		st := a.gitState.status.Peek()
 		fs, ok := st.Files["multi.txt"]
 		return ok && fs.Worktree == 'M' && !fs.Untracked
 	}) {
-		t.Fatalf("multi.txt never showed modified: %+v", a.gitStatus.Peek().Files)
+		t.Fatalf("multi.txt never showed modified: %+v", a.gitState.status.Peek().Files)
 	}
 	if err := tt.Click("Source Control"); err != nil {
 		t.Fatal(err)
 	}
-	a.gitSel.Set("multi.txt")
-	if !pollUntil(tt, func() bool { return len(a.fileHunks.Peek()) == 2 }) {
-		t.Fatalf("hunks never loaded: %v", a.fileHunks.Peek())
+	a.gitState.sel.Set("multi.txt")
+	if !pollUntil(tt, func() bool { return len(a.gitState.hunks.Peek()) == 2 }) {
+		t.Fatalf("hunks never loaded: %v", a.gitState.hunks.Peek())
 	}
 	tt.Advance(100 * time.Millisecond)
 	if !tt.HasText("Hunks (2)") {
@@ -86,11 +86,11 @@ func TestSCMHunkStage(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !pollUntil(tt, func() bool {
-		st := a.gitStatus.Peek()
+		st := a.gitState.status.Peek()
 		fs, ok := st.Files["multi.txt"]
-		return ok && fs.Staged == 'M' && len(a.fileHunks.Peek()) == 1
+		return ok && fs.Staged == 'M' && len(a.gitState.hunks.Peek()) == 1
 	}) {
-		t.Fatalf("after Stage Hunk: status=%+v hunks=%d", a.gitStatus.Peek().Files["multi.txt"], len(a.fileHunks.Peek()))
+		t.Fatalf("after Stage Hunk: status=%+v hunks=%d", a.gitState.status.Peek().Files["multi.txt"], len(a.gitState.hunks.Peek()))
 	}
 }
 
@@ -121,11 +121,11 @@ func TestSCMConflictGroup(t *testing.T) {
 
 	a.refreshGit()
 	if !pollUntil(tt, func() bool {
-		st := a.gitStatus.Peek()
+		st := a.gitState.status.Peek()
 		fs, ok := st.Files["f.txt"]
 		return ok && fs.Conflict
 	}) {
-		t.Fatalf("f.txt never showed conflict: %+v", a.gitStatus.Peek().Files)
+		t.Fatalf("f.txt never showed conflict: %+v", a.gitState.status.Peek().Files)
 	}
 	if err := tt.Click("Source Control"); err != nil {
 		t.Fatal(err)
@@ -156,21 +156,21 @@ func TestCommitDiffOpensFromStatCard(t *testing.T) {
 	execGit(t, dir, false, "commit", "-qm", "addonly")
 	a.refreshGit()
 	if !pollUntil(tt, func() bool {
-		_, ok := a.gitStatus.Peek().Files["onlycommit.txt"]
+		_, ok := a.gitState.status.Peek().Files["onlycommit.txt"]
 		return !ok
 	}) {
-		t.Fatalf("onlycommit.txt never became clean: %+v", a.gitStatus.Peek().Files)
+		t.Fatalf("onlycommit.txt never became clean: %+v", a.gitState.status.Peek().Files)
 	}
 	a.refreshCommits()
 	if !pollUntil(tt, func() bool {
-		for _, c := range a.commits.Peek() {
+		for _, c := range a.gitState.commits.Peek() {
 			if c.Subject == "addonly" {
 				return true
 			}
 		}
 		return false
 	}) {
-		t.Fatalf("addonly commit never loaded: %+v", a.commits.Peek())
+		t.Fatalf("addonly commit never loaded: %+v", a.gitState.commits.Peek())
 	}
 	if err := tt.Click("Source Control"); err != nil {
 		t.Fatal(err)
@@ -179,20 +179,20 @@ func TestCommitDiffOpensFromStatCard(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !pollUntil(tt, func() bool {
-		for _, f := range a.commitFiles.Peek() {
+		for _, f := range a.gitState.commitFiles.Peek() {
 			if f.Path == "onlycommit.txt" {
 				return true
 			}
 		}
 		return false
 	}) {
-		t.Fatalf("commit files never loaded: %+v", a.commitFiles.Peek())
+		t.Fatalf("commit files never loaded: %+v", a.gitState.commitFiles.Peek())
 	}
 	if err := tt.Click("onlycommit.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if !pollUntil(tt, func() bool { return a.commitDiff.Peek() == "onlycommit.txt" && a.diffState != nil }) {
-		t.Fatalf("commit diff never opened: commitDiff=%q", a.commitDiff.Peek())
+	if !pollUntil(tt, func() bool { return a.gitState.commitDiff.Peek() == "onlycommit.txt" && a.diffState != nil }) {
+		t.Fatalf("commit diff never opened: commitDiff=%q", a.gitState.commitDiff.Peek())
 	}
 	if !tt.HasText("onlycommit.txt") {
 		t.Fatalf("commit diff label not visible; texts=%q", tt.Texts())

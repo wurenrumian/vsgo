@@ -63,6 +63,11 @@ var settingsSchema = []settingsField{
 		Hint: "system follows the OS appearance; dark/light force a mode.",
 	},
 	{
+		Key: "appIcon", Category: settingsCategoryAppearance, Kind: settingsKindEnum,
+		Options: appIconIDs(), Folder: false,
+		Hint: "Application icon, applied immediately to the window/Dock/taskbar icon and the in-app brand spots. The installed executable/desktop icon stays the default A3 (build-time resource). User-level only, no folder override; a3 is the default.",
+	},
+	{
 		Key: "editorSoftWrap", Category: settingsCategoryEditor, Kind: settingsKindBool,
 		Folder: true,
 		Hint:   "Wrap long lines; absent means the framework default (off).",

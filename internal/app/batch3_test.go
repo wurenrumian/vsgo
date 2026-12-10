@@ -83,10 +83,10 @@ func TestReplaceRegexInvalidWritesNothing(t *testing.T) {
 		t.Fatal("openRel returned nil")
 	}
 	before := d.Buffer.String()
-	a.searchQuery.Set("([")
-	a.searchRegex.Set(true)
-	a.replaceQuery.Set("y")
-	a.searchResults.Set([]searchHit{{Rel: "src/top.go", Line: 1, Text: before}})
+	a.search.query.Set("([")
+	a.search.regex.Set(true)
+	a.search.replace.Set("y")
+	a.search.results.Set([]searchHit{{Rel: "src/top.go", Line: 1, Text: before}})
 	a.ReplaceAllInSearch()
 	if a.errorCount() != 1 {
 		t.Fatalf("errorCount = %d, want 1; entries=%+v", a.errorCount(), a.errorEntries.Peek())

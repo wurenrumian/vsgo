@@ -222,10 +222,10 @@ func (a *App) openLocationPicker(locs []lsp.Location, references bool) {
 // act (bundle-guarded: a project switch parks the picker, and a
 // stale callback must not fire into the new project).
 func (a *App) openStashPicker(entries []gitsvc.StashEntry, act func(gitsvc.StashEntry)) {
-	a.stashEntries = entries
-	a.stashItems = stashPickItems(entries)
+	a.gitState.stashEntries = entries
+	a.gitState.stashItems = stashPickItems(entries)
 	bundle := a.activeBundle
-	a.stashPick = func(e gitsvc.StashEntry) {
+	a.gitState.stashPick = func(e gitsvc.StashEntry) {
 		if a.bundleIsActive(bundle) {
 			act(e)
 		}
@@ -585,10 +585,10 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 	a.pickerOpen.Set(false)
 	if a.pickerMode.Peek() == "stash" {
 		a.closePicker()
-		act := a.stashPick
-		a.stashPick = nil
+		act := a.gitState.stashPick
+		a.gitState.stashPick = nil
 		if act != nil {
-			for _, e := range a.stashEntries {
+			for _, e := range a.gitState.stashEntries {
 				if e.Ref == it.ID {
 					act(e)
 					break
