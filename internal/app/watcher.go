@@ -308,6 +308,9 @@ func (lw *localWatcher) flush(ctx context.Context, dirs, files map[string]bool) 
 	}
 	var pend []pending
 	for _, d := range lw.bufs.Docs() {
+		if d.External() {
+			continue // read-only outside-project docs are never watched/polled (T-0032③)
+		}
 		if files[d.Rel] || dirs[path.Dir(d.Rel)] {
 			if snap, ok := lw.bufs.FetchExternal(d); ok {
 				pend = append(pend, pending{d, snap})

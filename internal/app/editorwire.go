@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -16,7 +17,6 @@ func (a *App) wireEditor(d *buffers.Doc) {
 	if a.wired[d.Rel] {
 		return
 	}
-	a.wired[d.Rel] = true
 	if d.State.Theme == nil {
 		d.State.Theme = classicEditorTheme
 	}
@@ -33,6 +33,15 @@ func (a *App) wireEditor(d *buffers.Doc) {
 		d.State.Font.Size = float32(fs)
 	}
 	a.applyFontPrefsToState(d.State)
+	// External docs (T-0032③): theme/prefs above apply, but no LSP
+	// wiring — no wired flag, no completion/hover/definition
+	// callbacks, no didOpen (the caller also skips Track). The
+	// editor surface is read-only at the State layer.
+	if d.External() {
+		d.State.ReadOnly = true
+		return
+	}
+	a.wired[d.Rel] = true
 	ctx := a.lspCtx
 	mgr := a.lspm
 	d.State.OnCompletion = func(r editor.CompletionRequest) {
@@ -160,7 +169,9 @@ func (a *App) openRel(rel string, pos *editor.Pos, pushJump bool) *buffers.Doc {
 	// the same as text files.
 	if !d.IsImage {
 		a.wireEditor(d)
-		a.lspm.Track(d)
+		if !d.External() {
+			a.lspm.Track(d) // external docs are never LSP-tracked (T-0032③)
+		}
 	}
 	a.noteRecentFile(rel)
 	a.tabs.Set(a.bufs.Docs())
@@ -252,16 +263,32 @@ func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
 
 // jumpToLocation opens the target of an LSP location, converting its
 // UTF-16 character column through the target file's line text.
+// Three-way (T-0032③): inside the project → openRel as before;
+// outside but on this machine/connection → read-only external doc;
+// neither → the historical refusal toast (kept verbatim).
 func (a *App) jumpToLocation(loc lsp.Location) {
-	rel, ok := a.proj.T.URIToRel(loc.URI)
-	if !ok {
-		a.toastMsg("definition is outside the project: " + loc.URI)
+	if rel, ok := a.proj.T.URIToRel(loc.URI); ok {
+		d := a.openRel(rel, nil, true)
+		if d == nil {
+			return
+		}
+		a.gotoLocation(d, loc)
 		return
 	}
-	d := a.openRel(rel, nil, true)
-	if d == nil {
+	if abs, ok := a.proj.T.AbsFromURI(loc.URI); ok {
+		if d := a.openExternalAbs(abs); d != nil {
+			a.gotoLocation(d, loc)
+		}
 		return
 	}
+	a.toastMsg("definition is outside the project: " + loc.URI)
+}
+
+// gotoLocation lands d's caret on loc, converting its UTF-16 column
+// through the target line's text and recording the pending goto
+// under d.Rel (the Manager key — the view consumes it by doc.Rel,
+// which is also the external key).
+func (a *App) gotoLocation(d *buffers.Doc, loc lsp.Location) {
 	snap := d.Snapshot()
 	byteCol := 0
 	if loc.Line >= 0 && loc.Line < snap.LineCount() {
@@ -276,8 +303,50 @@ func (a *App) jumpToLocation(loc lsp.Location) {
 		}
 	}
 	pos := editor.Pos{Line: loc.Line, Col: byteCol}
-	a.pendingGoto[rel] = pos
+	if a.pendingGoto == nil {
+		a.pendingGoto = map[string]editor.Pos{}
+	}
+	a.pendingGoto[d.Rel] = pos
 	d.State.GoTo(pos)
+}
+
+// openExternalAbs opens (or focuses) the read-only external doc at
+// abs — the outside-project landing for LSP locations (T-0032③).
+// The picker rows and single-result jumps both reach it through
+// jumpToLocation, so this is the only external entry. Mirrors
+// openRel's tab/activation bookkeeping minus everything project-
+// bound: no LSP track, no git base, no MRU (noteRecentFile and
+// saveSessionSoon skip external keys themselves).
+func (a *App) openExternalAbs(abs string) *buffers.Doc {
+	if a.bufs == nil || a.proj == nil || a.proj.T == nil {
+		return nil
+	}
+	key := buffers.KeyForExternal(abs)
+	d, ok := a.bufs.Get(key)
+	if !ok {
+		data, err := a.proj.T.ReadAbs(abs)
+		if err != nil {
+			a.toastError(err.Error())
+			return nil
+		}
+		d, err = a.bufs.OpenExternal(abs, data, int64(len(data)), time.Time{})
+		if err != nil {
+			a.toastError(err.Error())
+			return nil
+		}
+	}
+	a.pushCurrent()
+	a.wireEditor(d) // external guard: ReadOnly + theme/prefs, no LSP wiring
+	a.tabs.Set(a.bufs.Docs())
+	a.activeRel.Set(key)
+	a.diffRel.Set("")
+	a.mdPreview.Set(false)
+	d.Transient = false
+	if a.previewRel == key {
+		a.previewRel = ""
+	}
+	a.saveSessionSoon()
+	return d
 }
 
 // findReferences resolves references at offset and shows the picker.
@@ -337,6 +406,10 @@ func (a *App) SaveActive() {
 }
 
 func (a *App) saveDoc(d *buffers.Doc) {
+	if d.External() {
+		a.toastMsg("This file is outside the project and read-only")
+		return
+	}
 	if d.IsImage {
 		a.toastMsg("binary file, read-only preview")
 		return
