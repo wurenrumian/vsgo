@@ -2,7 +2,9 @@ package app
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
+	"runtime"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -248,10 +250,17 @@ func TestKeybindingConflicts(t *testing.T) {
 	}
 
 	// User row colliding with an app default (different command) -> True.
-	a.kbModel = mustParseModel(t, a, `[
-		{"key": "ctrl+shift+e", "command": "workbench.view.search"},
+	// The registry default is ui.Cmd|Shift+E: the keybindings-file name
+	// for ui.Cmd is "ctrl" off macOS and "cmd" on it (parse keeps
+	// ui.Ctrl distinct from ui.Cmd there), so pick per-platform.
+	modName := "ctrl"
+	if runtime.GOOS == "darwin" {
+		modName = "cmd"
+	}
+	a.kbModel = mustParseModel(t, a, fmt.Sprintf(`[
+		{"key": %q, "command": "workbench.view.search"},
 		{"key": "escape", "command": "workbench.view.search"}
-	]`)
+	]`, modName+"+shift+e"))
 	c2 := findConflict(t, a, ui.Cmd|ui.Shift, ui.KeyE)
 	if c2.Kind != conflictTrue {
 		t.Errorf("user-vs-default kind = %d want True (%+v)", c2.Kind, c2)
