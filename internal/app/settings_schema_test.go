@@ -120,6 +120,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 	wantState := map[string]bool{
 		"sidebarWidth": true, "bottomPanelHeight": true, "zoom": true, "recent": true,
 		"last": true, "sessions": true, "serverOverrides": true,
+		"openProjects": true, "activeProject": true,
 	}
 	gotState := stateSettingKeys()
 	if len(gotState) != len(wantState) {
@@ -179,7 +180,9 @@ func TestSettingsSplitRoundTrip(t *testing.T) {
 			"cursors": {"a.go": {"line": 2, "col": 3}},
 			"scrolls": {"a.go": 7}
 		}},
-		"serverOverrides": {"gopls": "/usr/bin/gopls"}
+		"serverOverrides": {"gopls": "/usr/bin/gopls"},
+		"openProjects": [{"kind": "local", "path": "/tmp/proj"}],
+		"activeProject": "local|/tmp/proj"
 	}`), 0o644); err != nil {
 		t.Fatal(err)
 	}

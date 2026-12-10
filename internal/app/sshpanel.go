@@ -807,19 +807,10 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 				a.handlePanelDialError(cfg, originalHost, err)
 				return
 			}
-			// Dial succeeded; settle the outgoing project before
-			// destroying it (T-0059). A refused discard confirm
-			// closes the new transport and returns to the panel
-			// with the pre-dial remote state restored — the old
-			// project (if any) is untouched.
-			if !a.settleBeforeProjectSwitch() {
-				_ = t.Close()
-				a.remoteState.Set(prevState)
-				a.serverText.Set("")
-				a.clearTrustPrompt()
-				a.sshOpen.Set(true)
-				return
-			}
+			// Dial succeeded: openProject parks the outgoing bundle
+			// (T-0061) — a switch never destroys documents, so no
+			// discard confirm runs here; prevState above still
+			// serves only the cancelled/failed-dial restores.
 			a.sshOpen.Set(false)
 			a.clearTrustPrompt()
 			a.openProject(t)
@@ -979,15 +970,9 @@ func (a *App) openRecentSSH(r RecentProject) {
 	a.serverText.Set("connecting to " + r.Host + "…")
 	a.remoteState.Set(remoteStateConnecting)
 	a.dialSSHHandled(cfg, func(t transport.Transport) {
-		// Settle the outgoing project before destroying it
-		// (T-0059); a refusal closes the new transport and
-		// restores the pre-dial remote state/project untouched.
-		if !a.settleBeforeProjectSwitch() {
-			_ = t.Close()
-			a.remoteState.Set(prevState)
-			a.serverText.Set("")
-			return
-		}
+		// Dial succeeded: openProject parks the outgoing bundle
+		// (T-0061) — no discard confirm on a switch. prevState
+		// remains only for the onError trust-flow restore below.
 		a.openProject(t)
 		a.recordRecent(r)
 		a.markRemoteConnected(cfg, r.Host, t)
@@ -996,7 +981,7 @@ func (a *App) openRecentSSH(r RecentProject) {
 		// Host-key failures join the panel trust flow (T-0060):
 		// handlePanelDialError opens the panel in form state,
 		// sets the trust prompt, and retains cfg/originalHost so
-		// Trust retries through dialPanelSSH (settle included).
+		// Trust retries through dialPanelSSH (park-only switch).
 		// Restore the pre-dial remote state first, exactly as
 		// dialPanelSSH's failure path does, so a live session is
 		// not mislabeled disconnected under the trust prompt.

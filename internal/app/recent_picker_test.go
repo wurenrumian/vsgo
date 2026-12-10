@@ -174,7 +174,7 @@ func TestOpenProjectLocalSameRootNoOpDirty(t *testing.T) {
 	var confirmCalls []string
 	a.confirmDialog = func(msg, label string) bool {
 		confirmCalls = append(confirmCalls, msg+"|"+label)
-		return false // would abort a real switch; must never be asked
+		return false // must never be asked (same-root no-op; switches park)
 	}
 	variants := []string{
 		root,

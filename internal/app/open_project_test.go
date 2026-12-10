@@ -21,6 +21,10 @@ import (
 func closeAppOnCleanup(t *testing.T, a *App) {
 	t.Helper()
 	t.Cleanup(func() {
+		// T-0061: parked bundles keep their LSP servers, watchers
+		// and transports alive by design — destroy them all so no
+		// test leaks processes or inotify instances into the binary.
+		a.destroyAllBundles()
 		if a.lspCancel != nil {
 			a.lspCancel()
 		}

@@ -51,22 +51,37 @@ func (a *App) recordRecent(r RecentProject) {
 // restoreLastProject reopens the project left open at quit (locally
 // at once; over SSH by redialing with the saved, passwordless-target).
 // Runs once, at the first View, before the pending-root handling.
+//
+// Startup recovery matrix (T-0061): OpenProjects stubs are always
+// seeded first (desc+key only, no processes). An explicit startup
+// hand-off (pendingRoot/pendingFiles) still wins over everything —
+// the stubs stay resident and View's pendingRoot lands in front of
+// them. Otherwise, with restoreLastProject enabled, the
+// ActiveProject stub (or the first stub when the key is missing or
+// unknown) cold-activates; SSH stubs dial through the same async
+// path as a capsule click and a dial failure leaves the welcome
+// page up. With no OpenProjects at all the historical Last-based
+// restore below runs unchanged.
 func (a *App) restoreLastProject() {
 	if a.restoredLast {
 		return
 	}
 	a.restoredLast = true
 	a.consumeCrashNotice()
-	// An explicit startup hand-off (-project/VSGO_PROJECT or
-	// positional paths via OpenLaunchPaths, T-0057/A1) wins over
-	// the last session — otherwise a local restore would silently
-	// overwrite pendingRoot (and an SSH restore would land later
-	// and replace the handed-off project).
+	a.seedStubsFromSettings()
 	if a.pendingRoot != nil || len(a.pendingFiles) > 0 {
 		return
 	}
 	if !a.restoreLastEnabled() {
-		return // welcome page only; Close Remote's nil-ing of Last is unchanged
+		return // welcome page only; stubs stay clickable in the capsule list
+	}
+	if len(a.bundles) > 0 {
+		target := a.bundleByKey(a.settings.ActiveProject)
+		if target == nil {
+			target = a.bundles[0]
+		}
+		a.activateBundle(target)
+		return
 	}
 	last := a.settings.Last
 	if last == nil {

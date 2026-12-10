@@ -226,9 +226,13 @@ func (a *App) pushCurrent() {
 func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
 	ctx := a.lspCtx
 	uri := d.URI()
+	bundle := a.activeBundle
 	bg.Go(func() {
 		locs, err := a.lspm.Definition(ctx, uri, offset)
 		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
 			if err != nil {
 				a.toastError("definition: " + err.Error())
 				return
@@ -280,9 +284,13 @@ func (a *App) jumpToLocation(loc lsp.Location) {
 func (a *App) findReferences(d *buffers.Doc, offset int) {
 	ctx := a.lspCtx
 	uri := d.URI()
+	bundle := a.activeBundle
 	bg.Go(func() {
 		locs, err := a.lspm.References(ctx, uri, offset)
 		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
 			if err != nil {
 				a.toastError("references: " + err.Error())
 				return

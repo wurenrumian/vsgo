@@ -68,6 +68,10 @@ type localWatcher struct {
 	root string // transport.RootAbs() of the local project
 	proj *workspace.Project
 	bufs *buffers.Manager
+	// bundle is the owning project bundle (T-0061): a parked
+	// bundle's watcher stays alive on its ctx but its flush may
+	// only invalidate its own proj cache — no App signals.
+	bundle *projectBundle
 
 	mu      sync.Mutex
 	watched map[string]bool // project-relative dirs under watch
@@ -84,7 +88,7 @@ type localWatcher struct {
 // switching projects or closing the window ends it). A construction
 // failure is rate-limited toast noise, never fatal: pollExternal
 // still covers external changes.
-func (a *App) startLocalWatcher(ctx context.Context, lt *transport.Local, proj *workspace.Project, bufs *buffers.Manager) *localWatcher {
+func (a *App) startLocalWatcher(ctx context.Context, lt *transport.Local, proj *workspace.Project, bufs *buffers.Manager, bundle *projectBundle) *localWatcher {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		a.toastRateLimited("watch: " + err.Error())
@@ -96,6 +100,7 @@ func (a *App) startLocalWatcher(ctx context.Context, lt *transport.Local, proj *
 		root:    lt.RootAbs(),
 		proj:    proj,
 		bufs:    bufs,
+		bundle:  bundle,
 		watched: map[string]bool{},
 		failed:  map[string]bool{},
 	}
@@ -317,6 +322,9 @@ func (lw *localWatcher) flush(ctx context.Context, dirs, files map[string]bool) 
 		}
 		for dir := range dirs {
 			proj.InvalidateDir(dir)
+		}
+		if !a.bundleIsActive(lw.bundle) {
+			return // parked: own tree cache refreshed above; signals stay the active bundle's
 		}
 		a.rootsVersion.Update(func(v int) int { return v + 1 })
 		for _, p := range pend {

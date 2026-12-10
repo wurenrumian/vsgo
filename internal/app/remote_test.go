@@ -122,9 +122,8 @@ func TestRemoteSessionDisconnectReconnect(t *testing.T) {
 	}
 
 	// Opening a local project clears host identity and state.
-	// The reconnected doc is still dirty ("draft"): opening a local
-	// project now settles first (T-0059), so drive the confirm seam.
-	a.confirmDialog = func(string, string) bool { return true }
+	// The reconnected doc is still dirty ("draft"): the switch
+	// parks the remote bundle (T-0061) with no confirm to drive.
 	a.openProjectLocal(t.TempDir())
 	tt.Advance(100 * time.Millisecond)
 	if got := a.remoteHost.Peek(); got != "" {
