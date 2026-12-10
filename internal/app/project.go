@@ -78,6 +78,8 @@ func (a *App) markRemoteConnected(cfg transport.SSHConfig, label string, t trans
 	a.syncRemotePlainToActiveBundle()
 	if a.activeBundle != nil {
 		a.activeBundle.disconnected = false
+		// A live session ends any detected-loss chain.
+		a.cancelAutoReconnect(a.activeBundle, true)
 	}
 }
 
@@ -85,6 +87,8 @@ func (a *App) markRemoteConnected(cfg transport.SSHConfig, label string, t trans
 // every open document (including unsaved edits) in place. Saves then
 // fail through the dead transport and surface the usual save toast;
 // the banner offers Reconnect.
+// Manual disconnect: cancels any automatic-reconnect chain and
+// clears the detected-loss flag, so it never auto-redials.
 func (a *App) remoteDisconnect() {
 	if a.remoteHost.Peek() == "" {
 		a.toastMsg("No remote SSH session to disconnect.")
@@ -100,6 +104,7 @@ func (a *App) remoteDisconnect() {
 		// as before bundles).
 		a.activeBundle.disconnected = true
 		a.activeBundle.t = nil
+		a.cancelAutoReconnect(a.activeBundle, true)
 	}
 	a.remoteState.Set(remoteStateDisconnected)
 	a.toastMsg("Disconnected from " + a.remoteHost.Peek())
@@ -163,6 +168,7 @@ func (a *App) clearRemoteProject() {
 			return
 		}
 	}
+	a.cancelAutoReconnect(a.activeBundle, true)
 	a.closeSSHBrowser()
 	if a.sshDialCancel != nil {
 		a.sshDialCancel()
@@ -306,8 +312,24 @@ func (a *App) openFolder() {
 // it settles here — after the dial, before openProject — and a
 // refusal closes the new transport and leaves the old project live.
 func (a *App) redialRemote(cfg transport.SSHConfig, label string, docs []remoteDocSnapshot, active string, preserveDirty bool, successToast func(host string) string, errPrefix string) {
+	a.redialRemoteVariant(cfg, label, docs, active, preserveDirty, successToast, errPrefix, nil, nil)
+}
+
+// redialRemoteVariant is redialRemote plus the automatic-reconnect
+// chain's landing guards: guard (when non-nil) is re-checked at
+// landing — a stale generation (park, manual takeover, destroy)
+// closes a late success transport and leaves the app untouched; a
+// failure with guard failing is silent. onFailure (when non-nil)
+// replaces the default panel-opening failure tail so intermediate
+// attempts stay silent (the chain schedules the next step or stops
+// with one rate-limited toast).
+func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []remoteDocSnapshot, active string, preserveDirty bool, successToast func(host string) string, errPrefix string, guard func() bool, onFailure func(error)) {
 	a.remoteState.Set(remoteStateReconnecting)
 	a.dialSSHHandled(cfg, func(t transport.Transport) {
+		if guard != nil && !guard() {
+			_ = t.Close()
+			return
+		}
 		if !preserveDirty && !a.settleBeforeProjectSwitch() {
 			_ = t.Close()
 			a.remoteState.Set(remoteStateConnected) // old session never went away
@@ -351,6 +373,10 @@ func (a *App) redialRemote(cfg transport.SSHConfig, label string, docs []remoteD
 			a.toastMsg(successToast(a.remoteHost.Peek()))
 		}
 	}, func(err error) {
+		if onFailure != nil {
+			onFailure(err)
+			return
+		}
 		a.remoteState.Set(remoteStateDisconnected)
 		a.prefillSSHPanel(cfg, label)
 		a.sshOpen.Set(true)
@@ -430,6 +456,9 @@ func (a *App) switchRemoteFolder(selected string) {
 		a.toastMsg("open remote folder: this session used a password that is not saved; enter it in the SSH panel to open " + target + ".")
 		return
 	}
+	// Manual takeover: the folder switch owns reconnection now, so
+	// any detected-loss chain for the old root is cancelled.
+	a.cancelAutoReconnect(a.activeBundle, true)
 	a.saveSessionSoon() // snapshot the OLD root's session early (also covers a failed dial); the discard confirm runs at landing in redialRemote (settleBeforeProjectSwitch)
 	a.redialRemote(cfg, label, nil, "", false, func(host string) string {
 		return "Opened " + target + " on " + host
@@ -458,6 +487,9 @@ func (a *App) remoteReconnect() {
 		a.toastMsg("reconnect: this session used a password that is not saved; enter it in the SSH panel.")
 		return
 	}
+	// Manual takeover (generation bump): an automatic chain never
+	// dials alongside or after this manual reconnect.
+	a.cancelAutoReconnect(a.activeBundle, true)
 	a.saveSessionSoon() // snapshot tabs before openProject rebuilds the stack
 	docs := a.captureRemoteDocs()
 	active := a.activeRel.Peek()
