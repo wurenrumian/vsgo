@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +15,7 @@ import (
 
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
+	"vsgo/internal/lsp"
 	"vsgo/internal/transport"
 	"vsgo/internal/workspace"
 )
@@ -317,6 +319,31 @@ func (lw *localWatcher) flush(ctx context.Context, dirs, files map[string]bool) 
 			}
 		}
 	}
+	// T-0036 watchedFiles: build the LSP change set here, on the
+	// watcher goroutine (the Stat is IO, off the UI thread, like
+	// FetchExternal above). Type simplification, deliberate: the
+	// debounced files set has lost the fsnotify op, so a path that
+	// exists now can be Created(1) or Changed(2) — both ride as
+	// Changed; a missing path is Deleted(3). URIs come from the
+	// transport (RelURI is RelToAbs + AbsURI). The notify itself
+	// fires inside postRun, after the active-bundle guard below,
+	// matching flush's UI-thread discipline for app-facing effects;
+	// NotifyWatchedFiles only writes to the RPC client.
+	var watched []lsp.WatchedFile
+	if len(files) > 0 {
+		rels := make([]string, 0, len(files))
+		for rel := range files {
+			rels = append(rels, rel)
+		}
+		slices.Sort(rels)
+		for _, rel := range rels {
+			typ := lsp.WatchedDeleted
+			if _, err := lw.proj.T.Stat(rel); err == nil {
+				typ = lsp.WatchedChanged
+			}
+			watched = append(watched, lsp.WatchedFile{URI: lw.proj.T.RelURI(rel), Type: typ})
+		}
+	}
 	a := lw.app
 	proj, bufs := lw.proj, lw.bufs
 	a.postRun(func() {
@@ -328,6 +355,9 @@ func (lw *localWatcher) flush(ctx context.Context, dirs, files map[string]bool) 
 		}
 		if !a.bundleIsActive(lw.bundle) {
 			return // parked: own tree cache refreshed above; signals stay the active bundle's
+		}
+		if lw.bundle != nil && lw.bundle.lspm != nil {
+			lw.bundle.lspm.NotifyWatchedFiles(watched)
 		}
 		a.rootsVersion.Update(func(v int) int { return v + 1 })
 		for _, p := range pend {

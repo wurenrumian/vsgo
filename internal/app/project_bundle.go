@@ -387,6 +387,7 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 			}
 		})
 	}
+	b.lspm.ConfigurationFunc = a.lspConfigurationFunc(b)
 	ctx, cancel := context.WithCancel(context.Background())
 	b.ctx, b.cancel = ctx, cancel
 	go b.lspm.SyncLoop(ctx)
