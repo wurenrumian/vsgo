@@ -283,23 +283,20 @@ func (a *App) View() {
 		}
 	})
 
-	// Tree selection drives opening (single-click file open, folder
-	// toggle) — the list's own pointer handling swallows row-child
-	// click handlers, so the selection signal is the reliable channel.
+	// Tree selection drives file preview: a click (or arrow-key
+	// move) onto a file previews it (transient tab); editing,
+	// Enter/double-click pins it permanently. Folder toggle is
+	// NOT here: a selection watch fires only when the choice
+	// changes, so re-clicking the already-selected folder would
+	// never collapse it (T-0054). The toggle lives on the row
+	// element's OnClick in fileTree, which the framework runs on
+	// every row click, selected or not.
 	ui.Watch(func() string { return a.treeSel.Get() }, func(rel, prev string) {
 		if rel == "" || rel == prev || a.proj == nil || a.revealGuard {
 			return
 		}
-		if n, ok := a.proj.Find(rel); ok {
-			if n.IsDir {
-				a.treeOpen.Toggle(rel)
-				a.syncWatches() // watch the newly expanded dir (no-op remote)
-				a.saveSessionSoon()
-			} else {
-				// Single click previews (transient tab); editing,
-				// Enter/double-click pins it permanently.
-				a.openPreviewRel(rel, nil)
-			}
+		if n, ok := a.proj.Find(rel); ok && !n.IsDir {
+			a.openPreviewRel(rel, nil)
 		}
 	})
 
@@ -722,6 +719,23 @@ func (a *App) fileTree() {
 			row := ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))
 			row.ContextMenu(func(m *ui.Menu) { a.fileContextMenu(m, n) })
 			row.Tooltip(n.Rel)
+			if n.IsDir {
+				// Whole-row toggle (T-0054): a press anywhere in
+				// the row lands on the list's row node (the
+				// innermost clickable ancestor): its press
+				// chooses the row, its release runs this OnClick
+				// — exactly one toggle per click, including
+				// re-clicks of the already-selected folder. The
+				// chevron never reaches here: the framework's
+				// arrow box is innermost there and toggles by
+				// itself, so chevron clicks toggle exactly once
+				// too, and do not change the selection.
+				r.Element().OnClick(func() {
+					a.treeOpen.Toggle(n.Rel)
+					a.syncWatches() // watch the newly expanded dir (no-op remote)
+					a.saveSessionSoon()
+				})
+			}
 			row.Children(func() {
 				if n.IsDir {
 					a.folderIcon(n.Rel)

@@ -120,7 +120,7 @@ func fileIconName(name string) string {
 		return "javascript.svg"
 	case ".jsx":
 		return "javascript-react.svg"
-	case ".py", ".pyw":
+	case ".py", ".pyw", ".pyi":
 		return "python.svg"
 	case ".rs":
 		return "rust.svg"
@@ -134,9 +134,9 @@ func fileIconName(name string) string {
 		return "c.svg"
 	case ".h":
 		return "c-header.svg"
-	case ".cpp", ".cc", ".cxx":
+	case ".cpp", ".cc", ".cxx", ".cu":
 		return "cpp.svg"
-	case ".hpp", ".hh", ".hxx":
+	case ".hpp", ".hh", ".hxx", ".cuh":
 		return "cpp-header.svg"
 	case ".cs":
 		return "csharp.svg"

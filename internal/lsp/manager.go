@@ -62,21 +62,21 @@ var registry = []Spec{
 		Name:        "ty",
 		Command:     "ty",
 		Args:        []string{"server"},
-		Extensions:  map[string]string{".py": "python"},
+		Extensions:  map[string]string{".py": "python", ".pyi": "python"},
 		RootMarkers: []string{"pyproject.toml", "setup.py", ".git"},
 	},
 	{
 		Name:        "pyrefly",
 		Command:     "pyrefly",
 		Args:        []string{"lsp"},
-		Extensions:  map[string]string{".py": "python"},
+		Extensions:  map[string]string{".py": "python", ".pyi": "python"},
 		RootMarkers: []string{"pyproject.toml", "setup.py", ".git"},
 	},
 	{
 		Name:        "pyright",
 		Command:     "pyright-langserver",
 		Args:        []string{"--stdio"},
-		Extensions:  map[string]string{".py": "python"},
+		Extensions:  map[string]string{".py": "python", ".pyi": "python"},
 		RootMarkers: []string{"pyproject.toml", "setup.py", ".git"},
 	},
 	{
@@ -84,7 +84,7 @@ var registry = []Spec{
 		Command: "vtsls",
 		Args:    []string{"--stdio"},
 		Extensions: map[string]string{
-			".ts": "typescript", ".tsx": "typescriptreact",
+			".ts": "typescript", ".tsx": "typescriptreact", ".mts": "typescript", ".cts": "typescript",
 			".js": "javascript", ".jsx": "javascriptreact",
 			".mjs": "javascript", ".cjs": "javascript",
 		},
@@ -95,7 +95,7 @@ var registry = []Spec{
 		Command: "typescript-language-server",
 		Args:    []string{"--stdio"},
 		Extensions: map[string]string{
-			".ts": "typescript", ".tsx": "typescriptreact",
+			".ts": "typescript", ".tsx": "typescriptreact", ".mts": "typescript", ".cts": "typescript",
 			".js": "javascript", ".jsx": "javascriptreact",
 			".mjs": "javascript", ".cjs": "javascript",
 		},
@@ -106,7 +106,11 @@ var registry = []Spec{
 		Command: "clangd",
 		Extensions: map[string]string{
 			".c": "c", ".h": "c",
-			".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".hpp": "cpp", ".hh": "cpp",
+			".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".hpp": "cpp", ".hh": "cpp", ".hxx": "cpp",
+			// CUDA sources: clangd compiles .cu as CUDA/C++; no server
+			// (or VS Code language) recognises a "cuda" languageID, so
+			// they ride the cpp ID like .cpp files (T-0051).
+			".cu": "cpp", ".cuh": "cpp",
 		},
 		RootMarkers: []string{"compile_commands.json", "CMakeLists.txt", ".git"},
 	},

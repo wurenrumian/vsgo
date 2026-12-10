@@ -520,13 +520,24 @@ func isBoundary(prev, c rune) bool {
 // It is absolutely positioned (see mainArea, where it renders last):
 // an overlay in the framework's absolute layer, so opening it does
 // not take layout space or squeeze the editor down (user complaint).
-// Top 36 = the tab bar's height; the wrapper's top padding then
-// places the card below the breadcrumb strip (36 tab + 4 pane
-// margin + 22 breadcrumb = 62; padding 36 puts the card top at
-// 72, 10px clear of the path row — user request 2026-12-10).
+// The wrapper spans the whole mainArea (Top/Bottom 0) so its
+// scrim can take outside clicks; the wrapper's top padding
+// (72 = 36 tab + 4 pane margin + 22 breadcrumb + 10 clear of
+// the path row — user request 2026-12-10) places the card.
 func (a *App) pickerPanel() {
-	ui.Row().Style(s.Position(s.Absolute), s.Top(36), s.Left(0), s.Right(0), s.ZIndex(50),
-		s.Padding(36, 24, 0), s.Justify(s.Center)).Children(func() {
+	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(50),
+		s.Padding(72, 24, 0), s.Justify(s.Center)).Children(func() {
+		// Click-outside scrim (T-0055, the settings panel's
+		// pattern): a transparent full-area layer under the
+		// card. The wrapper spans mainArea (the picker's
+		// absolute parent), so editor/tab-bar/bottom-panel
+		// clicks land here and close the picker; the card
+		// paints and hit-tests above it, so clicks inside
+		// (search field, list scroll/selection) are unchanged.
+		// Transparent, not dimmed: VS Code's quick input just
+		// closes on an outside click without darkening.
+		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
+			s.Background(s.Transparent)).OnClick(func() { a.closePicker() })
 		// Global Esc (T-0032②): the framework's overlay shortcut
 		// takes Esc wherever the focus is, after the focused
 		// Filter's own OnKey (arrows/Enter/Esc there are unchanged)
