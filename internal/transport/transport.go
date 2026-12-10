@@ -38,6 +38,17 @@ type Transport interface {
 	// URIToRel converts a file:// URI back to a rel path. ok is false when
 	// the URI is not a file URI under the project root.
 	URIToRel(uri string) (rel string, ok bool)
+	// AbsFromURI converts a file:// URI to an absolute path in the
+	// hosting machine's own form, whether or not it lies under the
+	// project root. ok is false when the URI cannot belong to this
+	// machine/connection (not a file URI, or — SSH — a host segment
+	// naming a different host). Callers try URIToRel first; this is
+	// the outside-the-project fallback (T-0032③).
+	AbsFromURI(uri string) (abs string, ok bool)
+	// ReadAbs reads a whole file by absolute path in the hosting
+	// machine's own form (T-0032③ read-only external open). It is the
+	// absolute-path sibling of Read; no root-escape rule applies.
+	ReadAbs(abs string) ([]byte, error)
 	// RelURI is RelToAbs + AbsURI.
 	RelURI(rel string) string
 

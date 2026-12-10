@@ -274,7 +274,7 @@ func (a *App) saveAllDocs() {
 		return
 	}
 	for _, d := range a.bufs.Docs() {
-		if d.IsImage || !d.Buffer.Modified() {
+		if d.IsImage || d.External() || !d.Buffer.Modified() {
 			continue
 		}
 		a.saveDoc(d)

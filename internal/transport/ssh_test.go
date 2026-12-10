@@ -349,3 +349,51 @@ type fakeDoc struct {
 func (d *fakeDoc) URI() string               { return d.uri }
 func (d *fakeDoc) LanguageID() string        { return "go" }
 func (d *fakeDoc) Snapshot() editor.Snapshot { return d.buf.Snapshot() }
+
+// T-0032③: ReadAbs reads an absolute remote path outside the root,
+// and AbsFromURI accepts this connection's URIs (host-less — our
+// AbsURI never emits a host — or naming the dial host) while
+// refusing a foreign host segment.
+func TestSSHReadAbsAndAbsFromURI(t *testing.T) {
+	root := t.TempDir()
+	port := startTestSSHServer(t)
+	st := testSSHTransport(t, port, filepath.ToSlash(root))
+
+	outside := t.TempDir()
+	file := filepath.Join(outside, "remote std.go")
+	if err := os.WriteFile(file, []byte("package std\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	absSlash := filepath.ToSlash(file)
+
+	data, err := st.ReadAbs(absSlash)
+	if err != nil || string(data) != "package std\n" {
+		t.Fatalf("ReadAbs = %q err=%v", data, err)
+	}
+	if _, err := st.ReadAbs(filepath.ToSlash(filepath.Join(outside, "missing.go"))); err == nil {
+		t.Error("ReadAbs(missing) err = nil, want error")
+	}
+
+	uri := st.AbsURI(absSlash)
+	got, ok := st.AbsFromURI(uri)
+	if !ok || got != absSlash {
+		t.Errorf("AbsFromURI(%q) = %q ok=%v, want %q", uri, got, ok, absSlash)
+	}
+	// Dial-host segment ("127.0.0.1" is this fixture's cfg.Host) is
+	// still this connection; a foreign host is not.
+	if _, ok := st.AbsFromURI("file://127.0.0.1/" + absSlash); !ok {
+		t.Error("AbsFromURI(dial-host URI) ok = false, want true")
+	}
+	// absSlash has no leading slash in Windows form; give the
+	// foreign-host URI a path of its own either way.
+	foreign := "file://otherhost" + absSlash
+	if !strings.HasPrefix(absSlash, "/") {
+		foreign = "file://otherhost/" + absSlash
+	}
+	if _, ok := st.AbsFromURI(foreign); ok {
+		t.Errorf("AbsFromURI(%q) ok = true, want false (foreign host)", foreign)
+	}
+	if _, ok := st.AbsFromURI("https://127.0.0.1/x.go"); ok {
+		t.Error("AbsFromURI(https) ok = true, want false")
+	}
+}

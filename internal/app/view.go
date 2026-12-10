@@ -1206,6 +1206,30 @@ func formatBytes(n int64) string {
 // breadcrumbs is the classic path strip under the tabs
 // (src › sub › deep.go), on the editor background with no rule line.
 func (a *App) breadcrumbs(rel string) {
+	// External docs (T-0032③): plain-text absolute-path segments, no
+	// clicks (there is no project directory to pick from). This
+	// entry branch returns before the project path rendering below
+	// (W2's symbol segments live there and are unaffected).
+	if buffers.IsExternalKey(rel) {
+		abs := strings.TrimPrefix(rel, buffers.ExtKeyPrefix)
+		if d, ok := a.bufs.Get(rel); ok && d.Abs != "" {
+			abs = d.Abs
+		}
+		parts := strings.FieldsFunc(abs, func(r rune) bool { return r == '/' || r == '\\' })
+		ui.Row().Style(s.Height(22), s.Padding(0, 12), s.Gap(6), s.Align(s.Center), s.Background(colEditorBG), s.Cursor(s.CursorDefault)).Children(func() {
+			for i, p := range parts {
+				if i > 0 {
+					ui.Text("›").Style(s.FontSize(13), s.TextColor(colChromeMuted))
+				}
+				ink := colChromeMuted
+				if i == len(parts)-1 {
+					ink = colChromeText
+				}
+				ui.Text(p).Style(s.FontSize(13), s.TextColor(ink), s.Padding(0, 4))
+			}
+		})
+		return
+	}
 	parts := strings.Split(rel, "/")
 	ui.Row().Style(s.Height(22), s.Padding(0, 12), s.Gap(6), s.Align(s.Center), s.Background(colEditorBG), s.Cursor(s.CursorDefault)).Children(func() {
 		for i, p := range parts {
@@ -1425,7 +1449,7 @@ func (a *App) tab(d *buffers.Doc) {
 					return colTabActiveText
 				}
 				return colTabInactive
-			})).FocusRing(false).Tooltip(d.Rel).OnClick(func() {
+			})).FocusRing(false).Tooltip(d.DisplayPath()).OnClick(func() {
 			a.activeRel.Set(d.Rel)
 			a.diffRel.Set("")
 			a.mdPreview.Set(false)

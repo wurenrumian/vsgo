@@ -860,6 +860,9 @@ func (a *App) pollExternalOnce(bufs *buffers.Manager, bundle *projectBundle) {
 		}
 	})
 	for _, d := range bufs.Docs() {
+		if d.External() {
+			continue // read-only outside-project docs are never polled (T-0032③)
+		}
 		snap, changed := bufs.FetchExternal(d)
 		if !changed {
 			continue
@@ -980,6 +983,9 @@ func (a *App) refreshGitSoon() {
 
 // attachBase fetches the HEAD text for a doc and installs it as DiffBase.
 func (a *App) attachBase(d *buffers.Doc) {
+	if d.External() {
+		return // no git base outside the project (T-0032③)
+	}
 	bundle := a.activeBundle
 	git := a.git
 	ctx := a.gitCtx()
