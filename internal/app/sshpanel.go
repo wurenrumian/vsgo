@@ -28,7 +28,7 @@ import (
 func (a *App) sshPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(36), s.Left(0), s.Right(0), s.ZIndex(50),
 		s.Padding(14, 24, 0), s.Justify(s.Center)).Children(func() {
-		ui.Column().Style(s.Width(500), s.Padding(10), s.Gap(8), s.Background(colOverlayBG), s.Radius(radiusControl), s.Overflow(s.Clip), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).OverlayShortcut(0, ui.KeyEscape, func() {
+		ui.Column().Style(s.Width(500), s.Padding(10), s.Gap(8), s.Background(colOverlayBG), s.Radius(radiusCard), s.Overflow(s.Clip), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).OverlayShortcut(0, ui.KeyEscape, func() {
 			// Esc outside a text field (list state, or focus on a
 			// button): same semantics as the fields' OnKey below —
 			// cancel an in-flight dial, else close the panel. The
@@ -77,6 +77,33 @@ func (a *App) sshPanel() {
 					ui.Button(button).Style(styleBoxButton, s.Height(26)).OnClick(onClick)
 				})
 			}
+			// hostRow is one saved-host entry in the list state: a
+			// 32px card row (icon + label + trailing chevron) with a
+			// hover wash, so entries read as clickable rows that open
+			// the pre-filled detail form — not plain text lines
+			// (user feedback: the old transparent 26px rows looked
+			// like static text and the detail page felt hidden).
+			hostRow := func(icon *ui.SVG, label string, tip string, onClick func()) {
+				el := ui.Button("").Style(s.Height(32), s.Padding(0, 12), s.Radius(9), s.BorderWidth(0),
+					s.Cursor(s.CursorPointer), s.Background(s.Transparent),
+					s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
+					s.Width(s.Fill), s.Justify(s.Start))
+				el.Children(func() {
+					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+						if icon != nil {
+							ui.Icon(icon).Style(s.Width(16), s.Height(16), s.TextColor(colChromeMuted))
+						}
+						ui.Text(label).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
+						ui.Box().Style(s.Grow(1))
+						ui.Text("›").Style(s.FontSize(14), s.TextColor(colChromeMuted))
+					})
+				})
+				el.Label(label).FocusRing(false)
+				if tip != "" {
+					el.Tooltip(tip)
+				}
+				el.OnClick(onClick)
+			}
 			// Two states (T-0052): the saved-hosts list is the
 			// default when Recent hosts or OpenSSH config entries
 			// exist; the manual form is entered on purpose (Custom…
@@ -91,7 +118,7 @@ func (a *App) sshPanel() {
 						ui.Text("Recent hosts").Style(mutedText)
 						for _, r := range a.sshRecentHosts() {
 							r := r
-							ui.Button(sshRecentLabel(r)).Style(s.Width(460), s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).FocusRing(false).OnClick(func() { a.fillSSHFromRecent(r) })
+							hostRow(iconTerminal, sshRecentLabel(r), "", func() { a.fillSSHFromRecent(r) })
 						}
 					})
 				})
@@ -108,7 +135,7 @@ func (a *App) sshPanel() {
 						}
 						for _, e := range entries[:shown] {
 							e := e
-							ui.Button(sshImportedLabel(e)).Style(s.Width(460), s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).Tooltip(sshImportedTooltip(e)).FocusRing(false).OnClick(func() { a.fillSSHFromImported(e) })
+							hostRow(iconGlobe, sshImportedLabel(e), sshImportedTooltip(e), func() { a.fillSSHFromImported(e) })
 						}
 						if len(entries) > sshImportedPanelMax {
 							ui.Text(fmt.Sprintf("+%d more in ~/.ssh/config", len(entries)-sshImportedPanelMax)).Style(mutedText)
@@ -116,7 +143,17 @@ func (a *App) sshPanel() {
 					})
 				})
 				// Manual entry point: always present in list state.
-				ui.Button("Custom…").Style(s.Width(460), s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).Tooltip("Type host, user, port and password manually").FocusRing(false).OnClick(func() { a.showSSHForm() })
+				// Manual/detail configuration entry: filled box-button
+				// face so it reads as the way into the detail form,
+				// distinct from the saved-host rows above.
+				custom := ui.Button("").Style(styleBoxButton, s.Width(s.Fill), s.Height(32), s.Justify(s.Start))
+				custom.Children(func() {
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Icon(iconSliders).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
+						ui.Text("Custom…").Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
+					})
+				})
+				custom.Label("Custom…").Tooltip("Type host, user, port and password manually").FocusRing(false).OnClick(func() { a.showSSHForm() })
 				ui.Row().Style(s.Gap(8)).Children(func() {
 					ui.Button("Cancel").Style(styleBoxButton, s.Height(28)).OnClick(func() { a.closeSSHPanel() })
 				})
@@ -125,7 +162,7 @@ func (a *App) sshPanel() {
 				// Back to the saved-hosts list, only when there is
 				// one to go back to.
 				ui.Show(func() bool { return a.sshHasSavedHosts() }, func() {
-					ui.Button("← Back to hosts").Style(s.Height(24), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).FocusRing(false).OnClick(func() { a.showSSHList() })
+					ui.Button("← Back to hosts").Style(styleFlatButton, s.Justify(s.Start)).FocusRing(false).OnClick(func() { a.showSSHList() })
 				})
 				row("Host", a.sshHost, false)
 				row("User", a.sshUser, false)
