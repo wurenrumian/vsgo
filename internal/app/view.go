@@ -616,6 +616,15 @@ func (a *App) sidebar() {
 					a.explorerView()
 				}
 			})
+			// Splitter grip pill (user design): a small vertical tab
+			// hugging the card's right edge at mid-height, shown only
+			// on hover (transparent at rest). Purely
+			// visual — the framework Split grip owns the drag (its
+			// hit area is the divider strip; this Box carries no
+			// handlers, so presses fall through to it — dragging
+			// from the pill is covered by TestSplitterGripPillDrags).
+			ui.Box().Style(s.Position(s.Absolute), s.Right(0), s.Top(s.Percent(50)), s.MarginTop(-16),
+				s.Width(6), s.Height(32), s.Radius(3), s.Background(s.Transparent), s.Hover(s.Background(colChromeMuted)), s.Pressed(s.Background(colChromePressed))).Label("sidebar-grip")
 		})
 	})
 }
@@ -1817,6 +1826,40 @@ func (a *App) mainArea() {
 					ui.Show(func() bool { return a.showBlame.Get() }, func() {
 						a.blamePanel()
 					})
+						// Splitter grip pill for the panel divider (user
+						// design): horizontal tab just under the divider
+						// line inside this pane, shown only on hover. The
+						// framework grip strip is only ±3px around the
+						// divider and the pane clips anything above its
+						// top edge, so a pill centered on the line can
+						// neither show fully nor be grabbed reliably — the
+						// pill therefore drives the height itself through
+						// OnPointer (press captures the pointer; moves set
+						// bottomPanelH clamped, double-click resets), while
+						// the framework grip keeps working on the line
+						// itself. Drag state lives on the App (gripDrag*).
+						grip := ui.Box().Style(s.Position(s.Absolute), s.Top(2),
+							s.Left(s.Percent(50)), s.MarginLeft(-16),
+							s.Width(32), s.Height(6), s.Radius(3), s.Background(s.Transparent),
+							s.Hover(s.Background(colChromeMuted)), s.Pressed(s.Background(colChromePressed)))
+						grip.Label("bottom-panel-grip").OnPointer(func(ev ui.PointerEvent) {
+							switch ev.Kind {
+							case ui.PointerPress:
+								if ev.Clicks >= 2 {
+									a.setBottomPanelHeight(bottomPanelDefaultHeight)
+									return
+								}
+								a.gripDragOn = true
+								a.gripStartY = ev.Window.Y
+								a.gripStartH = a.bottomPanelH.Peek()
+							case ui.PointerMove:
+								if a.gripDragOn {
+									a.setBottomPanelHeight(a.gripStartH + (a.gripStartY - ev.Window.Y))
+								}
+							case ui.PointerRelease:
+								a.gripDragOn = false
+							}
+						})
 				})
 			}).Second().Gap(0).Limits(ui.SplitLimits{FirstMin: 80, SecondMin: bottomPanelMinHeight, SecondMax: bottomPanelMaxHeight}).Reset(bottomPanelDefaultHeight).Style(s.Grow(1), s.Width(s.Fill))
 		}, func() {
