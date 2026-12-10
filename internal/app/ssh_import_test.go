@@ -57,6 +57,14 @@ func TestSSHImportedHostsPanel(t *testing.T) {
 			t.Errorf("panel texts missing %q; texts=%q", want, texts)
 		}
 	}
+	// T-0052: with config entries the panel opens in list state —
+	// saved hosts plus the Custom… entry, no manual form rows.
+	if !hasPanelText(texts, "Custom…") {
+		t.Errorf("panel missing Custom… entry; texts=%q", texts)
+	}
+	if hasPanelText(texts, "Identity file") {
+		t.Errorf("manual form visible in list state; texts=%q", texts)
+	}
 
 	if err := tt.Click("webprod — alice@example.com:2222"); err != nil {
 		t.Fatalf("click imported row: %v; texts=%q", err, tt.Texts())
@@ -87,6 +95,23 @@ func TestSSHImportedHostsPanel(t *testing.T) {
 		t.Errorf("serverText = %q, want empty (fill must not start a connection)", got)
 	}
 
+	// Picking a row landed in the form state (pre-filled, still
+	// no connection); Back returns to the list for the next pick.
+	if !hasPanelText(tt.Texts(), "Identity file") || !hasPanelText(tt.Texts(), "← Back to hosts") {
+		t.Errorf("row pick did not land in form state; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("← Back to hosts"); err != nil {
+		t.Fatalf("back-to-hosts click: %v; texts=%q", err, tt.Texts())
+	}
+	tt.Advance(100 * time.Millisecond)
+	texts = tt.Texts()
+	if hasPanelText(texts, "Identity file") {
+		t.Errorf("form still visible after Back; texts=%q", texts)
+	}
+	if !hasPanelText(texts, "plainhost — plain.example.com") {
+		t.Errorf("back in list state missing plainhost row; texts=%q", texts)
+	}
+
 	// The plain entry has no User/Port/IdentityFile: clicking it
 	// clears the previously adopted values instead of leaving them.
 	if err := tt.Click("plainhost — plain.example.com"); err != nil {
@@ -110,9 +135,11 @@ func TestSSHImportedHostsPanel(t *testing.T) {
 	}
 }
 
-// TestSSHImportedHostsHiddenWithoutConfig: no config file at the
-// seam path -> the whole OpenSSH config section is hidden.
-func TestSSHImportedHostsHiddenWithoutConfig(t *testing.T) {
+// TestSSHPanelNoSavedHostsShowsFormDirectly: no config file at the
+// seam path and no SSH recents -> no OpenSSH config section and no
+// empty list page: the panel opens straight in the manual form
+// (T-0052), with no Custom…/Back entries anywhere.
+func TestSSHPanelNoSavedHostsShowsFormDirectly(t *testing.T) {
 	a := newPanelTestApp(t) // sshConfigPath points at a nonexistent file
 	tt := ui.NewTester(a.View, 1280, 800)
 	tt.Advance(150 * time.Millisecond)
@@ -123,6 +150,63 @@ func TestSSHImportedHostsHiddenWithoutConfig(t *testing.T) {
 	}
 	if entries := a.sshImportedHosts.Peek(); len(entries) != 0 {
 		t.Errorf("imported hosts = %v, want empty", entries)
+	}
+	for _, want := range []string{"Host", "Identity file"} {
+		if !hasPanelText(tt.Texts(), want) {
+			t.Errorf("form label %q missing with no saved hosts; texts=%q", want, tt.Texts())
+		}
+	}
+	for _, unwanted := range []string{"Custom…", "← Back to hosts"} {
+		if hasPanelText(tt.Texts(), unwanted) {
+			t.Errorf("%q visible with no saved hosts; texts=%q", unwanted, tt.Texts())
+		}
+	}
+}
+
+// TestSSHPanelListEscAndCustomEntry covers the list state's
+// edges (T-0052): Esc closes the panel; Custom… enters the form;
+// reopening resets to the list even when closed from the form.
+func TestSSHPanelListEscAndCustomEntry(t *testing.T) {
+	cfgPath := filepath.Join(t.TempDir(), "config")
+	if err := os.WriteFile(cfgPath, []byte("Host onlyhost\n    HostName only.example.com\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := newPanelTestApp(t)
+	a.sshConfigPath = cfgPath
+	tt := ui.NewTester(a.View, 1280, 800)
+	tt.Advance(150 * time.Millisecond)
+
+	a.sshOpen.Set(true)
+	tt.Advance(200 * time.Millisecond)
+	if !hasPanelText(tt.Texts(), "Custom…") || hasPanelText(tt.Texts(), "Identity file") {
+		t.Fatalf("open did not land in list state; texts=%q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(100 * time.Millisecond)
+	if a.sshOpen.Peek() {
+		t.Errorf("panel still open after Esc in list state; texts=%q", tt.Texts())
+	}
+
+	a.sshOpen.Set(true)
+	tt.Advance(200 * time.Millisecond)
+	if err := tt.Click("Custom…"); err != nil {
+		t.Fatalf("Custom… click: %v; texts=%q", err, tt.Texts())
+	}
+	tt.Advance(100 * time.Millisecond)
+	if !hasPanelText(tt.Texts(), "Identity file") || !hasPanelText(tt.Texts(), "Host") {
+		t.Fatalf("Custom… did not enter the form; texts=%q", tt.Texts())
+	}
+	if got := a.serverText.Peek(); got != "" {
+		t.Errorf("serverText = %q, want empty (Custom… must not dial)", got)
+	}
+
+	// Closed from the form, reopened: back to list state.
+	a.sshOpen.Set(false)
+	tt.Advance(100 * time.Millisecond)
+	a.sshOpen.Set(true)
+	tt.Advance(200 * time.Millisecond)
+	if hasPanelText(tt.Texts(), "Identity file") || !hasPanelText(tt.Texts(), "Custom…") {
+		t.Errorf("reopen did not reset to list state; texts=%q", tt.Texts())
 	}
 }
 
