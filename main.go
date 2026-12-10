@@ -22,7 +22,7 @@ import (
 // appVersion is `-version`'s output. mygo.json's version is not
 // injected into the Go binary (no build-time constant exists), so
 // keep this in sync with mygo.json "version" by hand when bumping.
-const appVersion = "0.5.0"
+const appVersion = "0.6.0"
 
 const launchUsage = `usage: vsgo [-project dir] [-theme system|dark|light] [-version] [path...]
 
