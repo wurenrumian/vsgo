@@ -16,6 +16,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/bg"
+	"vsgo/internal/buffers"
 	"vsgo/internal/lsp"
 )
 
@@ -42,7 +43,7 @@ const mruLimit = 20
 
 // noteRecentFile moves rel to the front of the session MRU.
 func (a *App) noteRecentFile(rel string) {
-	if rel == "" || (len(a.mru) > 0 && a.mru[0] == rel) {
+	if rel == "" || buffers.IsExternalKey(rel) || (len(a.mru) > 0 && a.mru[0] == rel) { // external keys never enter the MRU (T-0032③)
 		return
 	}
 	next := make([]string, 0, min(len(a.mru)+1, mruLimit))

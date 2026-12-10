@@ -89,3 +89,61 @@ func TestLocalRun(t *testing.T) {
 		t.Error("LookPath(bogus) = true")
 	}
 }
+
+// T-0032③: ReadAbs reads outside the project root; directories and
+// missing files error like Read does.
+func TestLocalReadAbsOutsideRoot(t *testing.T) {
+	root := t.TempDir()
+	lt, err := NewLocal(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outside := t.TempDir()
+	file := filepath.Join(outside, "std lib.go")
+	if err := os.WriteFile(file, []byte("package std\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	data, err := lt.ReadAbs(file)
+	if err != nil || string(data) != "package std\n" {
+		t.Fatalf("ReadAbs = %q err=%v", data, err)
+	}
+	if _, err := lt.ReadAbs(outside); err == nil {
+		t.Error("ReadAbs(dir) err = nil, want error")
+	}
+	if _, err := lt.ReadAbs(filepath.Join(outside, "missing.go")); err == nil {
+		t.Error("ReadAbs(missing) err = nil, want error")
+	}
+}
+
+// T-0032③: AbsFromURI decodes file URIs to absolute OS paths with
+// no root judgment (URIToRel keeps owning the inside-root call).
+func TestLocalAbsFromURI(t *testing.T) {
+	lt, err := NewLocal(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Round trip with a spaced name outside the root.
+	abs := filepath.Join(t.TempDir(), "a b.go")
+	uri := lt.AbsURI(abs)
+	got, ok := lt.AbsFromURI(uri)
+	if !ok || got != filepath.Clean(abs) {
+		t.Errorf("AbsFromURI(%q) = %q ok=%v, want %q", uri, got, ok, abs)
+	}
+	// Literal platform forms (existing local_test guard style).
+	if runtime.GOOS == "windows" {
+		got, ok := lt.AbsFromURI("file:///E:/a%20b.go")
+		if !ok || got != `E:\a b.go` {
+			t.Errorf("AbsFromURI(windows form) = %q ok=%v, want E:\\a b.go", got, ok)
+		}
+	} else {
+		got, ok := lt.AbsFromURI("file:///a%20b.go")
+		if !ok || got != "/a b.go" {
+			t.Errorf("AbsFromURI(posix form) = %q ok=%v, want /a b.go", got, ok)
+		}
+	}
+	for _, bad := range []string{"https://example.com/x.go", "file:relative.go", "file://"} {
+		if _, ok := lt.AbsFromURI(bad); ok {
+			t.Errorf("AbsFromURI(%q) ok = true, want false", bad)
+		}
+	}
+}

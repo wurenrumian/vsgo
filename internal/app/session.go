@@ -186,6 +186,9 @@ func (a *App) saveSessionSoon() {
 	var cursors map[string]FileCursor
 	var scrolls map[string]int
 	for _, d := range a.bufs.Docs() {
+		if d.External() {
+			continue // external docs are never session-persisted (T-0032③)
+		}
 		files = append(files, d.Rel)
 		if d.Transient {
 			transient = append(transient, d.Rel)
@@ -205,10 +208,14 @@ func (a *App) saveSessionSoon() {
 	if a.settings.Sessions == nil {
 		a.settings.Sessions = map[string]Session{}
 	}
+	active := a.activeRel.Peek()
+	if d := a.activeDoc(); d != nil && d.External() {
+		active = "" // never persist an external key as the session's active file (T-0032③)
+	}
 	a.settings.Sessions[a.projectKey] = Session{
 		OpenFiles: files,
 		Transient: transient,
-		Active:    a.activeRel.Peek(),
+		Active:    active,
 		Expanded:  a.treeOpen.PeekKeys(),
 		Activity:  a.activity.Peek(),
 		Cursors:   cursors,

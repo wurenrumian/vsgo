@@ -82,9 +82,33 @@ func IsImagePath(rel string) bool {
 // read-only and must never rewrite the picture bytes.
 var ErrImageReadOnly = errors.New("binary file, read-only preview")
 
+// ErrExternalReadonly is returned when saving a doc that lives
+// outside the project (T-0032③): external docs are read-only views
+// of another machine location and are never written back.
+var ErrExternalReadonly = errors.New("file is outside the project and read-only")
+
+// ExtKeyPrefix marks Manager keys of external docs. A project rel
+// can never contain a NUL byte, so "\x00ext:"+abs cannot collide
+// with any rel; Doc.Rel holds this key for external docs (see Doc).
+const ExtKeyPrefix = "\x00ext:"
+
+// KeyForExternal is the Manager key for the external doc at abs
+// (the hosting machine's absolute path form).
+func KeyForExternal(abs string) string { return ExtKeyPrefix + abs }
+
+// IsExternalKey reports whether a Manager key (a Doc.Rel) names an
+// external doc.
+func IsExternalKey(rel string) bool { return strings.HasPrefix(rel, ExtKeyPrefix) }
+
 // Doc is one open file.
 type Doc struct {
-	Rel    string // project-relative, slash-separated
+	Rel string // project-relative, slash-separated; for external docs the Manager key (ExtKeyPrefix+Abs)
+	// Abs is the hosting machine's absolute path of an external
+	// (outside-the-project) doc (T-0032③); "" for project docs.
+	// External docs are read-only: never saved, never LSP-tracked,
+	// never polled. The single source of truth is Abs != "" — do not
+	// add a mirrored bool (the peer-field lesson).
+	Abs    string
 	Buffer *editor.Buffer
 	State  *editor.State
 
@@ -119,7 +143,23 @@ type Doc struct {
 // URI implements lsp.DocSource (uri stored at open time).
 func (d *Doc) URI() string { return d.uri }
 
+// External reports whether this is an outside-the-project doc
+// (T-0032③): read-only, never saved, never LSP-tracked or polled.
+func (d *Doc) External() bool { return d.Abs != "" }
+
+// DisplayPath is the human-readable path: the absolute path for
+// external docs (Rel there is an opaque Manager key), else Rel.
+func (d *Doc) DisplayPath() string {
+	if d.External() {
+		return d.Abs
+	}
+	return d.Rel
+}
+
 func (d *Doc) LanguageID() string {
+	if d.External() {
+		return lsp.LanguageIDForPath(d.Abs)
+	}
 	return lsp.LanguageIDForPath(d.Rel)
 }
 
@@ -132,8 +172,18 @@ func (d *Doc) Diagnostics() []editor.Diagnostic { return d.lastDiagnostics }
 // SetDiagnostics replaces the doc's diagnostics (called on the UI thread).
 func (d *Doc) SetDiagnostics(diags []editor.Diagnostic) { d.lastDiagnostics = diags }
 
-// Name is the tab label.
-func (d *Doc) Name() string { return path.Base(d.Rel) }
+// Name is the tab label. External docs name by their absolute
+// path's base, across both separators (a Windows Abs uses '\',
+// a remote Abs '/'); path.Base alone would swallow a Windows path.
+func (d *Doc) Name() string {
+	if d.External() {
+		if i := strings.LastIndexAny(d.Abs, `/\`); i >= 0 {
+			return d.Abs[i+1:]
+		}
+		return d.Abs
+	}
+	return path.Base(d.Rel)
+}
 
 // Manager is the registry of open docs for one project.
 type Manager struct {
@@ -153,6 +203,15 @@ func (m *Manager) Transport() transport.Transport { return m.t }
 // Open returns the doc for rel, reading it from disk on first open.
 // Re-opening an already open rel returns the same *Doc.
 func (m *Manager) Open(rel string) (*Doc, error) {
+	// An external key reaching Open (e.g. the app's jump stack
+	// re-opening by Doc.Rel) resolves to the already-open external
+	// doc; external docs are only ever created by OpenExternal.
+	if IsExternalKey(rel) {
+		if d, ok := m.docs[rel]; ok {
+			return d, nil
+		}
+		return nil, fmt.Errorf("%s: external document is not open", strings.TrimPrefix(rel, ExtKeyPrefix))
+	}
 	rel, err := transport.CleanRel(rel)
 	if err != nil {
 		return nil, err
@@ -177,25 +236,63 @@ func (m *Manager) Open(rel string) (*Doc, error) {
 	if err != nil {
 		return nil, err
 	}
-	isImg := IsImagePath(rel)
-	isBin := !isImg && IsBinaryPath(rel)
+	return m.openFromBytes(rel, "", data, info.Size, info.ModTime)
+}
+
+// OpenExternal registers the read-only external doc for abs
+// (T-0032③) from bytes the caller read through the transport
+// (ReadAbs) — buffers stays transport-agnostic about absolute
+// paths. Re-opening the same abs returns the same *Doc. The decode
+// chain, binary sniff and encoding meta are the shared
+// openFromBytes path, so an external GBK file reports GBK in the
+// status bar exactly like a project file; it is simply never
+// written back (Save refuses, pollers skip).
+func (m *Manager) OpenExternal(abs string, data []byte, size int64, modtime time.Time) (*Doc, error) {
+	key := KeyForExternal(abs)
+	if d, ok := m.docs[key]; ok {
+		return d, nil
+	}
+	if size > MaxOpenSize || int64(len(data)) > MaxOpenSize {
+		return nil, fmt.Errorf("%s is too large to edit (%d > %d bytes)", abs, size, MaxOpenSize)
+	}
+	if size == 0 {
+		size = int64(len(data))
+	}
+	return m.openFromBytes(key, abs, data, size, modtime)
+}
+
+// openFromBytes is the shared decode/build/register tail of Open
+// and OpenExternal. key is the Manager key (rel, or
+// ExtKeyPrefix+abs when abs != ""); langPath drives image/binary
+// classification and editor language (abs for external docs, whose
+// key is opaque and extension-less to path helpers).
+func (m *Manager) openFromBytes(key, abs string, data []byte, size int64, modtime time.Time) (*Doc, error) {
+	langPath := key
+	display := key
+	if abs != "" {
+		langPath = abs
+		display = abs
+	}
+	isImg := IsImagePath(langPath)
+	isBin := !isImg && IsBinaryPath(langPath)
 	// A UTF-16 BOM licenses the NULs of UTF-16 text past this sniff;
 	// any other NUL in the first 8 KiB still refuses as binary.
 	if !isImg && !isBin && !hasUTF16BOM(data) && bytes.Contains(data[:min(len(data), 8192)], []byte{0}) {
-		return nil, fmt.Errorf("%s looks like a binary file", rel)
+		return nil, fmt.Errorf("%s looks like a binary file", display)
 	}
 	// Picture/binary previews keep an empty buffer: the bytes live on
 	// the Doc for the app to decode or placeholder-show; the editor
 	// never sees them as text (and can never corrupt them on save).
 	// Other files decode to internal UTF-8/LF text (T-0038); the meta
-	// lands on the Doc below so Save writes the same coding back.
+	// lands on the Doc below so Save writes the same coding back
+	// (external docs record the meta but Save refuses before use).
 	text := ""
 	var meta docEncoding
 	if !isImg && !isBin {
 		var ok bool
 		text, meta, ok = decodeText(data)
 		if !ok {
-			return nil, fmt.Errorf("%s looks like a binary file", rel)
+			return nil, fmt.Errorf("%s looks like a binary file", display)
 		}
 	}
 	var previewBytes []byte
@@ -203,21 +300,26 @@ func (m *Manager) Open(rel string) (*Doc, error) {
 		previewBytes = data
 	}
 	buf := editor.NewBuffer(text)
-	buf.SetLanguage(editor.LanguageFor(rel))
+	buf.SetLanguage(editor.LanguageFor(langPath))
+	uri := m.t.RelURI(key)
+	if abs != "" {
+		uri = m.t.AbsURI(abs)
+	}
 	d := &Doc{
-		Rel:       rel,
+		Rel:       key,
+		Abs:       abs,
 		Buffer:    buf,
-		State:     &editor.State{Buffer: buf, Label: rel},
-		uri:       m.t.RelURI(rel),
-		DiskSize:  info.Size,
-		DiskMod:   info.ModTime,
+		State:     &editor.State{Buffer: buf, Label: display},
+		uri:       uri,
+		DiskSize:  size,
+		DiskMod:   modtime,
 		IsImage:   isImg,
 		IsBinary:  isBin,
 		ImageData: previewBytes,
 		encoding:  meta,
 	}
-	m.docs[rel] = d
-	m.order = append(m.order, rel)
+	m.docs[key] = d
+	m.order = append(m.order, key)
 	return d, nil
 }
 
@@ -227,13 +329,19 @@ func (m *Manager) Get(rel string) (*Doc, bool) {
 	return d, ok
 }
 
-// ByURI returns the open doc for a file URI.
+// ByURI returns the open doc for a file URI (project rel first,
+// then an open external doc by absolute path).
 func (m *Manager) ByURI(uri string) (*Doc, bool) {
 	rel, ok := m.t.URIToRel(uri)
+	if ok {
+		d, ok := m.docs[rel]
+		return d, ok
+	}
+	abs, ok := m.t.AbsFromURI(uri)
 	if !ok {
 		return nil, false
 	}
-	d, ok := m.docs[rel]
+	d, ok := m.docs[KeyForExternal(abs)]
 	return d, ok
 }
 
@@ -262,6 +370,9 @@ func (m *Manager) Close(rel string) {
 // Save writes the doc's snapshot back through the transport and marks it
 // saved. On failure the doc stays modified.
 func (m *Manager) Save(d *Doc) error {
+	if d.External() {
+		return ErrExternalReadonly
+	}
 	if d.IsImage || d.IsBinary {
 		return ErrImageReadOnly
 	}
@@ -284,9 +395,12 @@ func (m *Manager) Save(d *Doc) error {
 	return nil
 }
 
-// SaveAll saves every modified doc, returning the first error (if any).
+// SaveAll saves every modified doc, returning the first error (if any). External docs are skipped silently (T-0032③).
 func (m *Manager) SaveAll() error {
 	for _, d := range m.Docs() {
+		if d.External() {
+			continue // read-only outside-project doc: never interrupts the batch
+		}
 		if d.Buffer.Modified() {
 			if err := m.Save(d); err != nil {
 				return err
@@ -323,6 +437,9 @@ type ExternalSnapshot struct {
 // the poller simply retries next round, as it always has).
 // Safe off the UI thread: it only reads d.DiskSize/DiskMod.
 func (m *Manager) FetchExternal(d *Doc) (ExternalSnapshot, bool) {
+	if d.External() {
+		return ExternalSnapshot{}, false // read-only view: never polled (T-0032③)
+	}
 	info, err := m.t.Stat(d.Rel)
 	if err != nil {
 		return ExternalSnapshot{}, false
@@ -342,6 +459,9 @@ func (m *Manager) FetchExternal(d *Doc) (ExternalSnapshot, bool) {
 // its Stat/Read — judgment unchanged. Call on the UI thread
 // (Buffer.Reset is a main-thread edit).
 func (m *Manager) ApplyExternal(d *Doc, snap ExternalSnapshot) ReloadResult {
+	if d.External() {
+		return ReloadNone // read-only view: never reloaded (T-0032③)
+	}
 	info, data := snap.Info, snap.Data
 	if d.IsImage || d.IsBinary {
 		if bytes.Equal(data, d.ImageData) {
@@ -394,6 +514,9 @@ func (m *Manager) ApplyExternal(d *Doc, snap ExternalSnapshot) ReloadResult {
 // Kept for direct callers; the app poller/watcher use
 // FetchExternal+ApplyExternal so their Stat stays off the UI thread.
 func (m *Manager) CheckExternal(d *Doc) ReloadResult {
+	if d.External() {
+		return ReloadNone // read-only view: never polled (T-0032③)
+	}
 	info, err := m.t.Stat(d.Rel)
 	if err != nil {
 		return ReloadGone
