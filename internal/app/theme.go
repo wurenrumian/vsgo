@@ -161,17 +161,75 @@ func (a *App) applyTheme(c *ui.Context) {
 	}
 }
 
-// effectiveDark reports the theme the window currently shows: the
-// forced mode when set, else the system-following theme's Dark flag.
-// Safe inside bindings (Theme() subscribes) and handlers alike.
-func (a *App) effectiveDark() bool {
-	switch a.themeMode.Get() {
+// themeAppearanceDark resolves a mode to the appearance it shows:
+// forced modes are their own appearance; follow-system (and unset)
+// shows whatever the OS appearance is. Pure so the button matrix
+// (T-0077) can assert every state without a live window.
+func themeAppearanceDark(mode string, systemDark bool) bool {
+	switch mode {
+	case "dark":
+		return true
+	case "light":
+		return false
+	}
+	return systemDark
+}
+
+// themeStateIcon is the theme buttons' state glyph (T-0077): it
+// shows the appearance currently on screen — moon for dark, sun
+// for light — in every mode, follow-system included. (The old
+// mapping was action-based: sun while forced dark, moon while
+// forced light, monitor while following the system, so the icon
+// showed bright while the window was dark and named no appearance
+// at all in system mode.)
+func themeStateIcon(dark bool) *ui.SVG {
+	if dark {
+		return iconMoon
+	}
+	return iconSun
+}
+
+// themeButtonTip is the theme buttons' tooltip for one state: the
+// mode line (themeModeTip, which already names the current
+// appearance in follow-system mode) plus the folder-override
+// suffix when the folder setting is the one in force.
+func themeButtonTip(mode string, darkNow, folderOverride bool) string {
+	tip := themeModeTip(mode, darkNow)
+	if folderOverride {
+		tip += " (folder override; Toggle writes the folder setting)"
+	}
+	return tip
+}
+
+// effectiveDarkMode resolves one mode to the appearance on screen
+// (see themeAppearanceDark), reading the OS theme only on the
+// follow-system path.
+func (a *App) effectiveDarkMode(mode string) bool {
+	switch mode {
 	case "dark":
 		return true
 	case "light":
 		return false
 	}
 	return ui.Current().Theme().Dark
+}
+
+// effectiveDark reports the theme the window currently shows: the
+// folder override when set, else the user's forced mode, else the
+// system-following theme's Dark flag. Safe inside bindings
+// (Theme() subscribes) and handlers alike. (T-0077: this used to
+// read only the user mode, so under a folder override it named
+// the wrong appearance in tooltips and in the toggle cycle.)
+func (a *App) effectiveDark() bool {
+	return a.effectiveDarkMode(a.effectiveThemeMode())
+}
+
+// effectiveDarkBound is effectiveDark for bindings: the mode read
+// goes through effectiveThemeModeBound so a Dynamic re-runs when
+// the user mode changes (under a folder override the appearance
+// cannot change with the user mode, so no subscription is needed).
+func (a *App) effectiveDarkBound() bool {
+	return a.effectiveDarkMode(a.effectiveThemeModeBound())
 }
 
 // nextThemeMode is the rail toggle's cycle: system -> forced

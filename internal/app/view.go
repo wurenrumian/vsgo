@@ -309,6 +309,15 @@ func (a *App) View() {
 					a.mainArea()
 				})
 			})
+			// Sidebar grip pill (T-0075): mounted once on this
+			// shared row — the one container every activity view
+			// (Explorer/Search/Source Control) renders beside —
+			// instead of inside mainArea, so its hit rect is
+			// view-independent by construction. It tracks the
+			// split divider through the sidebarW binding.
+			ui.Show(func() bool { return a.sidebarVisible.Get() }, func() {
+				a.sidebarGrip()
+			})
 		})
 		// Status card inset by wrapper padding, not its own margins:
 		// Fill-width rows show the same margin-overflow-to-edge bug
@@ -325,6 +334,30 @@ func (a *App) View() {
 		ui.Show(func() bool { return a.kbPageOpen.Get() }, func() {
 			a.keybindingsPanel()
 		})
+	})
+}
+
+// armRowReclick arms one ui.List/ui.Tree row for re-click activation
+// (T-0073): the framework's row press only CHOOSES the row (Select),
+// and the Select watches in View activate on a change — so a click
+// on the already-selected row changed nothing and never entered.
+// The row element's OnPointer runs BEFORE the list's own press
+// handler (framework beforePointer), so its press snapshot of
+// "already selected" is exact; the release OnClick then activates
+// only in that case, and the first click stays solely with the
+// watch's activation (exactly one activation per click). A physical
+// double-click still ends in the list's OnActivate (pin paths).
+func armRowReclick(el ui.Element, selected func() bool, activate func()) {
+	was := false
+	el.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 {
+			was = selected()
+		}
+	})
+	el.OnClick(func() {
+		if was {
+			activate()
+		}
 	})
 }
 
@@ -404,6 +437,43 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 	})
 	el.Checked(active)
 	el.Label(label).Tooltip(label).OnClick(func() { a.setActivity(id) })
+}
+
+// sidebarGrip is the sidebar divider's pill handle (T-0075, moved
+// from mainArea): 6x32, transparent until hovered, centered on the
+// split divider. Its Left is bound to sidebarW (divider x =
+// activity column 2*inset+width + sidebarW, pill centered with
+// -3), so it rides the divider whatever pane content swaps in —
+// the framework Split keeps its own grip along the whole divider;
+// this pill is the visible affordance and a second drag path over
+// the same signal (never a second mount: exactly one instance).
+// Press starts the drag, release ends it, double-click resets to
+// the default width (the Split's Reset does the same on its grip).
+func (a *App) sidebarGrip() {
+	grip := ui.Box().Style(s.Position(s.Absolute), s.Top(s.Percent(50)), s.MarginTop(-16),
+		s.Dynamic(func() s.Attr {
+			return s.Of(s.Left(2*activityCardInset + activityCardWidth + a.sidebarW.Get() - 3))
+		}),
+		s.Width(6), s.Height(32), s.Radius(3), s.Background(s.Transparent),
+		s.Hover(s.Background(colChromeMuted)), s.Pressed(s.Background(colChromePressed)))
+	grip.Label("sidebar-grip").OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Clicks >= 2 {
+				a.setSidebarWidth(sidebarDefaultWidth)
+				return
+			}
+			a.gripSideOn = true
+			a.gripSideStartX = ev.Window.X
+			a.gripSideStartW = a.sidebarW.Peek()
+		case ui.PointerMove:
+			if a.gripSideOn {
+				a.setSidebarWidth(a.gripSideStartW + (ev.Window.X - a.gripSideStartX))
+			}
+		case ui.PointerRelease:
+			a.gripSideOn = false
+		}
+	})
 }
 
 func (a *App) sidebar() {
@@ -554,6 +624,14 @@ func (a *App) fileTree() {
 					a.syncWatches() // watch the newly expanded dir (no-op remote)
 					a.saveSessionSoon()
 				})
+			} else {
+				// Re-clicking the already-selected file re-previews
+				// it (T-0073; the watch above only fires on a change).
+				// A pinned target stays pinned (openPreviewRel never
+				// demotes), so a double-click's pin survives release.
+				armRowReclick(r.Element(), func() bool { return a.treeSel.Peek() == n.Rel }, func() {
+					a.openPreviewRel(n.Rel, nil)
+				})
 			}
 			row.Children(func() {
 				if n.IsDir {
@@ -687,6 +765,18 @@ func (a *App) searchView() {
 		list := ui.List(a.searchRowsMemo,
 			func(row searchRow) string { return row.ID },
 			func(row searchRow, r ui.ListRow) {
+				// Re-click of the already-selected row (T-0073): same
+				// entry the Select watch performs on a change —
+				// header folds, result previews at its line.
+				armRowReclick(r.Element(), func() bool { return a.searchSel.Peek() == row.ID }, func() {
+					if row.Header {
+						a.searchCollapsed[row.Rel] = !a.searchCollapsed[row.Rel]
+						a.searchFoldVer.Update(func(v int) int { return v + 1 })
+						return
+					}
+					pos := editor.Pos{Line: row.Line - 1, Col: 0}
+					a.openPreviewRel(row.Rel, &pos)
+				})
 				if row.Header {
 					ui.Row().Style(s.Gap(6), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
 						if a.searchCollapsed[row.Rel] {
@@ -904,38 +994,15 @@ func (a *App) mainArea() {
 		}, func() {
 			editorArea()
 		})
-		// Splitter grip pills live in mainArea's layer, centered
-		// in the frame seams between cards (the sidebar pill in
-		// the 8px seam at the editor's left edge; the panel pill
-		// on the editor/panel divider line), so neither card's
-		// clipping can cut them. They are shown on hover over
-		// the pill itself and drive their split through their
-		// own OnPointer drags (press captures the pointer); the
+		// The bottom-panel grip pill lives in mainArea's layer,
+		// centered on the editor/panel divider line, so neither
+		// card's clipping can cut it. It shows on hover over the
+		// pill itself and drives its split through its own
+		// OnPointer drag (press captures the pointer); the
 		// framework grips keep working along the divider lines
 		// themselves. Double-click resets to the default size.
-		ui.Show(func() bool { return a.sidebarVisible.Get() }, func() {
-			grip := ui.Box().Style(s.Position(s.Absolute), s.Left(1), s.Top(s.Percent(50)), s.MarginTop(-16),
-				s.Width(6), s.Height(32), s.Radius(3), s.Background(s.Transparent),
-				s.Hover(s.Background(colChromeMuted)), s.Pressed(s.Background(colChromePressed)))
-			grip.Label("sidebar-grip").OnPointer(func(ev ui.PointerEvent) {
-				switch ev.Kind {
-				case ui.PointerPress:
-					if ev.Clicks >= 2 {
-						a.setSidebarWidth(sidebarDefaultWidth)
-						return
-					}
-					a.gripSideOn = true
-					a.gripSideStartX = ev.Window.X
-					a.gripSideStartW = a.sidebarW.Peek()
-				case ui.PointerMove:
-					if a.gripSideOn {
-						a.setSidebarWidth(a.gripSideStartW + (ev.Window.X - a.gripSideStartX))
-					}
-				case ui.PointerRelease:
-					a.gripSideOn = false
-				}
-			})
-		})
+		// (The sidebar pill lives on the View root row instead —
+		// see sidebarGrip, T-0075.)
 		ui.Show(func() bool { return a.anyBottomPanelOpen() }, func() {
 			grip := ui.Box().Style(s.Position(s.Absolute), s.Left(s.Percent(50)), s.MarginLeft(-16),
 				s.Dynamic(func() s.Attr { return s.Of(s.Bottom(a.bottomPanelH.Get() + 8 - 3)) }),

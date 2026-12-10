@@ -50,29 +50,21 @@ func TestPickerClickOutsideClosesFilesMode(t *testing.T) {
 
 	// Click the second list row: first row top follows the results
 	// row + gap 6; rows are RowHeight 24. Mid-card x lands in the
-	// row. A single click only moves the selection (the List's
-	// built-in semantics); the double-click is what activates a
-	// row into choosePick, as before the scrim.
+	// row. A single click enters the row (T-0073): it chooses and
+	// runs the field's Enter path (floating open), closing the
+	// picker — no second click needed.
 	second := a.pickerItems.Peek()[1]
 	pt := ui.Point{X: anchor.X + 300, Y: anchor.Y + anchor.H + 6 + 24 + 12}
 	tt.ClickAt(pt)
 	tt.Advance(150 * time.Millisecond)
-	if !a.pickerOpen.Peek() {
-		t.Fatal("single click on a list row closed the picker")
+	if a.pickerOpen.Peek() {
+		t.Fatal("single click on a list row did not close the picker")
 	}
 	if got := a.pickerSel.Peek(); got != second.ID {
-		t.Fatalf("row click selected %q, want clicked row %q (anchor=%+v pt=%+v)",
-			got, second.ID, anchor, pt)
-	}
-	tt.PressButton(pt, 0, 2)
-	tt.ReleaseButton(pt, 0)
-	tt.Advance(200 * time.Millisecond)
-	if a.pickerOpen.Peek() {
-		t.Fatal("double-clicking a list row did not close the picker")
+		t.Fatalf("pickerSel = %q after row click, want clicked row %q (anchor=%+v pt=%+v)", got, second.ID, anchor, pt)
 	}
 	if got := a.activeRel.Peek(); got != second.Rel {
-		t.Fatalf("row double-click opened %q, want clicked row %q (anchor=%+v pt=%+v)",
-			got, second.Rel, anchor, pt)
+		t.Fatalf("single row click opened %q, want clicked row %q (anchor=%+v pt=%+v)", got, second.Rel, anchor, pt)
 	}
 }
 
