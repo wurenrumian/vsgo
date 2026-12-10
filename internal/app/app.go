@@ -210,6 +210,12 @@ type App struct {
 	commits     *ui.Signal[[]gitsvc.LogCommit]
 	commitSel   *ui.Signal[string]
 	commitStat  *ui.Signal[string]
+	// commitStatProject is the projectKey the open commitStat card
+	// belongs to ("" = none); commitStatGen invalidates an in-flight
+	// showCommitStat fetch when the card is closed, the activity
+	// view leaves git, or the project switches. UI-thread only.
+	commitStatProject string
+	commitStatGen     int
 	// commitFiles is the clicked commit's file list (clickable rows
 	// in the stat card); commitDiff holds the rel of an open
 	// standalone commit diff in DiffView ("" = closed).
@@ -813,6 +819,9 @@ func (a *App) openProject(t transport.Transport) {
 		a.recordRecent(RecentProject{Kind: "local", Path: t.RootAbs()})
 	}
 	a.tabs.Set(nil)
+	// The commit card belongs to the previous project; it must not
+	// survive a project switch (T-0042).
+	a.closeCommitStat()
 	a.activeRel.Set("")
 	a.diffRel.Set("")
 	a.serverText.Set("") // stale LSP/SSH status never survives a project switch
@@ -990,8 +999,7 @@ func (a *App) clearRemoteProject() {
 	a.branchPanel.Set(false)
 	a.branchSel.Set("")
 	a.commits.Set(nil)
-	a.commitSel.Set("")
-	a.commitStat.Set("")
+	a.closeCommitStat()
 	if a.settings.Last != nil && a.settings.Last.Kind == "ssh" {
 		a.settings.Last = nil
 		a.saveSettings()
@@ -1845,6 +1853,11 @@ func (a *App) saveDoc(d *buffers.Doc) {
 // source-control view refreshes, and the session remembers the view.
 func (a *App) setActivity(id string) {
 	a.activity.Set(id)
+	if id != "git" {
+		// The commit card is SCM-only (T-0042): leaving the git
+		// view dismisses it for good; returning never revives it.
+		a.closeCommitStat()
+	}
 	switch id {
 	case "search":
 		a.showSearch()
@@ -2153,9 +2166,30 @@ func parseCommitStat(text string) commitInfo {
 	return info
 }
 
-// closeCommitStat dismisses the commit summary card (× button and
-// the card's global Esc alike).
+// currentProjectID is the identity the commit card records at open
+// time: the session projectKey, falling back to the project root
+// name before any key was assigned (both are "" with no project).
+func (a *App) currentProjectID() string {
+	if a.projectKey != "" {
+		return a.projectKey
+	}
+	return a.projectName.Peek()
+}
+
+// commitStatVisible gates the card itself (defense in depth behind
+// the clear-on-switch in setActivity/openProject, T-0042): only in
+// the git view, and only for the project it was opened from.
+func (a *App) commitStatVisible() bool {
+	return a.commitStat.Get() != "" && a.activity.Get() == "git" &&
+		a.commitStatProject == a.currentProjectID()
+}
+
+// closeCommitStat dismisses the commit summary card (× button, the
+// card's global Esc, leaving the git view, and project switches
+// alike) and invalidates any in-flight showCommitStat fetch.
 func (a *App) closeCommitStat() {
+	a.commitStatGen++
+	a.commitStatProject = ""
 	a.commitStat.Set("")
 	a.commitSel.Set("")
 	a.commitFiles.Set(nil)
@@ -2167,11 +2201,20 @@ func (a *App) showCommitStat(hash string) {
 	if a.git == nil || hash == "" {
 		return
 	}
+	a.commitStatGen++
+	gen := a.commitStatGen
+	project := a.currentProjectID()
+	a.commitStatProject = project
 	git := a.git
 	go func() {
 		text, err := git.ShowStat(context.Background(), hash)
 		files, ferr := git.CommitFiles(context.Background(), hash)
 		a.postRun(func() {
+			// A close, view switch, project switch, or a newer
+			// click superseded this fetch while it ran (T-0042).
+			if a.commitStatGen != gen || a.currentProjectID() != project {
+				return
+			}
 			if err != nil {
 				a.toastError("git show: " + err.Error())
 				return
@@ -2294,7 +2337,7 @@ func (a *App) openCommitDiff(hash, rel string) {
 			a.applyEditorFontToDiffState(ds)
 			a.diffState = ds
 			a.diffRel.Set("")
-			a.commitStat.Set("")
+			a.closeCommitStat()
 			a.commitDiff.Set(rel)
 		})
 	}()

@@ -772,9 +772,35 @@ func (a *App) settingsCard() {
 			a.panelNavEl(scope, cat, query != "")
 			ui.Column().Style(s.Grow(1))
 			// Scope switch: User always; Folder only with a project.
+			// One-pill look matching the steppers: the track is a
+			// full-radius pill and the chosen segment a fill-radius
+			// pill inside it. Track/segment colors are picked off the
+			// sidebar pane (colEditorBG), NOT the search field's
+			// colInputBG: light colInputBG and colEditorBG are both
+			// white, so that pair would read white-on-white here;
+			// colButtonHover (light #e5e5e5 / dark #505050) keeps a
+			// step of separation from the pane in both themes, and
+			// colEditorBG as the chosen fill keeps a step from the
+			// track in both (white on the light grey, near-black on
+			// the dark grey). The framework resolves Checked after
+			// Hover/Pressed, so hovering the chosen segment never
+			// washes its fill away (T-0042/T-0043).
 			if a.proj != nil {
-				ui.Segmented(st.scope, "User", "Folder").Label("Settings scope").
-					Tooltip("User: your settings.json. Folder: this project's .vsgo/settings.json")
+				seg := ui.Segmented(st.scope, "User", "Folder")
+				seg.Label("Settings scope")
+				seg.Tooltip("User: your settings.json. Folder: this project's .vsgo/settings.json")
+				seg.FillEqually()
+				seg.Style(s.Height(30), s.Padding(3), s.Gap(3), s.Radius(15),
+					s.BorderWidth(0), s.Background(colButtonHover), s.Cursor(s.CursorDefault))
+				for i := range 2 {
+					seg.Choice(i).Style(s.Radius(12), s.Padding(0, 12), s.BorderWidth(0),
+						s.Background(s.Transparent), s.Cursor(s.CursorPointer),
+						s.FontSize(13), s.TextColor(colChromeMuted),
+						s.Hover(s.Background(colChromeHover)),
+						s.Pressed(s.Background(colChromePressed)),
+						s.Checked(s.Background(colEditorBG), s.TextColor(colChromeText),
+							s.FontWeight(s.Semibold)))
+				}
 			} else {
 				ui.Text("User").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colChromeText),
 					s.Background(colButtonBG), s.Padding(4, 10), s.Radius(radiusControl))
@@ -838,7 +864,7 @@ func (a *App) panelNavEl(scope, cat string, searching bool) {
 						return colButtonBG
 					}
 					return s.Transparent
-				}), s.Hover(s.Background(colChromeHover)))
+				}), s.Hover(s.Background(stateHoverColor(selected, colButtonHover))))
 			btn.Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 					lbl := ui.Text(panelCategoryLabel(catName)).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.SingleLine(true))

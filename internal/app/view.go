@@ -382,6 +382,9 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 		}),
 		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.08))),
 		s.Pressed(s.Background(s.RGBA(255, 255, 255, 0.18))),
+		// Checked merges over Hover: hovering the active pill must
+		// keep its fill, not dim to the inactive hover tint (T-0043).
+		s.Checked(s.Background(s.RGBA(255, 255, 255, 0.14))),
 	)
 	el.Children(func() {
 		ui.ZStack().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
@@ -400,6 +403,7 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 			}
 		})
 	})
+	el.Checked(active)
 	el.Label(label).Tooltip(label).OnClick(func() { a.setActivity(id) })
 }
 
@@ -447,13 +451,14 @@ func titleActionsVisible(width int) bool {
 	return narrowBand(width) > 0
 }
 
-// titleBarButton is one pill action in the title bar (T-0046): the
-// shared box-button face (28px tall, the card radius scale's inner
-// step) with a 16px line icon and its label side by side. The label
+// titleBarButton is one flat action in the title bar (T-0046,
+// revised): the shared flat-button face (24px, transparent until
+// hover, like the classic VS Code title commands) with a 16px
+// line icon and its label side by side. The label
 // stays a real text node (and the a11y/tester name), so dynamic
 // labels — Open Folder vs Open Remote Folder — keep working.
 func titleBarButton(icon *ui.SVG, label func() string, tip string, onClick func()) {
-	el := ui.Button("").Style(styleBoxButton, s.Padding(0, 10))
+	el := ui.Button("").Style(styleFlatButton, s.Padding(0, 10))
 	el.Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			if icon != nil {
@@ -467,88 +472,77 @@ func titleBarButton(icon *ui.SVG, label func() string, tip string, onClick func(
 
 func (a *App) titleBar(c *ui.Context) {
 	// The window's system title bar is hidden (TitleBarHidden in
-	// main.go); this bar replaces it. Since T-0046 it speaks the
-	// same visual language as the cards below it: a floating card
-	// on the frame (the root Column's colFrameBG) with radiusCard
-	// corners, the sidebar/status cards' tone (colSidebarBG — the
-	// old title tone sat within a few levels of the frame in light
-	// theme, so the card edge read as the old full-width strip),
-	// and the shared 8px air — the wrapper Column's padding is
-	// that air on the left, right and top (the 8px gap below the
-	// card to the rail/sidebar row comes from those cards' own
-	// top padding/margin, like every other card pair).
-	// Insetting via the wrapper's padding, not the card's margins:
-	// Fill-width rows with margins overflow the right edge
-	// (AGENTS hard constraint 6, the editor-pane lesson).
+	// main.go); this bar replaces it. It stays clear of the native
+	// window controls overlaid at its right (and left, on macOS),
+	// is at least as tall as they are, and drags the window by its
+	// empty areas — the classic VS Code custom title bar.
 	//
-	// It stays clear of the native window controls overlaid at
-	// its right (and left, on macOS): the Dynamic padding below
-	// subtracts the wrapper's 8px air from each native inset, so
-	// content starts/ends exactly where the old full-width bar
-	// put it (max(b.Left, 8) / max(b.Right, 8) from the window
-	// edge). The card is at least 36px tall (28px pill buttons
-	// plus air) and grows with the controls' height minus the
-	// 8px top air, so it never reads shorter than the controls
-	// overlapping its top-right corner. Empty card areas drag
-	// the window (DragWindow on the card row); button clicks
-	// are consumed by the buttons and never start a drag.
+	// Layout stayed a full-width flat strip (T-0046 revised after
+	// user feedback: the floating-card experiment read as
+	// misaligned — the wrapper air and inset compensation shifted
+	// both button groups and the centered title off the bar's
+	// original anchors). Left commands and the right-side group
+	// are flat title-bar buttons with icons, the title stays
+	// centered in the Grow(1) middle, and the Dynamic padding
+	// keeps content clear of the native controls by the full
+	// inset (max(b.Left, 8) / max(b.Right, 8) from the window
+	// edge), exactly as the pre-card bar did. Button clicks are
+	// consumed by the buttons and never start a drag.
 	bar := c.TitleBar()
 	size := c.Size()
-	ui.Column().Style(s.Padding(8, 8, 0, 8), s.Cursor(s.CursorDefault)).Children(func() {
-		ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
-			b := bar.Get()
-			return s.Of(s.Height(max(b.Height-8, 36)), s.Padding(0, max(b.Right-8, 8), 0, max(b.Left-8, 8)))
-		}), s.Width(s.Fill), s.Gap(6), s.Align(s.Center), s.Background(colSidebarBG), s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {
-			if src := appIconSource(); src != nil {
-				img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
-				img.Label("vsgo").Style(s.Width(18), s.Height(18), s.Padding(0, 0, 0, 2))
-			} else {
-				ui.Text("vsgo").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(0, 0, 0, 2))
+	ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
+		b := bar.Get()
+		return s.Of(s.Height(max(b.Height, 32)), s.Padding(0, max(b.Right, 8), 0, max(b.Left, 8)))
+	}), s.Width(s.Fill), s.Gap(2), s.Align(s.Center), s.Background(colTitleBG)).Children(func() {
+		if src := appIconSource(); src != nil {
+			img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
+			img.Label("vsgo").Style(s.Width(18), s.Height(18), s.Padding(0, 6, 0, 2))
+		} else {
+			ui.Text("vsgo").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(0, 6, 0, 2))
+		}
+		// Dynamic label (the zoom button's pattern): in a remote
+		// session Open Folder opens the remote folder browser, so
+		// the title-bar button says so; elsewhere it is the local
+		// dialog. Both reach openFolder(), which dispatches.
+		titleBarButton(iconFolder, func() string {
+			if a.remoteHost.Get() != "" {
+				return "Open Remote Folder…"
 			}
-			// Dynamic label (the zoom button's pattern): in a remote
-			// session Open Folder opens the remote folder browser, so
-			// the title-bar button says so; elsewhere it is the local
-			// dialog. Both reach openFolder(), which dispatches.
-			titleBarButton(iconFolder, func() string {
-				if a.remoteHost.Get() != "" {
-					return "Open Remote Folder…"
+			return "Open Folder…"
+		}, "Open a folder on this machine or the connected remote", func() { a.openFolder() })
+		titleBarButton(iconGlobe, func() string { return "Connect SSH…" }, "Connect via SSH", func() { a.sshOpen.Set(!a.sshOpen.Peek()) })
+		// Centered classic title ("deep.go - myproj - vsgo"), truncated
+		// with an ellipsis instead of pushing the bar wider.
+		ui.Text(func() string {
+			proj := a.projectName.Get()
+			base := ""
+			if proj != "" {
+				base = filepath.Base(proj)
+			}
+			if rel := a.activeRel.Get(); rel != "" && a.bufs != nil {
+				if d, ok := a.bufs.Get(rel); ok && base != "" {
+					return d.Name() + " - " + base + " - vsgo"
 				}
-				return "Open Folder…"
-			}, "Open a folder on this machine or the connected remote", func() { a.openFolder() })
-			titleBarButton(iconGlobe, func() string { return "Connect SSH…" }, "Connect via SSH", func() { a.sshOpen.Set(!a.sshOpen.Peek()) })
-			// Centered classic title ("deep.go - myproj - vsgo"), truncated
-			// with an ellipsis instead of pushing the bar wider.
-			ui.Text(func() string {
-				proj := a.projectName.Get()
-				base := ""
-				if proj != "" {
-					base = filepath.Base(proj)
-				}
-				if rel := a.activeRel.Get(); rel != "" && a.bufs != nil {
-					if d, ok := a.bufs.Get(rel); ok && base != "" {
-						return d.Name() + " - " + base + " - vsgo"
-					}
-				}
-				if base != "" {
-					return base + " - vsgo"
-				}
-				return ""
-			}).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextAlign(s.Center), s.FontSize(13), s.TextColor(colChromeMuted)).TooltipTruncated()
-			// Right-side high-frequency actions (T-0046), folded
-			// away below the 900px narrow threshold so the centered
-			// title never collides with them: the command palette
-			// (the one entry to every command), Settings, and the
-			// theme cycle — same cycleThemeSetting the rail toggle
-			// calls, mirrored here where the eye already is. Still
-			// no Save/Diff buttons (classic VS Code has none):
-			// saving is Ctrl+S / the editor's right-click menu,
-			// diffing is a click in Source Control.
-			ui.Show(func() bool { return titleActionsVisible(int(size.Get().Width)) }, func() {
-				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-					titleBarButton(iconTerminal, func() string { return "Commands" }, "Command Palette (Ctrl+Shift+P)", func() { a.openCommandsPicker() })
-					titleBarButton(iconSliders, func() string { return "Settings" }, "Settings (Ctrl+,)", func() { a.openSettings() })
-					a.titleThemeButton()
-				})
+			}
+			if base != "" {
+				return base + " - vsgo"
+			}
+			return ""
+		}).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextAlign(s.Center), s.FontSize(13), s.TextColor(colChromeMuted)).TooltipTruncated()
+		// Right-side high-frequency actions (T-0046), folded
+		// away below the 900px narrow threshold so the centered
+		// title never collides with them: the command palette
+		// (the one entry to every command), Settings, and the
+		// theme cycle — same cycleThemeSetting the rail toggle
+		// calls, mirrored here where the eye already is. Still
+		// no Save/Diff buttons (classic VS Code has none):
+		// saving is Ctrl+S / the editor's right-click menu,
+		// diffing is a click in Source Control.
+		ui.Show(func() bool { return titleActionsVisible(int(size.Get().Width)) }, func() {
+			ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+				titleBarButton(iconTerminal, func() string { return "Commands" }, "Command Palette (Ctrl+Shift+P)", func() { a.openCommandsPicker() })
+				titleBarButton(iconSliders, func() string { return "Settings" }, "Settings (Ctrl+,)", func() { a.openSettings() })
+				a.titleThemeButton()
 			})
 		})
 	})
@@ -556,11 +550,11 @@ func (a *App) titleBar(c *ui.Context) {
 
 // titleThemeButton is the title-bar twin of the rail's theme toggle:
 // same dynamic sun/moon/monitor icon by effective mode, same
-// cycleThemeSetting handler, same tooltip — in the title bar's pill
-// size with a visible "Theme" label so the two never share a tester
+// cycleThemeSetting handler, same tooltip — in the title bar's
+// flat-button size with a visible "Theme" label so the two never share a tester
 // or assistive-tech name ("Toggle Theme" stays the rail's alone).
 func (a *App) titleThemeButton() {
-	el := ui.Button("").Style(styleBoxButton, s.Padding(0, 10))
+	el := ui.Button("").Style(styleFlatButton, s.Padding(0, 10))
 	el.Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Icon(func() *ui.SVG {
@@ -968,6 +962,20 @@ func (a *App) focusSearchQuery() {
 	}
 }
 
+// stateHoverColor is the hover fill for a build-time-selected row
+// (the settings rail's selected category, T-0043): an
+// unconditional chrome hover would paint the selected row the same
+// grey an unselected row shows on hover. Signal-driven toggles
+// use s.Checked instead (state attributes are constants and a
+// plain signal read here would be untracked); this helper serves
+// the plain-bool case.
+func stateHoverColor(on bool, onHover s.Color) s.Color {
+	if on {
+		return onHover
+	}
+	return colChromeHover
+}
+
 // searchToggle is one Aa/ab/.* option toggle button; active shows
 // the accent, and toggling re-runs the search.
 func (a *App) searchToggle(label string, sig *ui.Signal[bool], tip string) ui.Element {
@@ -986,7 +994,11 @@ func (a *App) searchToggle(label string, sig *ui.Signal[bool], tip string) ui.El
 			return colChromeMuted
 		}),
 		s.Hover(s.Background(colChromeHover)),
-	).Tooltip(tip).OnClick(func() {
+		// Checked merges over Hover, so hovering an ON toggle
+		// keeps the accent instead of greying to the OFF hover
+		// shade (T-0043).
+		s.Checked(s.Background(s.Palette.Accent)),
+	).Checked(func() bool { return sig.Get() }).Tooltip(tip).OnClick(func() {
 		sig.Set(!sig.Peek())
 		a.scheduleSearch()
 	})
@@ -1794,7 +1806,7 @@ func (a *App) mainArea() {
 		// the file list below it already showed. Dismissed with ×
 		// or Esc; not a tab, not a vanishing toast. Padded 36
 		// like the picker so it clears the breadcrumb path row.
-		ui.Show(func() bool { return a.commitStat.Get() != "" }, func() {
+		ui.Show(func() bool { return a.commitStatVisible() }, func() {
 			ui.Row().Style(s.Position(s.Absolute), s.Top(36), s.Left(0), s.Right(0), s.ZIndex(40),
 				s.Padding(36, 24, 0), s.Justify(s.Center)).Children(func() {
 				card := ui.Column().Style(s.Width(680), s.Padding(14, 16), s.Gap(8),
