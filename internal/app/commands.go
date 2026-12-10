@@ -212,6 +212,23 @@ func (a *App) commandList() []Command {
 			Run: func() { a.FixAllActive() }},
 		{ID: "editor.action.markdownPreview", Title: "Markdown: Preview", Category: "Editor",
 			Run: func() { a.toggleMarkdownPreview() }},
+		// Batch25 W1 (T-0070 revised): Markdown preview in its own
+		// tab (no default chord). The whole-pane toggle above keeps
+		// its existing behavior and ID.
+		{ID: "editor.action.markdownPreviewTab", Title: "Markdown: Open Preview in New Tab", Category: "Editor",
+			Run: func() { a.openMarkdownPreviewTab() }},
+		// Batch25 W1 (T-0022): split editor. Cmd+\ audit: free in
+		// this registry; the framework editor binds only
+		// Cmd+Shift+\ (MoveToBracket, keymap.go), so plain Cmd+\
+		// reaches the window Shortcut (ui.KeyBackslash exists).
+		{ID: "workbench.action.splitEditorRight", Title: "Split Editor Right", Category: "Editor", DefaultMods: ui.Cmd, DefaultKey: ui.KeyBackslash,
+			Run: func() { a.splitEditorRight() }},
+		{ID: "workbench.action.closeSplitEditor", Title: "Close Split Editor", Category: "Editor",
+			Run: func() { a.closeSplitEditor() }},
+		{ID: "workbench.action.focusFirstEditorGroup", Title: "Focus Left Editor Group", Category: "Editor",
+			Run: func() { a.focusPane(0) }},
+		{ID: "workbench.action.focusSecondEditorGroup", Title: "Focus Right Editor Group", Category: "Editor",
+			Run: func() { a.focusPane(1) }},
 		{ID: "workbench.action.revealInExplorer", Title: "File: Reveal in Explorer", Category: "File",
 			Run: func() { a.revealInExplorer() }},
 		{ID: "editor.action.toggleWordWrap", Title: "View: Toggle Word Wrap", Category: "Editor", DefaultMods: ui.Alt, DefaultKey: ui.KeyZ,
@@ -227,7 +244,7 @@ func (a *App) commandList() []Command {
 			Run: func() { a.saveAs() }},
 		{ID: "workbench.action.closeActiveEditor", Title: "Close Active Editor", Category: "File", DefaultMods: ui.Cmd, DefaultKey: ui.KeyW,
 			Run: func() {
-				if rel := a.activeRel.Peek(); rel != "" {
+				if rel := a.paneDocRelPeek(a.focusedPanePeek()); rel != "" {
 					a.CloseDoc(rel)
 				}
 			}},

@@ -108,6 +108,7 @@ func (a *App) wireEditor(d *buffers.Doc) {
 	// version-move observation pins an edited preview (T-0071).
 	blameBundle := a.activeBundle
 	d.State.OnInput = func(ev editor.InputEvent) bool {
+		a.notePaneInputFocus(d)
 		if (a.blameInlayRel == d.Rel && a.blameInlays != nil) || d.Transient {
 			v := d.Buffer.Version()
 			a.postRun(func() {
@@ -209,7 +210,7 @@ func (a *App) openRel(rel string, pos *editor.Pos, pushJump bool) *buffers.Doc {
 	}
 	a.noteRecentFile(rel)
 	a.tabs.Set(a.bufs.Docs())
-	a.activeRel.Set(rel)
+	a.setFocusedPaneDoc(rel)
 	a.diffRel.Set("")
 	a.mdPreview.Set(false)
 	if pos != nil && !d.IsImage {
@@ -518,7 +519,7 @@ func (a *App) openExternalAbs(abs string) *buffers.Doc {
 	a.pushCurrent()
 	a.wireEditor(d) // external guard: ReadOnly + theme/prefs, no LSP wiring
 	a.tabs.Set(a.bufs.Docs())
-	a.activeRel.Set(key)
+	a.setFocusedPaneDoc(key)
 	a.diffRel.Set("")
 	a.mdPreview.Set(false)
 	d.Transient = false

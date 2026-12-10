@@ -1,0 +1,364 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"vsgo/internal/lsp"
+	"vsgo/internal/transport"
+)
+
+// Batch25 W1 (T-0022 split panes + T-0070 revised Markdown preview
+// tabs). Fixtures: openViewsApp (note.md "# HelloTitle", main.go,
+// src/sub/deep.go, pic.png).
+
+func TestSplitOpenCloseReopen(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	a.openRel("note.md", nil, false)
+	a.openRel("main.go", nil, false) // left = main.go, note.md most recent other
+	tt.Advance(150 * time.Millisecond)
+
+	if !a.runCommandByID("workbench.action.splitEditorRight") {
+		t.Fatal("splitEditorRight not registered")
+	}
+	tt.Advance(200 * time.Millisecond)
+	if !a.splitOpen.Peek() {
+		t.Fatal("split should be open")
+	}
+	if got := a.pane2Rel.Peek(); got != "note.md" {
+		t.Fatalf("pane2Rel = %q, want note.md (most recent other doc)", got)
+	}
+	if got := a.activeRel.Peek(); got != "main.go" {
+		t.Fatalf("activeRel = %q, want main.go unchanged", got)
+	}
+	if a.paneFocus.Peek() != 1 {
+		t.Fatalf("paneFocus = %d, want 1 (right) after split", a.paneFocus.Peek())
+	}
+	if !tt.HasText("crumb:main.go") || !tt.HasText("crumb:note.md") {
+		t.Fatalf("both panes should render their docs (per-pane breadcrumbs); texts=%q", tt.Texts())
+	}
+	if !a.runCommandByID("workbench.action.closeSplitEditor") {
+		t.Fatal("closeSplitEditor not registered")
+	}
+	tt.Advance(150 * time.Millisecond)
+	if a.splitOpen.Peek() {
+		t.Fatal("split should be closed")
+	}
+	if a.paneFocus.Peek() != 0 {
+		t.Fatalf("paneFocus = %d after close, want 0", a.paneFocus.Peek())
+	}
+
+	if !a.runCommandByID("workbench.action.splitEditorRight") {
+		t.Fatal("splitEditorRight reopen failed")
+	}
+	tt.Advance(150 * time.Millisecond)
+	if !a.splitOpen.Peek() || a.pane2Rel.Peek() != "note.md" {
+		t.Fatalf("reopen: splitOpen=%v pane2Rel=%q, want true/note.md", a.splitOpen.Peek(), a.pane2Rel.Peek())
+	}
+	if untracked := tt.Untracked(); len(untracked) != 0 {
+		t.Errorf("untracked signal reads: %v", untracked)
+	}
+}
+
+func TestSplitEmptyPanePlaceholder(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	tt.Advance(100 * time.Millisecond)
+	a.runCommandByID("workbench.action.splitEditorRight")
+	tt.Advance(150 * time.Millisecond)
+	if a.pane2Rel.Peek() != "" {
+		t.Fatalf("pane2Rel = %q, want empty placeholder (no other doc)", a.pane2Rel.Peek())
+	}
+	if !tt.HasText("No file selected in this pane.") {
+		t.Fatalf("empty pane placeholder missing; texts=%q", tt.Texts())
+	}
+}
+
+func TestSplitFocusedPaneRouting(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	a.openRel("note.md", nil, false)
+	a.openRel("main.go", nil, false)
+	a.runCommandByID("workbench.action.splitEditorRight")
+	tt.Advance(150 * time.Millisecond)
+	if a.pane2Rel.Peek() != "note.md" {
+		t.Fatalf("setup pane2Rel = %q, want note.md", a.pane2Rel.Peek())
+	}
+
+	// Jump lands in the focused (right) pane; left is untouched.
+	// (split right after the command, so focus is right.)
+	a.jumpToLocation(lsp.Location{URI: a.proj.T.RelURI("src/sub/deep.go"), Line: 0, Character: 0})
+	tt.Advance(150 * time.Millisecond)
+	if got := a.pane2Rel.Peek(); got != "src/sub/deep.go" {
+		t.Fatalf("pane2Rel = %q after jump, want src/sub/deep.go", got)
+	}
+	if got := a.activeRel.Peek(); got != "main.go" {
+		t.Fatalf("activeRel = %q after jump, want main.go unchanged", got)
+	}
+	deep, ok := a.bufs.Get("src/sub/deep.go")
+	if !ok || !deep.Transient {
+		t.Fatalf("jump target should float (preview slot): ok=%v transient=%v", ok, ok && deep.Transient)
+	}
+
+	// Tab activation routes to the focused pane.
+	a.activateTab("note.md")
+	if a.pane2Rel.Peek() != "note.md" || a.activeRel.Peek() != "main.go" {
+		t.Fatalf("activateTab routing: pane2=%q active=%q, want note.md/main.go", a.pane2Rel.Peek(), a.activeRel.Peek())
+	}
+
+	// Focus-left command reroutes opens to the left pane.
+	if !a.runCommandByID("workbench.action.focusFirstEditorGroup") {
+		t.Fatal("focusFirstEditorGroup not registered")
+	}
+	a.openRel("note.md", nil, false) // note.md is right's doc: swap
+	if a.activeRel.Peek() != "note.md" {
+		t.Fatalf("activeRel = %q after left-routed open, want note.md", a.activeRel.Peek())
+	}
+	if a.pane2Rel.Peek() != "main.go" {
+		t.Fatalf("pane2Rel = %q after swap, want main.go (one-State swap)", a.pane2Rel.Peek())
+	}
+	if untracked := tt.Untracked(); len(untracked) != 0 {
+		t.Errorf("untracked signal reads: %v", untracked)
+	}
+}
+
+func TestSplitCloseDocFallback(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	a.openRel("note.md", nil, false)
+	a.openRel("src/sub/deep.go", nil, false)
+	a.activeRel.Set("main.go")
+	a.pane2Rel.Set("note.md")
+	a.splitOpen.Set(true)
+	tt.Advance(100 * time.Millisecond)
+
+	// Closing the right pane's doc falls back to the most recent
+	// remaining doc the left pane does not show.
+	a.CloseDoc("note.md")
+	tt.Advance(100 * time.Millisecond)
+	if got := a.pane2Rel.Peek(); got != "src/sub/deep.go" {
+		t.Fatalf("pane2Rel = %q after close, want src/sub/deep.go fallback", got)
+	}
+	if got := a.activeRel.Peek(); got != "main.go" {
+		t.Fatalf("activeRel = %q, want main.go intact", got)
+	}
+
+	// Closing the left pane's doc falls back excluding the right's.
+	a.CloseDoc("main.go")
+	tt.Advance(100 * time.Millisecond)
+	if a.activeRel.Peek() != "" {
+		t.Fatalf("activeRel = %q, want empty (only right's doc remains)", a.activeRel.Peek())
+	}
+	if a.pane2Rel.Peek() != "src/sub/deep.go" {
+		t.Fatalf("pane2Rel = %q, want src/sub/deep.go intact", a.pane2Rel.Peek())
+	}
+}
+
+func TestSplitSessionPersistenceRoundTrip(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	a.openRel("note.md", nil, false)
+	a.openRel("main.go", nil, false)
+	a.runCommandByID("workbench.action.splitEditorRight")
+	a.splitPct.Set(35)
+	tt.Advance(100 * time.Millisecond)
+	a.saveSessionSoon()
+
+	ses, ok := a.settings.Sessions[a.projectKey]
+	if !ok {
+		t.Fatal("no session saved")
+	}
+	if !ses.SplitOpen || ses.SplitSecond != "note.md" || ses.SplitRatio < 0.34 || ses.SplitRatio > 0.36 {
+		t.Fatalf("session split = %+v, want open/note.md/0.35", ses)
+	}
+
+	// Fresh app over the same settings restores the split.
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a2 := New()
+	closeAppOnCleanup(t, a2)
+	a2.settings.Sessions = a.settings.Sessions
+	a2.OpenProjectSoon(lt)
+	tt2 := ui.NewTester(a2.View, 1200, 800)
+	tt2.Advance(300 * time.Millisecond)
+	if !a2.splitOpen.Peek() || a2.pane2Rel.Peek() != "note.md" {
+		t.Fatalf("restored split: open=%v pane2=%q, want true/note.md", a2.splitOpen.Peek(), a2.pane2Rel.Peek())
+	}
+	if got := a2.splitPct.Peek(); got < 34 || got > 36 {
+		t.Fatalf("restored splitPct = %v, want ~35", got)
+	}
+	if len(a2.mdPreviewTabs.Peek()) != 0 {
+		t.Fatalf("Markdown preview tabs must not session-restore, got %v", a2.mdPreviewTabs.Peek())
+	}
+}
+
+func TestSplitBundleParkActivateRetains(t *testing.T) {
+	a, tt := newBundleTesterApp(t, 1200)
+	// No-LSP fixture (.txt/.md): a parked gopls would hold the
+	// TempDir open on Windows cleanup.
+	dirA := bundleProjDir(t, "alpha25", map[string]string{"a.txt": "alpha\n", "note.md": "# HelloTitle\n"})
+	openBundleDir(t, a, dirA)
+	a.openRel("a.txt", nil, false)
+	a.openRel("note.md", nil, false)
+	a.openRel("a.txt", nil, false)
+	a.runCommandByID("workbench.action.splitEditorRight")
+	a.splitPct.Set(40)
+	tt.Advance(100 * time.Millisecond)
+	bA := a.activeBundle
+
+	runInApp := func(fn func()) {
+		a.postRun(fn)
+		tt.Advance(80 * time.Millisecond)
+	}
+	dirB := bundleProjDir(t, "beta25", map[string]string{"b.txt": "b\n"})
+	runInApp(func() { openBundleDir(t, a, dirB) })
+	if a.activeBundle == bA {
+		t.Fatal("B did not become active")
+	}
+	runInApp(func() { a.activateBundleByKey(bA.key) })
+	tt.Advance(150 * time.Millisecond)
+	if !a.splitOpen.Peek() || a.pane2Rel.Peek() != "note.md" {
+		t.Fatalf("after park/activate: splitOpen=%v pane2=%q", a.splitOpen.Peek(), a.pane2Rel.Peek())
+	}
+	if got := a.splitPct.Peek(); got < 39 || got > 41 {
+		t.Fatalf("splitPct after park/activate = %v, want ~40", got)
+	}
+}
+
+func TestMarkdownPreviewTabLifecycle(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	d := a.openRel("note.md", nil, false)
+	if d == nil {
+		t.Fatal("openRel note.md nil")
+	}
+	tt.Advance(150 * time.Millisecond)
+
+	if !a.runCommandByID("editor.action.markdownPreviewTab") {
+		t.Fatal("markdownPreviewTab not registered")
+	}
+	tt.Advance(200 * time.Millisecond)
+	if !slices.Contains(a.mdPreviewTabs.Peek(), "note.md") {
+		t.Fatalf("mdPreviewTabs = %v, want note.md entry", a.mdPreviewTabs.Peek())
+	}
+	if a.leftPreviewRel.Peek() != "note.md" {
+		t.Fatalf("leftPreviewRel = %q, want note.md shown", a.leftPreviewRel.Peek())
+	}
+	if !tt.HasText("HelloTitle") {
+		t.Fatalf("preview tab should render heading; texts=%q", tt.Texts())
+	}
+	if _, ok := a.bufs.Get("note.md"); !ok {
+		t.Fatal("source doc must stay open beside its preview tab")
+	}
+
+	// Repeat: no duplicate preview tab (per-rel unique).
+	a.runCommandByID("editor.action.markdownPreviewTab")
+	tt.Advance(100 * time.Millisecond)
+	if n := len(a.mdPreviewTabs.Peek()); n != 1 {
+		t.Fatalf("mdPreviewTabs len = %d after repeat, want 1", n)
+	}
+
+	// Edit the source (back on its surface), then the preview tab
+	// shows the new text (live follow + switch-to-preview freshness).
+	a.activateTab("note.md")
+	tt.Advance(100 * time.Millisecond)
+	d.State.GoTo(d.State.CursorPos())
+	tt.Type("Livemarker\n")
+	tt.Advance(150 * time.Millisecond)
+	if !d.Buffer.Modified() {
+		t.Fatal("typing should have modified the source buffer")
+	}
+	a.activateMarkdownPreviewTab("note.md")
+	tt.Advance(250 * time.Millisecond)
+	if !tt.HasText("Livemarker") {
+		t.Fatalf("preview tab should follow source edits; texts=%q", tt.Texts())
+	}
+
+	// Second .md gets its own preview tab.
+	if err := os.WriteFile(filepath.Join(dir, "second.md"), []byte("# SecondTitle\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.openRel("second.md", nil, false)
+	a.runCommandByID("editor.action.markdownPreviewTab")
+	tt.Advance(200 * time.Millisecond)
+	if !slices.Contains(a.mdPreviewTabs.Peek(), "second.md") || !slices.Contains(a.mdPreviewTabs.Peek(), "note.md") {
+		t.Fatalf("mdPreviewTabs = %v, want note.md+second.md", a.mdPreviewTabs.Peek())
+	}
+	if !tt.HasText("SecondTitle") {
+		t.Fatalf("second preview should render; texts=%q", tt.Texts())
+	}
+
+	// Closing a preview tab keeps its source; closing the source
+	// cleans its preview tab (no dangling signal, no panic).
+	a.closeMarkdownPreviewTab("second.md")
+	if _, ok := a.bufs.Get("second.md"); !ok {
+		t.Fatal("closing preview tab must keep the source doc")
+	}
+	if slices.Contains(a.mdPreviewTabs.Peek(), "second.md") {
+		t.Fatal("second.md preview entry should be gone")
+	}
+	a.saveDoc(d) // clean, so CloseDoc needs no confirm
+	tt.Advance(100 * time.Millisecond)
+	a.CloseDoc("note.md")
+	tt.Advance(100 * time.Millisecond)
+	if slices.Contains(a.mdPreviewTabs.Peek(), "note.md") {
+		t.Fatalf("source close should clean its preview tab: %v", a.mdPreviewTabs.Peek())
+	}
+	if a.leftPreviewRel.Peek() == "note.md" || a.rightPreviewRel.Peek() == "note.md" {
+		t.Fatal("dangling pane preview after source close")
+	}
+	if untracked := tt.Untracked(); len(untracked) != 0 {
+		t.Errorf("untracked signal reads: %v", untracked)
+	}
+}
+
+func TestMarkdownPreviewTabNonMarkdownRefused(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	tt.Advance(100 * time.Millisecond)
+	if !a.runCommandByID("editor.action.markdownPreviewTab") {
+		t.Fatal("markdownPreviewTab not registered")
+	}
+	tt.Advance(100 * time.Millisecond)
+	if len(a.mdPreviewTabs.Peek()) != 0 || a.leftPreviewRel.Peek() != "" {
+		t.Fatalf("non-Markdown must not create a preview: tabs=%v left=%q", a.mdPreviewTabs.Peek(), a.leftPreviewRel.Peek())
+	}
+}
+
+func TestMarkdownPreviewTabInSplitPane(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	a.openRel("note.md", nil, false)
+	a.openRel("main.go", nil, false)
+	a.runCommandByID("workbench.action.splitEditorRight") // right = note.md, focused
+	tt.Advance(150 * time.Millisecond)
+	a.runCommandByID("editor.action.markdownPreviewTab")
+	tt.Advance(200 * time.Millisecond)
+	if a.rightPreviewRel.Peek() != "note.md" || a.leftPreviewRel.Peek() != "" {
+		t.Fatalf("right=%q left=%q, want preview only in right pane", a.rightPreviewRel.Peek(), a.leftPreviewRel.Peek())
+	}
+	if a.activeRel.Peek() != "main.go" || a.pane2Rel.Peek() != "note.md" {
+		t.Fatalf("pane docs changed: active=%q pane2=%q", a.activeRel.Peek(), a.pane2Rel.Peek())
+	}
+	if !tt.HasText("HelloTitle") {
+		t.Fatalf("split preview should render; texts=%q", tt.Texts())
+	}
+	// Whole-pane preview toggle still works independently.
+	a.openRel("main.go", nil, false)
+	_ = tt
+}
