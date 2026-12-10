@@ -143,8 +143,10 @@ func (a *App) projectCapsule(b *projectBundle, compact bool) {
 }
 
 func (a *App) projectCapsulesRow(width int) {
+	// No bundlesVer read here: mygo vet bans untracked signal reads
+	// in a view body. Re-rendering on bundle changes is driven by
+	// the parent Show predicate in titleBar, which reads bundlesVer.
 	ui.Row().Style(s.Gap(2), s.Align(s.Center), s.MaxWidth(float32(width*45/100))).Children(func() {
-		_ = a.bundlesVer.Get()
 		for _, b := range a.bundles {
 			a.projectCapsule(b, width < 1050)
 		}
@@ -196,7 +198,8 @@ func (a *App) projectsPanel() {
 			s.Background(s.Transparent)).OnClick(func() { a.closeProjectsPanel() })
 		ui.Column().Style(s.Width(420), s.Padding(10), s.Gap(6), s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).
 			OverlayShortcut(0, ui.KeyEscape, func() { a.closeProjectsPanel() }).Children(func() {
-			_ = a.bundlesVer.Get()
+			// bundlesVer subscription lives in the Show predicate
+			// at the call site (view.go), not in this body.
 			ui.Text("Open Projects").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Padding(0, 4))
 			for _, b := range a.bundles {
 				b := b
@@ -290,15 +293,15 @@ func (a *App) titleBar(c *ui.Context) {
 		// 900px carry the add flows). Width tiers inside.
 		ui.Show(func() bool {
 			_ = a.bundlesVer.Get()
+			_ = a.tabs.Get()
 			return len(a.bundles) >= 2
 		}, func() {
-			_ = a.bundlesVer.Get()
-			_ = a.tabs.Get()
-			if w := int(size.Get().Width); w < 900 {
+			ui.Show(func() bool { return int(size.Get().Width) < 900 }, func() {
 				a.projectFoldCapsule()
-			} else {
-				a.projectCapsulesRow(w)
-			}
+			})
+			ui.Show(func() bool { return int(size.Get().Width) >= 900 }, func() {
+				a.projectCapsulesRow(int(size.Peek().Width))
+			})
 		})
 		// Return to the local host: visible exactly while a
 		// remote session is active (the command exists too,

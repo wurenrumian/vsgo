@@ -1164,7 +1164,10 @@ func (a *App) mainArea() {
 		})
 		// Narrow-window project list card (T-0061), same overlay
 		// slot as the quick-pick.
-		ui.Show(func() bool { return a.projectsOpen.Get() }, func() {
+		ui.Show(func() bool {
+			_ = a.bundlesVer.Get()
+			return a.projectsOpen.Get()
+		}, func() {
 			a.projectsPanel()
 		})
 		// Settings panel: mounted at the View root (see View) so it
