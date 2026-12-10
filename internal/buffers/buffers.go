@@ -95,14 +95,7 @@ type Doc struct {
 	IsBinary  bool // read-only non-image binary preview; bytes in ImageData
 	ImageData []byte
 
-	// EncodingLabel/EOL describe the file's remembered on-disk coding
-	// (T-0038, see encoding.go): "UTF-8", "UTF-8 BOM", "UTF-16 LE BOM",
-	// "GBK", "Windows-1252", … and LF/CRLF. Set by Open/ApplyExternal;
-	// zero on a doc that never came from disk (UTF-8/LF default).
-	// The authoritative coding for Save is the encoding meta.
-	EncodingLabel string
-	EOL           EOLKind
-	encoding      docEncoding
+	encoding docEncoding
 
 	uri string
 
@@ -212,18 +205,16 @@ func (m *Manager) Open(rel string) (*Doc, error) {
 	buf := editor.NewBuffer(text)
 	buf.SetLanguage(editor.LanguageFor(rel))
 	d := &Doc{
-		Rel:           rel,
-		Buffer:        buf,
-		State:         &editor.State{Buffer: buf, Label: rel},
-		uri:           m.t.RelURI(rel),
-		DiskSize:      info.Size,
-		DiskMod:       info.ModTime,
-		IsImage:       isImg,
-		IsBinary:      isBin,
-		ImageData:     previewBytes,
-		EncodingLabel: meta.label(),
-		EOL:           meta.eol,
-		encoding:      meta,
+		Rel:       rel,
+		Buffer:    buf,
+		State:     &editor.State{Buffer: buf, Label: rel},
+		uri:       m.t.RelURI(rel),
+		DiskSize:  info.Size,
+		DiskMod:   info.ModTime,
+		IsImage:   isImg,
+		IsBinary:  isBin,
+		ImageData: previewBytes,
+		encoding:  meta,
 	}
 	m.docs[rel] = d
 	m.order = append(m.order, rel)
@@ -390,8 +381,6 @@ func (m *Manager) ApplyExternal(d *Doc, snap ExternalSnapshot) ReloadResult {
 	}
 	d.Buffer.Reset(text)
 	d.encoding = meta
-	d.EncodingLabel = meta.label()
-	d.EOL = meta.eol
 	d.Buffer.MarkSaved()
 	d.DiskSize = info.Size
 	d.DiskMod = info.ModTime

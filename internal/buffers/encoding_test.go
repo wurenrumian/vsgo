@@ -144,8 +144,8 @@ func TestOpenDecodesAndSaveReproduces(t *testing.T) {
 	if got := d.Buffer.String(); got != "你好，世界\n" {
 		t.Fatalf("gbk buffer = %q", got)
 	}
-	if d.EncodingLabel != "GBK" || d.EOL != EOLLF {
-		t.Fatalf("gbk meta = %q/%v, want GBK/LF", d.EncodingLabel, d.EOL)
+	if d.EncodingLabel() != "GBK" || d.EOL() != EOLLF {
+		t.Fatalf("gbk meta = %q/%v, want GBK/LF", d.EncodingLabel(), d.EOL())
 	}
 	if err := m.Save(d); err != nil {
 		t.Fatalf("Save(gbk): %v", err)
@@ -161,8 +161,8 @@ func TestOpenDecodesAndSaveReproduces(t *testing.T) {
 	if got := u.Buffer.String(); got != "你好，世界\n" {
 		t.Fatalf("utf16 buffer = %q", got)
 	}
-	if u.EncodingLabel != "UTF-16 LE BOM" || u.EOL != EOLCRLF {
-		t.Fatalf("utf16 meta = %q/%v, want UTF-16 LE BOM/CRLF", u.EncodingLabel, u.EOL)
+	if u.EncodingLabel() != "UTF-16 LE BOM" || u.EOL() != EOLCRLF {
+		t.Fatalf("utf16 meta = %q/%v, want UTF-16 LE BOM/CRLF", u.EncodingLabel(), u.EOL())
 	}
 	if err := m.Save(u); err != nil {
 		t.Fatalf("Save(utf16): %v", err)
@@ -208,8 +208,8 @@ func TestApplyExternalAdoptsNewCoding(t *testing.T) {
 	if got := d.Buffer.String(); got != "你好，世界\n" {
 		t.Fatalf("reloaded buffer = %q", got)
 	}
-	if d.EncodingLabel != "GBK" {
-		t.Fatalf("reloaded label = %q, want GBK", d.EncodingLabel)
+	if d.EncodingLabel() != "GBK" {
+		t.Fatalf("reloaded label = %q, want GBK", d.EncodingLabel())
 	}
 
 	// Same bytes again: on-disk comparison is coding-aware, so this
@@ -229,8 +229,8 @@ func TestApplyExternalAdoptsNewCoding(t *testing.T) {
 	if got := d.Buffer.String(); got != "mine\n" {
 		t.Fatalf("conflict buffer = %q, want untouched", got)
 	}
-	if d.EncodingLabel != "GBK" {
-		t.Fatalf("conflict label = %q, want GBK (unchanged)", d.EncodingLabel)
+	if d.EncodingLabel() != "GBK" {
+		t.Fatalf("conflict label = %q, want GBK (unchanged)", d.EncodingLabel())
 	}
 }
 
@@ -259,7 +259,7 @@ func TestApplyExternalUnchangedCRLFIsNone(t *testing.T) {
 	if got := m.ApplyExternal(d, ExternalSnapshot{Info: info, Data: data}); got != ReloadNone {
 		t.Fatalf("ApplyExternal(unchanged CRLF) = %v, want ReloadNone", got)
 	}
-	if d.EOL != EOLCRLF {
-		t.Fatalf("EOL = %v, want CRLF", d.EOL)
+	if d.EOL() != EOLCRLF {
+		t.Fatalf("EOL = %v, want CRLF", d.EOL())
 	}
 }
