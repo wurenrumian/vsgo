@@ -147,6 +147,17 @@ func (a *App) commandList() []Command {
 			Run: func() { a.gitPull() }},
 		{ID: "git.push", Title: "Git: Push", Category: "Git",
 			Run: func() { a.gitPush() }},
+		// Stash (T-0019 余项): no default chords (VS Code's stash
+		// commands have none either). Apply/pop/drop list first
+		// and pick an entry; an empty stash toasts "No stashes".
+		{ID: "git.stash", Title: "Git: Stash Changes", Category: "Git",
+			Run: func() { a.gitStash() }},
+		{ID: "git.stashApply", Title: "Git: Apply Stash…", Category: "Git",
+			Run: func() { a.gitStashPick(a.gitStashApply) }},
+		{ID: "git.stashPop", Title: "Git: Pop Stash…", Category: "Git",
+			Run: func() { a.gitStashPick(a.gitStashPop) }},
+		{ID: "git.stashDrop", Title: "Git: Drop Stash…", Category: "Git",
+			Run: func() { a.gitStashPick(a.gitStashDrop) }},
 		{ID: "git.checkout", Title: "Git: Switch Branch…", Category: "Git",
 			Run: func() {
 				a.setActivity("git")

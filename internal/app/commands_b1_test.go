@@ -48,6 +48,13 @@ func TestCommandDefaultChordsGolden(t *testing.T) {
 		"workbench.action.activateProject2":        {ui.Ctrl | ui.Alt, ui.Key2, false},
 		"workbench.action.activateProject3":        {ui.Ctrl | ui.Alt, ui.Key3, false},
 		"workbench.action.activateProject4":        {ui.Ctrl | ui.Alt, ui.Key4, false},
+		// Batch20 W1: stash commands (T-0019 余项) and the tab
+		// trio (T-0040 余三项) — the stash four carry no chord;
+		// the tab trio's chords are asserted in batch20's commit.
+		"git.stash":      {0, 0, false},
+		"git.stashApply": {0, 0, false},
+		"git.stashPop":   {0, 0, false},
+		"git.stashDrop":  {0, 0, false},
 	}
 	a := New()
 	cmds := a.commandList()

@@ -369,6 +369,12 @@ type App struct {
 	fileCands                   []string
 	fileCandsVer                *ui.Signal[int]
 	locItems                    []pickItem
+	// Stash picker ("stash" mode): rows and entries in
+	// `git stash list` order, plus the action the chosen entry
+	// runs (bundle-guarded at open time; cleared on choose).
+	stashItems   []pickItem
+	stashEntries []gitsvc.StashEntry
+	stashPick    func(gitsvc.StashEntry)
 	// File MRU (most recently opened first), in memory for this
 	// session: the files picker lists them before the rest.
 	mru    []string
@@ -634,6 +640,8 @@ func New() *App {
 		switch mode {
 		case "locations":
 			return filterPickItems(a.locItems, query)
+		case "stash":
+			return filterPickItems(a.stashItems, query)
 		case "commands":
 			return filterPickItems(pickItemsFromCommands(a.commandList()), query)
 		case "recent":
@@ -1285,6 +1293,97 @@ func (a *App) gitCheckout(branch string) {
 		a.branchPanel.Set(false)
 		a.invalidateTree()
 		a.toastMsg("Switched to " + branch)
+	})
+}
+
+// gitStash stashes tracked changes (git.stash). Untracked files are
+// deliberately left alone (the gitsvc ruling): there is no
+// --include-untracked option and no message prompt.
+func (a *App) gitStash() {
+	a.gitStashOp("Stashing", func(ctx context.Context, git *gitsvc.Service) error {
+		return git.StashPush(ctx)
+	})
+}
+
+// gitStashApply/Pop/Drop run the picked stash entry's action.
+func (a *App) gitStashApply(e gitsvc.StashEntry) {
+	a.gitStashOp("Applying stash", func(ctx context.Context, git *gitsvc.Service) error {
+		return git.StashApply(ctx, e.Ref)
+	})
+}
+
+func (a *App) gitStashPop(e gitsvc.StashEntry) {
+	a.gitStashOp("Popping stash", func(ctx context.Context, git *gitsvc.Service) error {
+		return git.StashPop(ctx, e.Ref)
+	})
+}
+
+func (a *App) gitStashDrop(e gitsvc.StashEntry) {
+	a.gitStashOp("Dropping stash", func(ctx context.Context, git *gitsvc.Service) error {
+		return git.StashDrop(ctx, e.Ref)
+	})
+}
+
+// gitStashOp runs one mutating stash operation off the UI thread,
+// in gitOp's shape but on the project-lifecycle ctx (gitCtx):
+// busy names it, success refreshes git status soon, failure is a
+// rate-limited toast carrying gitErrorText's first line.
+func (a *App) gitStashOp(busy string, fn func(context.Context, *gitsvc.Service) error) {
+	if a.git == nil || a.gitBusy.Peek() != "" {
+		return
+	}
+	a.gitBusy.Set(busy)
+	git := a.git
+	bundle := a.activeBundle
+	ctx := a.gitCtx()
+	bg.Go(func() {
+		err := fn(ctx, git)
+		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
+			a.gitBusy.Set("")
+			if err != nil {
+				msg := gitErrorText(err)
+				if i := strings.IndexByte(msg, '\n'); i >= 0 {
+					msg = msg[:i]
+				}
+				a.toastRateLimited(msg)
+				return
+			}
+			a.refreshGitSoon()
+		})
+	})
+}
+
+// gitStashPick lists the stashes in the background and opens the
+// entry picker for act; an empty stash toasts "No stashes" (the
+// chosen presentation for apply/pop/drop with nothing to pick).
+// The picker callback re-checks that its bundle is still active,
+// like every other git completion.
+func (a *App) gitStashPick(act func(gitsvc.StashEntry)) {
+	if a.git == nil {
+		return
+	}
+	git := a.git
+	bundle := a.activeBundle
+	ctx := a.gitCtx()
+	bg.Go(func() {
+		entries, err := git.StashList(ctx)
+		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
+			if err != nil {
+				a.toastError(gitErrorText(err))
+				return
+			}
+			if len(entries) == 0 {
+				a.toastMsg("No stashes")
+				return
+			}
+			a.openStashPicker(entries, act)
+		})
 	})
 }
 
