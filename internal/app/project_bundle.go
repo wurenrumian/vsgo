@@ -6,6 +6,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 
 	"github.com/egoist/mygo/ui/editor"
 
@@ -76,6 +78,22 @@ type projectBundle struct {
 	// HEAD bases only to docs that do not have one yet (hot
 	// activation). It is consumed by that refreshGit call.
 	attachMissingOnly bool
+
+	// DiffBase cache (T-0074): per-bundle HEAD texts keyed by rel,
+	// versioned by baseHeadRev so a HEAD move invalidates them.
+	// baseGen is the async-install generation: bumped whenever the
+	// bundle's services are (re)materialized or it is destroyed, so
+	// a late BaseText/prewarm landing for superseded services is
+	// dropped instead of installing into an orphaned doc. Atomic:
+	// prewarm reads it off the UI thread. Park does NOT bump it —
+	// installing into a parked bundle's own docs is safe and keeps
+	// its bases warm for reactivation.
+	baseMu       sync.Mutex
+	baseCache    map[string]remoteBaseEntry
+	baseHeadRev  string
+	baseRevKnown bool
+	baseSyncSlow atomic.Bool
+	baseGen      atomic.Int32
 
 	snap *bundleSnapshot
 
@@ -343,6 +361,10 @@ func (a *App) buildBundle(t transport.Transport, desc RecentProject) *projectBun
 // and remoteReconnect's in-bundle transport swap. Async callbacks
 // capture b itself and re-check residency when they land.
 func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
+	// New services invalidate every in-flight base fetch and any
+	// cached HEAD text from the previous transport (T-0074).
+	b.baseGen.Add(1)
+	b.resetBaseCache()
 	b.t = t
 	b.proj = workspace.NewProject(t)
 	b.bufs = buffers.NewManager(t)
@@ -437,6 +459,13 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 	}
 	b.built = true
 	b.disconnected = false
+	// Remote materialization kicks the DiffBase prewarm for the
+	// files session restore is about to open, so attachBase can
+	// install synchronously at first frame (T-0074). Local keeps
+	// its synchronous git show; no prewarm needed.
+	if _, isLocal := t.(*transport.Local); !isLocal {
+		a.prewarmBundleBase(b, a.sessionOpenFiles(b.key))
+	}
 }
 
 // rebuildBundleTransport swaps a remote bundle's transport and
@@ -678,6 +707,13 @@ func (a *App) parkBundle(b *projectBundle) {
 	// chain (generation bump), keep autoLost so activate restarts
 	// a fresh chain with a reset budget.
 	a.cancelAutoReconnect(b, false)
+	// Parked bundles stop keepalive probing: the connection is
+	// not touched while parked, and a death during park is
+	// detected on activate by the git probe (the single
+	// detection path that feeds the reconnect chain).
+	if sshT, ok := b.t.(*transport.SSH); ok {
+		sshT.PauseKeepAlive()
+	}
 	if a.gitTimer != nil {
 		a.gitTimer.Stop()
 		a.gitTimer = nil
@@ -777,6 +813,12 @@ func (a *App) activateBundle(b *projectBundle) bool {
 	if b == nil || b.destroyed {
 		return false
 	}
+	// Any activation is the newest user intent: supersede handled
+	// dials still in flight (their landings close the transport
+	// and drop the callback instead of hijacking the switch).
+	// The stub-activation landing called us after its own seq
+	// check, so this bump lands harmlessly there.
+	a.dialSeq++
 	if a.activeBundle == b {
 		a.bundleSeq++
 		b.lastUsed = a.bundleSeq
@@ -800,6 +842,21 @@ func (a *App) activateBundle(b *projectBundle) bool {
 	}
 	cold := !b.everActivated
 	a.swapInBundle(b)
+	if sshT, ok := b.t.(*transport.SSH); ok {
+		sshT.ResumeKeepAlive()
+	}
+	// Warm the DiffBase cache for the docs this bundle already
+	// has open (hot reactivation); cold bundles were prewarmed
+	// at materialize time for their session files.
+	if b.bufs != nil {
+		if _, isLocal := b.t.(*transport.Local); !isLocal {
+			var rels []string
+			for _, d := range b.bufs.Docs() {
+				rels = append(rels, d.Rel)
+			}
+			a.prewarmBundleBase(b, rels)
+		}
+	}
 	if cold {
 		a.coldActivate(b)
 		a.plainToBundle(b)
@@ -870,6 +927,12 @@ func (a *App) activateSSHStub(b *projectBundle, after func(*projectBundle)) {
 		a.remoteState.Set(remoteStateConnecting)
 	}
 	a.dialSSHHandled(cfg, func(t transport.Transport) {
+		if b.destroyed {
+			// Destroyed/evicted while dialing: never resurrect
+			// services for a dead bundle; close the late transport.
+			_ = t.Close()
+			return
+		}
 		a.materializeBundle(b, t)
 		if !a.activateBundle(b) {
 			return
@@ -883,6 +946,9 @@ func (a *App) activateSSHStub(b *projectBundle, after func(*projectBundle)) {
 			after(b)
 		}
 	}, func(err error) {
+		if b.destroyed {
+			return
+		}
 		if !quiet {
 			a.remoteState.Set(remoteStateDisconnected)
 			a.serverText.Set("")
@@ -905,6 +971,8 @@ func (a *App) destroyBundle(b *projectBundle) bool {
 	// Generation bump + timer stop: a destroyed bundle never
 	// dials back (callbacks also re-check destroyed).
 	a.cancelAutoReconnect(b, false)
+	b.baseGen.Add(1)
+	b.resetBaseCache()
 	if b.cancel != nil {
 		b.cancel()
 	}

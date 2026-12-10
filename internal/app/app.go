@@ -323,6 +323,18 @@ type App struct {
 	sshConnecting *ui.Signal[bool]
 	sshDialCancel context.CancelFunc
 	sshDialGen    int
+	// dialSeq/dialInflight: single-flight handled dials (T-0072).
+	// Every dialSSHHandled call takes the next seq (the newest user
+	// intent) and joins the in-flight dial for its connection
+	// identity instead of dialing again. At landing only the
+	// seq == dialSeq waiter runs its callback; the others are
+	// superseded intents and are dropped (their transport is
+	// closed when no current waiter claims it). dialPanelSSH and
+	// clearRemoteProject bump dialSeq so a panel connect / Close
+	// Remote supersedes handled dials too. UI thread only.
+	dialSeq          int
+	dialInflight     map[string]*sshDialCall
+	remoteBaseBudget time.Duration // 0 = defaultRemoteBaseSyncBudget; test seam
 	// Remote-folder browser (sshpanel.go): a temporary transport
 	// kept only while browsing, closed on panel close / formal
 	// connect / re-browse.
@@ -985,6 +997,18 @@ func (a *App) refreshGit() {
 				lost = true
 			}
 		}
+		// HEAD version for the DiffBase cache (remote only): one
+		// rev-parse per refresh. The completion below invalidates
+		// cached bases when HEAD moved — this is the invalidation
+		// point for commits (ours reach refreshGit via
+		// refreshGitSoon after stage/commit ops) and external moves.
+		rev, revOk, checkRev := "", false, false
+		if bundle != nil && t != nil {
+			if _, isLocal := t.(*transport.Local); !isLocal {
+				checkRev = true
+				rev, revOk = git.HeadRev(ctx)
+			}
+		}
 		if ctx.Err() != nil {
 			return // project switched/torn down mid-refresh: publish nothing
 		}
@@ -1004,6 +1028,9 @@ func (a *App) refreshGit() {
 				// remoteDisconnect) starts the automatic reconnect
 				// chain for passwordless profiles.
 				a.noteRemoteConnectionLost(bundle)
+			}
+			if checkRev && bundle != nil {
+				bundle.setBaseHeadRev(rev, revOk)
 			}
 			// bufs is nil after Close Remote / project teardown;
 			// this completion may land after that (found by the
@@ -1033,6 +1060,187 @@ func (a *App) refreshGitSoon() {
 	})
 }
 
+// remoteBaseEntry is one cached HEAD text. ok=false means HEAD has
+// no such path (untracked/new file) at rev — a real cache hit, not
+// a fabricated empty base.
+type remoteBaseEntry struct {
+	rev  string
+	text string
+	ok   bool
+}
+
+// defaultRemoteBaseSyncBudget bounds the synchronous remote
+// BaseText attempt on a cache miss (T-0074). Measurement basis
+// (report, batch25 W2): local `git show` measured 38ms avg and
+// `git rev-parse` 36.6ms on this workstation; a remote BaseText is
+// one exec session + the remote git show, i.e. one network RTT
+// plus the same git cost. 250ms covers LAN/VPN RTTs with margin
+// while capping the worst UI stall per episode (after one
+// timeout the bundle stops attempting sync until a prewarm
+// succeeds — see baseSyncSlow).
+const defaultRemoteBaseSyncBudget = 250 * time.Millisecond
+
+func (a *App) remoteBaseSyncBudget() time.Duration {
+	if a.remoteBaseBudget > 0 {
+		return a.remoteBaseBudget
+	}
+	return defaultRemoteBaseSyncBudget
+}
+
+func (b *projectBundle) resetBaseCache() {
+	b.baseMu.Lock()
+	b.baseCache = nil
+	b.baseHeadRev = ""
+	b.baseRevKnown = false
+	b.baseMu.Unlock()
+	b.baseSyncSlow.Store(false)
+}
+
+// setBaseHeadRev records the HEAD rev the cache is keyed by. A rev
+// change (commit, checkout, external move seen by refreshGit)
+// invalidates every entry and re-arms bounded sync. known=false
+// (no repo HEAD / dead transport) clears trust in existing entries.
+func (b *projectBundle) setBaseHeadRev(rev string, known bool) {
+	b.baseMu.Lock()
+	defer b.baseMu.Unlock()
+	if known {
+		if b.baseRevKnown && b.baseHeadRev == rev {
+			return
+		}
+		b.baseHeadRev = rev
+		b.baseRevKnown = true
+		b.baseCache = nil
+	} else {
+		if !b.baseRevKnown {
+			return
+		}
+		b.baseHeadRev = ""
+		b.baseRevKnown = false
+		b.baseCache = nil
+	}
+	b.baseSyncSlow.Store(false)
+}
+
+// cachedBase returns a HEAD-versioned cache hit. Entries are only
+// trusted when the bundle's HEAD rev is known and the entry was
+// stored under that same rev.
+func (b *projectBundle) cachedBase(rel string) (string, bool, bool) {
+	b.baseMu.Lock()
+	defer b.baseMu.Unlock()
+	if !b.baseRevKnown {
+		return "", false, false
+	}
+	e, ok := b.baseCache[rel]
+	if !ok || e.rev != b.baseHeadRev {
+		return "", false, false
+	}
+	return e.text, e.ok, true
+}
+
+func (b *projectBundle) storeBase(rel, text string, ok bool) {
+	b.baseMu.Lock()
+	defer b.baseMu.Unlock()
+	if !b.baseRevKnown {
+		return
+	}
+	if b.baseCache == nil {
+		b.baseCache = map[string]remoteBaseEntry{}
+	}
+	b.baseCache[rel] = remoteBaseEntry{rev: b.baseHeadRev, text: text, ok: ok}
+}
+
+func (b *projectBundle) baseRevIsKnown() bool {
+	b.baseMu.Lock()
+	defer b.baseMu.Unlock()
+	return b.baseRevKnown
+}
+
+// sessionOpenFiles returns the persisted open-file list for a
+// session key (the files restoreSession is about to open).
+func (a *App) sessionOpenFiles(key string) []string {
+	ses, ok := a.settings.Sessions[key]
+	if !ok {
+		return nil
+	}
+	return append([]string(nil), ses.OpenFiles...)
+}
+
+// prewarmBundleBase fetches HEAD (rev + per-file BaseText) for rels
+// into b's cache off the UI thread, then installs into the docs
+// that exist by landing time. Generation-guarded: a landing for
+// superseded services (baseGen moved) or a destroyed bundle is
+// dropped; a landing for a merely parked bundle installs into
+// that bundle's own docs only — it never touches the active
+// project's screen.
+func (a *App) prewarmBundleBase(b *projectBundle, rels []string) {
+	if b == nil || b.destroyed || b.git == nil || b.ctx == nil || len(rels) == 0 {
+		return
+	}
+	seen := map[string]bool{}
+	uniq := rels[:0]
+	for _, rel := range rels {
+		if rel == "" || seen[rel] {
+			continue
+		}
+		seen[rel] = true
+		uniq = append(uniq, rel)
+	}
+	if len(uniq) == 0 {
+		return
+	}
+	gen := b.baseGen.Load()
+	git, ctx := b.git, b.ctx
+	bg.Go(func() {
+		rev, revOk := git.HeadRev(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if b.baseGen.Load() == gen {
+			b.setBaseHeadRev(rev, revOk)
+		}
+		type fetched struct {
+			rel, text string
+			ok        bool
+		}
+		var out []fetched
+		for _, rel := range uniq {
+			if ctx.Err() != nil {
+				return
+			}
+			text, ok := git.BaseText(ctx, rel)
+			if revOk && b.baseGen.Load() == gen {
+				b.storeBase(rel, text, ok)
+			}
+			out = append(out, fetched{rel, text, ok})
+		}
+		if revOk && b.baseGen.Load() == gen {
+			b.baseSyncSlow.Store(false)
+		}
+		a.postRun(func() {
+			if b.destroyed || b.baseGen.Load() != gen || b.bufs == nil {
+				return
+			}
+			for _, f := range out {
+				d, ok := b.bufs.Get(f.rel)
+				if !ok || d.State == nil {
+					continue
+				}
+				if f.ok {
+					if d.State.DiffBase != nil && d.State.DiffBase.String() == f.text {
+						continue
+					}
+					baseBuf := editor.NewBuffer(f.text)
+					baseBuf.SetLanguage(editor.LanguageFor(d.Rel))
+					d.State.DiffBase = baseBuf
+				} else {
+					d.State.DiffBase = nil
+				}
+				d.State.Refresh()
+			}
+		})
+	})
+}
+
 // attachBase fetches the HEAD text for a doc and installs it as DiffBase.
 //
 // Local projects install synchronously: a local `git show` is a few
@@ -1043,10 +1251,18 @@ func (a *App) refreshGitSoon() {
 // batch, so local restore pays one synchronous git show per file —
 // the same few-ms magnitude each, accepted for zero shift.
 //
-// Remote (SSH) projects keep the background path: a synchronous SSH
-// round trip sits on the open-file critical path and would stall the
-// UI on network latency, so remote opens keep that one 6px jump as
-// an accepted trade-off.
+// Remote (SSH) projects (T-0074): the per-bundle cache is checked
+// first — prewarm at materialize/activate fills it for the files
+// session restore is about to open, so the common remote open
+// installs synchronously at first frame with zero added latency.
+// A miss makes one bounded synchronous attempt
+// (defaultRemoteBaseSyncBudget); on timeout it falls back to the
+// old background fetch, and the bundle stops attempting sync
+// until a prewarm succeeds (one bounded stall per slow episode,
+// not one per file). Every install is generation-guarded
+// (bundle.baseGen): a landing for superseded services or a
+// destroyed bundle is dropped; a parked bundle's own docs may
+// still receive their base (invisible, and warm for reactivation).
 //
 // A constant gutter reservation in the framework would avoid the
 // shift without this, but the framework is an external dependency
@@ -1062,13 +1278,20 @@ func (a *App) attachBase(d *buffers.Doc) {
 		return
 	}
 	ctx := a.gitCtx()
+	var gen int32
+	if bundle != nil {
+		gen = bundle.baseGen.Load()
+	}
 	install := func(base string, ok bool) {
-		if bundle != nil && bundle.destroyed {
+		if bundle != nil && (bundle.destroyed || bundle.baseGen.Load() != gen) {
 			return
 		}
 		if !ok {
 			d.State.DiffBase = nil
 		} else {
+			if d.State.DiffBase != nil && d.State.DiffBase.String() == base {
+				return // already installed (cache-hit refresh loop)
+			}
 			baseBuf := editor.NewBuffer(base)
 			baseBuf.SetLanguage(editor.LanguageFor(d.Rel))
 			d.State.DiffBase = baseBuf
@@ -1091,8 +1314,31 @@ func (a *App) attachBase(d *buffers.Doc) {
 		install(git.BaseText(ctx, d.Rel))
 		return
 	}
+	if bundle != nil {
+		if text, ok, hit := bundle.cachedBase(d.Rel); hit {
+			install(text, ok)
+			return
+		}
+		if !bundle.baseSyncSlow.Load() {
+			cctx, cancel := context.WithTimeout(ctx, a.remoteBaseSyncBudget())
+			text, ok := git.BaseText(cctx, d.Rel)
+			timedOut := cctx.Err() != nil
+			cancel()
+			if !timedOut {
+				if bundle.baseRevIsKnown() {
+					bundle.storeBase(d.Rel, text, ok)
+				}
+				install(text, ok)
+				return
+			}
+			bundle.baseSyncSlow.Store(true)
+		}
+	}
 	bg.Go(func() {
 		base, ok := git.BaseText(ctx, d.Rel)
+		if bundle != nil && bundle.baseGen.Load() == gen {
+			bundle.storeBase(d.Rel, base, ok)
+		}
 		a.postRun(func() { install(base, ok) })
 	})
 }

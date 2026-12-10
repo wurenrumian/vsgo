@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pkg/sftp"
@@ -71,7 +72,27 @@ type SSH struct {
 	// keepalive (KeepAliveSeconds > 0): stop closes the probe loop.
 	keepAliveStop chan struct{}
 	keepAliveOnce sync.Once
+	// keepAlivePaused (app park/activate): parked bundles stop
+	// probing — a dead parked connection is detected on activate
+	// by the app's git probe instead (single detection path).
+	keepAlivePaused atomic.Bool
+	// closeOnce makes Close idempotent; closed makes every entry
+	// point fail cleanly instead of touching dead clients.
+	closeOnce sync.Once
+	closeErr  error
+	closed    atomic.Bool
 }
+
+// errClosed is returned by every operation attempted after Close.
+var errClosed = fmt.Errorf("ssh: transport closed")
+
+// Closed reports whether Close has run.
+func (s *SSH) Closed() bool { return s.closed.Load() }
+
+// PauseKeepAlive stops keepalive probes without closing the
+// connection (app park). ResumeKeepAlive re-arms them.
+func (s *SSH) PauseKeepAlive()  { s.keepAlivePaused.Store(true) }
+func (s *SSH) ResumeKeepAlive() { s.keepAlivePaused.Store(false) }
 
 func (c SSHConfig) logf(format string, args ...any) {
 	if c.Logf != nil {
@@ -277,6 +298,9 @@ func (s *SSH) startKeepAlive() {
 			case <-s.keepAliveStop:
 				return
 			case <-ticker.C:
+				if s.keepAlivePaused.Load() || s.closed.Load() {
+					continue // parked (app-level pause) or closing
+				}
 				if _, _, err := s.conn.SendRequest("keepalive@openssh.com", true, nil); err != nil {
 					s.cfg.logf("ssh: keepalive failed: %v", err)
 					_ = s.conn.Close()
@@ -405,6 +429,9 @@ func relBetween(from, to string) (string, error) {
 }
 
 func (s *SSH) List(rel string) ([]DirEntry, error) {
+	if s.closed.Load() {
+		return nil, errClosed
+	}
 	fis, err := s.sftp.ReadDir(s.RelToAbs(rel))
 	if err != nil {
 		return nil, err
@@ -417,6 +444,9 @@ func (s *SSH) List(rel string) ([]DirEntry, error) {
 }
 
 func (s *SSH) Stat(rel string) (Info, error) {
+	if s.closed.Load() {
+		return Info{}, errClosed
+	}
 	fi, err := s.sftp.Stat(s.RelToAbs(rel))
 	if err != nil {
 		return Info{}, err
@@ -427,6 +457,9 @@ func (s *SSH) Stat(rel string) (Info, error) {
 // ReadAbs reads abs (a remote absolute POSIX path, possibly outside
 // the project root) over SFTP.
 func (s *SSH) ReadAbs(abs string) ([]byte, error) {
+	if s.closed.Load() {
+		return nil, errClosed
+	}
 	f, err := s.sftp.Open(abs)
 	if err != nil {
 		return nil, err
@@ -440,6 +473,9 @@ func (s *SSH) Read(rel string) ([]byte, error) {
 }
 
 func (s *SSH) Write(rel string, data []byte) error {
+	if s.closed.Load() {
+		return errClosed
+	}
 	abs := s.RelToAbs(rel)
 	dir := path.Dir(abs)
 	tmpName := path.Join(dir, ".vsgo-tmp-"+randomSuffix())
@@ -498,10 +534,23 @@ func randomSuffix() string {
 	return hex.EncodeToString(b[:])
 }
 
-func (s *SSH) MkdirAll(rel string) error { return s.sftp.MkdirAll(s.RelToAbs(rel)) }
-func (s *SSH) Remove(rel string) error   { return s.sftp.RemoveAll(s.RelToAbs(rel)) }
+func (s *SSH) MkdirAll(rel string) error {
+	if s.closed.Load() {
+		return errClosed
+	}
+	return s.sftp.MkdirAll(s.RelToAbs(rel))
+}
+func (s *SSH) Remove(rel string) error {
+	if s.closed.Load() {
+		return errClosed
+	}
+	return s.sftp.RemoveAll(s.RelToAbs(rel))
+}
 
 func (s *SSH) Rename(oldRel, newRel string) error {
+	if s.closed.Load() {
+		return errClosed
+	}
 	return s.renameOver(s.RelToAbs(oldRel), s.RelToAbs(newRel))
 }
 
@@ -518,18 +567,30 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-func (s *SSH) newSession(ctx context.Context, dirRel string) (*ssh.Session, error) {
+// newSession opens an exec session and honours ctx cancellation:
+// when ctx is done the session is closed. The returned stop func
+// MUST be called when the session is finished — it unregisters the
+// cancellation hook. The old goroutine-per-session design leaked
+// one goroutine per exec forever when ctx was Background (its Done
+// channel is nil, so the goroutine blocked for the process life)
+// and until bundle teardown for cancellable ctxs; context.AfterFunc
+// parks no goroutine while waiting and the stop func bounds its
+// registration to the session's life.
+func (s *SSH) newSession(ctx context.Context, dirRel string) (*ssh.Session, func(), error) {
+	if s.closed.Load() {
+		return nil, nil, errClosed
+	}
 	sess, err := s.conn.NewSession()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	// Honour ctx cancellation by closing the session when ctx ends.
-	go func() {
-		<-ctx.Done()
-		sess.Close()
-	}()
+	stop := func() {}
+	if ctx != nil && ctx.Done() != nil {
+		af := context.AfterFunc(ctx, func() { sess.Close() })
+		stop = func() { af() }
+	}
 	_ = dirRel // working directory is applied via `cd` in the command (see execCommand)
-	return sess, nil
+	return sess, stop, nil
 }
 
 // execCommand builds the remote command line: cd into the dir, then run.
@@ -543,13 +604,17 @@ func (s *SSH) execCommand(dirRel, name string, args []string) string {
 }
 
 func (s *SSH) Run(ctx context.Context, dirRel, name string, args ...string) ([]byte, error) {
+	if s.closed.Load() {
+		return nil, errClosed
+	}
 	if resolved := s.resolve(name); resolved != "" {
 		name = resolved
 	}
-	sess, err := s.newSession(ctx, dirRel)
+	sess, stop, err := s.newSession(ctx, dirRel)
 	if err != nil {
 		return nil, err
 	}
+	defer stop()
 	defer sess.Close()
 	var stdout, stderr bytes.Buffer
 	sess.Stdout = &stdout
@@ -565,29 +630,36 @@ func (s *SSH) Run(ctx context.Context, dirRel, name string, args ...string) ([]b
 }
 
 func (s *SSH) Launch(ctx context.Context, dirRel, name string, args ...string) (io.WriteCloser, io.Reader, func() error, error) {
+	if s.closed.Load() {
+		return nil, nil, nil, errClosed
+	}
 	if resolved := s.resolve(name); resolved != "" {
 		name = resolved
 	}
-	sess, err := s.newSession(ctx, dirRel)
+	sess, stop, err := s.newSession(ctx, dirRel)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	stdin, err := sess.StdinPipe()
 	if err != nil {
+		stop()
 		sess.Close()
 		return nil, nil, nil, err
 	}
 	stdout, err := sess.StdoutPipe()
 	if err != nil {
+		stop()
 		sess.Close()
 		return nil, nil, nil, err
 	}
 	if err := sess.Start(s.execCommand(dirRel, name, args)); err != nil {
+		stop()
 		sess.Close()
 		return nil, nil, nil, err
 	}
 	wait := func() error {
 		err := sess.Wait()
+		stop()
 		sess.Close()
 		return err
 	}
@@ -604,13 +676,20 @@ func (s *SSH) resolve(name string) string {
 	if strings.Contains(name, "/") {
 		return name
 	}
+	if s.closed.Load() {
+		return ""
+	}
+	// Single flight per name: lookMu is held across the probe, so
+	// concurrent first-time Runs for the same command share one
+	// probe sequence instead of racing duplicate exec sessions
+	// (runRaw never takes lookMu, so no re-entry deadlock). Probes
+	// for different names serialize too — first-probe cost only,
+	// every later call is a cache hit.
 	s.lookMu.Lock()
+	defer s.lookMu.Unlock()
 	if cached, seen := s.lookCache[name]; seen {
-		s.lookMu.Unlock()
 		return cached
 	}
-	s.lookMu.Unlock()
-
 	resolved := ""
 	// Raw probe without resolve() recursion: run the session directly.
 	out, err := s.runRaw(context.Background(), ".", "command", "-v", name)
@@ -630,18 +709,17 @@ func (s *SSH) resolve(name string) string {
 			}
 		}
 	}
-	s.lookMu.Lock()
 	s.lookCache[name] = resolved
-	s.lookMu.Unlock()
 	return resolved
 }
 
 // runRaw is Run without command resolution (used by resolve itself).
 func (s *SSH) runRaw(ctx context.Context, dirRel, name string, args ...string) ([]byte, error) {
-	sess, err := s.newSession(ctx, dirRel)
+	sess, stop, err := s.newSession(ctx, dirRel)
 	if err != nil {
 		return nil, err
 	}
+	defer stop()
 	defer sess.Close()
 	var stdout, stderr bytes.Buffer
 	sess.Stdout = &stdout
@@ -652,13 +730,20 @@ func (s *SSH) runRaw(ctx context.Context, dirRel, name string, args ...string) (
 	return stdout.Bytes(), nil
 }
 
+// Close is idempotent: the first call tears down (and returns the
+// conn error, if any); later calls return nil. closed is set before
+// teardown so racing operations fail with errClosed instead of
+// touching dying clients, and the keepalive loop exits via stop.
 func (s *SSH) Close() error {
-	s.stopKeepAlive()
-	if s.sftp != nil {
-		_ = s.sftp.Close()
-	}
-	if s.conn != nil {
-		return s.conn.Close()
-	}
-	return nil
+	s.closeOnce.Do(func() {
+		s.closed.Store(true)
+		s.stopKeepAlive()
+		if s.sftp != nil {
+			_ = s.sftp.Close()
+		}
+		if s.conn != nil {
+			s.closeErr = s.conn.Close()
+		}
+	})
+	return s.closeErr
 }

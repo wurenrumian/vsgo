@@ -286,6 +286,24 @@ func (s *Service) BaseText(ctx context.Context, rel string) (string, bool) {
 	return string(out), true
 }
 
+// HeadRev returns the current HEAD commit hash. ok=false when there
+// is no HEAD (fresh repo) or git cannot answer (not a repo, dead
+// transport). One transport Run — the per-bundle DiffBase cache
+// (app layer) keys entries by this rev so a commit anywhere
+// invalidates them.
+func (s *Service) HeadRev(ctx context.Context) (string, bool) {
+	_ = s.projectPrefix(ctx)
+	out, err := s.t.Run(ctx, ".", "git", "rev-parse", "--verify", "-q", "HEAD")
+	if err != nil {
+		return "", false
+	}
+	rev := strings.TrimSpace(string(out))
+	if rev == "" {
+		return "", false
+	}
+	return rev, true
+}
+
 // Stage puts the worktree state of a project-relative path into the
 // index (`git add -A`, so deletions and untracked files stage too).
 func (s *Service) Stage(ctx context.Context, rel string) error {

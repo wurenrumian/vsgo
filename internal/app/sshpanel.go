@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"path"
@@ -761,6 +763,10 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 	// overlay over the current project).
 	prevState := a.remoteState.Peek()
 	a.closeSSHBrowser()
+	// A panel connect is the newest intent: supersede handled
+	// dials (stub activation/recent/restore/reconnect) still in
+	// flight so their landings cannot hijack this switch.
+	a.dialSeq++
 	ctx, cancel := context.WithCancel(context.Background())
 	a.sshDialGen++
 	gen := a.sshDialGen
@@ -933,24 +939,89 @@ func (a *App) dialNewTransportCtx(ctx context.Context, cfg transport.SSHConfig) 
 	return transport.NewSSHContext(ctx, cfg)
 }
 
+// sshDialWaiter is one caller's claim on a shared dial. seq is the
+// dialSeq intent taken at call time; only the waiter whose seq is
+// still dialSeq at landing is current.
+type sshDialWaiter struct {
+	seq       int
+	onSuccess func(transport.Transport)
+	onError   func(error)
+}
+
+// sshDialCall is the single in-flight dial for one connection
+// identity. Waiters join it instead of dialing again.
+type sshDialCall struct {
+	waiters []sshDialWaiter
+}
+
+// sshDialIdentity keys the single flight: the connection-defining
+// parts of cfg, with port 0 normalized to 22 and the password
+// represented by a short in-memory hash (two different passwords
+// must never share a dial; the hash never leaves this process).
+func sshDialIdentity(cfg transport.SSHConfig) string {
+	port := cfg.Port
+	if port == 0 {
+		port = 22
+	}
+	pw := sha256.Sum256([]byte(cfg.Password))
+	return strings.ToLower(cfg.Host) + "|" + cfg.User + "|" + strconv.Itoa(port) +
+		"|" + cfg.IdentityFile + "|" + cfg.Root + "|" + hex.EncodeToString(pw[:])[:12]
+}
+
 // dialSSHHandled connects in the background and runs onSuccess on the
 // UI thread with the opened transport (shared by the connect panel,
 // the recent-projects list, and startup restore); nil onError keeps
 // the original behavior (clear the connecting text, toast the error).
+//
+// Single flight + generation (T-0072): concurrent calls for the
+// same connection identity share one dial; every call takes a new
+// dialSeq, and at landing only the newest intent's callback runs.
+// A superseded success transport is closed (never leaked, never
+// activates the wrong bundle); a superseded failure is silent.
+// dialPanelSSH (its own cancellable path) and clearRemoteProject
+// bump dialSeq so they supersede handled intents as well.
 func (a *App) dialSSHHandled(cfg transport.SSHConfig, onSuccess func(transport.Transport), onError func(error)) {
+	a.dialSeq++
+	seq := a.dialSeq
+	if a.dialInflight == nil {
+		a.dialInflight = map[string]*sshDialCall{}
+	}
+	key := sshDialIdentity(cfg)
+	if call, ok := a.dialInflight[key]; ok {
+		call.waiters = append(call.waiters, sshDialWaiter{seq: seq, onSuccess: onSuccess, onError: onError})
+		return
+	}
+	call := &sshDialCall{waiters: []sshDialWaiter{{seq: seq, onSuccess: onSuccess, onError: onError}}}
+	a.dialInflight[key] = call
 	bg.Go(func() {
 		t, err := a.dialNewTransport(cfg)
 		a.postRun(func() {
+			if a.dialInflight[key] == call {
+				delete(a.dialInflight, key)
+			}
+			var latest *sshDialWaiter
+			for i := range call.waiters {
+				if call.waiters[i].seq == a.dialSeq {
+					latest = &call.waiters[i]
+				}
+			}
 			if err != nil {
-				if onError != nil {
-					onError(err)
+				if latest == nil {
+					return // superseded failure: silent
+				}
+				if latest.onError != nil {
+					latest.onError(err)
 					return
 				}
 				a.serverText.Set("")
 				a.toastMsg(err.Error())
 				return
 			}
-			onSuccess(t)
+			if latest == nil {
+				_ = t.Close() // superseded intent: never leak, never activate
+				return
+			}
+			latest.onSuccess(t)
 		})
 	})
 }
