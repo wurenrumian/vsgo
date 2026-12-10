@@ -153,22 +153,22 @@ func TestMatchFileFilters(t *testing.T) {
 // newest generation may publish.
 func TestSearchResultsDiscardStaleGeneration(t *testing.T) {
 	a := New()
-	a.searchQuery.Set("old")
+	a.search.query.Set("old")
 	oldGen := a.beginSearch()
-	a.searchQuery.Set("new")
+	a.search.query.Set("new")
 	newGen := a.beginSearch()
 
 	if !a.deliverSearch(newGen, []byte("new.go:1:new result\n"), nil, nil, nil, nil) {
 		t.Fatal("new generation result was dropped")
 	}
-	if got := a.searchResults.Peek(); len(got) != 1 || got[0].Rel != "new.go" {
+	if got := a.search.results.Peek(); len(got) != 1 || got[0].Rel != "new.go" {
 		t.Fatalf("results = %+v, want new.go", got)
 	}
 	// The slow, older request returns last and must not overwrite.
 	if a.deliverSearch(oldGen, []byte("old.go:1:old result\n"), nil, nil, nil, nil) {
 		t.Fatal("stale generation result was published")
 	}
-	if got := a.searchResults.Peek(); len(got) != 1 || got[0].Rel != "new.go" {
+	if got := a.search.results.Peek(); len(got) != 1 || got[0].Rel != "new.go" {
 		t.Fatalf("stale result overwrote newer: %+v", got)
 	}
 }
@@ -184,11 +184,11 @@ func TestSearchResultCap(t *testing.T) {
 	if !a.deliverSearch(gen, []byte(b.String()), nil, nil, nil, nil) {
 		t.Fatal("result dropped")
 	}
-	hits := a.searchResults.Peek()
+	hits := a.search.results.Peek()
 	if len(hits) != searchMaxHits {
 		t.Fatalf("hits = %d, want cap %d", len(hits), searchMaxHits)
 	}
-	if !a.searchCapped.Peek() {
+	if !a.search.capped.Peek() {
 		t.Fatal("capped flag not set")
 	}
 }
@@ -219,8 +219,8 @@ func TestSearchHighlightAndKeyboardOpen(t *testing.T) {
 	a, tt := openTreeApp(t)
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyF)
 	tt.Advance(100 * time.Millisecond) // 100ms
-	a.searchQuery.Set("DEEP")          // case-insensitive: file says "Deep"
-	if !pollUntil(tt, func() bool { return len(a.searchResults.Peek()) > 0 }) {
+	a.search.query.Set("DEEP")         // case-insensitive: file says "Deep"
+	if !pollUntil(tt, func() bool { return len(a.search.results.Peek()) > 0 }) {
 		t.Fatalf("no results for DEEP; texts=%q", tt.Texts())
 	}
 	tt.Advance(100 * time.Millisecond)
@@ -230,7 +230,7 @@ func TestSearchHighlightAndKeyboardOpen(t *testing.T) {
 
 	tt.Key(0, ui.KeyDown)
 	tt.Advance(100 * time.Millisecond)
-	if a.searchSel.Peek() == "" {
+	if a.search.sel.Peek() == "" {
 		t.Fatal("Down did not select a result row")
 	}
 	if !tt.Focused("Deep") {
@@ -256,7 +256,7 @@ func TestSearchHighlightAndKeyboardOpen(t *testing.T) {
 	tt.Advance(50 * time.Millisecond)
 	tt.Type("z")
 	tt.Advance(50 * time.Millisecond)
-	if got := a.searchQuery.Peek(); got == "DEEP" || !strings.Contains(got, "z") {
+	if got := a.search.query.Peek(); got == "DEEP" || !strings.Contains(got, "z") {
 		t.Fatalf("query after Esc+typing = %q, want a typed character (focus did not return)", got)
 	}
 }
@@ -269,23 +269,23 @@ func TestSearchIncludeExcludeUI(t *testing.T) {
 	a, tt := openTreeApp(t)
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyF)
 	tt.Advance(100 * time.Millisecond)
-	a.searchQuery.Set("package")
-	if !pollUntil(tt, func() bool { return len(a.searchResults.Peek()) > 0 }) {
+	a.search.query.Set("package")
+	if !pollUntil(tt, func() bool { return len(a.search.results.Peek()) > 0 }) {
 		t.Fatalf("no results for package; texts=%q", tt.Texts())
 	}
 
-	a.searchInclude.Set("src/top.go")
+	a.search.include.Set("src/top.go")
 	if !pollUntil(tt, func() bool {
-		hits := a.searchResults.Peek()
+		hits := a.search.results.Peek()
 		return len(hits) == 1 && hits[0].Rel == "src/top.go"
 	}) {
-		t.Fatalf("include filter not applied: %+v", a.searchResults.Peek())
+		t.Fatalf("include filter not applied: %+v", a.search.results.Peek())
 	}
 
-	a.searchInclude.Set("")
-	a.searchExclude.Set("src/**")
-	if !pollUntil(tt, func() bool { return len(a.searchResults.Peek()) == 0 }) {
-		t.Fatalf("exclude filter not applied: %+v", a.searchResults.Peek())
+	a.search.include.Set("")
+	a.search.exclude.Set("src/**")
+	if !pollUntil(tt, func() bool { return len(a.search.results.Peek()) == 0 }) {
+		t.Fatalf("exclude filter not applied: %+v", a.search.results.Peek())
 	}
 }
 
@@ -308,11 +308,11 @@ func TestSearchUnsavedBuffer(t *testing.T) {
 	tt.Advance(100 * time.Millisecond)
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyF)
 	tt.Advance(100 * time.Millisecond)
-	a.searchQuery.Set("ZZUNIQUE")
-	if !pollUntil(tt, func() bool { return len(a.searchResults.Peek()) > 0 }) {
+	a.search.query.Set("ZZUNIQUE")
+	if !pollUntil(tt, func() bool { return len(a.search.results.Peek()) > 0 }) {
 		t.Fatalf("dirty buffer content not searched; texts=%q", tt.Texts())
 	}
-	hits := a.searchResults.Peek()
+	hits := a.search.results.Peek()
 	if len(hits) != 1 || !hits[0].Dirty || hits[0].Line != 1 {
 		t.Fatalf("hits = %+v, want one dirty hit at line 1", hits)
 	}
@@ -323,9 +323,9 @@ func TestSearchUnsavedBuffer(t *testing.T) {
 
 	// The disk text of the dirty file (which still says "package") must
 	// not come back from rg: only deep.go's package remains.
-	a.searchQuery.Set("package")
+	a.search.query.Set("package")
 	if !pollUntil(tt, func() bool {
-		hits := a.searchResults.Peek()
+		hits := a.search.results.Peek()
 		if len(hits) == 0 {
 			return false
 		}
@@ -336,7 +336,7 @@ func TestSearchUnsavedBuffer(t *testing.T) {
 		}
 		return true
 	}) {
-		t.Fatalf("dirty file leaked on-disk hits: %+v", a.searchResults.Peek())
+		t.Fatalf("dirty file leaked on-disk hits: %+v", a.search.results.Peek())
 	}
 }
 

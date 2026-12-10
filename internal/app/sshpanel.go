@@ -172,7 +172,7 @@ func (a *App) sshPanel() {
 				rowWithButton("Identity file", a.sshKey, "Browse…", func() { a.browseIdentityFile() })
 				row("Password", a.sshPass, true)
 				rowWithButton("Remote folder", a.sshRoot, "Browse…", func() { a.openSSHBrowser() })
-				ui.Show(func() bool { return a.sshBrowseOpen.Get() }, func() {
+				ui.Show(func() bool { return a.sshBrowse.open.Get() }, func() {
 					a.sshBrowserView()
 				})
 				ui.Text("Leave user empty for the current account; identity file optional when using an agent or default keys. Password is never saved.").Style(mutedText)
@@ -509,25 +509,25 @@ func (a *App) openSSHBrowser() {
 	if !ok {
 		return
 	}
-	a.sshBrowseOpen.Set(true)
-	a.sshBrowseErr.Set("")
-	a.sshBrowseEntries.Set(nil)
-	a.sshBrowsePath.Set(".")
-	a.sshBrowseLoading.Set(true)
-	a.sshBrowseGen++
-	gen := a.sshBrowseGen
+	a.sshBrowse.open.Set(true)
+	a.sshBrowse.err.Set("")
+	a.sshBrowse.entries.Set(nil)
+	a.sshBrowse.path.Set(".")
+	a.sshBrowse.loading.Set(true)
+	a.sshBrowse.gen++
+	gen := a.sshBrowse.gen
 	bg.Go(func() {
 		t, err := a.dialNewTransportCtx(context.Background(), cfg)
 		a.postRun(func() {
-			if gen != a.sshBrowseGen {
+			if gen != a.sshBrowse.gen {
 				if t != nil {
 					_ = t.Close()
 				}
 				return
 			}
 			if err != nil {
-				a.sshBrowseLoading.Set(false)
-				a.sshBrowseErr.Set(err.Error())
+				a.sshBrowse.loading.Set(false)
+				a.sshBrowse.err.Set(err.Error())
 				return
 			}
 			a.sshBrowseTransport = t
@@ -541,20 +541,22 @@ func (a *App) openSSHBrowser() {
 // once-guarded and the remaining closes are nil/error-tolerant,
 // and callers ignore the error). Stale listings are gen-dropped.
 func (a *App) closeSSHBrowser() {
-	if a.sshBrowseTransport == nil && a.sshBrowseOpen != nil && !a.sshBrowseOpen.Peek() {
+	if a.sshBrowseTransport == nil && a.sshBrowse != nil && !a.sshBrowse.open.Peek() {
 		return
 	}
-	a.sshBrowseGen++
+	if a.sshBrowse != nil {
+		a.sshBrowse.gen++
+	}
 	if a.sshBrowseTransport != nil {
 		_ = a.sshBrowseTransport.Close()
 		a.sshBrowseTransport = nil
 	}
-	if a.sshBrowseOpen != nil {
-		a.sshBrowseOpen.Set(false)
-		a.sshBrowseEntries.Set(nil)
-		a.sshBrowseErr.Set("")
-		a.sshBrowseLoading.Set(false)
-		a.sshBrowsePath.Set(".")
+	if a.sshBrowse != nil {
+		a.sshBrowse.open.Set(false)
+		a.sshBrowse.entries.Set(nil)
+		a.sshBrowse.err.Set("")
+		a.sshBrowse.loading.Set(false)
+		a.sshBrowse.path.Set(".")
 	}
 }
 
@@ -566,21 +568,21 @@ func (a *App) loadSSHBrowserDir(rel string) {
 		return
 	}
 	rel = cleanSSHRel(rel)
-	a.sshBrowseGen++
-	gen := a.sshBrowseGen
-	a.sshBrowsePath.Set(rel)
-	a.sshBrowseErr.Set("")
-	a.sshBrowseLoading.Set(true)
-	a.sshBrowseEntries.Set(nil)
+	a.sshBrowse.gen++
+	gen := a.sshBrowse.gen
+	a.sshBrowse.path.Set(rel)
+	a.sshBrowse.err.Set("")
+	a.sshBrowse.loading.Set(true)
+	a.sshBrowse.entries.Set(nil)
 	bg.Go(func() {
 		entries, err := t.List(rel)
 		a.postRun(func() {
-			if gen != a.sshBrowseGen {
+			if gen != a.sshBrowse.gen {
 				return
 			}
-			a.sshBrowseLoading.Set(false)
+			a.sshBrowse.loading.Set(false)
 			if err != nil {
-				a.sshBrowseErr.Set(err.Error())
+				a.sshBrowse.err.Set(err.Error())
 				return
 			}
 			var dirs []transport.DirEntry
@@ -590,7 +592,7 @@ func (a *App) loadSSHBrowserDir(rel string) {
 				}
 			}
 			sortBrowseDirs(dirs)
-			a.sshBrowseEntries.Set(dirs)
+			a.sshBrowse.entries.Set(dirs)
 		})
 	})
 }
@@ -610,7 +612,7 @@ func (a *App) useSSHBrowserFolder() {
 	if a.sshBrowseTransport == nil {
 		return
 	}
-	rel := a.sshBrowsePath.Peek()
+	rel := a.sshBrowse.path.Peek()
 	a.sshRoot.Set(sshBrowseWrittenPath(strings.TrimSpace(a.sshRoot.Peek()), rel))
 	a.closeSSHBrowser()
 }
@@ -633,27 +635,27 @@ func sshBrowseWrittenPath(base, rel string) string {
 // current browsed path, ".." to go up, inline loading/error lines.
 func (a *App) sshBrowserView() {
 	ui.Column().Style(s.Gap(4), s.Padding(8), s.Radius(radiusControl), s.Background(colInputBG)).Children(func() {
-		ui.Text(func() string { return "Folder: " + a.sshBrowsePath.Get() }).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
-		ui.Show(func() bool { return a.sshBrowseLoading.Get() }, func() {
+		ui.Text(func() string { return "Folder: " + a.sshBrowse.path.Get() }).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
+		ui.Show(func() bool { return a.sshBrowse.loading.Get() }, func() {
 			ui.Text("Loading…").Style(mutedText)
 		})
-		ui.Show(func() bool { return a.sshBrowseErr.Get() != "" }, func() {
-			ui.Text(a.sshBrowseErr).Style(s.FontSize(12), s.TextColor(colError))
+		ui.Show(func() bool { return a.sshBrowse.err.Get() != "" }, func() {
+			ui.Text(a.sshBrowse.err).Style(s.FontSize(12), s.TextColor(colError))
 		})
 		// Dynamic: the entries/path signals change long after the
 		// panel first built; a plain loop here would freeze at the
 		// initial (empty) listing.
 		ui.ScrollView().Style(s.Height(168), s.Width(s.Fill)).Children(func() {
 			ui.Dynamic(func() {
-				ui.Show(func() bool { return a.sshBrowsePath.Get() != "." }, func() {
-					parent := path.Dir(a.sshBrowsePath.Peek())
+				ui.Show(func() bool { return a.sshBrowse.path.Get() != "." }, func() {
+					parent := path.Dir(a.sshBrowse.path.Peek())
 					a.browseDirRow(parent, "..", "..", false, func() {
 						a.navigateSSHBrowser(parent)
 					})
 				})
-				for _, e := range a.sshBrowseEntries.Get() {
+				for _, e := range a.sshBrowse.entries.Get() {
 					e := e
-					cur := a.sshBrowsePath.Peek()
+					cur := a.sshBrowse.path.Peek()
 					rel := e.Name
 					if cur != "." {
 						rel = path.Join(cur, e.Name)

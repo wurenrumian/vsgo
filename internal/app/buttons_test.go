@@ -263,21 +263,21 @@ func TestDiffCommandTrackedAndUntracked(t *testing.T) {
 	tt.Advance(200 * time.Millisecond)
 	tt.Type("// change\n")
 	a.OpenDiff()
-	if !pollUntil(tt, func() bool { return a.diffRel.Peek() == "main.go" }) {
-		t.Fatalf("Diff on tracked file did not open (diffRel=%q)", a.diffRel.Peek())
+	if !pollUntil(tt, func() bool { return a.gitState.diffRel.Peek() == "main.go" }) {
+		t.Fatalf("Diff on tracked file did not open (diffRel=%q)", a.gitState.diffRel.Peek())
 	}
 	if !tt.HasText("← Editor") {
 		t.Fatalf("diff header missing; texts=%q", tt.Texts())
 	}
-	a.diffRel.Set("")
+	a.gitState.diffRel.Set("")
 
 	if d := a.openRel("untracked.go", nil, false); d == nil {
 		t.Fatal("openRel untracked nil")
 	}
 	tt.Advance(200 * time.Millisecond)
 	a.OpenDiff()
-	if !pollUntil(tt, func() bool { return a.diffRel.Peek() == "untracked.go" }) {
-		t.Fatalf("Diff on untracked file did not open (diffRel=%q)", a.diffRel.Peek())
+	if !pollUntil(tt, func() bool { return a.gitState.diffRel.Peek() == "untracked.go" }) {
+		t.Fatalf("Diff on untracked file did not open (diffRel=%q)", a.gitState.diffRel.Peek())
 	}
 }
 
@@ -286,17 +286,17 @@ func TestDiffCommandTrackedAndUntracked(t *testing.T) {
 func TestSourceControlSingleClickOpensDiff(t *testing.T) {
 	a, tt := openGitFixture(t)
 	if !pollUntil(tt, func() bool {
-		st := a.gitStatus.Peek()
+		st := a.gitState.status.Peek()
 		return st != nil && !st.NotRepo && len(st.Files) > 0
 	}) {
-		t.Fatalf("git status never arrived: %+v", a.gitStatus.Peek())
+		t.Fatalf("git status never arrived: %+v", a.gitState.status.Peek())
 	}
 	a.activity.Set("git")
 	tt.Advance(150 * time.Millisecond)
 	if err := tt.Click("untracked.go"); err != nil {
 		t.Fatal(err)
 	}
-	if !pollUntil(tt, func() bool { return a.diffRel.Peek() == "untracked.go" }) {
-		t.Fatalf("single click in Source Control did not open diff (diffRel=%q)", a.diffRel.Peek())
+	if !pollUntil(tt, func() bool { return a.gitState.diffRel.Peek() == "untracked.go" }) {
+		t.Fatalf("single click in Source Control did not open diff (diffRel=%q)", a.gitState.diffRel.Peek())
 	}
 }

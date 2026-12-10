@@ -101,8 +101,8 @@ func blameInlaysFor(lines []gitsvc.BlameLine, snap editor.Snapshot, now time.Tim
 // restored blameLines keeps the mirror authoritative). Anything else
 // (panel closed, no rows, another doc active) clears instead.
 func (a *App) applyBlameInlays() {
-	rel := a.blameRel.Peek()
-	if !a.showBlame.Peek() || rel == "" || rel != a.activeRel.Peek() || a.bufs == nil {
+	rel := a.gitState.blameRel.Peek()
+	if !a.gitState.blameOpen.Peek() || rel == "" || rel != a.activeRel.Peek() || a.bufs == nil {
 		a.clearBlameInlays()
 		return
 	}
@@ -111,28 +111,28 @@ func (a *App) applyBlameInlays() {
 		a.clearBlameInlays()
 		return
 	}
-	inlays := blameInlaysFor(a.blameLines.Peek(), d.Buffer.Snapshot(), time.Now())
+	inlays := blameInlaysFor(a.gitState.blameLines.Peek(), d.Buffer.Snapshot(), time.Now())
 	d.State.SetInlays(inlays)
-	a.blameInlayRel = rel
-	a.blameInlays = inlays
+	a.gitState.blameInlayRel = rel
+	a.gitState.blameInlays = inlays
 }
 
 // clearBlameInlays empties the trailing inlays previously set (on the
 // doc blameInlayRel names, when it is still open here) and resets
 // the mirror. Safe to call when nothing is set.
 func (a *App) clearBlameInlays() {
-	if a.blameInlayRel != "" && a.bufs != nil {
-		if d, ok := a.bufs.Get(a.blameInlayRel); ok && d.State != nil {
+	if a.gitState.blameInlayRel != "" && a.bufs != nil {
+		if d, ok := a.bufs.Get(a.gitState.blameInlayRel); ok && d.State != nil {
 			d.State.SetInlays(nil)
 		}
 	}
-	a.blameInlayRel = ""
-	a.blameInlays = nil
+	a.gitState.blameInlayRel = ""
+	a.gitState.blameInlays = nil
 }
 
 // closeBlamePanel is the Blame panel's close path (the header ×):
 // hides the panel and clears the editor trailing inlays with it.
 func (a *App) closeBlamePanel() {
-	a.showBlame.Set(false)
+	a.gitState.blameOpen.Set(false)
 	a.clearBlameInlays()
 }

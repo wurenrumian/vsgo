@@ -76,11 +76,11 @@ func TestBlamePanelShowsAndJumps(t *testing.T) {
 	if !a.runCommandByID("git.blame") {
 		t.Fatal("git.blame command missing")
 	}
-	if !pollUntil(tt, func() bool { return len(a.blameLines.Peek()) == 3 }) {
-		t.Fatalf("blame never loaded: err=%q lines=%v", a.blameErr.Peek(), a.blameLines.Peek())
+	if !pollUntil(tt, func() bool { return len(a.gitState.blameLines.Peek()) == 3 }) {
+		t.Fatalf("blame never loaded: err=%q lines=%v", a.gitState.blameErr.Peek(), a.gitState.blameLines.Peek())
 	}
 	tt.Advance(150 * time.Millisecond)
-	if !a.showBlame.Peek() {
+	if !a.gitState.blameOpen.Peek() {
 		t.Fatal("blame panel not shown")
 	}
 	for _, want := range []string{"Alice", "Bob", "first subject", "second subject", "2024-01-02", "2024-02-03"} {
@@ -123,7 +123,7 @@ func TestBlameDirtyNoteAndNoActiveFile(t *testing.T) {
 		t.Fatal("git.blame command missing")
 	}
 	tt.Advance(100 * time.Millisecond)
-	if a.showBlame.Peek() {
+	if a.gitState.blameOpen.Peek() {
 		t.Fatal("no active file must not open the blame panel")
 	}
 
@@ -136,8 +136,8 @@ func TestBlameDirtyNoteAndNoActiveFile(t *testing.T) {
 	if !a.runCommandByID("git.blame") {
 		t.Fatal("git.blame command missing")
 	}
-	if !pollUntil(tt, func() bool { return len(a.blameLines.Peek()) == 3 }) {
-		t.Fatalf("blame never loaded: err=%q", a.blameErr.Peek())
+	if !pollUntil(tt, func() bool { return len(a.gitState.blameLines.Peek()) == 3 }) {
+		t.Fatalf("blame never loaded: err=%q", a.gitState.blameErr.Peek())
 	}
 	tt.Advance(150 * time.Millisecond)
 	if !tt.HasText("Blame based on committed version") {

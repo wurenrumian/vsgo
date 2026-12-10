@@ -109,14 +109,14 @@ func (a *App) wireEditor(d *buffers.Doc) {
 	blameBundle := a.activeBundle
 	d.State.OnInput = func(ev editor.InputEvent) bool {
 		a.notePaneInputFocus(d)
-		if (a.blameInlayRel == d.Rel && a.blameInlays != nil) || d.Transient {
+		if (a.gitState.blameInlayRel == d.Rel && a.gitState.blameInlays != nil) || d.Transient {
 			v := d.Buffer.Version()
 			a.postRun(func() {
 				if a.bundleIsActive(blameBundle) && d.Buffer.Version() != v {
-					if a.blameInlayRel == d.Rel && a.blameInlays != nil {
+					if a.gitState.blameInlayRel == d.Rel && a.gitState.blameInlays != nil {
 						a.clearBlameInlays()
-						if a.blameRel.Peek() == d.Rel {
-							a.blameDirty.Set(true)
+						if a.gitState.blameRel.Peek() == d.Rel {
+							a.gitState.blameDirty.Set(true)
 						}
 					}
 					// T-0071 rule 4: editing a preview tab pins it
@@ -211,7 +211,7 @@ func (a *App) openRel(rel string, pos *editor.Pos, pushJump bool) *buffers.Doc {
 	a.noteRecentFile(rel)
 	a.tabs.Set(a.bufs.Docs())
 	a.setFocusedPaneDoc(rel)
-	a.diffRel.Set("")
+	a.gitState.diffRel.Set("")
 	a.mdPreview.Set(false)
 	if pos != nil && !d.IsImage {
 		a.pendingGoto[rel] = *pos
@@ -520,7 +520,7 @@ func (a *App) openExternalAbs(abs string) *buffers.Doc {
 	a.wireEditor(d) // external guard: ReadOnly + theme/prefs, no LSP wiring
 	a.tabs.Set(a.bufs.Docs())
 	a.setFocusedPaneDoc(key)
-	a.diffRel.Set("")
+	a.gitState.diffRel.Set("")
 	a.mdPreview.Set(false)
 	d.Transient = false
 	if a.previewRel == key {
@@ -788,7 +788,7 @@ func (a *App) saveDocPlain(d *buffers.Doc) bool {
 	a.evictDocSymbols(d.Rel)
 	a.fetchDocSymbols(d)
 	a.refreshGitSoon()
-	if a.searchRan.Peek() {
+	if a.search.ran.Peek() {
 		a.scheduleSearch()
 	}
 	return true

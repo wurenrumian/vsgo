@@ -458,11 +458,11 @@ func (a *App) saveAsToDoc(d *buffers.Doc, target string) {
 	if a.pane2Rel.Peek() == oldRel {
 		a.pane2Rel.Set(target)
 	}
-	if a.blameInlayRel == oldRel {
+	if a.gitState.blameInlayRel == oldRel {
 		a.clearBlameInlays()
 	}
-	if a.blameRel.Peek() == oldRel {
-		a.blameRel.Set("")
+	if a.gitState.blameRel.Peek() == oldRel {
+		a.gitState.blameRel.Set("")
 	}
 	a.tabs.Set(a.bufs.Docs())
 	a.activateTab(target)

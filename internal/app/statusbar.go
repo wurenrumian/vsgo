@@ -51,7 +51,7 @@ func (a *App) statusBar() {
 			// Branch: click switches to the Source Control view
 			// (Ctrl+Shift+G), like VS Code's status-bar branch item.
 			branchText := func() string {
-				st := a.gitStatus.Get()
+				st := a.gitState.status.Get()
 				if st == nil || st.NotRepo {
 					return "no git"
 				}

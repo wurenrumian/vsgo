@@ -167,7 +167,7 @@ func (a *App) restoreSession() {
 	}
 	if active != "" {
 		a.activeRel.Set(active)
-		a.diffRel.Set("")
+		a.gitState.diffRel.Set("")
 	}
 	for _, rel := range ses.Transient {
 		if d, ok := a.bufs.Get(rel); ok {
