@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -178,6 +179,42 @@ func LanguageIDForPath(relPath string) string {
 		}
 	}
 	return ""
+}
+
+// LanguageInfo is one languageID the registry can serve, with the
+// extensions that map to it (picker surfaces, T-0037 余项).
+type LanguageInfo struct {
+	ID         string
+	Extensions []string
+}
+
+// AllLanguages returns every languageID served by the registry,
+// sorted by ID, extensions sorted within each ID.
+func AllLanguages() []LanguageInfo {
+	byID := map[string]map[string]bool{}
+	for _, s := range registry {
+		for ext, id := range s.Extensions {
+			if byID[id] == nil {
+				byID[id] = map[string]bool{}
+			}
+			byID[id][ext] = true
+		}
+	}
+	ids := make([]string, 0, len(byID))
+	for id := range byID {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	out := make([]LanguageInfo, 0, len(ids))
+	for _, id := range ids {
+		exts := make([]string, 0, len(byID[id]))
+		for ext := range byID[id] {
+			exts = append(exts, ext)
+		}
+		sort.Strings(exts)
+		out = append(out, LanguageInfo{ID: id, Extensions: exts})
+	}
+	return out
 }
 
 // Location is one definition/reference result. Character is in the
@@ -986,7 +1023,7 @@ func (m *Manager) DocumentSymbols(ctx context.Context, uri string) ([]Symbol, er
 		var walk func(list []docSym, depth int)
 		walk = func(list []docSym, depth int) {
 			for _, sy := range list {
-				out = append(out, Symbol{Name: sy.Name, Line: sy.Range.Start.Line, Character: sy.Range.Start.Character, Depth: depth, Encoding: s.encoding})
+				out = append(out, Symbol{Name: sy.Name, Line: sy.Range.Start.Line, Character: sy.Range.Start.Character, EndLine: sy.Range.End.Line, EndCharacter: sy.Range.End.Character, Depth: depth, Encoding: s.encoding})
 				walk(sy.Children, depth+1)
 			}
 		}
@@ -1007,18 +1044,24 @@ func (m *Manager) DocumentSymbols(ctx context.Context, uri string) ([]Symbol, er
 	}
 	out := make([]Symbol, 0, len(flat))
 	for _, sy := range flat {
-		out = append(out, Symbol{Name: sy.Name, Line: sy.Location.Range.Start.Line, Character: sy.Location.Range.Start.Character, Encoding: s.encoding})
+		out = append(out, Symbol{Name: sy.Name, Line: sy.Location.Range.Start.Line, Character: sy.Location.Range.Start.Character, EndLine: sy.Location.Range.End.Line, EndCharacter: sy.Location.Range.End.Character, Encoding: s.encoding})
 	}
 	return out, nil
 }
 
-// Symbol is one outline entry.
+// Symbol is one outline entry. Line/Character is the range start and
+// EndLine/EndCharacter the range end, both in the server's Encoding
+// units of the target file's lines (the breadcrumb containment test
+// uses the lines; a zero EndLine with a nonzero Line means the
+// server only reported a point).
 type Symbol struct {
-	Name      string
-	Line      int
-	Character int
-	Depth     int
-	Encoding  string
+	Name         string
+	Line         int
+	Character    int
+	EndLine      int
+	EndCharacter int
+	Depth        int
+	Encoding     string
 }
 
 // Edit is one text replacement from a WorkspaceEdit (format, rename).

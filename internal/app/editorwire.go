@@ -96,6 +96,30 @@ func (a *App) wireEditor(d *buffers.Doc) {
 	// A user editor row on a reserved chord makes the reservation
 	// yield (translateEditorModel). See commands.go.
 	d.State.Bindings = a.editorBindings()
+	// Blame trailing inlays are committed-version annotations: any
+	// edit to the blamed doc invalidates them. OnInput runs before
+	// the editor applies the event, so record the buffer version
+	// and clear on the UI queue if it moved (covers typing,
+	// backspace, undo, paste — every input path). The panel note
+	// flips to its dirty form alongside (blameDirty).
+	blameBundle := a.activeBundle
+	d.State.OnInput = func(ev editor.InputEvent) bool {
+		if a.blameInlayRel == d.Rel && a.blameInlays != nil {
+			v := d.Buffer.Version()
+			a.postRun(func() {
+				if a.bundleIsActive(blameBundle) && d.Buffer.Version() != v {
+					a.clearBlameInlays()
+					if a.blameRel.Peek() == d.Rel {
+						a.blameDirty.Set(true)
+					}
+				}
+			})
+		}
+		return false
+	}
+	// Breadcrumb symbol segments (T-0063): pull the outline once,
+	// in the background, at activation.
+	a.fetchDocSymbols(d)
 }
 
 // toggleSoftWrap flips word wrap for an open doc (editor context
@@ -149,6 +173,7 @@ func (a *App) openRel(rel string, pos *editor.Pos, pushJump bool) *buffers.Doc {
 		a.toastError(err.Error())
 		return nil
 	}
+	a.applyStoredLanguage(d)
 	// Large-file advisory (T-0027): DiskSize came from the Stat
 	// buffers.Open already did — no extra Stat here. Warns once
 	// per rel per project, then opens normally. There is no
@@ -419,6 +444,8 @@ func (a *App) saveDoc(d *buffers.Doc) {
 		return
 	}
 	a.lspm.DidSave(d.URI())
+	a.evictDocSymbols(d.Rel)
+	a.fetchDocSymbols(d)
 	a.refreshGitSoon()
 	if a.searchRan.Peek() {
 		a.scheduleSearch()

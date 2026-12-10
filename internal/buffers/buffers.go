@@ -119,6 +119,12 @@ type Doc struct {
 	IsBinary  bool // read-only non-image binary preview; bytes in ImageData
 	ImageData []byte
 
+	// LangOverride, when set, is the LSP languageID the user picked
+	// for this file (T-0037 余项): it wins over the extension-derived
+	// LanguageID. "" means auto-detect by Rel. Owned by the app
+	// layer (bundle map + session); this field is its per-doc copy.
+	LangOverride string
+
 	encoding docEncoding
 
 	uri string
@@ -156,7 +162,13 @@ func (d *Doc) DisplayPath() string {
 	return d.Rel
 }
 
+// LanguageID is the doc's LSP languageID: the user override when
+// set, else the one derived from the path's extension (Abs for
+// external docs, Rel otherwise; "" when no server serves it).
 func (d *Doc) LanguageID() string {
+	if d.LangOverride != "" {
+		return d.LangOverride
+	}
 	if d.External() {
 		return lsp.LanguageIDForPath(d.Abs)
 	}

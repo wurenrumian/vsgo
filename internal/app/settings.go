@@ -121,6 +121,10 @@ type Session struct {
 	// Scrolls is each open file's first visible line (0-based, the
 	// first value of editor.State.VisibleLines), keyed by rel path.
 	Scrolls map[string]int `json:"scrolls,omitempty"`
+	// Languages is rel -> user-picked LSP languageID (T-0037 余项),
+	// for files whose extension misleads (no-suffix scripts, .txt
+	// holding Go). Absent rel = auto-detect.
+	Languages map[string]string `json:"languages,omitempty"`
 }
 
 // FileCursor is a caret position in editor.Pos units (the same
