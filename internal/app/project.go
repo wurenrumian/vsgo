@@ -105,6 +105,13 @@ func (a *App) openProject(t transport.Transport) {
 	a.lspStates.Set(nil)
 	a.mru = nil         // session-local, but never across projects
 	a.warnedLarge = nil // per-project large-file toasts re-arm
+	// Expanded folders are per-project state too: restoreSession
+	// below repopulates from THIS project's saved session. Left
+	// over from the previous project they made syncWatches try to
+	// watch nonexistent dirs under the new root (toast spam).
+	// The outgoing project's expansion was already snapshotted
+	// by saveSessionSoon at the switch call sites.
+	a.treeOpen.Clear()
 	a.mruVer.Update(func(v int) int { return v + 1 })
 	a.backStack, a.fwdStack = nil, nil
 	a.wired = map[string]bool{}
