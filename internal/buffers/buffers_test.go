@@ -19,7 +19,7 @@ func TestIsImagePath(t *testing.T) {
 			t.Errorf("IsImagePath(%q) = false, want true", rel)
 		}
 	}
-	for _, rel := range []string{"a.zip", "notes.txt", "main.go", "a.pdf"} {
+	for _, rel := range []string{"a.zip", "notes.txt", "main.go", "a.pdf", "kernel.cu", "kernel.cuh", "main.hxx", "stub.pyi", "mod.mts", "mod.cts"} {
 		if IsImagePath(rel) {
 			t.Errorf("IsImagePath(%q) = true, want false", rel)
 		}
@@ -36,7 +36,7 @@ func TestIsBinaryPath(t *testing.T) {
 			t.Errorf("IsBinaryPath(%q) = false, want true", rel)
 		}
 	}
-	for _, rel := range []string{"main.go", "pic.png", "favicon.ico", "README"} {
+	for _, rel := range []string{"main.go", "pic.png", "favicon.ico", "README", "kernel.cu", "kernel.cuh", "main.hxx", "stub.pyi", "mod.mts", "mod.cts"} {
 		if IsBinaryPath(rel) {
 			t.Errorf("IsBinaryPath(%q) = true, want false", rel)
 		}
