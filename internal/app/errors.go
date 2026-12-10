@@ -64,8 +64,8 @@ func (a *App) errorCount() int {
 // errorsPanel is the VS Code-style bottom panel: header with a Clear
 // action over a scrolling list of "HH:MM  message" rows.
 func (a *App) errorsPanel() {
-	ui.Column().Style(s.Width(s.Fill), s.Height(160), s.Background(colSidebarBG),
-		s.Radius(radiusCard), s.Overflow(s.Clip), s.MarginBottom(8)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Background(colSidebarBG),
+		s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {
 		ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("ERRORS").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
 			ui.Text(func() string {

@@ -178,9 +178,8 @@ func (a *App) reloadSettingsIfChanged() {
 	st := loadSettings(a.settingsFile)
 	a.settings = st
 	a.settingsMod = info.ModTime()
-	if st.SidebarWidth > 0 {
-		a.sidebarW.Set(st.SidebarWidth)
-	}
+	a.setSidebarWidth(st.SidebarWidth)
+	a.setBottomPanelHeight(st.BottomPanelHeight)
 	a.sidebarVisible.Set(!st.SidebarHidden)
 	a.themeMode.Set(st.ThemeMode)
 	a.applyEditorPrefs()
