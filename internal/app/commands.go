@@ -1014,17 +1014,20 @@ func (a *App) setUserKeybinding(cmdID, chord string) error {
 	return writeKeybindingRaws(path, append(raws, raw))
 }
 
-// resetUserKeybinding deletes a command's user rows. When the
-// command has a default chord (registry DefaultKey for app
-// commands; any DefaultBindings chord for editor commands) a
-// "-cmd" unbind row per default chord is appended so the default
-// stays off; a chord-less app command gets nothing appended.
+// resetUserKeybinding deletes a command's user rows (custom
+// chords and "-cmd" unbinds alike) and appends nothing: with no
+// user rows left, resolution falls back to the command's default
+// chord — that IS the reset. (An earlier draft also appended a
+// "-cmd" row per default chord, which unbound the default and
+// left the command with no chord at all — the opposite of reset.
+// Explicit unbind stays available by hand-writing a "-cmd" row in
+// keybindings.json, which the model honors as kbSrcUnbound.)
 func (a *App) resetUserKeybinding(cmdID string) error {
 	path := keybindingsPath()
 	if path == "" {
 		return fmt.Errorf("keybindings.json path unavailable (settings disabled)")
 	}
-	canonical, isEditor, err := a.resolveKeybindingTarget(cmdID)
+	canonical, _, err := a.resolveKeybindingTarget(cmdID)
 	if err != nil {
 		return err
 	}
@@ -1035,29 +1038,6 @@ func (a *App) resetUserKeybinding(cmdID string) error {
 	raws, err = a.filterKeybindingRaws(raws, canonical)
 	if err != nil {
 		return err
-	}
-	var defaults [][]chordPart
-	if isEditor {
-		_, name, _ := editorFrameworkName(cmdID)
-		cmd, _ := editor.CommandNamed(name)
-		for _, b := range editor.DefaultBindings() {
-			if b.Command == cmd {
-				defaults = append(defaults, partsOfBinding(b))
-			}
-		}
-	} else if c, ok := a.commandByID(canonical); ok && c.DefaultKey != 0 {
-		defaults = append(defaults, []chordPart{{Mods: c.DefaultMods, Key: c.DefaultKey}})
-	}
-	for _, parts := range defaults {
-		key := renderChord(parts)
-		if key == "" {
-			continue // unrenderable default key: nothing to unbind by name
-		}
-		raw, err := newKeybindingRowRaw(key, "-"+canonical)
-		if err != nil {
-			return err
-		}
-		raws = append(raws, raw)
 	}
 	return writeKeybindingRaws(path, raws)
 }

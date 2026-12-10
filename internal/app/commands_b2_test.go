@@ -356,36 +356,35 @@ func TestKeybindingWritebackRoundTrip(t *testing.T) {
 		t.Errorf("appended row = %+v", last)
 	}
 
-	// Reset the app command: user row gone, one -cmd unbind with
-	// the default chord appended; unrecognized rows still intact.
+	// Reset the app command: its user rows are deleted and NOTHING
+	// is appended — with no user row left, resolution falls back to
+	// the default chord (Cmd+Shift+E), which is what "reset" means.
+	// (Regression: an earlier semantics appended a "-cmd" unbind
+	// for the default chord, leaving the command chord-less.)
 	if err := a.resetUserKeybinding("workbench.view.explorer"); err != nil {
 		t.Fatal(err)
 	}
 	rows = readKBRows(t, path)
 	raws = readKBRaws(t, path)
+	if len(raws) != len(wantKept) {
+		t.Errorf("rows after reset = %d want %d (only preserved rows): %q", len(raws), len(wantKept), raws)
+	}
 	for i, w := range wantKept {
 		if raws[i] != w {
 			t.Errorf("after reset row %d changed: %q want %q", i, raws[i], w)
 		}
 	}
-	foundUnbind := false
 	for _, r := range rows {
 		// The preserved args row names explorer too (unrecognized
 		// rows belong to no command); only a recognized user row
-		// (no args/when) with the set chord must be gone.
+		// (no args/when) with the set chord must be gone, and no
+		// -cmd unbind row may be appended.
 		if r.Command == "workbench.view.explorer" && r.Key == "ctrl+alt+e" {
 			t.Errorf("reset left user row %+v", r)
 		}
 		if r.Command == "-workbench.view.explorer" {
-			foundUnbind = true
-			parts, ok := parseKeybindingChord(r.Key)
-			if !ok || len(parts) != 1 || parts[0].Mods != ui.Cmd|ui.Shift || parts[0].Key != ui.KeyE {
-				t.Errorf("unbind key %q parts %v ok=%v want Cmd+Shift+E", r.Key, parts, ok)
-			}
+			t.Errorf("reset appended unbind row %+v; reset must restore the default, not unbind it", r)
 		}
-	}
-	if !foundUnbind {
-		t.Errorf("reset did not append -unbind: %+v", rows)
 	}
 
 	// Chord-less app command: reset appends nothing.
@@ -398,7 +397,8 @@ func TestKeybindingWritebackRoundTrip(t *testing.T) {
 		t.Errorf("saveAll reset changed rows %d -> %d", len(before), len(after))
 	}
 
-	// Editor command round trip: set then reset appends -editor.*.
+	// Editor command round trip: set then reset deletes the user
+	// rows and appends nothing (framework defaults live again).
 	if err := a.setUserKeybinding("editor.find", "ctrl+alt+f"); err != nil {
 		t.Fatal(err)
 	}
@@ -406,17 +406,13 @@ func TestKeybindingWritebackRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows = readKBRows(t, path)
-	foundEditorUnbind := false
 	for _, r := range rows {
 		if r.Command == "editor.find" || r.Command == "editor.action.find" {
 			t.Errorf("editor reset left user row %+v", r)
 		}
 		if strings.HasPrefix(r.Command, "-editor.") {
-			foundEditorUnbind = true
+			t.Errorf("editor reset appended unbind row %+v; reset must restore framework defaults", r)
 		}
-	}
-	if !foundEditorUnbind {
-		t.Errorf("editor reset did not append -editor.* unbind: %+v", rows)
 	}
 
 	// Bad inputs and a corrupt file are errors; corrupt file intact.
