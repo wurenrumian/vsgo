@@ -319,6 +319,15 @@ func (a *App) View() {
 	})
 }
 
+// Activity-bar card geometry, shared with the title-bar logo cell
+// (T-0068): the card sits 8px inside the frame air and is 48px
+// wide, so its icon column spans absolute x 8..56 — the title-bar
+// logo centers on the same span (see logoCellWidth in titlebar.go).
+const (
+	activityCardInset = 8
+	activityCardWidth = 48
+)
+
 // activityBar is the narrow icon strip on the far left (classic
 // VS Code: a dark 48px bar in both themes, line icons, the theme
 // toggle at its foot where VS Code keeps its gear) — as a floating
@@ -329,8 +338,8 @@ func (a *App) activityBar() {
 	// stretched row child, this card's bottom corners painted square
 	// with a spike artifact. The frame is the outer padding; the
 	// pill buttons inset by the inner padding paint nothing outside.
-	ui.Column().Style(s.Height(s.Fill), s.Padding(8)).Children(func() {
-		ui.Column().Style(s.Width(48), s.Height(s.Fill), s.Background(colActivityBG),
+	ui.Column().Style(s.Height(s.Fill), s.Padding(activityCardInset)).Children(func() {
+		ui.Column().Style(s.Width(activityCardWidth), s.Height(s.Fill), s.Background(colActivityBG),
 			s.Radius(radiusCard), s.Padding(8, 4, 8, 4), s.Align(s.Center), s.Gap(4)).Children(func() {
 			a.activityButton("explorer", iconFiles, "Explorer")
 			a.activityButton("search", iconSearch, "Search")
