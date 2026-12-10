@@ -1561,20 +1561,20 @@ func (a *App) wireEditor(d *buffers.Doc) {
 	d.State.Bindings = bindings
 }
 
-// toggleSoftWrap flips the persisted word-wrap preference and applies
-// it to every open doc (Alt+Z / editor context menu). The effective
-// value is folder-override aware: when the current folder sets wrap,
-// flipping the user preference cannot win and the docs keep the
-// folder's value.
+// toggleSoftWrap flips word wrap for an open doc (editor context
+// menu). The flip is folder-override aware: when the current folder
+// sets wrap, the negated effective value is written to the folder
+// file (toggleWordWrapSetting), so menu, Alt+Z and the palette all
+// land in the same place.
 func (a *App) toggleSoftWrap(d *buffers.Doc) {
 	a.toggleWordWrap()
 }
 
 // toggleWordWrap is the Alt+Z / menu / palette flip with no doc in
-// hand: it flips the persisted preference and applies the effective
-// value to every open doc (setWordWrapSetting).
+// hand. It delegates to toggleWordWrapSetting (settings_ui.go), the
+// single folder-aware writer.
 func (a *App) toggleWordWrap() {
-	a.setWordWrapSetting(!a.effectiveSoftWrapOn())
+	a.toggleWordWrapSetting()
 }
 
 // toggleMarkdownPreview flips the read-only Markdown preview of the

@@ -242,7 +242,8 @@ func openSettingsApp(t *testing.T) (*App, *ui.Tester, string) {
 	return a, tt, p
 }
 
-// Ctrl+, opens the panel; the search box filters rows; Esc closes.
+// Ctrl+, opens the panel; the category rail switches lists; the
+// search box filters across categories; Esc closes.
 func TestSettingsPanelShortcutSearchEsc(t *testing.T) {
 	a, tt, _ := openSettingsApp(t)
 
@@ -251,18 +252,42 @@ func TestSettingsPanelShortcutSearchEsc(t *testing.T) {
 	if !a.settingsOpen.Peek() {
 		t.Fatal("Ctrl+, did not open the settings panel")
 	}
-	for _, want := range []string{"Settings", "Theme", "Editor: Word Wrap", "Editor: Tab Size", "Window: Zoom", "Appearance: Sidebar"} {
+	// The rail lists the schema categories; the panel opens on the
+	// first one (Appearance: Theme).
+	for _, want := range []string{"Settings", "Appearance category", "Editor category", "Window category", "Theme", "themeMode"} {
 		if !tt.HasText(want) {
 			t.Fatalf("%q missing from panel; texts=%q", want, tt.Texts())
 		}
 	}
+	if err := tt.Click("Editor category"); err != nil {
+		t.Fatalf("click Editor category: %v", err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	for _, want := range []string{"Word Wrap", "Tab Size", "editorSoftWrap"} {
+		if !tt.HasText(want) {
+			t.Fatalf("%q missing from Editor category; texts=%q", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("Window category"); err != nil {
+		t.Fatalf("click Window category: %v", err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	if !tt.HasText("Window: Zoom") {
+		t.Fatalf("zoom row missing from Window category; texts=%q", tt.Texts())
+	}
+	// Reopen so the search field holds focus again (clicking the
+	// rail moved it), then filter across categories.
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(100 * time.Millisecond)
+	tt.Key(ui.Cmd, ui.KeyComma)
+	tt.Advance(150 * time.Millisecond)
 
 	tt.Type("zoom")
 	tt.Advance(150 * time.Millisecond)
 	if !tt.HasText("Window: Zoom") {
 		t.Fatalf("zoom row filtered out; texts=%q", tt.Texts())
 	}
-	if tt.HasText("Editor: Word Wrap") {
+	if tt.HasText("Word Wrap") {
 		t.Fatalf("non-matching row still shown; texts=%q", tt.Texts())
 	}
 
@@ -293,8 +318,12 @@ func TestSettingsPanelEditsPersist(t *testing.T) {
 		t.Fatalf("persisted themeMode = %q, want dark", loadSettings(p).ThemeMode)
 	}
 
-	if err := tt.Click("Off"); err != nil {
-		t.Fatalf("click word wrap control: %v", err)
+	if err := tt.Click("Editor category"); err != nil {
+		t.Fatalf("click Editor category: %v", err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	if err := tt.Click("Word Wrap toggle"); err != nil {
+		t.Fatalf("click word wrap switch: %v", err)
 	}
 	if !pollUntil(tt, func() bool {
 		got := loadSettings(p)
@@ -352,8 +381,12 @@ func TestSettingsPanelSidebarToggle(t *testing.T) {
 	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Advance(200 * time.Millisecond)
 
-	if err := tt.Click("Visible"); err != nil {
-		t.Fatalf("click sidebar control: %v", err)
+	if err := tt.Click("Window category"); err != nil {
+		t.Fatalf("click Window category: %v", err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	if err := tt.Click("Sidebar toggle"); err != nil {
+		t.Fatalf("click sidebar switch: %v", err)
 	}
 	if !pollUntil(tt, func() bool { return loadSettings(p).SidebarHidden }) {
 		t.Fatal("sidebarHidden not persisted")
@@ -361,8 +394,8 @@ func TestSettingsPanelSidebarToggle(t *testing.T) {
 	if a.sidebarVisible.Peek() {
 		t.Fatal("sidebar still visible after toggle")
 	}
-	if err := tt.Click("Hidden"); err != nil {
-		t.Fatalf("click sidebar control again: %v", err)
+	if err := tt.Click("Sidebar toggle"); err != nil {
+		t.Fatalf("click sidebar switch again: %v", err)
 	}
 	tt.Advance(200 * time.Millisecond)
 	if !a.sidebarVisible.Peek() {
