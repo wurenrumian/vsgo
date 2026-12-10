@@ -17,6 +17,7 @@ import (
 
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
+	"vsgo/internal/gitsvc"
 	"vsgo/internal/lsp"
 )
 
@@ -214,6 +215,41 @@ func (a *App) openLocationPicker(locs []lsp.Location, references bool) {
 	a.pickerOpen.Set(true)
 	a.resetPickerSelection()
 	a.focusPickerInput()
+}
+
+// openStashPicker shows the stash entries ("stash" mode): one row
+// per entry, titled with its ref and message. The chosen entry runs
+// act (bundle-guarded: a project switch parks the picker, and a
+// stale callback must not fire into the new project).
+func (a *App) openStashPicker(entries []gitsvc.StashEntry, act func(gitsvc.StashEntry)) {
+	a.stashEntries = entries
+	a.stashItems = stashPickItems(entries)
+	bundle := a.activeBundle
+	a.stashPick = func(e gitsvc.StashEntry) {
+		if a.bundleIsActive(bundle) {
+			act(e)
+		}
+	}
+	a.pickerMode.Set("stash")
+	a.pickerQuery.Set("")
+	a.pickerOpen.Set(true)
+	a.resetPickerSelection()
+	a.focusPickerInput()
+}
+
+// stashPickItems adapts stash entries to picker rows: the ref is
+// the row ID (choosePick matches it back), the title carries ref
+// plus message.
+func stashPickItems(entries []gitsvc.StashEntry) []pickItem {
+	items := make([]pickItem, 0, len(entries))
+	for _, e := range entries {
+		items = append(items, pickItem{
+			ID:     e.Ref,
+			Title:  e.Ref + "  " + e.Message,
+			Search: e.Ref + " " + e.Message,
+		})
+	}
+	return items
 }
 
 // locationPickItems builds the picker rows for LSP locations
@@ -533,6 +569,20 @@ func (a *App) choosePick(it pickItem) {
 		return
 	}
 	a.pickerOpen.Set(false)
+	if a.pickerMode.Peek() == "stash" {
+		a.closePicker()
+		act := a.stashPick
+		a.stashPick = nil
+		if act != nil {
+			for _, e := range a.stashEntries {
+				if e.Ref == it.ID {
+					act(e)
+					break
+				}
+			}
+		}
+		return
+	}
 	if it.Loc != nil {
 		a.jumpToLocation(*it.Loc)
 		return

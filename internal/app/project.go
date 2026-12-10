@@ -19,6 +19,10 @@ import (
 // calling openProject directly keeps the old no-settle semantics.
 func (a *App) openProject(t transport.Transport) {
 	a.saveSessionSoon()
+	// A project switch forgets closed tabs: the reopen stack
+	// names rels of the outgoing project (T-0040). Parking the
+	// outgoing bundle clears it too (activateBundle path).
+	a.closedStack = nil
 	key := projectKeyFor(t)
 	if existing := a.bundleByKey(key); existing != nil {
 		_ = t.Close()
