@@ -188,73 +188,93 @@ func (a *App) reloadSettingsIfChanged() {
 	a.panelBump()
 }
 
-// settingsRows lists the panel's rows, in display order. The minimum
-// set for the MVP: theme, word wrap, tab size, zoom, sidebar.
-func (a *App) settingsRows() []settingsRow {
-	return []settingsRow{
-		{
-			Title:  "Theme",
-			Folder: a.folder.hasTheme,
-			Build: func() ui.Element {
-				return ui.Button(themeModeLabel(a.effectiveThemeModeBound())).
-					Style(styleBoxButton).
-					Tooltip("Cycle: follow system → dark → light").
-					OnClick(func() { a.cycleThemeSetting() })
-			},
-			ResetLabel: "Reset Theme",
-			Reset:      func() { a.setThemeSetting("system") },
+// --- row model, derived from the schema ---
+
+// settingsRow is one panel line: a schema field plus its display
+// title. The manual Zoom row carries a synthesized field (State,
+// not a Prefs schema row) and ManualZoom=true.
+type settingsRow struct {
+	Field      settingsField
+	Title      string
+	ManualZoom bool
+}
+
+func (r settingsRow) Key() string      { return r.Field.Key }
+func (r settingsRow) Hint() string     { return r.Field.Hint }
+func (r settingsRow) Category() string { return r.Field.Category }
+
+// settingsRowTitles overrides the camelCase humanization for keys
+// whose display title is established UI copy.
+var settingsRowTitles = map[string]string{
+	"themeMode":          "Theme",
+	"editorSoftWrap":     "Word Wrap",
+	"editorTabSize":      "Tab Size",
+	"editorFontSize":     "Editor Font Size",
+	"uiFontSize":         "UI Font Size",
+	"sidebarHidden":      "Sidebar",
+	"editorFontFamily":   "Editor Font Family",
+	"editorFontWeight":   "Editor Font Weight",
+	"editorLineHeight":   "Editor Line Height",
+	"editorFontFeatures": "Editor Font Features",
+	"columnGuides":       "Column Guides",
+	"previewMermaid":     "Mermaid Preview",
+	"scmAllBranches":     "All Branches (SCM)",
+	"confirmBeforeQuit":  "Confirm Before Quit",
+	"restoreLastProject": "Restore Last Project",
+	zoomRowKey:           "Window: Zoom",
+}
+
+func settingsRowTitle(key string) string {
+	if t, ok := settingsRowTitles[key]; ok {
+		return t
+	}
+	// Humanize camelCase: "fooBar" -> "Foo Bar".
+	var b strings.Builder
+	for i, r := range key {
+		if r >= 'A' && r <= 'Z' {
+			if i > 0 {
+				b.WriteByte(' ')
+			}
+			r = r - 'A' + 'a'
+		}
+		b.WriteRune(r)
+	}
+	out := b.String()
+	if out == "" {
+		return key
+	}
+	return strings.ToUpper(out[:1]) + out[1:]
+}
+
+// allSettingsRows returns every row the panel can show: one per
+// schema field (schema order), plus the manual Zoom row.
+func (a *App) allSettingsRows() []settingsRow {
+	rows := make([]settingsRow, 0, len(settingsSchema)+1)
+	for _, f := range settingsSchema {
+		rows = append(rows, settingsRow{Field: f, Title: settingsRowTitle(f.Key)})
+	}
+	rows = append(rows, settingsRow{
+		Field: settingsField{
+			Key: zoomRowKey, Category: settingsCategoryWindow,
+			Kind: settingsKindNumber, Hint: zoomRowHint,
 		},
-		{
-			Title:  "Editor: Word Wrap",
-			Folder: a.folder.hasSoftWrap,
-			Build: func() ui.Element {
-				return ui.Button(onOffLabel(a.effectiveSoftWrapOn())).
-					Style(styleBoxButton).
-					Tooltip("Wrap long lines at the editor width").
-					OnClick(func() { a.setWordWrapSetting(!a.effectiveSoftWrapOn()) })
-			},
-			ResetLabel: "Reset Word Wrap",
-			Reset:      func() { a.resetWordWrapSetting() },
-		},
-		{
-			Title:      "Editor: Tab Size",
-			Folder:     a.folder.hasTabSize,
-			Build:      func() ui.Element { return a.tabSizeControl() },
-			ResetLabel: "Reset Tab Size",
-			Reset:      func() { a.resetTabSizeSetting() },
-		},
-		{
-			Title:      "Editor: Font Size",
-			Build:      func() ui.Element { return a.editorFontSizeControl() },
-			ResetLabel: "Reset Font Size",
-			Reset:      func() { a.resetEditorFontSizeSetting() },
-		},
-		{
-			Title:      "Window: Font Size",
-			Build:      func() ui.Element { return a.uiFontSizeControl() },
-			ResetLabel: "Reset Window Font Size",
-			Reset:      func() { a.resetUiFontSizeSetting() },
-		},
-		{
-			Title: "Window: Zoom",
-			Build: func() ui.Element {
-				return ui.Text(func() string { return zoomPercent(ui.Current().Zoom()) }).
-					Style(s.FontSize(13), s.TextColor(colChromeText))
-			},
-			ResetLabel: "Reset Zoom",
-			Reset:      func() { a.resetZoom() },
-		},
-		{
-			Title: "Appearance: Sidebar",
-			Build: func() ui.Element {
-				return ui.Button(visibleLabel(a.sidebarVisible.Get())).
-					Style(styleBoxButton).
-					Tooltip("Show or fold the primary sidebar").
-					OnClick(func() { a.toggleSidebarSetting() })
-			},
-			ResetLabel: "Reset Sidebar",
-			Reset:      func() { a.setSidebarVisible(true) },
-		},
+		Title:      settingsRowTitle(zoomRowKey),
+		ManualZoom: true,
+	})
+	return rows
+}
+
+// panelCategories is the derived category list in rail order:
+// the preferred order first, then any schema-added categories in
+// first-seen (schema) order.
+func (a *App) panelCategories() []string {
+	seen := map[string]bool{}
+	var firstSeen []string
+	for _, r := range a.allSettingsRows() {
+		if c := r.Category(); !seen[c] {
+			seen[c] = true
+			firstSeen = append(firstSeen, c)
+		}
 	}
 	out := make([]string, 0, len(firstSeen))
 	for _, c := range panelCategoryOrder {
@@ -703,7 +723,15 @@ func (a *App) settingsCard() {
 	// wherever the focus is after the search field's own OnKey,
 	// so the panel closes even after focus leaves the field —
 	// closeSettings returns focus to the editor.
-	ui.Column().Style(s.Width(680), s.Height(448), s.Padding(12), s.Gap(8),
+	_ = a.panelState().ver.Get()    // rebuild on every panel write
+	cat := a.panelState().cat.Get() // tracked here (Dynamic body); helpers take it as a parameter
+	scope := a.panelScopeBound()
+	st := a.panelState()
+	a.panelSyncSignals()
+	query := strings.TrimSpace(a.settingsQuery.Get())
+	filtered := a.panelFilteredRows(scope)
+
+	ui.Column().Style(s.Width(720), s.Height(520), s.Padding(12), s.Gap(8),
 		s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
 		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).
 		OverlayShortcut(0, ui.KeyEscape, func() { a.closeSettings() }).Children(func() {
@@ -1042,8 +1070,9 @@ func (a *App) panelNumberControl(row settingsRow, scope string, overridden bool)
 		if overridden {
 			return
 		}
-		if n > 16 {
-			n = 16
+		n := math.Round((base+float64(delta)*step)/step) * step
+		if f.Min != 0 && n < f.Min {
+			n = f.Min
 		}
 		if f.Max != 0 && n > f.Max {
 			n = f.Max
