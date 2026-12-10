@@ -67,9 +67,27 @@ func (a *App) View() {
 		}
 	})
 	// Persist the sidebar width as it is dragged (debounced inside).
+	// The split's Limits already clamp drags; clamp again here so a
+	// programmatic write outside the range persists (and reads back)
+	// in range — the signal is pulled back to the clamped value.
 	ui.Watch(func() float32 { return a.sidebarW.Get() }, func(w, prev float32) {
+		clamped := clampSidebarWidth(w)
+		if clamped != w {
+			a.sidebarW.Set(clamped)
+		}
 		if w > 0 && w != prev {
-			a.settings.SidebarWidth = w
+			a.settings.SidebarWidth = clamped
+			a.saveSettingsSoon()
+		}
+	})
+	// Persist the bottom panel area height the same way (T-0048).
+	ui.Watch(func() float32 { return a.bottomPanelH.Get() }, func(h, prev float32) {
+		clamped := clampBottomPanelHeight(h)
+		if clamped != h {
+			a.bottomPanelH.Set(clamped)
+		}
+		if h > 0 && h != prev {
+			a.settings.BottomPanelHeight = clamped
 			a.saveSettingsSoon()
 		}
 	})
@@ -296,7 +314,7 @@ func (a *App) View() {
 					a.sidebar()
 				}, func() {
 					a.mainArea()
-				}).Gap(0).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
+				}).Gap(0).Limits(ui.SplitLimits{FirstMin: sidebarMinWidth, FirstMax: sidebarMaxWidth}).Reset(sidebarDefaultWidth).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
 			}, func() {
 				// Sidebar folded away (settings panel toggle): the
 				// editor area takes the row, activity bar stays.
@@ -1180,8 +1198,8 @@ func (a *App) gitView() {
 // committed line. A dirty file gets the muted committed-version note
 // first; a failed fetch shows its error text as a row.
 func (a *App) blamePanel() {
-	ui.Column().Style(s.Width(s.Fill), s.Height(180), s.Background(colSidebarBG),
-		s.Radius(radiusCard), s.Overflow(s.Clip), s.MarginBottom(8)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Background(colSidebarBG),
+		s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {
 		ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("BLAME").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
 			ui.Text(func() string { return a.blameRel.Get() }).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
@@ -1591,6 +1609,9 @@ func (a *App) mainArea() {
 		ui.Show(func() bool { return a.remoteBannerVisible() }, func() {
 			a.remoteBanner()
 		})
+		// The editor area as a closure so the bottom-panel split
+		// below can mount it as its first pane (see the panel area).
+		editorArea := func() {
 		ui.Dynamic(func() {
 			doc := a.activeDocBound()
 			if a.commitDiff.Get() != "" && a.diffState != nil {
@@ -1736,19 +1757,35 @@ func (a *App) mainArea() {
 				}
 			})
 		})
-		// Bottom Problems panel (Ctrl+Shift+M): above the status bar.
-		ui.Show(func() bool { return a.showProblems.Get() }, func() {
-			a.problemsPanel()
-		})
-		// Bottom Errors panel: independent of Problems (both may be
-		// open; they stack vertically in this column slot).
-		ui.Show(func() bool { return a.showErrors.Get() }, func() {
-			a.errorsPanel()
-		})
-		// Bottom Blame panel: independent of Problems/Errors (they
-		// stack vertically in this column slot).
-		ui.Show(func() bool { return a.showBlame.Get() }, func() {
-			a.blamePanel()
+		}
+		// Bottom panel area (Problems Ctrl+Shift+M, Errors, Blame;
+		// T-0048): whichever panels are open share one resizable
+		// height — the total lives in bottomPanelH and is dragged on
+		// the horizontal divider above the area (SplitVertical with
+		// Second(), so the signal measures the bottom pane; double-
+		// click resets to the default). With several panels open
+		// they split the area equally (each panel Grow(1)s inside
+		// the area column); a single panel takes it all. The editor
+		// area above is the split's first pane, so dragging lays out
+		// without rebuilding it.
+		ui.Show(func() bool { return a.anyBottomPanelOpen() }, func() {
+			ui.SplitVertical(a.bottomPanelH, func() {
+				editorArea()
+			}, func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8), s.Padding(0, 0, 8)).Children(func() {
+					ui.Show(func() bool { return a.showProblems.Get() }, func() {
+						a.problemsPanel()
+					})
+					ui.Show(func() bool { return a.showErrors.Get() }, func() {
+						a.errorsPanel()
+					})
+					ui.Show(func() bool { return a.showBlame.Get() }, func() {
+						a.blamePanel()
+					})
+				})
+			}).Second().Gap(0).Limits(ui.SplitLimits{FirstMin: 80, SecondMin: bottomPanelMinHeight, SecondMax: bottomPanelMaxHeight}).Reset(bottomPanelDefaultHeight).Style(s.Grow(1), s.Width(s.Fill))
+		}, func() {
+			editorArea()
 		})
 		// Commit summary card (parsed `git show --stat` from the
 		// COMMITS list): subject, hash·author·date meta, the

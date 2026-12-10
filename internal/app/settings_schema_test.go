@@ -118,7 +118,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 	}
 
 	wantState := map[string]bool{
-		"sidebarWidth": true, "zoom": true, "recent": true,
+		"sidebarWidth": true, "bottomPanelHeight": true, "zoom": true, "recent": true,
 		"last": true, "sessions": true, "serverOverrides": true,
 	}
 	gotState := stateSettingKeys()
