@@ -95,6 +95,15 @@ type Doc struct {
 	IsBinary  bool // read-only non-image binary preview; bytes in ImageData
 	ImageData []byte
 
+	// EncodingLabel/EOL describe the file's remembered on-disk coding
+	// (T-0038, see encoding.go): "UTF-8", "UTF-8 BOM", "UTF-16 LE BOM",
+	// "GBK", "Windows-1252", … and LF/CRLF. Set by Open/ApplyExternal;
+	// zero on a doc that never came from disk (UTF-8/LF default).
+	// The authoritative coding for Save is the encoding meta.
+	EncodingLabel string
+	EOL           EOLKind
+	encoding      docEncoding
+
 	uri string
 
 	// DiskMod/DiskSize describe the file as last read or written by us,
@@ -177,15 +186,24 @@ func (m *Manager) Open(rel string) (*Doc, error) {
 	}
 	isImg := IsImagePath(rel)
 	isBin := !isImg && IsBinaryPath(rel)
-	if !isImg && !isBin && bytes.Contains(data[:min(len(data), 8192)], []byte{0}) {
+	// A UTF-16 BOM licenses the NULs of UTF-16 text past this sniff;
+	// any other NUL in the first 8 KiB still refuses as binary.
+	if !isImg && !isBin && !hasUTF16BOM(data) && bytes.Contains(data[:min(len(data), 8192)], []byte{0}) {
 		return nil, fmt.Errorf("%s looks like a binary file", rel)
 	}
 	// Picture/binary previews keep an empty buffer: the bytes live on
 	// the Doc for the app to decode or placeholder-show; the editor
 	// never sees them as text (and can never corrupt them on save).
+	// Other files decode to internal UTF-8/LF text (T-0038); the meta
+	// lands on the Doc below so Save writes the same coding back.
 	text := ""
+	var meta docEncoding
 	if !isImg && !isBin {
-		text = string(data)
+		var ok bool
+		text, meta, ok = decodeText(data)
+		if !ok {
+			return nil, fmt.Errorf("%s looks like a binary file", rel)
+		}
 	}
 	var previewBytes []byte
 	if isImg || isBin {
@@ -194,15 +212,18 @@ func (m *Manager) Open(rel string) (*Doc, error) {
 	buf := editor.NewBuffer(text)
 	buf.SetLanguage(editor.LanguageFor(rel))
 	d := &Doc{
-		Rel:       rel,
-		Buffer:    buf,
-		State:     &editor.State{Buffer: buf, Label: rel},
-		uri:       m.t.RelURI(rel),
-		DiskSize:  info.Size,
-		DiskMod:   info.ModTime,
-		IsImage:   isImg,
-		IsBinary:  isBin,
-		ImageData: previewBytes,
+		Rel:           rel,
+		Buffer:        buf,
+		State:         &editor.State{Buffer: buf, Label: rel},
+		uri:           m.t.RelURI(rel),
+		DiskSize:      info.Size,
+		DiskMod:       info.ModTime,
+		IsImage:       isImg,
+		IsBinary:      isBin,
+		ImageData:     previewBytes,
+		EncodingLabel: meta.label(),
+		EOL:           meta.eol,
+		encoding:      meta,
 	}
 	m.docs[rel] = d
 	m.order = append(m.order, rel)
@@ -258,7 +279,9 @@ func (m *Manager) Save(d *Doc) error {
 	if _, err := snap.WriteTo(&buf); err != nil {
 		return err
 	}
-	if err := m.t.Write(d.Rel, buf.Bytes()); err != nil {
+	// 保码回写 (T-0038): the snapshot is internal UTF-8/LF; encode it
+	// back in the coding the file was read with (charset, BOM, EOL).
+	if err := m.t.Write(d.Rel, encodeText(string(buf.Bytes()), d.encoding)); err != nil {
 		return err
 	}
 	d.Buffer.MarkSaved()
@@ -343,15 +366,32 @@ func (m *Manager) ApplyExternal(d *Doc, snap ExternalSnapshot) ReloadResult {
 		d.Conflict = false
 		return Reloaded
 	}
-	if bytes.Equal(data, snapshotBytes(d)) {
+	// "Unchanged" compares on-disk bytes: re-encode the snapshot in
+	// the doc's remembered coding, so a GBK/CRLF/UTF-16 file the
+	// buffer still matches is not mistaken for an external change
+	// (which would reload it clean — or false-conflict it dirty).
+	if bytes.Equal(data, encodeText(string(snapshotBytes(d)), d.encoding)) {
 		d.DiskSize = info.Size
 		return ReloadNone
 	}
 	if d.Buffer.Modified() {
+		// Conflict: buffer and its coding meta stay exactly as-is;
+		// the incoming coding is only adopted on a clean reload.
 		d.Conflict = true
 		return ReloadConflict
 	}
-	d.Buffer.Reset(string(data))
+	text, meta, ok := decodeText(data)
+	if !ok {
+		// Undecodable (truncated UTF-16): leave the buffer alone and
+		// accept the disk markers so the poller does not spin on it.
+		d.DiskSize = info.Size
+		d.DiskMod = info.ModTime
+		return ReloadNone
+	}
+	d.Buffer.Reset(text)
+	d.encoding = meta
+	d.EncodingLabel = meta.label()
+	d.EOL = meta.eol
 	d.Buffer.MarkSaved()
 	d.DiskSize = info.Size
 	d.DiskMod = info.ModTime

@@ -2432,7 +2432,19 @@ func (a *App) statusBar() {
 					Tooltip("Go to Line/Column").
 					OnClick(func() { a.openLinePicker() })
 			})
-			ui.Text("UTF-8").Style(fg, small)
+			// Encoding/EOL of the active doc (T-0038): the coding it
+			// was read with and will be written back in as, e.g.
+			// "GBK · LF" or "UTF-16 LE BOM · CRLF". Display only —
+			// there is no encoding-switch action to offer yet, so
+			// (unlike its clickable neighbors) this stays a label.
+			// No active doc keeps the old "UTF-8" default look.
+			ui.Text(func() string {
+				d := a.activeDocPeek()
+				if d == nil {
+					return "UTF-8"
+				}
+				return d.EncodingStatusLabel()
+			}).Style(fg, small)
 			ui.Text(func() string {
 				d := a.activeDocPeek()
 				if d == nil {
