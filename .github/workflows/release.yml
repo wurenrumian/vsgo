@@ -1,11 +1,15 @@
 name: Release
 
-# Push a v* tag (e.g. v0.2.0) to build release assets and attach them to the
-# GitHub Release:
-#   windows-latest -> vsgo.exe + vsgo-setup-<ver>-amd64.exe (already built by mygo)
-#   ubuntu-latest  -> .deb / .rpm / .tar.gz (already built by mygo)
-#   macos-latest   -> .dmg / .pkg (mygo output if present, else packed here
-#                     from the .app bundle; unsigned, arm64 runners)
+# Push a v* tag (e.g. v0.2.0) to build and attach all release assets.
+# Layout (2026-12-10): MyGo needs no cgo, so ONE ubuntu job cross-compiles
+# every platform (-platform windows/amd64,linux/amd64,darwin/arm64) and
+# attaches the Windows portable exe + Linux deb/rpm/tar.gz immediately —
+# the fast ubuntu pool never queues, so the bulk of a release never waits
+# on the scarce macOS runners. The macOS job only packages the .app into
+# .dmg/.pkg (disk images and pkgbuild need a real Mac); if it queues or
+# is cancelled, only the mac assets are missing and `gh run rerun
+# --failed` re-runs just that job. The windows job exists only because
+# MyGo's NSIS setup.exe step downloads NSIS on Windows.
 on:
   push:
     tags:
@@ -15,14 +19,17 @@ on:
 permissions:
   contents: write
 
+# Never cancel a release run in flight (a queued macOS job cancelled
+# mid-queue was the 2026-12-09 incident).
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
-  build:
-    name: build (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest, ubuntu-latest]
+  build-all:
+    name: build-all (ubuntu, cross-compile)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
@@ -30,7 +37,108 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Build (mygo)
+      # -skip-dmg: disk images need macOS (the macOS job below does them).
+      # -skip-installer: NSIS setup.exe is the windows job's job.
+      - name: Build all platforms (mygo cross-compile)
+        run: >-
+          go tool mygo build
+          -platform windows/amd64,linux/amd64,darwin/arm64
+          -skip-dmg -skip-installer
+
+      - name: List build outputs
+        if: always()
+        shell: bash
+        run: find build -type f | sort || true
+
+      # Hand the darwin .app bundle to the macOS packaging job.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vsgo-darwin-app
+          path: build/darwin-arm64/
+          if-no-files-found: warn
+
+      - name: Attach Windows/Linux assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          gh release view "$TAG" >/dev/null 2>&1 \
+            || gh release create "$TAG" --title "VSGO $TAG" --generate-notes || true
+          gh release upload "$TAG" \
+            build/windows-amd64/vsgo.exe \
+            build/linux-amd64/*.deb \
+            build/linux-amd64/*.rpm \
+            build/linux-amd64/*.tar.gz --clobber
+
+  package-macos:
+    name: package macOS (.dmg/.pkg)
+    needs: build-all
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: vsgo-darwin-app
+          path: appbundle
+
+      # Runs on workflow_dispatch too (packaging is verifiable without a
+      # tag); only the Release upload below is tag-gated.
+      - name: Package .app into .dmg and .pkg
+        shell: bash
+        run: |
+          APP="$(find appbundle -name '*.app' -maxdepth 5 | head -n 1)"
+          echo "APP=$APP"
+          test -n "$APP"
+          # Artifact round-trips can drop the exec bit on the launcher.
+          find "$APP" -type f -path '*/Contents/MacOS/*' -exec chmod +x {} +
+          VER="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' mygo.json | head -n 1)"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            VER="${{ github.ref_name }}"; VER="${VER#v}"
+          fi
+          if [ -z "$VER" ]; then VER="dev"; fi
+          echo "VER=$VER"
+          mkdir -p dist
+          hdiutil create -volname "VSGO" -srcfolder "$APP" -ov -format UDZO \
+            "dist/vsgo-${VER}-arm64.dmg"
+          pkgbuild --component "$APP" --install-location /Applications \
+            "dist/vsgo-${VER}-arm64.pkg"
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vsgo-macos-assets
+          path: dist/
+          if-no-files-found: error
+
+      - name: Attach macOS assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          gh release view "$TAG" >/dev/null 2>&1 \
+            || gh release create "$TAG" --title "VSGO $TAG" --generate-notes || true
+          gh release upload "$TAG" dist/* --clobber
+
+  setup-windows:
+    name: windows setup.exe (NSIS)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Build (mygo, incl. NSIS setup.exe)
         run: go tool mygo build
 
       - name: List build outputs
@@ -41,72 +149,19 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: vsgo-${{ matrix.os }}
-          path: build/
-          if-no-files-found: error
+          name: vsgo-windows
+          path: build/windows-amd64/
+          if-no-files-found: warn
 
-      # Create the release on first use (auto-generated notes for now; the
-      # body is rewritten with curated notes afterwards), then attach this
-      # platform's assets. The three platform jobs attach in parallel.
-      - name: Attach assets to GitHub Release (Windows)
-        if: matrix.os == 'windows-latest' && startsWith(github.ref, 'refs/tags/')
+      - name: Attach Windows setup.exe to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ github.ref_name }}"
           gh release view "$TAG" >/dev/null 2>&1 \
-            || gh release create "$TAG" --title "VSGO $TAG" --generate-notes
+            || gh release create "$TAG" --title "VSGO $TAG" --generate-notes || true
           gh release upload "$TAG" \
             build/windows-amd64/vsgo.exe \
             build/windows-amd64/vsgo-setup-*.exe --clobber
-
-      - name: Attach assets to GitHub Release (Linux)
-        if: matrix.os == 'ubuntu-latest' && startsWith(github.ref, 'refs/tags/')
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="${{ github.ref_name }}"
-          gh release view "$TAG" >/dev/null 2>&1 \
-            || gh release create "$TAG" --title "VSGO $TAG" --generate-notes
-          gh release upload "$TAG" \
-            build/linux-amd64/*.deb \
-            build/linux-amd64/*.rpm \
-            build/linux-amd64/*.tar.gz --clobber
-
-      - name: Package macOS assets (.dmg/.pkg from the .app if needed)
-        if: matrix.os == 'macos-latest' && startsWith(github.ref, 'refs/tags/')
-        shell: bash
-        run: |
-          VER="${{ github.ref_name }}"
-          VER="${VER#v}"
-          mkdir -p dist
-          # Prefer installers mygo already produced.
-          find build -type f \( -name '*.dmg' -o -name '*.pkg' -o -name '*.tar.gz' -o -name '*.zip' \) -exec cp {} dist/ \;
-          if [ -z "$(ls dist 2>/dev/null)" ]; then
-            APP="$(find build -name '*.app' -maxdepth 4 | head -n 1)"
-            if [ -n "$APP" ]; then
-              hdiutil create -volname "VSGO" -srcfolder "$APP" -ov -format UDZO \
-                "dist/vsgo-${VER}-macos-arm64.dmg"
-              pkgbuild --component "$APP" --install-location /Applications \
-                "dist/vsgo-${VER}-macos-arm64.pkg"
-            fi
-          fi
-          ls -la dist
-
-      - name: Attach assets to GitHub Release (macOS)
-        if: matrix.os == 'macos-latest' && startsWith(github.ref, 'refs/tags/')
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="${{ github.ref_name }}"
-          gh release view "$TAG" >/dev/null 2>&1 \
-            || gh release create "$TAG" --title "VSGO $TAG" --generate-notes
-          if [ -d dist ] && [ -n "$(ls dist 2>/dev/null)" ]; then
-            gh release upload "$TAG" dist/* --clobber
-          else
-            echo "No macOS assets produced; see build outputs above." >&2
-            exit 1
-          fi
