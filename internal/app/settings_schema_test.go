@@ -37,16 +37,17 @@ func readJSONKeys(t *testing.T, path string) map[string]any {
 }
 
 // The schema is the single source of truth for the Prefs group: it must
-// cover exactly the fifteen Prefs JSON keys of Settings — no missing,
+// cover exactly the eighteen Prefs JSON keys of Settings — no missing,
 // no unknown, no duplicates — and the folder whitelist must stay the
-// four Folder keys (themeMode, editorSoftWrap, editorTabSize,
-// columnGuides).
+// seven Folder keys (themeMode, editorSoftWrap, editorTabSize,
+// columnGuides, formatOnSave, organizeImportsOnSave, fixAllOnSave).
 func TestSettingsSchemaCoversPrefs(t *testing.T) {
 	wantPrefs := []string{
 		"themeMode", "editorSoftWrap", "editorTabSize",
 		"editorFontSize", "uiFontSize", "sidebarHidden",
 		"editorFontFamily", "editorFontWeight", "editorLineHeight",
 		"editorFontFeatures", "columnGuides", "previewMermaid",
+		"formatOnSave", "organizeImportsOnSave", "fixAllOnSave",
 		"confirmBeforeQuit", "restoreLastProject", "scmAllBranches",
 	}
 	structKeys := keySet(settingsJSONKeys())
@@ -78,7 +79,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 		}
 	}
 
-	wantFolder := map[string]bool{"themeMode": true, "editorSoftWrap": true, "editorTabSize": true, "columnGuides": true}
+	wantFolder := map[string]bool{"themeMode": true, "editorSoftWrap": true, "editorTabSize": true, "columnGuides": true, "formatOnSave": true, "organizeImportsOnSave": true, "fixAllOnSave": true}
 	gotFolder := folderKeys()
 	if len(gotFolder) != len(wantFolder) {
 		t.Fatalf("folderKeys() = %v, want %v", gotFolder, wantFolder)

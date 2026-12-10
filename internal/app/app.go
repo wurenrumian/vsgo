@@ -414,6 +414,11 @@ type App struct {
 	// Toast rate limiting: the same message at most once per 30s.
 	toastLastMsg string
 	toastLastAt  time.Time
+	// saveChainInFlight marks docs with an async save chain running
+	// (organize-imports/fix-all/format on save); a second saveDoc for
+	// such a doc merges into the running chain (its final plain save
+	// snapshots the then-current buffer). UI-thread only.
+	saveChainInFlight map[*buffers.Doc]bool
 
 	// Persistence (settings.go): loaded in New, saved on changes.
 	settings     Settings
