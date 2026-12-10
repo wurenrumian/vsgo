@@ -7,9 +7,14 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The splitter grip pills (sidebar vertical tab, bottom-panel
-// horizontal tab) are purely visual: dragging from the pill's
-// own rect must still drive the framework Split drags.
+// Splitter grip pills (sidebar vertical tab, bottom-panel
+// horizontal tab): purely visual, shown while the pointer is
+// over their group (the sidebar card / the panel pane — the
+// framework delivers hover to the deepest element, so the
+// group mechanism is what makes them appear reliably).
+// Dragging from a pill's own rect still drives both drags:
+// the sidebar via the framework grip, the bottom panel via
+// the pill's own OnPointer drag.
 func TestSplitterGripPillDrags(t *testing.T) {
 	a, tt := openTreeApp(t)
 	tt.Advance(100 * time.Millisecond)
@@ -25,7 +30,6 @@ func TestSplitterGripPillDrags(t *testing.T) {
 		t.Fatalf("drag from sidebar grip pill did not move sidebar: before=%v after=%v (pill=%+v)", before, got, pill)
 	}
 
-	// Bottom panel pill: horizontal tab on the panel divider.
 	a.showProblems.Set(true)
 	tt.Advance(150 * time.Millisecond)
 	rect, ok = tt.Find("bottom-panel-grip")

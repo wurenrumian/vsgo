@@ -601,7 +601,7 @@ func (a *App) sidebar() {
 	// the frame (the rail's right margin and the editor pane's left
 	// margin provide the side gaps), card radius clipped. Still no
 	// divider lines: background steps alone separate the cards.
-	ui.Column().Style(fill, s.Background(colSidebarBG), s.MarginY(8), s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {
+	ui.Column().Group().Style(fill, s.Background(colSidebarBG), s.MarginY(8), s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {
 		ui.Show(func() bool { return !a.hasProject.Get() }, func() {
 			ui.Text("No project open.").Style(s.Padding(12))
 			ui.Text("Use “Open Folder…” in the title bar.").Style(mutedText, s.Padding(0, 12))
@@ -616,15 +616,19 @@ func (a *App) sidebar() {
 					a.explorerView()
 				}
 			})
-			// Splitter grip pill (user design): a small vertical tab
-			// hugging the card's right edge at mid-height, shown only
-			// on hover (transparent at rest). Purely
-			// visual — the framework Split grip owns the drag (its
-			// hit area is the divider strip; this Box carries no
-			// handlers, so presses fall through to it — dragging
-			// from the pill is covered by TestSplitterGripPillDrags).
+			// Splitter grip (user design): a small vertical tab
+			// at mid-height on the divider, shown while the
+			// pointer is over the sidebar card. The tab is
+			// purely visual (the framework Split grip owns the
+			// drag; presses on it fall through). Visibility uses
+			// the card's GroupHover group: the framework delivers
+			// hover to the deepest element, so a divider-strip
+			// zone cannot be detected reliably, while group hover
+			// (the Explorer toolbar's mechanism) tracks the
+			// card's bounds.
 			ui.Box().Style(s.Position(s.Absolute), s.Right(0), s.Top(s.Percent(50)), s.MarginTop(-16),
-				s.Width(6), s.Height(32), s.Radius(3), s.Background(s.Transparent), s.Hover(s.Background(colChromeMuted)), s.Pressed(s.Background(colChromePressed))).Label("sidebar-grip")
+				s.Width(6), s.Height(32), s.Radius(3), s.Background(s.Transparent),
+				s.GroupHover(s.Background(colChromeMuted))).Label("sidebar-grip")
 		})
 	})
 }
@@ -1816,7 +1820,7 @@ func (a *App) mainArea() {
 			ui.SplitVertical(a.bottomPanelH, func() {
 				editorArea()
 			}, func() {
-				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8), s.Padding(0, 0, 8)).Children(func() {
+				ui.Column().Group().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8), s.Padding(0, 0, 8)).Children(func() {
 					ui.Show(func() bool { return a.showProblems.Get() }, func() {
 						a.problemsPanel()
 					})
@@ -1840,7 +1844,8 @@ func (a *App) mainArea() {
 						// itself. Drag state lives on the App (gripDrag*).
 						grip := ui.Box().Style(s.Position(s.Absolute), s.Top(2),
 							s.Left(s.Percent(50)), s.MarginLeft(-16),
-							s.Width(32), s.Height(6), s.Radius(3), s.Background(s.Transparent),
+							s.Width(32), s.Height(6), s.Radius(3),
+							s.Background(s.Transparent), s.GroupHover(s.Background(colChromeMuted)),
 							s.Hover(s.Background(colChromeMuted)), s.Pressed(s.Background(colChromePressed)))
 						grip.Label("bottom-panel-grip").OnPointer(func(ev ui.PointerEvent) {
 							switch ev.Kind {
