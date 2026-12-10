@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
 	"vsgo/internal/gitsvc"
 	"vsgo/internal/lsp"
@@ -55,6 +56,17 @@ type projectBundle struct {
 	remoteLabel       string
 	remoteHadPassword bool
 	disconnected      bool
+	// Automatic reconnect chain (remote_reconnect.go): gen bumps
+	// invalidate stale timer callbacks/dial landings; timer is the
+	// pending backoff pause; running is the single-flight flag
+	// (timer pending or dial in flight); autoLost marks a DETECTED
+	// loss (never a manual disconnect) eligible to restart on
+	// activate. Plain fields, UI-thread only except the timer
+	// callback's postRun hop.
+	reconnectGen     int
+	reconnectTimer   *bg.Timer
+	reconnectRunning bool
+	autoLost         bool
 
 	built         bool // services exist (false for stubs)
 	everActivated bool // cold activation already ran once
@@ -662,6 +674,10 @@ func (a *App) parkBundle(b *projectBundle) {
 	a.saveSessionSoon()
 	b.snap = a.captureSnapshot()
 	a.plainToBundle(b)
+	// Parked bundles never dial in the background: cancel the
+	// chain (generation bump), keep autoLost so activate restarts
+	// a fresh chain with a reset budget.
+	a.cancelAutoReconnect(b, false)
 	if a.gitTimer != nil {
 		a.gitTimer.Stop()
 		a.gitTimer = nil
@@ -798,6 +814,11 @@ func (a *App) activateBundle(b *projectBundle) bool {
 		a.refreshGitSoon()
 		a.applyBlameInlays() // restored panel: re-tail the active doc
 	}
+	// A bundle parked with a detected loss restarts its reconnect
+	// chain fresh (budget reset); hot activation above has no
+	// competing auto-reconnect, and cold bundles never carry
+	// autoLost. startAutoReconnect re-validates everything.
+	a.startAutoReconnect(b)
 	a.recountDiagnostics()
 	b.everActivated = true
 	a.bundleSeq++
@@ -881,6 +902,9 @@ func (a *App) destroyBundle(b *projectBundle) bool {
 	if a.activeBundle == b {
 		return false
 	}
+	// Generation bump + timer stop: a destroyed bundle never
+	// dials back (callbacks also re-check destroyed).
+	a.cancelAutoReconnect(b, false)
 	if b.cancel != nil {
 		b.cancel()
 	}
