@@ -597,14 +597,66 @@ type saveChainStep struct {
 	kind string
 }
 
-func (a *App) saveDoc(d *buffers.Doc) {
+// saveDoc saves d through the guarded entry: a dirty doc whose
+// on-disk file changed (or vanished) since its snapshot is
+// intercepted at the head of the save chain — before any
+// format/organize/fix step runs — with the Overwrite/Reload/
+// Save As confirm (A3/T-0080). It reports whether the save
+// proceeded (saveAll stops its batch on false).
+func (a *App) saveDoc(d *buffers.Doc) bool {
+	return a.saveDocMode(d, false)
+}
+
+// saveDocMode is saveDoc with the guard optionally forced off:
+// the Overwrite resolution and the Save-As-to-same-name landing
+// re-enter with force=true (the user already decided to write
+// this path; re-checking would re-dialog forever, since the disk
+// only matches the snapshot after the write lands).
+func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 	if d.External() {
 		a.toastMsg("This file is outside the project and read-only")
-		return
+		return false
 	}
 	if d.IsImage {
 		a.toastMsg("binary file, read-only preview")
-		return
+		return false
+	}
+	if !force && a.bufs != nil && d.Buffer.Modified() {
+		if kind := a.bufs.CheckSaveConflict(d); kind != buffers.SaveOK {
+			msg := d.DisplayPath() + " changed on disk since it was opened."
+			if kind == buffers.SaveGone {
+				msg = d.DisplayPath() + " no longer exists on disk."
+			}
+			switch a.askSaveConflict(msg) {
+			case saveConflictOverwrite:
+				// Fall through with force: the chain head is
+				// passed exactly once, format steps then run
+				// in their original order.
+				return a.saveDocMode(d, true)
+			case saveConflictReload:
+				if kind == buffers.SaveGone {
+					// Nothing to reload: close the tab
+					// through the ordinary close chain
+					// (pane fallback incl. split panes,
+					// LSP untrack, tabs/session refresh).
+					a.closeDocNow(d.Rel)
+					a.pushClosed(d.Rel)
+					return true
+				}
+				if err := a.bufs.Reload(d); err != nil {
+					a.toastError("save: " + err.Error())
+					return false
+				}
+				a.rootsVersion.Update(func(v int) int { return v + 1 })
+				a.refreshGitSoon()
+				return true
+			case saveConflictSaveAs:
+				a.saveAsFor(d)
+				return false // resolved elsewhere; a batch stops here
+			default: // Cancel / Esc / dismissed: abort, stay dirty
+				return false
+			}
+		}
 	}
 	var steps []saveChainStep
 	if a.effectiveOrganizeImportsOnSave() {
@@ -619,14 +671,13 @@ func (a *App) saveDoc(d *buffers.Doc) {
 	// All switches off, no manager, or no language server serves
 	// this language: the historical synchronous path, verbatim.
 	if len(steps) == 0 || a.lspm == nil || len(lsp.SpecsForLanguage(d.LanguageID())) == 0 {
-		a.saveDocPlain(d)
-		return
+		return a.saveDocPlain(d)
 	}
 	// A chain is already running for this doc: merge this save
 	// into it. The chain's final plain save snapshots the buffer
 	// as it then stands, so edits made since are still written.
 	if a.saveChainInFlight[d] {
-		return
+		return true
 	}
 	if a.saveChainInFlight == nil {
 		a.saveChainInFlight = map[*buffers.Doc]bool{}
@@ -722,15 +773,16 @@ func (a *App) saveDoc(d *buffers.Doc) {
 		}
 		finish("", nil)
 	})
+	return true
 }
 
 // saveDocPlain is the historical synchronous save: write the
 // buffer, tell the server, refresh symbols/git/search. Must run
 // on the UI thread against the active bundle.
-func (a *App) saveDocPlain(d *buffers.Doc) {
+func (a *App) saveDocPlain(d *buffers.Doc) bool {
 	if err := a.bufs.Save(d); err != nil {
 		a.toastError("save: " + err.Error())
-		return
+		return false
 	}
 	a.lspm.DidSave(d.URI())
 	a.evictDocSymbols(d.Rel)
@@ -739,6 +791,7 @@ func (a *App) saveDocPlain(d *buffers.Doc) {
 	if a.searchRan.Peek() {
 		a.scheduleSearch()
 	}
+	return true
 }
 
 // saveDocBundlePlain is the inactive-bundle fallback: write the

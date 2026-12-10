@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/bg"
+	"vsgo/internal/buffers"
 	"vsgo/internal/transport"
 	"vsgo/internal/workspace"
 )
@@ -332,6 +333,18 @@ func (a *App) promptPanel() {
 // External and image/binary docs are a no-op.
 func (a *App) saveAs() {
 	d := a.activeDoc()
+	if d == nil {
+		return
+	}
+	a.saveAsFor(d)
+}
+
+// saveAsFor is saveAs for an explicit doc (the save-conflict
+// dialog's Save As branch names its doc, which during Save All
+// need not be the active one). Local projects use the native
+// dialog; remote ones the prompt panel carrying the captured doc.
+// External and image/binary docs are a no-op.
+func (a *App) saveAsFor(d *buffers.Doc) {
 	if d == nil || d.External() || d.IsImage || d.IsBinary || a.proj == nil || a.proj.T == nil {
 		return
 	}
@@ -345,12 +358,12 @@ func (a *App) saveAs() {
 			a.toastMsg("Save As target must be inside the project")
 			return
 		}
-		a.saveAsTo(rel)
+		a.saveAsToDoc(d, rel)
 		return
 	}
 	a.openPrompt("Save As", d.Rel, func(s string) {
 		if s != "" {
-			a.saveAsTo(s)
+			a.saveAsToDoc(d, s)
 		}
 	})
 }
@@ -368,7 +381,7 @@ func (a *App) pickSaveAs(initialAbs string) (string, bool) {
 	return p, p != ""
 }
 
-// saveAsTo writes the active doc's buffer to the project-relative
+// saveAsToDoc writes the doc's buffer to the project-relative
 // target — under the doc's existing encoding/BOM/EOL, through the
 // Transport, so local and remote behave alike — and redirects the
 // doc: buffers.SaveAs re-keys it in place (old path on disk
@@ -380,7 +393,11 @@ func (a *App) pickSaveAs(initialAbs string) (string, bool) {
 // this wave. An existing different target needs the overwrite
 // confirm (confirmDialog seam); refusing it changes nothing.
 func (a *App) saveAsTo(target string) {
-	d := a.activeDoc()
+	a.saveAsToDoc(a.activeDoc(), target)
+}
+
+// saveAsToDoc is saveAsTo for an explicit doc.
+func (a *App) saveAsToDoc(d *buffers.Doc, target string) {
 	if d == nil || d.External() || d.IsImage || d.IsBinary || a.bufs == nil || a.proj == nil || a.proj.T == nil {
 		return
 	}
@@ -393,7 +410,11 @@ func (a *App) saveAsTo(target string) {
 		// T-0071 rule 7: Save As is an explicit action — even a
 		// same-name landing pins a preview tab.
 		a.pinEditedPreview(d)
-		a.saveDoc(d)
+		// Forced: an explicit Save As onto the same name (incl.
+		// the save-conflict dialog's Save As branch landing
+		// back here) is already the user's write decision for
+		// this path — re-running the guard would re-dialog.
+		a.saveDocMode(d, true)
 		return
 	}
 	if _, err := a.proj.T.Stat(target); err == nil {
