@@ -219,8 +219,9 @@ func TestPickerEmptyStates(t *testing.T) {
 
 // keybindings.json parsing: single chords naming registered
 // commands survive (including a "-command" unbind); when-rows,
-// multi-chord rows, unknown commands and unparsable keys are
-// skipped; args are parsed but ignored.
+// multi-chord rows, unknown commands, unparsable keys and args
+// rows are skipped (B2: args rows are unrecognized, see
+// commands_b2_test.go classification table).
 func TestLoadKeybindingsParsing(t *testing.T) {
 	a := New()
 	valid := map[string]bool{}
@@ -244,17 +245,14 @@ func TestLoadKeybindingsParsing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 3 {
-		t.Fatalf("entries = %+v, want 3 (palette, f6, unbind)", entries)
+	if len(entries) != 2 {
+		t.Fatalf("entries = %+v, want 2 (palette, unbind; args row now unrecognized)", entries)
 	}
 	if entries[0].Mods != ui.Ctrl|ui.Shift || entries[0].Key != ui.KeyP || entries[0].Remove {
 		t.Errorf("entries[0] = %+v, want Ctrl+Shift+P showCommands", entries[0])
 	}
-	if entries[1].Key != ui.KeyF6 || entries[1].CommandID != "workbench.view.explorer" {
-		t.Errorf("entries[1] = %+v, want F6 explorer", entries[1])
-	}
-	if !entries[2].Remove || entries[2].CommandID != "workbench.view.explorer" {
-		t.Errorf("entries[2] = %+v, want unbind of explorer", entries[2])
+	if !entries[1].Remove || entries[1].CommandID != "workbench.view.explorer" {
+		t.Errorf("entries[1] = %+v, want unbind of explorer", entries[1])
 	}
 
 	// Missing file and empty path are not errors.

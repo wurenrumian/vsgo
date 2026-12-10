@@ -200,10 +200,19 @@ func (a *App) applyWatchedSettings(loaded Settings, hash [sha256.Size]byte) {
 		return
 	}
 	if settingsPrefsEqual(loaded, a.settings) {
+		// Merge-layer snapshot deliberately NOT advanced here: when
+		// only State changed externally, the historical behavior is
+		// to not apply it at all, and the disk State value survives
+		// precisely because the snapshot still matches the local
+		// (stale) State — the next save's dirty set then excludes
+		// those keys and the splice keeps the disk values. Advancing
+		// the snapshot to `loaded` would instead mark the local
+		// values dirty and overwrite the external edit on save.
 		a.settingsMod = settingsFileModTime(a.settingsFile)
 		return
 	}
 	a.settings = loaded
+	a.captureSyncSnapshot(loaded) // merge-layer sync point 3: watcher replace
 	a.settingsMod = settingsFileModTime(a.settingsFile)
 	a.setSidebarWidth(loaded.SidebarWidth)
 	a.setBottomPanelHeight(loaded.BottomPanelHeight)
