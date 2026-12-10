@@ -1,0 +1,169 @@
+package app
+
+import (
+	"reflect"
+	"strings"
+)
+
+// settingsKind classifies a settings field's value shape. The settings
+// panel (a later batch) renders controls from these kinds; the schema
+// here is the single source of truth those controls, the folder
+// whitelist and the Prefs/State file split all read from.
+type settingsKind string
+
+const (
+	settingsKindBool   settingsKind = "bool"
+	settingsKindEnum   settingsKind = "enum"
+	settingsKindNumber settingsKind = "number"
+	settingsKindText   settingsKind = "text"
+	settingsKindList   settingsKind = "list"
+)
+
+// Settings categories. The six current Prefs fields span all three;
+// the panel groups rows by category once it is rebuilt on the schema.
+const (
+	settingsCategoryAppearance = "appearance"
+	settingsCategoryEditor     = "editor"
+	settingsCategoryWindow     = "window"
+)
+
+// settingsField is one row of the schema table: everything the app
+// needs to know about a single persisted Prefs key without hardcoding
+// the key in a second place (panel row, folder whitelist, file split).
+//
+// Min/Max/Step only apply to KindNumber. For number fields 0 is the
+// "unset" sentinel outside the Min..Max range (see Hint): loadSettings
+// normalizes an out-of-range nonzero value back to 0, so a stored 0
+// always means "framework default", never a literal choice.
+type settingsField struct {
+	Key      string       // JSON key in settings.json / .vsgo/settings.json
+	Category string       // appearance | editor | window
+	Kind     settingsKind // bool/enum/number/text/list
+	Options  []string     // enum values (KindEnum only)
+	Min      float64      // number range (KindNumber only); 0 = unset sentinel
+	Max      float64
+	Step     float64
+	Folder   bool   // a project folder's .vsgo/settings.json may override it
+	Hint     string // one-line explanation; names the 0-sentinel where one exists
+}
+
+// settingsSchema is the complete Prefs key set. State keys
+// (sidebarWidth, zoom, recents, sessions, ...) deliberately have no
+// rows: they are window bookkeeping, not user preferences, and the
+// file split derives them as "every other Settings JSON key"
+// (stateSettingKeys). A test asserts this table covers exactly the
+// Prefs group of Settings — no missing, no unknown, no duplicates.
+var settingsSchema = []settingsField{
+	{
+		Key: "themeMode", Category: settingsCategoryAppearance, Kind: settingsKindEnum,
+		Options: []string{"system", "dark", "light"}, Folder: true,
+		Hint: "system follows the OS appearance; dark/light force a mode.",
+	},
+	{
+		Key: "editorSoftWrap", Category: settingsCategoryEditor, Kind: settingsKindBool,
+		Folder: true,
+		Hint:   "Wrap long lines; absent means the framework default (off).",
+	},
+	{
+		Key: "editorTabSize", Category: settingsCategoryEditor, Kind: settingsKindNumber,
+		Min: 0, Max: 32, Step: 1, Folder: true,
+		Hint: "Tab width 0-32; 0 = unset sentinel, the editor's per-language/auto default applies.",
+	},
+	{
+		Key: "editorFontSize", Category: settingsCategoryEditor, Kind: settingsKindNumber,
+		Min: 9, Max: 24, Step: 1, Folder: false,
+		Hint: "Editor font size 9-24; 0 = unset sentinel, the framework default (13) applies. User-level only.",
+	},
+	{
+		Key: "uiFontSize", Category: settingsCategoryWindow, Kind: settingsKindNumber,
+		Min: 11, Max: 16, Step: 1, Folder: false,
+		Hint: "Window UI font size 11-16; 0 = unset sentinel, the framework default (13) applies. Window-level, no folder override.",
+	},
+	{
+		Key: "sidebarHidden", Category: settingsCategoryWindow, Kind: settingsKindBool,
+		Folder: false,
+		Hint:   "Activity-bar sidebar folded away. Window-level, no folder override.",
+	},
+}
+
+// fieldOf returns the schema row for a JSON key, if it is a Prefs key.
+func fieldOf(key string) (settingsField, bool) {
+	for _, f := range settingsSchema {
+		if f.Key == key {
+			return f, true
+		}
+	}
+	return settingsField{}, false
+}
+
+// prefsKeys returns every Prefs JSON key, in schema order. These are
+// exactly the keys settings.json carries (plus schemaVersion).
+func prefsKeys() []string {
+	keys := make([]string, 0, len(settingsSchema))
+	for _, f := range settingsSchema {
+		keys = append(keys, f.Key)
+	}
+	return keys
+}
+
+// folderKeys returns the Prefs keys a project folder's
+// .vsgo/settings.json may override (the folderPrefs whitelist).
+func folderKeys() []string {
+	var keys []string
+	for _, f := range settingsSchema {
+		if f.Folder {
+			keys = append(keys, f.Key)
+		}
+	}
+	return keys
+}
+
+// isFolderKey reports whether key may come from a folder settings file.
+func isFolderKey(key string) bool {
+	f, ok := fieldOf(key)
+	return ok && f.Folder
+}
+
+// prefsKeySet is prefsKeys as a set, for partition lookups.
+func prefsKeySet() map[string]bool {
+	set := make(map[string]bool, len(settingsSchema))
+	for _, f := range settingsSchema {
+		set[f.Key] = true
+	}
+	return set
+}
+
+// stateSettingKeys returns every Settings JSON key that is neither a
+// Prefs key nor schemaVersion: the State group state.json carries.
+// Deriving it from the struct keeps the split data-driven — a new
+// State field goes to state.json with no schema change, and a new
+// Prefs field goes to settings.json by adding one schema row.
+func stateSettingKeys() []string {
+	prefs := prefsKeySet()
+	var keys []string
+	for _, key := range settingsJSONKeys() {
+		if key == "schemaVersion" || prefs[key] {
+			continue
+		}
+		keys = append(keys, key)
+	}
+	return keys
+}
+
+// settingsJSONKeys lists the JSON names of all Settings fields, in
+// struct order, skipping tagless/"-" fields.
+func settingsJSONKeys() []string {
+	t := reflect.TypeOf(Settings{})
+	keys := make([]string, 0, t.NumField())
+	for i := range t.NumField() {
+		tag := t.Field(i).Tag.Get("json")
+		if tag == "" || tag == "-" {
+			continue
+		}
+		name, _, _ := strings.Cut(tag, ",")
+		if name != "" {
+			keys = append(keys, name)
+		}
+	}
+	return keys
+}
