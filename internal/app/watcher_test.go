@@ -133,6 +133,7 @@ func TestPollExternalOnceSingleStatAndReload(t *testing.T) {
 // false conflict (Save refreshed DiskSize/DiskMod, so the flush's
 // FetchExternal sees "unchanged").
 func TestLocalWatcherTreeRefreshAndOwnSave(t *testing.T) {
+	skipIfShort(t)
 	dir := writeWatchFixture(t)
 	lt, err := transport.NewLocal(dir)
 	if err != nil {

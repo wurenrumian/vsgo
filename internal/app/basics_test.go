@@ -46,6 +46,7 @@ func TestSearchShortcutAndAutoSearch(t *testing.T) {
 // Git write operations through the service: stage, unstage/commit,
 // discard — all against a real repo, refreshed through the app path.
 func TestGitStageCommitDiscard(t *testing.T) {
+	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	dir := a.proj.T.RootAbs()
 	ctx := context.Background()
@@ -102,6 +103,7 @@ func TestGitStageCommitDiscard(t *testing.T) {
 // The Source Control panel groups staged vs unstaged changes, and
 // its per-row Unstage action unstages the file.
 func TestSourceControlGroupsAndUnstage(t *testing.T) {
+	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	if !pollUntil(tt, func() bool {
 		st := a.gitStatus.Peek()

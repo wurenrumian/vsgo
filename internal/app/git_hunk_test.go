@@ -48,6 +48,7 @@ func lines20() string {
 // Selecting a two-hunk modified file shows the Hunks section; Stage
 // Hunk on the first leaves the file staged+modified with one hunk.
 func TestSCMHunkStage(t *testing.T) {
+	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	dir := a.proj.T.RootAbs()
 
@@ -96,6 +97,7 @@ func TestSCMHunkStage(t *testing.T) {
 // A real merge conflict lands in its own group with the UU code and
 // is not double-counted under Changes.
 func TestSCMConflictGroup(t *testing.T) {
+	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	dir := a.proj.T.RootAbs()
 
@@ -143,6 +145,7 @@ func TestSCMConflictGroup(t *testing.T) {
 // Clicking a COMMITS row lists its files; clicking a file opens the
 // standalone parent-vs-commit diff.
 func TestCommitDiffOpensFromStatCard(t *testing.T) {
+	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	dir := a.proj.T.RootAbs()
 
