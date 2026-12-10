@@ -275,6 +275,7 @@ func TestSettingsPanelShortcutSearchEsc(t *testing.T) {
 // Editing theme and word wrap in the panel applies immediately and
 // persists through VSGO_SETTINGS (the temp file, never the real config).
 func TestSettingsPanelEditsPersist(t *testing.T) {
+	skipIfShort(t)
 	a, tt, p := openSettingsApp(t)
 	doc := a.openRel("src/top.go", nil, false)
 	if doc == nil {

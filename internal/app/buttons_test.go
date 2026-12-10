@@ -1,10 +1,12 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -13,34 +15,62 @@ import (
 	"vsgo/internal/transport"
 )
 
-// writeGitFixture makes a small repo: main.go committed, untracked.go
-// present but never added (the state of most of a new project).
-func writeGitFixture(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	run := func(args ...string) {
+// gitFixtureTemplate is built once per test binary: the git
+// init/config/add/commit exec chain dominated SCM fixture setup
+// when repeated for every test. Each test gets a CopyFS copy, so
+// mutations never leak between tests.
+var gitFixtureTemplate = sync.OnceValues(buildGitFixtureTemplate)
+
+func buildGitFixtureTemplate() (string, error) {
+	dir, err := os.MkdirTemp("", "vsgo-git-template-*")
+	if err != nil {
+		return "", err
+	}
+	run := func(args ...string) error {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(),
 			"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=t@example.com",
 			"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=t@example.com")
 		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v\n%s", args, err, out)
+			return fmt.Errorf("git %v: %w\n%s", args, err, out)
 		}
+		return nil
 	}
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module fixture\n\ngo 1.27\n"), 0o644); err != nil {
-		t.Fatal(err)
+		return "", err
 	}
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		return "", err
+	}
+	for _, args := range [][]string{
+		{"init", "-q"},
+		{"config", "user.email", "t@example.com"},
+		{"config", "user.name", "Test"},
+		{"config", "core.autocrlf", "false"},
+		{"add", "."},
+		{"commit", "-qm", "init"},
+	} {
+		if err := run(args...); err != nil {
+			return "", err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "untracked.go"), []byte("package main\n\nfunc Helper() {}\n"), 0o644); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// writeGitFixture makes a small repo: main.go committed, untracked.go
+// present but never added (the state of most of a new project).
+func writeGitFixture(t *testing.T) string {
+	t.Helper()
+	tpl, err := gitFixtureTemplate()
+	if err != nil {
 		t.Fatal(err)
 	}
-	run("init", "-q")
-	run("config", "user.email", "t@example.com")
-	run("config", "user.name", "Test")
-	run("config", "core.autocrlf", "false")
-	run("add", ".")
-	run("commit", "-qm", "init")
-	if err := os.WriteFile(filepath.Join(dir, "untracked.go"), []byte("package main\n\nfunc Helper() {}\n"), 0o644); err != nil {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(tpl)); err != nil {
 		t.Fatal(err)
 	}
 	return dir
@@ -66,6 +96,15 @@ func openGitFixture(t *testing.T) (*App, *ui.Tester) {
 	tt := ui.NewTester(a.View, 1200, 800)
 	tt.Advance(200 * time.Millisecond)
 	return a, tt
+}
+
+// skipIfShort gates the slowest fixture-heavy tests for the
+// -short fast loop; CI runs the full suite unchanged.
+func skipIfShort(t *testing.T) {
+	t.Helper()
+	if testing.Short() {
+		t.Skip("skipping slow test in -short mode")
+	}
 }
 
 // pollUntil advances the tester clock until cond holds (real goroutines

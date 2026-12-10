@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,9 +33,15 @@ func closeAppOnCleanup(t *testing.T, a *App) {
 	})
 }
 
-func writeTreeFixture(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
+// treeFixtureTemplate is built once per test binary; each test
+// gets a CopyFS copy (see gitFixtureTemplate).
+var treeFixtureTemplate = sync.OnceValues(buildTreeFixtureTemplate)
+
+func buildTreeFixtureTemplate() (string, error) {
+	dir, err := os.MkdirTemp("", "vsgo-tree-template-*")
+	if err != nil {
+		return "", err
+	}
 	files := map[string]string{
 		"README.md":          "# hello\n",
 		"src/sub/deep.go":    "package sub\n\nfunc Deep() {}\n",
@@ -45,11 +52,24 @@ func writeTreeFixture(t *testing.T) string {
 	for rel, content := range files {
 		p := filepath.Join(dir, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-			t.Fatal(err)
+			return "", err
 		}
 		if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
-			t.Fatal(err)
+			return "", err
 		}
+	}
+	return dir, nil
+}
+
+func writeTreeFixture(t *testing.T) string {
+	t.Helper()
+	tpl, err := treeFixtureTemplate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(tpl)); err != nil {
+		t.Fatal(err)
 	}
 	return dir
 }

@@ -21,6 +21,7 @@ func statusOf(a *App, rel string) (bool, bool) {
 // The SCM panel splits Staged / Changes / Untracked with counts and
 // letters, and a deep path still shows its filename (basename first).
 func TestSCMGroupsCountsAndBasename(t *testing.T) {
+	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	dir := a.proj.T.RootAbs()
 
@@ -81,8 +82,14 @@ func TestSCMGroupsCountsAndBasename(t *testing.T) {
 	if !pollUntil(tt, func() bool { return strings.Contains(a.commitStat.Peek(), "init") }) {
 		t.Fatalf("commit click did not show stats: %q", a.commitStat.Peek())
 	}
-	if !tt.HasText("Author:") {
-		t.Errorf("commit card missing author line; texts=%q", tt.Texts())
+	// The card renders the parsed header (subject + hash·author·
+	// date meta + totals + labelled file list), not the raw
+	// `git show --stat` dump.
+	if !tt.HasText("Files (2)") {
+		t.Errorf("commit card missing files list; texts=%q", tt.Texts())
+	}
+	if tt.HasText("Author:") {
+		t.Errorf("commit card still renders the raw stat dump; texts=%q", tt.Texts())
 	}
 }
 
@@ -156,6 +163,7 @@ func TestExplorerToolbar(t *testing.T) {
 // the configuration problem as a toast and leaves the repository as it
 // was (no panic, status kept).
 func TestSCMBranchButtonsNoRemote(t *testing.T) {
+	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	var toasts []string
 	a.toast = func(m string) { toasts = append(toasts, m) }
@@ -204,6 +212,7 @@ func TestSCMBranchButtonsNoRemote(t *testing.T) {
 // Clicking the branch name opens the branch list; choosing a local
 // branch checks it out and refreshes the panel.
 func TestSCMBranchSwitch(t *testing.T) {
+	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	dir := a.proj.T.RootAbs()
 	cmd := exec.Command("git", "-C", dir, "branch", "feature")

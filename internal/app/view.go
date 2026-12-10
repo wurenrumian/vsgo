@@ -416,7 +416,12 @@ func (a *App) titleBar(c *ui.Context) {
 		b := bar.Get()
 		return s.Of(s.Height(max(b.Height, 32)), s.Padding(0, max(b.Right, 8), 0, max(b.Left, 8)))
 	}), s.Width(s.Fill), s.Gap(2), s.Align(s.Center), s.Background(colTitleBG)).Children(func() {
-		ui.Text("vsgo").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(0, 6, 0, 2))
+		if src := appIconSource(); src != nil {
+			img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
+			img.Label("vsgo").Style(s.Width(18), s.Height(18), s.Padding(0, 6, 0, 2))
+		} else {
+			ui.Text("vsgo").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(0, 6, 0, 2))
+		}
 		// Dynamic label (the zoom button's pattern): in a remote
 		// session Open Folder opens the remote folder browser, so
 		// the title-bar button says so; elsewhere it is the local
@@ -498,33 +503,40 @@ func (a *App) explorerView() {
 	ui.Column().Group().Style(fill).Children(func() {
 		ui.Text("EXPLORER").Style(sectionHead)
 		ui.Row().Style(s.Padding(2, 12, 6), s.Gap(4), s.Align(s.Center)).Children(func() {
-			// The chevron collapses/expands the whole project subtree
-			// (it used to be decorative); the tree has no "." root row
-			// of its own, so the header owns that state.
-			chev := ui.Button("").Style(
-				s.Width(18), s.Height(18), s.Padding(0), s.Radius(4), s.BorderWidth(0),
+			// The whole project row (chevron + name)
+			// collapses/expands the subtree — clicking the name
+			// toggles too, not only the small chevron button
+			// (user request 2026-12-10); the tree has no "." root
+			// row of its own, so the header owns that state. The
+			// hover icon bar below stays a sibling so its buttons
+			// never trigger the toggle.
+			toggle := ui.Button("").Style(
+				s.Grow(1), s.MinWidth(0), s.Height(24), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-				s.Cursor(s.CursorPointer), s.Justify(s.Center), s.Align(s.Center),
+				s.Cursor(s.CursorPointer), s.Justify(s.Start), s.Align(s.Center),
 			)
-			chev.Children(func() {
-				ui.Text(func() string {
-					if a.treeRootOpen.Get() {
-						return "▾"
-					}
-					return "▸"
-				}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+			toggle.Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Text(func() string {
+						if a.treeRootOpen.Get() {
+							return "▾"
+						}
+						return "▸"
+					}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
+					ui.Text(func() string {
+						if p := a.projectName.Get(); p != "" {
+							return filepath.Base(p)
+						}
+						return ""
+					}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+				})
 			})
-			chev.Label("Toggle Project Folders").Tooltip("Collapse or expand the project").
+			toggle.Label("Toggle Project Folders").Tooltip("Collapse or expand the project").
 				OnClick(func() {
 					a.treeRootOpen.Set(!a.treeRootOpen.Peek())
 					a.saveSessionSoon()
 				})
-			ui.Text(func() string {
-				if p := a.projectName.Get(); p != "" {
-					return filepath.Base(p)
-				}
-				return ""
-			}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+			// (The project name rides inside the toggle button.)
 			// Hover icon bar (T-0033): New File / New Folder /
 			// Refresh / Collapse All on the project row, shown
 			// while the Explorer group is hovered or holds the
@@ -973,7 +985,7 @@ func (a *App) gitView() {
 		// Commit box (classic position, under the branch).
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			msg := ui.TextInput(a.commitMsg)
-			msg.Placeholder("Message (staged changes)")
+			msg.Placeholder("Message for staged changes")
 			msg.Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 			msg.OnSubmit(func() { a.gitCommitMessage() })
 			ui.Button("Commit").Style(styleBoxButton, s.Height(26)).OnClick(func() { a.gitCommitMessage() })
@@ -987,23 +999,23 @@ func (a *App) gitView() {
 					ui.Text(func() string {
 						return fmt.Sprintf("Merge Conflicts (%d)", len(conflictsOf()))
 					}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colorDeleted), s.Padding(4, 4, 0))
-					a.gitChangeList(conflictsOf, false, 132)
+					a.gitChangeList(conflictsOf, "conflicts", 132)
 				})
 				ui.Show(func() bool { return len(stagedOf()) > 0 }, func() {
 					ui.Text(func() string {
 						return fmt.Sprintf("Staged Changes (%d)", len(stagedOf()))
 					}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(4, 4, 0))
-					a.gitChangeList(stagedOf, true, 132)
+					a.gitChangeList(stagedOf, "staged", 132)
 				})
 				ui.Text(func() string {
 					return fmt.Sprintf("Changes (%d)", len(changesOf()))
 				}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(4, 4, 0))
-				a.gitChangeList(changesOf, false, 176)
+				a.gitChangeList(changesOf, "changes", 176)
 				ui.Show(func() bool { return len(untrackedOf()) > 0 }, func() {
 					ui.Text(func() string {
 						return fmt.Sprintf("Untracked (%d)", len(untrackedOf()))
 					}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(4, 4, 0))
-					a.gitChangeList(untrackedOf, false, 132)
+					a.gitChangeList(untrackedOf, "untracked", 132)
 				})
 				ui.Show(func() bool {
 					st := a.gitStatus.Get()
@@ -1015,8 +1027,10 @@ func (a *App) gitView() {
 				a.gitCommitList()
 			})
 		})
-		// Actions for the selected file; disabled without a selection
-		// (VS Code keeps them visible but inert).
+		// Selected-file extras. Stage/Unstage/Discard live on the
+		// file rows themselves (gitChangeList row actions, the
+		// VS Code shape — the action sits on the file it acts
+		// on); Blame stays here next to the selection label.
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
 				if rel := a.gitSel.Get(); rel != "" {
@@ -1024,15 +1038,6 @@ func (a *App) gitView() {
 				}
 				return "No file selected"
 			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-			ui.Button("Stage").Style(styleBoxButton, s.Height(24)).
-				Tooltip("Stage the selected file").Disabled(func() bool { return a.gitSel.Get() == "" }).
-				OnClick(func() { a.gitStageSelected(true) })
-			ui.Button("Unstage").Style(styleBoxButton, s.Height(24)).
-				Tooltip("Unstage the selected file").Disabled(func() bool { return a.gitSel.Get() == "" }).
-				OnClick(func() { a.gitStageSelected(false) })
-			ui.Button("Discard").Style(styleBoxButton, s.Height(24)).
-				Tooltip("Discard worktree changes (deletes untracked files after confirmation)").Disabled(func() bool { return a.gitSel.Get() == "" }).
-				OnClick(func() { a.gitDiscardSelected() })
 			ui.Button("Blame").Style(styleBoxButton, s.Height(24)).
 				Tooltip("Blame the selected file (committed version)").Disabled(func() bool { return a.gitSel.Get() == "" }).
 				OnClick(func() { a.blameFile(a.gitSel.Peek()) })
@@ -1121,12 +1126,31 @@ func (a *App) scmAction(label, tip string, onClick func()) {
 		OnClick(onClick)
 }
 
-// gitChangeList is one SCM group list. Rows lead with the status
-// letter badge (see statusBadge for the gitsvc code mapping), then the
-// basename in its git color and the directory muted, so a long path
-// can never push the filename out of view; the tooltip has the full
-// path.
-func (a *App) gitChangeList(items func() []string, staged bool, cap int) {
+// scmRowAction is a compact per-row SCM button (+ stage, -
+// unstage, discard): the verb sits on the file it acts on, with
+// the full sentence as label/tooltip (assistive tech and tests
+// find it by words, not glyph). Disabled while a git operation
+// runs, like scmAction.
+func (a *App) scmRowAction(glyph, tip string, onClick func()) {
+	ui.Button(glyph).Style(
+		s.Width(20), s.Height(18), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0),
+		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+		s.FontSize(12), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), s.NoShrink(true),
+	).Label(tip).Tooltip(tip).FocusRing(false).
+		Disabled(func() bool { return a.gitBusy.Get() != "" }).
+		OnClick(onClick)
+}
+
+// gitChangeList is one SCM group list (group: staged, changes,
+// untracked or conflicts). Rows lead with the status letter badge
+// (see statusBadge for the gitsvc code mapping), then the
+// basename in its git color and the directory muted, so a long
+// path can never push the filename out of view; the tooltip has
+// the full path. Rows also carry their own actions (stage /
+// unstage / discard by group; conflicts get none — they resolve
+// in the editor).
+func (a *App) gitChangeList(items func() []string, group string, cap int) {
+	staged := group == "staged"
 	list := ui.List(items,
 		func(rel string) string { return rel },
 		func(rel string, r ui.ListRow) {
@@ -1152,6 +1176,13 @@ func (a *App) gitChangeList(items func() []string, staged bool, cap int) {
 					return d
 				}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true),
 					s.Grow(1), s.MinWidth(0))
+				switch group {
+				case "staged":
+					a.scmRowAction("-", "Unstage "+rel, func() { a.gitStageRel(rel, false) })
+				case "changes", "untracked":
+					a.scmRowAction("+", "Stage "+rel, func() { a.gitStageRel(rel, true) })
+					a.scmRowAction("↩", "Discard "+rel, func() { a.gitDiscardRel(rel) })
+				}
 			})
 		})
 	list.Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
@@ -1169,11 +1200,13 @@ func (a *App) gitCommitList() {
 		func(c gitsvc.LogCommit) string { return c.Hash },
 		func(c gitsvc.LogCommit, r ui.ListRow) {
 			row := ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
-			row.Tooltip(c.Short + " " + c.Subject)
+			row.Tooltip(c.Short + " · " + c.Author + " · " + c.Date + " · " + c.Subject)
 			row.Children(func() {
 				ui.Text(c.Short).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
+				// No date column: same-day dates were pure noise
+				// crowding the subject out of a narrow sidebar;
+				// the tooltip carries short · author · date.
 				ui.Text(c.Subject).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-				ui.Text(c.Date).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
 			})
 		}).Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
 		// All 20 history rows are listed; the panel's scroll view
@@ -1465,13 +1498,19 @@ func (a *App) mainArea() {
 				return
 			}
 			if doc == nil {
-				ui.Column().Style(editorPane, s.Align(s.Center), s.Justify(s.Center), s.Gap(12)).Children(func() {
-					ui.Text("vsgo").Style(s.FontSize(28), s.FontWeight(s.Bold), s.TextColor(colChromeMuted))
+				ui.Column().Style(editorPane, s.Align(s.Center), s.Justify(s.Center), s.Gap(16)).Children(func() {
+					if src := appIconSource(); src != nil {
+						img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
+						img.Label("vsgo").Style(s.Width(96), s.Height(96))
+					} else {
+						ui.Text("vsgo").Style(s.FontSize(28), s.FontWeight(s.Bold), s.TextColor(colChromeMuted))
+					}
 					ui.Text("Open a folder to get started").Style(mutedText)
 					ui.Row().Style(s.Gap(8)).Children(func() {
 						ui.PrimaryButton("Open Folder…").Style(s.Height(30), s.Padding(0, 14), s.Radius(radiusControl), s.Cursor(s.CursorPointer)).OnClick(func() { a.openFolder() })
 						ui.Button("Connect SSH…").Style(styleBoxButton, s.Height(30)).OnClick(func() { a.sshOpen.Set(true) })
 					})
+					ui.Text("Ctrl+P Quick Open  ·  Ctrl+Shift+P Command Palette  ·  Ctrl+, Settings").Style(s.FontSize(12), s.TextColor(colChromeMuted))
 					if len(a.settings.Recent) > 0 {
 						ui.Text("Recent").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
 						for _, r := range a.settings.Recent {
@@ -1515,6 +1554,17 @@ func (a *App) mainArea() {
 				})
 				return
 			}
+			if doc.IsBinary {
+				ui.Column().Style(editorPane).Children(func() {
+					a.breadcrumbs(doc.Rel)
+					ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault), s.Gap(6)).Children(func() {
+						ui.Text("Binary file").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+						ui.Text(doc.Rel).Style(mutedText)
+						ui.Text(fmt.Sprintf("%s · preview not available for this format", formatBytes(doc.DiskSize))).Style(mutedText)
+					})
+				})
+				return
+			}
 			if a.mdPreview.Get() && isMarkdownPath(doc.Rel) {
 				ui.Column().Style(editorPane).Children(func() {
 					a.breadcrumbs(doc.Rel)
@@ -1523,11 +1573,27 @@ func (a *App) mainArea() {
 						ui.Text(doc.Rel + " (preview)").Style(mutedText)
 					})
 					ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-						ui.Column().Style(s.Width(s.Fill), s.Padding(16, 24, 24)).Children(func() {
-							markdown.View(func() string {
+						ui.Column().Style(s.Width(s.Fill), s.Padding(16, 24, 24), s.Gap(14)).Children(func() {
+							// Mermaid fences render as diagrams in
+							// place (pele-go, mermaid.go); every
+							// other segment keeps the stock
+							// Markdown view. The Dynamic re-splits
+							// on each edit (State.Version).
+							ui.Dynamic(func() {
 								_ = doc.State.Version()
-								return doc.Buffer.String()
-							}, nil)
+								for _, chunk := range splitMermaidChunks(doc.Buffer.String()) {
+									chunk := chunk
+									if chunk.diagram {
+										a.mermaidDiagramView(chunk.text)
+										continue
+									}
+									text := chunk.text
+									markdown.View(func() string {
+										_ = doc.State.Version()
+										return text
+									}, nil)
+								}
+							})
 						})
 					})
 				})
@@ -1568,40 +1634,77 @@ func (a *App) mainArea() {
 		ui.Show(func() bool { return a.showBlame.Get() }, func() {
 			a.blamePanel()
 		})
-		// Commit summary card (`git show --stat` from the COMMITS
-		// list): a quiet floating card over the editor, dismissed with
-		// ×, not a tab and not a toast that vanishes.
+		// Commit summary card (parsed `git show --stat` from the
+		// COMMITS list): subject, hash·author·date meta, the
+		// totals line, then clickable files with status chips —
+		// not the raw stat text dump, which duplicated every path
+		// the file list below it already showed. Dismissed with ×
+		// or Esc; not a tab, not a vanishing toast. Padded 36
+		// like the picker so it clears the breadcrumb path row.
 		ui.Show(func() bool { return a.commitStat.Get() != "" }, func() {
 			ui.Row().Style(s.Position(s.Absolute), s.Top(36), s.Left(0), s.Right(0), s.ZIndex(40),
-				s.Padding(14, 24, 0), s.Justify(s.Center)).Children(func() {
-				ui.Column().Style(s.Width(680), s.Height(380), s.Padding(10), s.Gap(6),
+				s.Padding(36, 24, 0), s.Justify(s.Center)).Children(func() {
+				card := ui.Column().Style(s.Width(680), s.Padding(14, 16), s.Gap(8),
 					s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
-					s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).Children(func() {
+					s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}),
+					s.Height(func() float32 {
+						h := 168 + float32(len(a.commitFiles.Get()))*24
+						if h > 440 {
+							h = 440
+						}
+						if h < 190 {
+							h = 190
+						}
+						return h
+					}))
+				card.OverlayShortcut(0, ui.KeyEscape, func() { a.closeCommitStat() }).Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 						ui.Text("Commit").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
 						ui.Box().Style(s.Grow(1))
 						ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl),
 							s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-							s.FontSize(13), s.TextColor(colChromeMuted)).
-							Tooltip("Close").OnClick(func() {
-							a.commitStat.Set("")
-							a.commitSel.Set("")
-							a.commitFiles.Set(nil)
-						})
+							s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).
+							Tooltip("Close").OnClick(func() { a.closeCommitStat() })
 					})
 					ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-						ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-							ui.Text(func() string { return a.commitStat.Get() }).
-								Style(s.FontSize(12), s.TextColor(colChromeText))
+						ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+							ui.Text(func() string {
+								return parseCommitStat(a.commitStat.Get()).Subject
+							}).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+							ui.Text(func() string {
+								info := parseCommitStat(a.commitStat.Get())
+								var parts []string
+								for _, p := range []string{info.Short, info.Author, info.Date} {
+									if p != "" {
+										parts = append(parts, p)
+									}
+								}
+								return strings.Join(parts, " · ")
+							}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+							ui.Text(func() string {
+								return parseCommitStat(a.commitStat.Get()).Summary
+							}).Style(s.FontSize(12), s.TextColor(colChromeMuted))
+							ui.Show(func() bool { return len(a.commitFiles.Get()) > 0 }, func() {
+								ui.Text(func() string {
+									return fmt.Sprintf("Files (%d)", len(a.commitFiles.Get()))
+								}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText), s.Padding(4, 0, 0))
+							})
 							hash := a.commitSel.Peek()
 							ui.Dynamic(func() {
 								for _, f := range a.commitFiles.Get() {
 									f := f
-									ui.Button(f.Path).Style(s.Width(s.Fill), s.Height(22), s.Padding(0, 6), s.Radius(radiusControl),
+									letter, ink := commitFileChip(f)
+									btn := ui.Button("").Style(s.Width(s.Fill), s.Height(22), s.Padding(0, 6), s.Radius(radiusControl),
 										s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-										s.FontSize(12), s.TextColor(colChromeText), s.Justify(s.Start), s.Cursor(s.CursorPointer)).
-										FocusRing(false).Tooltip(f.Path).
+										s.Justify(s.Start), s.Cursor(s.CursorPointer))
+									btn.FocusRing(false).Label(f.Path).Tooltip(f.Path).
 										OnClick(func() { a.openCommitDiff(hash, f.Path) })
+									btn.Children(func() {
+										ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+											ui.Text(letter).Style(s.Width(14), s.FontSize(11), s.FontWeight(s.Bold), s.TextAlign(s.Center), s.TextColor(ink), s.NoShrink(true))
+											ui.Text(f.Path).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+										})
+									})
 								}
 							})
 						})
@@ -1620,6 +1723,34 @@ func (a *App) mainArea() {
 			a.settingsPanel()
 		})
 	})
+}
+
+// commitFileChip maps a commit file's name-status byte to its
+// badge letter and ink (the statusBadge palette).
+func commitFileChip(f gitsvc.CommitFile) (string, s.Color) {
+	switch f.Status {
+	case 'A':
+		return "A", colorAdded
+	case 'D':
+		return "D", colorDeleted
+	case 'R', 'C':
+		return "R", colorRenamed
+	default:
+		return "M", colorModified
+	}
+}
+
+// formatBytes is the short size label for binary previews
+// ("1.2 MiB"). Sub-KiB sizes stay exact.
+func formatBytes(n int64) string {
+	switch {
+	case n < 1024:
+		return fmt.Sprintf("%d B", n)
+	case n < 1024*1024:
+		return fmt.Sprintf("%.1f KiB", float64(n)/1024)
+	default:
+		return fmt.Sprintf("%.1f MiB", float64(n)/(1024*1024))
+	}
 }
 
 // breadcrumbs is the classic path strip under the tabs
