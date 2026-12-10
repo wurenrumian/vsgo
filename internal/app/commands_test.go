@@ -81,8 +81,10 @@ func TestCommandPaletteShortcutFilterEnterEsc(t *testing.T) {
 	if !tt.HasText(wantCount) {
 		t.Fatalf("count %q missing; texts=%q", wantCount, tt.Texts())
 	}
-	if !tt.HasText("Ctrl+Shift+P") {
-		t.Fatalf("keybinding hint missing; texts=%q", tt.Texts())
+	// The hint is rendered via ui.ShortcutText: "Ctrl+Shift+P" off
+	// macOS, "⇧⌘P" on it — never hardcode one platform's form.
+	if want := ui.ShortcutText(ui.Cmd|ui.Shift, ui.KeyP); !tt.HasText(want) {
+		t.Fatalf("keybinding hint %q missing; texts=%q", want, tt.Texts())
 	}
 
 	tt.Type("show search")
