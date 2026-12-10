@@ -29,14 +29,9 @@ func newRemoteTestApp(t *testing.T) (*App, string) {
 // dial runs on a goroutine and its callback posts back to the UI).
 func waitRemoteState(t *testing.T, tt *ui.Tester, a *App, want string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if a.remoteState.Peek() == want {
-			tt.Advance(30 * time.Millisecond)
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-		tt.Advance(50 * time.Millisecond)
+	if pollUntil(tt, func() bool { return a.remoteState.Peek() == want }) {
+		tt.Advance(30 * time.Millisecond)
+		return
 	}
 	t.Fatalf("remoteState = %q, want %q; texts=%q", a.remoteState.Peek(), want, tt.Texts())
 }

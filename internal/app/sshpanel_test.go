@@ -32,9 +32,8 @@ func newPanelTestApp(t *testing.T) *App {
 // postRun has cleared the "connecting to ..." status (or timeout).
 func waitConnectSettled(t *testing.T, tt *ui.Tester, a *App) {
 	t.Helper()
-	for i := 0; i < 200 && a.serverText.Peek() != ""; i++ {
-		time.Sleep(20 * time.Millisecond)
-		tt.Advance(100 * time.Millisecond)
+	if !pollUntil(tt, func() bool { return a.serverText.Peek() == "" }) {
+		// fall through to the assert below, which reports the state
 	}
 	tt.Advance(150 * time.Millisecond)
 	if a.serverText.Peek() != "" {

@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/lsp"
 )
 
@@ -116,7 +117,7 @@ func (a *App) loadSymbols() {
 	ctx := a.lspCtx
 	lspm, source := a.lspm, a.symbolSource
 	gen := a.beginPickerLoad()
-	go func() {
+	bg.Go(func() {
 		var syms []lsp.Symbol
 		var err error
 		switch {
@@ -149,7 +150,7 @@ func (a *App) loadSymbols() {
 			a.symVer.Update(func(v int) int { return v + 1 })
 			a.resetPickerSelection()
 		})
-	}()
+	})
 }
 
 // openFilesPicker loads candidates (git ls-files, else a walk) in the
@@ -165,7 +166,7 @@ func (a *App) openFilesPicker() {
 	a.resetPickerSelection()
 	a.focusPickerInput()
 	proj, git := a.proj, a.git
-	go func() {
+	bg.Go(func() {
 		files, ok := git.FileList(context.Background())
 		if !ok {
 			files = proj.WalkAll()
@@ -175,7 +176,7 @@ func (a *App) openFilesPicker() {
 			a.endPickerLoad(gen)
 			a.fileCandsVer.Update(func(v int) int { return v + 1 })
 		})
-	}()
+	})
 }
 
 // openLocationsPicker shows definition results.

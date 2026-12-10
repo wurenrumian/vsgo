@@ -8,6 +8,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/transport"
 )
 
@@ -98,7 +99,7 @@ func (a *App) loadRemoteBrowseDir(rel string) {
 	a.remoteBrowseErr.Set("")
 	a.remoteBrowseLoading.Set(true)
 	a.remoteBrowseEntries.Set(nil)
-	go func() {
+	bg.Go(func() {
 		entries, err := t.List(rel)
 		a.postRun(func() {
 			if gen != a.remoteBrowseGen {
@@ -118,7 +119,7 @@ func (a *App) loadRemoteBrowseDir(rel string) {
 			sortBrowseDirs(dirs)
 			a.remoteBrowseEntries.Set(dirs)
 		})
-	}()
+	})
 }
 
 // navigateRemoteBrowser moves within the current project root;

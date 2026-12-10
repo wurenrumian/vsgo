@@ -155,12 +155,7 @@ func TestSSHPanelCancelInflightDial(t *testing.T) {
 	if err := tt.Click("Cancel"); err != nil {
 		t.Fatalf("Cancel click: %v; texts=%q", err, tt.Texts())
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) && a.sshConnecting.Peek() {
-		time.Sleep(10 * time.Millisecond)
-		tt.Advance(50 * time.Millisecond)
-	}
-	if a.sshConnecting.Peek() {
+	if !pollUntil(tt, func() bool { return !a.sshConnecting.Peek() }) {
 		t.Fatal("dial still connecting after Cancel")
 	}
 	if got := a.remoteState.Peek(); got != "" {
