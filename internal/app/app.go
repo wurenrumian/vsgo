@@ -206,6 +206,10 @@ type App struct {
 	// cancellable dials (the SSH panel's Connect/Cancel): it receives
 	// the attempt context so a fake (or the real dial) can abort.
 	dialTransportCtx func(context.Context, transport.SSHConfig) (transport.Transport, error)
+	// reconnectBackoff, when set, replaces the automatic-reconnect
+	// ladder (tests shrink the delays); nil uses
+	// autoReconnectDelayForAttempt.
+	reconnectBackoff func(attempt int) time.Duration
 	// pickIdentityFile, when set, replaces the native file dialog in
 	// the SSH panel (tests); nil uses mygo.Dialog.Open (files).
 	pickIdentityFile func() (string, bool)
@@ -996,8 +1000,10 @@ func (a *App) refreshGit() {
 				a.loadFileHunks(sel)
 			}
 			if lost && a.remoteHost.Peek() != "" && a.remoteState.Peek() == remoteStateConnected {
-				a.remoteState.Set(remoteStateDisconnected)
-				a.toastRateLimited("SSH connection lost; use Reconnect in the banner.")
+				// Detected loss only: this entry (not the manual
+				// remoteDisconnect) starts the automatic reconnect
+				// chain for passwordless profiles.
+				a.noteRemoteConnectionLost(bundle)
 			}
 			// bufs is nil after Close Remote / project teardown;
 			// this completion may land after that (found by the
