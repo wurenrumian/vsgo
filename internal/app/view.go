@@ -896,7 +896,7 @@ func (a *App) mainArea() {
 					ui.Column().Style(editorPane).Children(func() {
 						ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
 							flatButton("← Editor", func() { a.diffRel.Set("") })
-							ui.Text(doc.Rel).Style(mutedText)
+							ui.Text(doc.DisplayPath()).Style(mutedText)
 						})
 						editor.DiffView(a.diffState).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
 					})
@@ -913,7 +913,7 @@ func (a *App) mainArea() {
 								img.Style(s.Width(s.Fill), s.Height(s.Fill))
 							} else {
 								ui.Text("Cannot display this image (unsupported format)").Style(s.FontSize(13), s.TextColor(colChromeMuted))
-								ui.Text(doc.Rel).Style(mutedText)
+								ui.Text(doc.DisplayPath()).Style(mutedText)
 							}
 						})
 					})
@@ -924,7 +924,7 @@ func (a *App) mainArea() {
 						a.breadcrumbs(doc.Rel)
 						ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault), s.Gap(6)).Children(func() {
 							ui.Text("Binary file").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText))
-							ui.Text(doc.Rel).Style(mutedText)
+							ui.Text(doc.DisplayPath()).Style(mutedText)
 							ui.Text(fmt.Sprintf("%s · preview not available for this format", formatBytes(doc.DiskSize))).Style(mutedText)
 						})
 					})
@@ -935,7 +935,7 @@ func (a *App) mainArea() {
 						a.breadcrumbs(doc.Rel)
 						ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
 							flatButton("← Editor", func() { a.mdPreview.Set(false) })
-							ui.Text(doc.Rel + " (preview)").Style(mutedText)
+							ui.Text(doc.DisplayPath() + " (preview)").Style(mutedText)
 						})
 						ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 							ui.Column().Style(s.Width(s.Fill), s.Padding(16, 24, 24), s.Gap(14)).Children(func() {
@@ -1570,7 +1570,7 @@ func confirmAction(a *App, message, okLabel string) bool {
 func confirmClose(a *App, d *buffers.Doc) (int, error) {
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Type:               mygo.MessageWarning,
-		Message:            d.Rel + " has unsaved changes.",
+		Message:            d.DisplayPath() + " has unsaved changes.",
 		Buttons:            []string{"Cancel", "Close without saving"},
 		DestructiveButtons: []int{1},
 	})
@@ -1640,7 +1640,7 @@ func (a *App) confirmQuit() bool {
 // confirmDialog test seam like confirmCloseRemote does.
 func (a *App) confirmDiscardDoc(d *buffers.Doc) bool {
 	if a.confirmDialog != nil {
-		return a.confirmDialog(d.Rel+" has unsaved changes.", "Close without saving")
+		return a.confirmDialog(d.DisplayPath()+" has unsaved changes.", "Close without saving")
 	}
 	res, err := confirmClose(a, d)
 	return err == nil && res == 1
