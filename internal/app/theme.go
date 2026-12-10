@@ -203,9 +203,23 @@ func themeModeTip(mode string, darkNow bool) string {
 	}
 }
 
-// toggleTheme advances the theme mode cycle (system/dark/light).
+// toggleTheme advances the theme mode cycle (system/dark/light):
+// from "system" it forces the opposite of the current appearance,
+// otherwise it rotates. The write is folder-override aware like
+// cycleThemeSetting: when the folder sets themeMode the next value
+// goes to the folder file, else to the user preference.
 func (a *App) toggleTheme() {
-	a.themeMode.Set(nextThemeMode(a.themeMode.Peek(), a.effectiveDark()))
+	next := nextThemeMode(a.effectiveThemeMode(), a.effectiveDark())
+	if a.folderHas("themeMode") {
+		if err := a.setFolderPref("themeMode", jsonStringRaw(next)); err != nil {
+			a.toastError("Settings: themeMode: " + err.Error())
+			return
+		}
+	} else if err := a.setUserPref("themeMode", jsonStringRaw(next)); err != nil {
+		a.toastError("Settings: themeMode: " + err.Error())
+		return
+	}
+	a.panelBump()
 }
 
 // classicEditorTheme is one editor theme whose colors are light/dark

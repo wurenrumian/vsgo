@@ -592,7 +592,7 @@ func (a *App) toggleWordWrapSetting() {
 			return
 		}
 	} else {
-		a.toggleWordWrap()
+		a.setWordWrapSetting(!a.effectiveSoftWrapOn())
 	}
 	a.panelBump()
 }
