@@ -329,6 +329,12 @@ type App struct {
 	settingsFile string
 	settingsMod  time.Time // mtime recorded at load/save (external-change check)
 	saveTimer    *time.Timer
+	// settingsWatchStop stops the fsnotify watcher on the user
+	// settings file (settings_watch.go); nil when not watching.
+	settingsWatchStop func()
+	// settingsHash is the self-write suppression record for the
+	// settings watcher (settings_watch.go); nil until it starts.
+	settingsHash *settingsHashState
 	restoredLast bool
 	projectKey   string // settings session key of the current project
 	previewRel   string // rel of the transient (preview) tab, "" for none
@@ -472,6 +478,7 @@ func New() *App {
 		pickerLoading:   ui.NewSignal(false),
 	}
 	a.settingsMod = settingsFileModTime(settingsFile)
+	a.startSettingsWatch()
 	// Host-key trust prompt signals (assigned here, not in the literal
 	// above, to keep its alignment group untouched): nil until a
 	// panel dial fails closed with an unknown/changed host key.
