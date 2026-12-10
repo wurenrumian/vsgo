@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -308,5 +309,72 @@ func TestOpenFolderDisconnectedReconnects(t *testing.T) {
 	}
 	if got := a.remoteHost.Peek(); got != "wuren@rumian" {
 		t.Fatalf("remoteHost after reconnect = %q, want wuren@rumian", got)
+	}
+}
+
+// TestRemoteFolderBrowserBoundedAndSorted: with many directories
+// (incl. a hidden one) the action row stays inside the window
+// (bounded scroll list — the old unbounded column pushed
+// Open/Cancel below the window edge), entries are sorted
+// visible-first alphabetical with hidden dirs last, and Esc
+// closes the browser from anywhere.
+func TestRemoteFolderBrowserBoundedAndSorted(t *testing.T) {
+	a, dir := newRemoteTestApp(t)
+	h := newRemoteOpenHarness(t, a, dir)
+	tt := ui.NewTester(a.View, 1280, 800)
+	connectRemoteOpenApp(t, a, tt, h, "")
+	for _, sub := range []string{"zeta", "Alpha", ".hiddenDir"} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 30; i++ {
+		if err := os.MkdirAll(filepath.Join(dir, fmt.Sprintf("d%02d", i)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.openFolder()
+	waitRemoteBrowse(t, tt, a, ".", "sub")
+
+	entries := a.remoteBrowseEntries.Peek()
+	if len(entries) < 30 {
+		t.Fatalf("entries = %d, want 30+", len(entries))
+	}
+	if entries[0].Name != "Alpha" {
+		t.Fatalf("first entry = %q, want Alpha (visible alphabetical first)", entries[0].Name)
+	}
+	if last := entries[len(entries)-1].Name; last != ".hiddenDir" {
+		t.Fatalf("last entry = %q, want .hiddenDir (hidden dirs last)", last)
+	}
+	rect, ok := tt.Find("Open This Folder")
+	if !ok {
+		t.Fatalf("Open This Folder not found; texts=%q", tt.Texts())
+	}
+	if rect.Y+rect.H > 800 {
+		t.Fatalf("Open This Folder rect %+v overflows the 800px window (unbounded list)", rect)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(150 * time.Millisecond)
+	if a.remoteBrowseOpen.Peek() {
+		t.Fatal("Esc did not close the remote browser")
+	}
+}
+
+// TestRemoteFolderBrowserLocalReturn: the way back to the local
+// host is visible in the title bar during a remote session
+// (user-directed placement: top panel only, not duplicated in
+// the browser footer) — previously it existed only as a command.
+func TestRemoteFolderBrowserLocalReturn(t *testing.T) {
+	a, dir := newRemoteTestApp(t)
+	h := newRemoteOpenHarness(t, a, dir)
+	tt := ui.NewTester(a.View, 1280, 800)
+	connectRemoteOpenApp(t, a, tt, h, "")
+	if !tt.HasText("Open Local Folder…") {
+		t.Fatalf("title-bar local return missing in remote session; texts=%q", tt.Texts())
+	}
+	a.openFolder()
+	waitRemoteBrowse(t, tt, a, ".", "sub")
+	if !tt.HasText("Open Local Folder…") {
+		t.Fatalf("title-bar local return missing while browser open; texts=%q", tt.Texts())
 	}
 }
