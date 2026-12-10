@@ -73,9 +73,13 @@ func (a *App) FormatActive() {
 	if d.State.TabSize > 0 {
 		tabSize = d.State.TabSize
 	}
+	bundle := a.activeBundle
 	bg.Go(func() {
 		edits, err := a.lspm.Format(ctx, uri, tabSize, true)
 		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
 			if err != nil {
 				a.toastError("format: " + err.Error())
 				return
@@ -162,9 +166,13 @@ func (a *App) ApplyRenamePanel() {
 	}
 	ctx := a.lspCtx
 	uri, off := doc.URI(), a.renameOff
+	bundle := a.activeBundle
 	bg.Go(func() {
 		edits, err := a.lspm.Rename(ctx, uri, off, name)
 		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
 			if err != nil {
 				a.toastError("rename: " + err.Error())
 				return
@@ -182,9 +190,13 @@ func (a *App) OpenOutline() {
 	}
 	ctx := a.lspCtx
 	uri := d.URI()
+	bundle := a.activeBundle
 	bg.Go(func() {
 		syms, err := a.documentSymbols(ctx, uri)
 		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
 			if err != nil {
 				a.toastError("outline: " + err.Error())
 				return
@@ -448,9 +460,15 @@ func (a *App) runSearch(gen int) {
 	args := buildSearchArgs(o, dirtyRels)
 	a.searchRunning.Set(true)
 	t := a.proj.T
+	bundle := a.activeBundle
 	bg.Go(func() {
 		out, err := t.Run(context.Background(), ".", "rg", args...)
-		a.postRun(func() { a.deliverSearch(gen, out, err, dirtyHits, dirtyRels, m) })
+		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
+			a.deliverSearch(gen, out, err, dirtyHits, dirtyRels, m)
+		})
 	})
 }
 

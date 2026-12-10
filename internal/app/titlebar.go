@@ -72,6 +72,177 @@ func titleBarButton(icon *ui.SVG, label func() string, tip string, onClick func(
 	el.Label(label).Tooltip(tip).OnClick(onClick)
 }
 
+// --- Project capsules (T-0061) -----------------------------------
+//
+// With fewer than two resident bundles the title bar is pixel-for-
+// pixel the pre-bundle bar (Open Folder… / Connect SSH… buttons).
+// With two or more, those buttons yield to per-project capsules:
+// full names at >=1050px window width, compact (56px floor, 120px
+// cap) at 900..1049, and a single "[n ▾]" fold capsule below 900
+// that opens projectsPanel. Total capsule width is capped at 45%
+// of the window so the centered title cannot be pushed off-center.
+// Capsule face: the flat title-button register (24px, radius
+// control, 0/10 padding); the active capsule lifts to colEditorBG
+// via the Checked state (which merges over Hover, so hovering the
+// active capsule keeps its fill).
+
+func (a *App) projectCapsuleMenu(m *ui.Menu, b *projectBundle) {
+	if b != a.activeBundle {
+		m.Item("Activate").OnClick(func() { a.activateBundleByKey(b.key) })
+	}
+	m.Item("Close Project").OnClick(func() { a.closeBundle(b) })
+	m.Item("Close Other Projects").OnClick(func() { a.closeOtherBundles(b) })
+	m.Item("Copy Path").OnClick(func() { a.copyText(a.bundlePathLabel(b)) })
+}
+
+func (a *App) projectCapsule(b *projectBundle, compact bool) {
+	minW, maxW := float32(0), float32(240)
+	if compact {
+		minW, maxW = 56, 120
+	}
+	// Active fill is a dynamic Background reading bundlesVer (the
+	// searchToggle pattern): a plain-field Checked func is not
+	// re-evaluated when the active bundle pointer swaps, so the
+	// fill would stick to whichever capsule rendered first.
+	// Checked stays only as the hover merge (active fill survives
+	// hover), with its func reading bundlesVer for the same reason.
+	el := ui.Button("").Style(styleFlatButton, s.Padding(0, 10),
+		s.Background(func() s.Color {
+			_ = a.bundlesVer.Get()
+			if a.activeBundle == b {
+				return colEditorBG
+			}
+			return s.Transparent
+		}),
+		s.Checked(s.Background(colEditorBG), s.TextColor(colChromeText)))
+	el.Checked(func() bool {
+		_ = a.bundlesVer.Get()
+		return a.activeBundle == b
+	})
+	el.Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			if a.bundleIsRemote(b) {
+				ui.Icon(iconGlobe).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
+			}
+			ui.Text(func() string { return bundleDisplayName(b) }).Style(
+				s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true),
+				s.MinWidth(minW), s.MaxWidth(maxW))
+			ui.Show(func() bool { return bundleDirtyCount(b) > 0 }, func() {
+				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(s.Palette.Accent))
+			})
+		})
+	})
+	el.Label(func() string { return bundleDisplayName(b) }).
+		Tooltip(func() string { return a.bundleTooltip(b) }).
+		OnClick(func() {
+			if a.activeBundle != b {
+				a.activateBundleByKey(b.key)
+			}
+		})
+	el.ContextMenu(func(m *ui.Menu) { a.projectCapsuleMenu(m, b) })
+}
+
+func (a *App) projectCapsulesRow(width int) {
+	// No bundlesVer read here: mygo vet bans untracked signal reads
+	// in a view body. Re-rendering on bundle changes is driven by
+	// the parent Show predicate in titleBar, which reads bundlesVer.
+	ui.Row().Style(s.Gap(2), s.Align(s.Center), s.MaxWidth(float32(width*45/100))).Children(func() {
+		for _, b := range a.bundles {
+			a.projectCapsule(b, width < 1050)
+		}
+		plus := ui.Button("+").Style(styleFlatButton, s.Padding(0, 8))
+		plus.Label("Add Project").Tooltip("Open Local Folder or Connect SSH").
+			OnClick(func() { a.openAddProjectPicker() })
+	})
+}
+
+// projectFoldCapsule is the <900px collapsed form: "[n ▾]" plus a
+// dirty dot when any non-active bundle has unsaved docs. It opens
+// projectsPanel, which can activate, close and add projects.
+func (a *App) projectFoldCapsule() {
+	label := func() string { return fmt.Sprintf("%d ▾", len(a.bundles)) }
+	el := ui.Button("").Style(styleFlatButton, s.Padding(0, 10))
+	el.Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Text(label).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
+			ui.Show(func() bool {
+				for _, b := range a.bundles {
+					if b != a.activeBundle && bundleDirtyCount(b) > 0 {
+						return true
+					}
+				}
+				return false
+			}, func() {
+				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(s.Palette.Accent))
+			})
+		})
+	})
+	el.Label(label).Tooltip("Open Projects").OnClick(func() { a.projectsOpen.Set(true) })
+}
+
+func (a *App) closeProjectsPanel() {
+	a.projectsOpen.Set(false)
+	if a.editorEl.Valid() {
+		a.editorEl.Focus()
+	}
+}
+
+// projectsPanel is the narrow-window project list card (the picker
+// panel's scrim/card skeleton): every bundle row activates on
+// click, non-active rows carry a × close button, and the footer
+// reaches both add flows. Esc and outside clicks close it.
+func (a *App) projectsPanel() {
+	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(50),
+		s.Padding(72, 24, 0), s.Justify(s.Center)).Children(func() {
+		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
+			s.Background(s.Transparent)).OnClick(func() { a.closeProjectsPanel() })
+		ui.Column().Style(s.Width(420), s.Padding(10), s.Gap(6), s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).
+			OverlayShortcut(0, ui.KeyEscape, func() { a.closeProjectsPanel() }).Children(func() {
+			// bundlesVer subscription lives in the Show predicate
+			// at the call site (view.go), not in this body.
+			ui.Text("Open Projects").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Padding(0, 4))
+			for _, b := range a.bundles {
+				b := b
+				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Height(32), s.Padding(0, 6)).Children(func() {
+					name := ui.Button(bundleDisplayName(b)).Style(styleFlatButton, s.Padding(0, 8))
+					name.Label(bundleDisplayName(b)).OnClick(func() {
+						a.closeProjectsPanel()
+						if a.activeBundle != b {
+							a.activateBundleByKey(b.key)
+						}
+					})
+					ui.Text(func() string { return a.bundleStatusText(b) }).Style(
+						s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+					if b == a.activeBundle {
+						ui.Text("Active").Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
+					} else {
+						x := ui.Button("×").Style(styleFlatButton, s.Padding(0, 8))
+						x.Label("Close " + bundleDisplayName(b)).Tooltip("Close Project").
+							OnClick(func() {
+								a.closeBundle(b)
+								if len(a.bundles) < 2 {
+									a.projectsOpen.Set(false)
+								}
+							})
+					}
+				})
+			}
+			ui.Row().Style(s.Gap(2), s.Align(s.Center), s.Padding(4, 0, 0)).Children(func() {
+				local := ui.Button("Open Local Folder…").Style(styleFlatButton, s.Padding(0, 8))
+				local.Label("Open Local Folder…").OnClick(func() {
+					a.closeProjectsPanel()
+					a.openLocalFolder()
+				})
+				ssh := ui.Button("Connect SSH…").Style(styleFlatButton, s.Padding(0, 8))
+				ssh.Label("Connect SSH…").OnClick(func() {
+					a.closeProjectsPanel()
+					a.sshOpen.Set(true)
+				})
+			})
+		})
+	})
+}
+
 func (a *App) titleBar(c *ui.Context) {
 	// The window's system title bar is hidden (TitleBarHidden in
 	// main.go); this bar replaces it. It stays clear of the native
@@ -102,17 +273,36 @@ func (a *App) titleBar(c *ui.Context) {
 		} else {
 			ui.Text("vsgo").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(0, 6, 0, 2))
 		}
-		// Dynamic label (the zoom button's pattern): in a remote
-		// session Open Folder opens the remote folder browser, so
-		// the title-bar button says so; elsewhere it is the local
-		// dialog. Both reach openFolder(), which dispatches.
-		titleBarButton(iconFolder, func() string {
-			if a.remoteHost.Get() != "" {
-				return "Open Remote Folder…"
-			}
-			return "Open Folder…"
-		}, "Open a folder on this machine or the connected remote", func() { a.openFolder() })
-		titleBarButton(iconGlobe, func() string { return "Connect SSH…" }, "Connect via SSH", func() { a.sshOpen.Set(!a.sshOpen.Peek()) })
+		// Single-project form (unchanged pre-bundle bar): dynamic
+		// Open Folder label (remote session opens the remote
+		// browser, both reach openFolder()) plus Connect SSH…
+		ui.Show(func() bool {
+			_ = a.bundlesVer.Get()
+			return len(a.bundles) < 2
+		}, func() {
+			titleBarButton(iconFolder, func() string {
+				if a.remoteHost.Get() != "" {
+					return "Open Remote Folder…"
+				}
+				return "Open Folder…"
+			}, "Open a folder on this machine or the connected remote", func() { a.openFolder() })
+			titleBarButton(iconGlobe, func() string { return "Connect SSH…" }, "Connect via SSH", func() { a.sshOpen.Set(!a.sshOpen.Peek()) })
+		})
+		// Multi-project form (T-0061): capsules take the two text
+		// buttons' place (the [+] picker and the fold card below
+		// 900px carry the add flows). Width tiers inside.
+		ui.Show(func() bool {
+			_ = a.bundlesVer.Get()
+			_ = a.tabs.Get()
+			return len(a.bundles) >= 2
+		}, func() {
+			ui.Show(func() bool { return int(size.Get().Width) < 900 }, func() {
+				a.projectFoldCapsule()
+			})
+			ui.Show(func() bool { return int(size.Get().Width) >= 900 }, func() {
+				a.projectCapsulesRow(int(size.Peek().Width))
+			})
+		})
 		// Return to the local host: visible exactly while a
 		// remote session is active (the command exists too,
 		// but a hidden command is no way back).
