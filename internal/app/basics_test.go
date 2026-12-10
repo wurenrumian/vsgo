@@ -100,7 +100,7 @@ func TestGitStageCommitDiscard(t *testing.T) {
 }
 
 // The Source Control panel groups staged vs unstaged changes, and
-// its Unstage button acts on the selected file.
+// its per-row Unstage action unstages the file.
 func TestSourceControlGroupsAndUnstage(t *testing.T) {
 	a, tt := openGitFixture(t)
 	if !pollUntil(tt, func() bool {
@@ -127,11 +127,7 @@ func TestSourceControlGroupsAndUnstage(t *testing.T) {
 	if !tt.HasText("Staged Changes (1)") {
 		t.Fatalf("staged group header missing; texts=%q", tt.Texts())
 	}
-	if err := tt.Click("untracked.go"); err != nil {
-		t.Fatal(err)
-	}
-	tt.Advance(100 * time.Millisecond)
-	if err := tt.Click("Unstage"); err != nil {
+	if err := tt.Click("Unstage untracked.go"); err != nil {
 		t.Fatal(err)
 	}
 	if !pollUntil(tt, func() bool {

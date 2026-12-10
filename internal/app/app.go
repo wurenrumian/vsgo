@@ -371,11 +371,12 @@ type App struct {
 	// when an image reloads externally, the live tree element (for
 	// Reveal scrolling), and the guard that stops Reveal's tree
 	// selection from re-opening the active file as a preview.
-	mdPreview   *ui.Signal[bool]
-	imageVer    *ui.Signal[int]
-	imageCache  map[string]imageCacheEntry
-	treeEl      *ui.TreeElement[workspace.Node, string]
-	revealGuard bool
+	mdPreview    *ui.Signal[bool]
+	imageVer     *ui.Signal[int]
+	imageCache   map[string]imageCacheEntry
+	mermaidCache map[string]mermaidCacheEntry
+	treeEl       *ui.TreeElement[workspace.Node, string]
+	revealGuard  bool
 }
 
 func New() *App {
@@ -1806,9 +1807,8 @@ func (a *App) openDiff(rel string) {
 	}()
 }
 
-// gitStageSelected stages (or unstages) the Source Control selection.
-func (a *App) gitStageSelected(stage bool) {
-	rel := a.gitSel.Peek()
+// gitStageRel stages (or unstages) one path (the per-row SCM actions).
+func (a *App) gitStageRel(rel string, stage bool) {
 	if rel == "" || a.git == nil {
 		a.toastMsg("Select a file in Source Control first.")
 		return
@@ -1831,10 +1831,10 @@ func (a *App) gitStageSelected(stage bool) {
 	}()
 }
 
-// gitDiscardSelected discards the selection's worktree changes; an
-// untracked file is deleted instead, after confirmation.
-func (a *App) gitDiscardSelected() {
-	rel := a.gitSel.Peek()
+// gitDiscardRel discards one path's worktree changes (the per-row
+// SCM action); an untracked file is deleted instead, after
+// confirmation.
+func (a *App) gitDiscardRel(rel string) {
 	if rel == "" || a.git == nil {
 		a.toastMsg("Select a file in Source Control first.")
 		return
@@ -2024,6 +2024,60 @@ func (a *App) loadBranches() {
 			a.branches.Set(bs)
 		})
 	}()
+}
+
+// commitInfo is the parsed head of `git show --stat` output for
+// the summary card. The per-file stat lines are dropped — the card
+// lists the same paths as clickable rows, so rendering the raw
+// block only duplicated them (user screenshot 2026-12-10).
+type commitInfo struct {
+	Short   string
+	Subject string
+	Author  string
+	Date    string
+	Summary string // totals line verbatim ("N files changed, ..."), "" if absent
+}
+
+func parseCommitStat(text string) commitInfo {
+	var info commitInfo
+	var lines []string
+	for _, ln := range strings.Split(text, "\n") {
+		if strings.TrimSpace(ln) != "" {
+			lines = append(lines, ln)
+		}
+	}
+	if len(lines) == 0 {
+		return info
+	}
+	head := strings.TrimSpace(lines[0])
+	if i := strings.Index(head, " "); i > 0 {
+		info.Short, info.Subject = head[:i], strings.TrimSpace(head[i+1:])
+	} else {
+		info.Subject = head
+	}
+	for _, ln := range lines[1:] {
+		trimmed := strings.TrimSpace(ln)
+		switch {
+		case strings.HasPrefix(trimmed, "Author:"):
+			info.Author = strings.TrimSpace(strings.TrimPrefix(trimmed, "Author:"))
+		case strings.HasPrefix(trimmed, "Date:"):
+			info.Date = strings.TrimSpace(strings.TrimPrefix(trimmed, "Date:"))
+		case strings.Contains(trimmed, " changed"):
+			// Totals line ("N files changed, ..."): the only
+			// post-header line carrying " changed" (a subject
+			// containing it sits in lines[0], handled above).
+			info.Summary = trimmed
+		}
+	}
+	return info
+}
+
+// closeCommitStat dismisses the commit summary card (× button and
+// the card's global Esc alike).
+func (a *App) closeCommitStat() {
+	a.commitStat.Set("")
+	a.commitSel.Set("")
+	a.commitFiles.Set(nil)
 }
 
 // showCommitStat fetches `git show --stat` for a history row into the
