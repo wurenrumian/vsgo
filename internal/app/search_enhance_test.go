@@ -215,6 +215,7 @@ func TestPickerMRUOrder(t *testing.T) {
 // node, in the accent, and differs in case from the typed query), and
 // Down moves into the results, Enter opens the chosen match.
 func TestSearchHighlightAndKeyboardOpen(t *testing.T) {
+	skipIfNoRg(t)
 	a, tt := openTreeApp(t)
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyF)
 	tt.Advance(100 * time.Millisecond) // 100ms
@@ -263,6 +264,7 @@ func TestSearchHighlightAndKeyboardOpen(t *testing.T) {
 // Include/exclude inputs re-run the search live and filter the
 // results (rg -g globs).
 func TestSearchIncludeExcludeUI(t *testing.T) {
+	skipIfNoRg(t)
 	skipIfShort(t)
 	a, tt := openTreeApp(t)
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyF)
@@ -291,6 +293,7 @@ func TestSearchIncludeExcludeUI(t *testing.T) {
 // memory: the group is marked, and typing a token that exists only in
 // the buffer still finds it.
 func TestSearchUnsavedBuffer(t *testing.T) {
+	skipIfNoRg(t)
 	skipIfShort(t)
 	a, tt := openTreeApp(t)
 	d := a.openRel("src/top.go", nil, false)
