@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io/fs"
 	"path"
 	"strings"
 	"time"
@@ -126,6 +127,16 @@ type Doc struct {
 	LangOverride string
 
 	encoding docEncoding
+
+	// savedText is the decoded (internal UTF-8/LF) text as last read
+	// from or written to disk — the content baseline for the
+	// save-time conflict check (CheckSaveConflict). DiskMod/DiskSize
+	// alone cannot confirm content (a dirty buffer always differs
+	// from disk), so the baseline must be the snapshot, not the
+	// live buffer. Set at open, on every successful Save/SaveAs,
+	// and on every reload; docs built by hand in tests may leave
+	// it "", which the check treats as "anything differs".
+	savedText string
 
 	uri string
 
@@ -348,6 +359,7 @@ func (m *Manager) openFromBytes(key, abs string, data []byte, size int64, modtim
 		IsBinary:  isBin,
 		ImageData: previewBytes,
 		encoding:  meta,
+		savedText: text,
 	}
 	m.docs[key] = d
 	m.order = append(m.order, key)
@@ -418,6 +430,7 @@ func (m *Manager) Save(d *Doc) error {
 		return err
 	}
 	d.Buffer.MarkSaved()
+	d.savedText = buf.String()
 	if info, err := m.t.Stat(d.Rel); err == nil {
 		d.DiskSize = info.Size
 		d.DiskMod = info.ModTime
@@ -471,6 +484,7 @@ func (m *Manager) SaveAs(d *Doc, newRel string) error {
 	d.uri = m.t.RelURI(newRel)
 	d.State.Label = newRel
 	d.Buffer.MarkSaved()
+	d.savedText = buf.String()
 	if info, err := m.t.Stat(newRel); err == nil {
 		d.DiskSize = info.Size
 		d.DiskMod = info.ModTime
@@ -583,12 +597,7 @@ func (m *Manager) ApplyExternal(d *Doc, snap ExternalSnapshot) ReloadResult {
 		d.DiskMod = info.ModTime
 		return ReloadNone
 	}
-	d.Buffer.Reset(text)
-	d.encoding = meta
-	d.Buffer.MarkSaved()
-	d.DiskSize = info.Size
-	d.DiskMod = info.ModTime
-	d.Conflict = false
+	m.applyReloaded(d, info, text, meta)
 	return Reloaded
 }
 
@@ -613,6 +622,119 @@ func (m *Manager) CheckExternal(d *Doc) ReloadResult {
 		return ReloadNone
 	}
 	return m.ApplyExternal(d, ExternalSnapshot{Info: info, Data: data})
+}
+
+// applyReloaded lands a fresh decode of the on-disk bytes: buffer
+// Reset (the editor's reload semantics — selections/scroll survive
+// where valid), the incoming coding meta adopted, disk markers and
+// the savedText baseline refreshed, conflict cleared. UI thread.
+func (m *Manager) applyReloaded(d *Doc, info transport.Info, text string, meta docEncoding) {
+	d.Buffer.Reset(text)
+	d.encoding = meta
+	d.Buffer.MarkSaved()
+	d.savedText = text
+	d.DiskSize = info.Size
+	d.DiskMod = info.ModTime
+	d.Conflict = false
+}
+
+// SaveConflict is the save-time guard's verdict (A3/T-0080): whether
+// the file on disk still matches what this doc last read or wrote.
+type SaveConflict int
+
+const (
+	SaveOK      SaveConflict = iota // disk matches the doc's snapshot (or the doc is not guardable)
+	SaveChanged                     // disk content changed since the snapshot (or cannot be proven unchanged)
+	SaveGone                        // the file no longer exists
+)
+
+// CheckSaveConflict re-verifies d.Rel against the doc's DiskMod/
+// DiskSize snapshot at save time (it does not rely on the poller
+// having flagged Conflict). A size/mtime match short-circuits to
+// SaveOK — the same口径 as FetchExternal, sharing its blind spot:
+// a same-size edit inside one mtime tick (1s on some filesystems/
+// SSH servers) with a size-preserving change is invisible here.
+// When the markers disagree, the file is read back and its decoded
+// text compared with savedText (the snapshot baseline, NOT the
+// live buffer — a dirty buffer always differs from disk), so a
+// mere touch/rewrite with identical content passes. Any other
+// Stat/Read failure is treated as SaveChanged (intercept), never
+// waved through: the caller still offers Overwrite, and a Reload
+// attempt that cannot read fails loudly instead of discarding the
+// buffer silently. External and image/binary docs are not
+// guardable and report SaveOK. UI thread (it reads d.savedText).
+func (m *Manager) CheckSaveConflict(d *Doc) SaveConflict {
+	if d.External() || d.IsImage || d.IsBinary {
+		return SaveOK
+	}
+	info, err := m.t.Stat(d.Rel)
+	if err != nil {
+		if isNotExistErr(err) {
+			return SaveGone
+		}
+		return SaveChanged
+	}
+	if info.Size == d.DiskSize && (info.ModTime.IsZero() || info.ModTime.Equal(d.DiskMod)) {
+		return SaveOK
+	}
+	data, err := m.t.Read(d.Rel)
+	if err != nil {
+		if isNotExistErr(err) {
+			return SaveGone
+		}
+		return SaveChanged
+	}
+	text, _, ok := decodeText(data)
+	if !ok || text != d.savedText {
+		return SaveChanged
+	}
+	// Content confirms the touch was a no-op: refresh the markers
+	// so later checks (and the poller) stop re-reading the file.
+	d.DiskSize = info.Size
+	d.DiskMod = info.ModTime
+	return SaveOK
+}
+
+// Reload discards d's buffer edits and loads the current on-disk
+// version through the same decode chain as a clean external reload
+// (Reset semantics: selections/scroll survive where valid, undo
+// history is forgotten, the doc comes back clean with the incoming
+// coding adopted). It is the save-conflict dialog's Reload branch —
+// the user has already chosen to discard. UI thread.
+func (m *Manager) Reload(d *Doc) error {
+	if d.External() {
+		return ErrExternalReadonly
+	}
+	if d.IsImage || d.IsBinary {
+		return ErrImageReadOnly
+	}
+	info, err := m.t.Stat(d.Rel)
+	if err != nil {
+		return err
+	}
+	data, err := m.t.Read(d.Rel)
+	if err != nil {
+		return err
+	}
+	text, meta, ok := decodeText(data)
+	if !ok {
+		return fmt.Errorf("%s looks like a binary file", d.DisplayPath())
+	}
+	m.applyReloaded(d, info, text, meta)
+	return nil
+}
+
+// isNotExistErr recognizes a vanished file across transports: the
+// local transport wraps os errors (fs.ErrNotExist), while SFTP
+// status errors arrive as server text.
+func isNotExistErr(err error) bool {
+	if errors.Is(err, fs.ErrNotExist) {
+		return true
+	}
+	low := strings.ToLower(err.Error())
+	return strings.Contains(low, "no such file") ||
+		strings.Contains(low, "does not exist") ||
+		strings.Contains(low, "not exist")
 }
 
 func snapshotBytes(d *Doc) []byte {
