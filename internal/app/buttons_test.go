@@ -69,7 +69,7 @@ func writeGitFixture(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
+	dir := tempDirRetry(t)
 	if err := os.CopyFS(dir, os.DirFS(tpl)); err != nil {
 		t.Fatal(err)
 	}
@@ -84,17 +84,7 @@ func openGitFixture(t *testing.T) (*App, *ui.Tester) {
 		t.Fatal(err)
 	}
 	a := New()
-	t.Cleanup(func() {
-		if a.lspCancel != nil {
-			a.lspCancel()
-		}
-		if a.lspm != nil {
-			a.lspm.Close()
-		}
-		if a.settingsWatchStop != nil {
-			a.settingsWatchStop()
-		}
-	})
+	closeAppOnCleanup(t, a)
 	a.OpenProjectSoon(lt)
 	tt := ui.NewTester(a.View, 1200, 800)
 	tt.Advance(200 * time.Millisecond)
