@@ -29,6 +29,17 @@ type mdChunk struct {
 	diagram bool
 }
 
+// splitMermaidChunksFor is splitMermaidChunks with the preview
+// switch applied: when render is false a mermaid fence is copied
+// verbatim like any ordinary code fence (fence lines included), so
+// the stock Markdown renderer shows it as a code block.
+func splitMermaidChunksFor(src string, render bool) []mdChunk {
+	if render {
+		return splitMermaidChunks(src)
+	}
+	return splitMermaidChunksGated(src, false)
+}
+
 // splitMermaidChunks splits src at mermaid fences. A fence is a
 // line whose first non-space run (<= 3 leading spaces) is at least
 // three backticks or tildes; the info string's first word decides
@@ -37,7 +48,9 @@ type mdChunk struct {
 // them, so code samples are never mistaken for diagrams. An
 // unterminated mermaid fence runs to EOF (the renderer then shows
 // its parse error, which is the honest preview).
-func splitMermaidChunks(src string) []mdChunk {
+func splitMermaidChunks(src string) []mdChunk { return splitMermaidChunksGated(src, true) }
+
+func splitMermaidChunksGated(src string, renderMermaid bool) []mdChunk {
 	fence := func(ln string) (marker byte, n int, info string, ok bool) {
 		t := strings.TrimLeft(ln, " ")
 		if len(ln)-len(t) > 3 || len(t) < 3 {
@@ -79,7 +92,7 @@ func splitMermaidChunks(src string) []mdChunk {
 		if sp := strings.IndexAny(word, " \t"); sp >= 0 {
 			word = word[:sp]
 		}
-		if !strings.EqualFold(word, "mermaid") {
+		if !strings.EqualFold(word, "mermaid") || !renderMermaid {
 			// Ordinary code fence: copy the opening line, then
 			// lines through its close.
 			text.WriteString(lines[i] + "\n")
@@ -173,14 +186,21 @@ func substitutePeleVars(svg string, dark bool) string {
 	})
 }
 
-// mermaidImageSource renders one diagram (cached by source+theme;
+// mermaidCacheKey keys the render cache by theme and preview switch
+// state (plus source hash), so toggling previewMermaid cannot serve
+// an entry rendered under the other state.
+func mermaidCacheKey(dark, preview bool, srcText string) string {
+	return fmt.Sprintf("%t/%t/%x", dark, preview, sha256.Sum256([]byte(srcText)))
+}
+
+// mermaidImageSource renders one diagram (cached by source+theme+switch;
 // the cache clears wholesale past 64 diagrams rather than growing
 // without bound across a long session). The returned error is
 // Pele's parse error or a decode failure; the view falls back to
 // showing the source in that case.
 func (a *App) mermaidImageSource(srcText string) (ui.ImageSource, float64, float64, error) {
 	dark := a.effectiveDark()
-	key := fmt.Sprintf("%t/%x", dark, sha256.Sum256([]byte(srcText)))
+	key := mermaidCacheKey(dark, a.effectivePreviewMermaid(), srcText)
 	if a.mermaidCache == nil {
 		a.mermaidCache = map[string]mermaidCacheEntry{}
 	}

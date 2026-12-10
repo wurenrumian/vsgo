@@ -97,7 +97,7 @@ func TestLogParsesRealHistory(t *testing.T) {
 		gitRun(t, dir, "add", ".")
 		gitRun(t, dir, "commit", "-qm", name+" commit")
 	}
-	cs, err := svc.Log(context.Background(), 2)
+	cs, err := svc.Log(context.Background(), 2, false)
 	if err != nil {
 		t.Fatal(err)
 	}

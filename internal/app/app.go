@@ -164,6 +164,7 @@ type App struct {
 	// confirmDialog, when set, replaces confirmAction's native
 	// message dialog (tests drive Close Remote's dirty confirm).
 	confirmDialog func(message, okLabel string) bool
+	quitWired     bool // window OnClose quit-confirm registration done (View)
 	sidebarW      *ui.Signal[float32]
 	diffRel       *ui.Signal[string]
 
@@ -2043,7 +2044,7 @@ func (a *App) refreshCommits() {
 	}
 	git := a.git
 	go func() {
-		cs, err := git.Log(context.Background(), 20)
+		cs, err := git.Log(context.Background(), 20, a.settings.ScmAllBranches)
 		if err != nil {
 			return
 		}

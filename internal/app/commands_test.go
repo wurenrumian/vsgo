@@ -49,6 +49,9 @@ func TestCommandRegistry(t *testing.T) {
 		"workbench.action.zoomIn",
 		"workbench.action.zoomOut",
 		"workbench.action.zoomReset",
+		"workbench.action.openFolderSettings",
+		"workbench.action.openUserSettings",
+		"workbench.action.openKeybindings",
 	} {
 		if !seen[id] {
 			t.Errorf("registry missing %q", id)
