@@ -11,8 +11,10 @@ import (
 
 	"vsgo/internal/procutil"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/bg"
 	"vsgo/internal/transport"
@@ -319,4 +321,119 @@ func (a *App) promptPanel() {
 		ui.Button("OK").Style(styleBoxButton).OnClick(func() { a.submitPrompt() })
 		ui.Button("Cancel").Style(styleBoxButton).OnClick(func() { a.cancelPrompt() })
 	})
+}
+
+// saveAs (workbench.action.files.saveAs, T-0040) picks a target and
+// redirects the active doc to it via saveAsTo. Local projects use
+// the framework's native save dialog (mygo.Dialog.Save — it exists
+// and takes a DefaultPath); remote projects cannot: a native
+// dialog picks a path on this machine, not the hosting one, so
+// they reuse the in-app prompt panel seeded with the current rel.
+// External and image/binary docs are a no-op.
+func (a *App) saveAs() {
+	d := a.activeDoc()
+	if d == nil || d.External() || d.IsImage || d.IsBinary || a.proj == nil || a.proj.T == nil {
+		return
+	}
+	if _, isLocal := a.proj.T.(*transport.Local); isLocal {
+		chosen, ok := a.pickSaveAs(a.proj.T.RelToAbs(d.Rel))
+		if !ok || chosen == "" {
+			return
+		}
+		rel, inside := a.proj.T.URIToRel(a.proj.T.AbsURI(chosen))
+		if !inside {
+			a.toastMsg("Save As target must be inside the project")
+			return
+		}
+		a.saveAsTo(rel)
+		return
+	}
+	a.openPrompt("Save As", d.Rel, func(s string) {
+		if s != "" {
+			a.saveAsTo(s)
+		}
+	})
+}
+
+// pickSaveAs shows the native save dialog (or the test seam),
+// seeded with the current file's absolute path.
+func (a *App) pickSaveAs(initialAbs string) (string, bool) {
+	if a.saveAsDialog != nil {
+		return a.saveAsDialog(initialAbs)
+	}
+	p, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Title: "Save As", DefaultPath: initialAbs})
+	if err != nil {
+		return "", false
+	}
+	return p, p != ""
+}
+
+// saveAsTo writes the active doc's buffer to the project-relative
+// target — under the doc's existing encoding/BOM/EOL, through the
+// Transport, so local and remote behave alike — and redirects the
+// doc: buffers.SaveAs re-keys it in place (old path on disk
+// untouched), the language override dies with the old rel and the
+// syntax is re-judged from the new suffix, and LSP re-tracks under
+// the new URI (didClose old / didOpen new, the setLanguageOverride
+// sequence). Targets escaping the project root are refused;
+// destinations outside the project are deliberately unsupported
+// this wave. An existing different target needs the overwrite
+// confirm (confirmDialog seam); refusing it changes nothing.
+func (a *App) saveAsTo(target string) {
+	d := a.activeDoc()
+	if d == nil || d.External() || d.IsImage || d.IsBinary || a.bufs == nil || a.proj == nil || a.proj.T == nil {
+		return
+	}
+	target, err := transport.CleanRel(strings.ReplaceAll(strings.TrimSpace(target), "\\", "/"))
+	if err != nil || target == "." {
+		a.toastMsg("Save As target must be inside the project")
+		return
+	}
+	if target == d.Rel {
+		a.saveDoc(d)
+		return
+	}
+	if _, err := a.proj.T.Stat(target); err == nil {
+		if !a.confirmCloseRemote(fmt.Sprintf("Overwrite %s?", target), "Overwrite") {
+			return
+		}
+	}
+	if p := path.Dir(target); p != "." {
+		if err := a.proj.T.MkdirAll(p); err != nil {
+			a.toastMsg(err.Error())
+			return
+		}
+	}
+	oldRel := d.Rel
+	oldURI := d.URI()
+	if err := a.bufs.SaveAs(d, target); err != nil {
+		a.toastMsg(err.Error())
+		return
+	}
+	delete(a.langOverrides, oldRel)
+	d.LangOverride = ""
+	d.Buffer.SetLanguage(editor.LanguageFor(target))
+	if a.lspm != nil {
+		a.lspm.Untrack(oldURI)
+		a.lspm.Track(d)
+	}
+	delete(a.wired, oldRel)
+	a.wireEditor(d)
+	a.evictDocSymbols(oldRel)
+	if a.previewRel == oldRel {
+		a.previewRel = target
+	}
+	if a.blameInlayRel == oldRel {
+		a.clearBlameInlays()
+	}
+	if a.blameRel.Peek() == oldRel {
+		a.blameRel.Set("")
+	}
+	a.tabs.Set(a.bufs.Docs())
+	a.activateTab(target)
+	a.attachBase(d)
+	a.noteRecentFile(target)
+	a.invalidateTree()
+	a.refreshGitSoon()
+	a.saveSessionSoon()
 }

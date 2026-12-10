@@ -218,12 +218,35 @@ func (a *App) commandList() []Command {
 			Run: func() { a.toggleWordWrap() }},
 		{ID: "workbench.action.files.save", Title: "Save File", Category: "File", DefaultMods: ui.Cmd, DefaultKey: ui.KeyS,
 			Run: func() { a.SaveActive() }},
+		// T-0040 saveAs: Cmd+Shift+S is free in the registry and
+		// in the framework editor's DefaultBindings (audited), so
+		// it takes the chord; local projects get the native save
+		// dialog, remote ones the prompt panel (saveAs in
+		// fileops.go).
+		{ID: "workbench.action.files.saveAs", Title: "Save As…", Category: "File", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyS,
+			Run: func() { a.saveAs() }},
 		{ID: "workbench.action.closeActiveEditor", Title: "Close Active Editor", Category: "File", DefaultMods: ui.Cmd, DefaultKey: ui.KeyW,
 			Run: func() {
 				if rel := a.activeRel.Peek(); rel != "" {
 					a.CloseDoc(rel)
 				}
 			}},
+		// T-0040 tab cycling. Audit (batch20): ui.KeyTab exists;
+		// the framework's focus traversal only takes bare Tab /
+		// Shift+Tab (ui/input.go gates on Mods&^Shift == 0) and the
+		// editor's DefaultBindings bind only bare Tab/Backtab, so
+		// Ctrl+Tab and Ctrl+Shift+Tab reach the window Shortcut
+		// unclaimed — plain registry chords, EditorHandled=false.
+		// Order is the tab-bar order, deliberately not MRU.
+		{ID: "workbench.action.nextEditor", Title: "Next Editor", Category: "File", DefaultMods: ui.Ctrl, DefaultKey: ui.KeyTab,
+			Run: func() { a.stepEditor(1) }},
+		{ID: "workbench.action.previousEditor", Title: "Previous Editor", Category: "File", DefaultMods: ui.Ctrl | ui.Shift, DefaultKey: ui.KeyTab,
+			Run: func() { a.stepEditor(-1) }},
+		// T-0040 reopen: Cmd+Shift+T is free in the registry and
+		// the framework editor bindings (mac Ctrl+T Transpose is a
+		// different chord), so it takes the default.
+		{ID: "workbench.action.reopenClosedEditor", Title: "Reopen Closed Editor", Category: "File", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyT,
+			Run: func() { a.reopenClosedEditor() }},
 		// T-0040: openLinePicker existed (status-bar Ln/Col click);
 		// Ctrl+G is its chord (explicit ui.Ctrl: macOS Cmd+G is the
 		// editor's FindNext, Ctrl+G stays Go to Line there too).

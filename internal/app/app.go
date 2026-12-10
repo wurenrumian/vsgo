@@ -209,6 +209,10 @@ type App struct {
 	// pickIdentityFile, when set, replaces the native file dialog in
 	// the SSH panel (tests); nil uses mygo.Dialog.Open (files).
 	pickIdentityFile func() (string, bool)
+	// saveAsDialog, when set, replaces the native save dialog in
+	// saveAs (tests); it receives the initial absolute path hint
+	// and returns the chosen absolute path ("" = canceled).
+	saveAsDialog func(initialAbs string) (string, bool)
 	// confirmDialog, when set, replaces confirmAction's native
 	// message dialog (tests drive Close Remote's dirty confirm).
 	confirmDialog func(message, okLabel string) bool
@@ -231,6 +235,11 @@ type App struct {
 	diffState     *editor.DiffState
 	backStack     []jumpEntry
 	fwdStack      []jumpEntry
+	// closedStack is the reopen-closed-editor stack (T-0040):
+	// plain App-level state (no signal — nothing renders it, no
+	// bundle mirror, not persisted). CloseDoc pushes user-closed
+	// rels; openProject/parkBundle clear it on switch.
+	closedStack []string
 	gitTimer      *bg.Timer
 
 	// VS Code-style activity bar view: "explorer" | "search" | "git".
@@ -1810,6 +1819,7 @@ func (a *App) CloseDoc(rel string) {
 		}
 	}
 	a.closeDocNow(rel)
+	a.pushClosed(rel)
 }
 
 func (a *App) closeDocNow(rel string) {
@@ -1830,6 +1840,94 @@ func (a *App) closeDocNow(rel string) {
 	}
 	a.recountDiagnostics()
 	a.saveSessionSoon()
+}
+
+// closedStackCap caps the reopen stack; the oldest entries drop.
+const closedStackCap = 20
+
+// pushClosed records a user-closed tab for reopen (T-0040):
+// consecutive duplicates collapse. External docs never enter
+// (their keys are not project rels and cannot reopen this way).
+func (a *App) pushClosed(rel string) {
+	if rel == "" || buffers.IsExternalKey(rel) {
+		return
+	}
+	if n := len(a.closedStack); n > 0 && a.closedStack[n-1] == rel {
+		return
+	}
+	a.closedStack = append(a.closedStack, rel)
+	if len(a.closedStack) > closedStackCap {
+		a.closedStack = a.closedStack[len(a.closedStack)-closedStackCap:]
+	}
+}
+
+// reopenClosedEditor (workbench.action.reopenClosedEditor, T-0040)
+// pops the closed stack until a rel opens again: a file that
+// vanished is discarded silently and the next entry tried; an
+// empty or exhausted stack is a silent no-op (VS Code parity, no
+// toast).
+func (a *App) reopenClosedEditor() {
+	if a.bufs == nil || a.proj == nil || a.proj.T == nil {
+		return
+	}
+	for len(a.closedStack) > 0 {
+		top := a.closedStack[len(a.closedStack)-1]
+		a.closedStack = a.closedStack[:len(a.closedStack)-1]
+		if _, ok := a.bufs.Get(top); ok {
+			a.openRel(top, nil, false)
+			return
+		}
+		if _, err := a.proj.T.Stat(top); err != nil {
+			continue
+		}
+		if a.openRel(top, nil, false) != nil {
+			return
+		}
+	}
+}
+
+// activateTab makes rel the active tab: the one activation path
+// the tab click, Ctrl+Tab cycling and the saveAs redirect share.
+// It is exactly the tab click's side effects (active signal plus
+// clearing the diff/markdown-preview surfaces); editor focus and
+// LSP attachment are view-level consequences of activeRel — LSP
+// tracking already happened at open — so nothing else is needed.
+func (a *App) activateTab(rel string) {
+	a.activeRel.Set(rel)
+	a.diffRel.Set("")
+	a.mdPreview.Set(false)
+}
+
+// stepEditor moves activation by delta tabs in tab-bar order
+// (the a.tabs sequence the tab bar renders), wrapping at both
+// ends; fewer than two tabs is a no-op. Deliberately not VS
+// Code's MRU order (T-0040 ruling): the visible order is the
+// predictable one.
+func (a *App) stepEditor(delta int) {
+	tabs := a.tabs.Peek()
+	if len(tabs) < 2 && a.bufs != nil {
+		tabs = a.bufs.Docs()
+	}
+	if len(tabs) < 2 {
+		return
+	}
+	idx := -1
+	for i, d := range tabs {
+		if d.Rel == a.activeRel.Peek() {
+			idx = i
+			break
+		}
+	}
+	var next int
+	switch {
+	case idx < 0 && delta > 0:
+		next = 0
+	case idx < 0:
+		next = len(tabs) - 1
+	default:
+		next = ((idx+delta)%len(tabs) + len(tabs)) % len(tabs)
+	}
+	a.activateTab(tabs[next].Rel)
 }
 
 // openProjectLocal opens a local directory (used by the folder dialog and
