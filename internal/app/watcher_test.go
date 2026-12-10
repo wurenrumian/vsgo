@@ -216,3 +216,68 @@ func TestPrefetchFillsExpandedCache(t *testing.T) {
 		return a.proj.Cached(".") && a.proj.Cached("sub")
 	})
 }
+
+// Regression (stale-watch toast spam after a remote/local switch):
+// a session-expanded dir that does not exist on disk must be
+// pruned from treeOpen by syncWatches instead of failing addWatch
+// (and toasting) on every poll round.
+func TestSyncWatchesPrunesMissingExpandedDirs(t *testing.T) {
+	dir := writeWatchFixture(t)
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.settings.Sessions = map[string]Session{
+		projectKeyFor(lt): {Expanded: []string{"sub", "ghost/deep"}},
+	}
+	a.openProject(lt)
+	if a.treeOpen.PeekHas("ghost/deep") {
+		t.Error("ghost/deep still in treeOpen after syncWatches prune")
+	}
+	if !a.treeOpen.PeekHas("sub") {
+		t.Error("sub pruned from treeOpen, want kept")
+	}
+	if a.watcher == nil || !a.watcher.watchedRel("sub") {
+		t.Error("sub not under watch")
+	}
+	if a.watcher != nil && a.watcher.watchedRel("ghost/deep") {
+		t.Error("ghost/deep under watch, want never added")
+	}
+}
+
+// Regression: switching projects must not carry the previous
+// project's expanded set into the new one (that fed nonexistent
+// rels to the new watcher's addWatch endlessly). Restore comes
+// solely from the new project's own session.
+func TestProjectSwitchClearsStaleTreeOpen(t *testing.T) {
+	dirA := writeWatchFixture(t)
+	dirB := writeWatchFixture(t)
+	ltA, err := transport.NewLocal(dirA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ltB, err := transport.NewLocal(dirB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.settings.Sessions = map[string]Session{
+		projectKeyFor(ltA): {Expanded: []string{"sub"}},
+	}
+
+	a.openProject(ltA)
+	if !a.treeOpen.PeekHas("sub") {
+		t.Fatalf("A open: treeOpen = %v, want [sub]", a.treeOpen.PeekKeys())
+	}
+	a.openProject(ltB)
+	if n := a.treeOpen.PeekLen(); n != 0 {
+		t.Errorf("B open (no session): treeOpen = %v, want empty", a.treeOpen.PeekKeys())
+	}
+	a.openProject(ltA)
+	if !a.treeOpen.PeekHas("sub") {
+		t.Errorf("A reopen: treeOpen = %v, want [sub] restored", a.treeOpen.PeekKeys())
+	}
+}

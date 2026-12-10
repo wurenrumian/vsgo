@@ -32,17 +32,7 @@ func TestOpenEditSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := New()
-	// Stop gopls before TempDir cleanup: under `go test ./...` the
-	// still-starting server can hold the fixture dir on Windows and
-	// fail cleanup with "used by another process".
-	t.Cleanup(func() {
-		if a.lspCancel != nil {
-			a.lspCancel()
-		}
-		if a.lspm != nil {
-			a.lspm.Close()
-		}
-	})
+	closeAppOnCleanup(t, a)
 	a.OpenProjectSoon(lt)
 	tt := ui.NewTester(a.View, 1100, 750)
 

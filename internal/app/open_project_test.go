@@ -44,6 +44,32 @@ func closeAppOnCleanup(t *testing.T, a *App) {
 	})
 }
 
+// tempDirRetry is t.TempDir with a retrying removal: background
+// goroutines from the app under test (git index refresh, watcher
+// flushes) can still be settling into the fixture dir when the
+// test ends, and macOS reports that as "directory not empty" on
+// the stock RemoveAll cleanup — a flake that fails the test after
+// its assertions already passed. Registered before the app
+// cleanups in fixture builders, so LIFO order runs it last.
+func tempDirRetry(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "vsgo-test-*")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		var err error
+		for range 50 {
+			if err = os.RemoveAll(dir); err == nil {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Errorf("remove temp dir %s: %v", dir, err)
+	})
+	return dir
+}
+
 // treeFixtureTemplate is built once per test binary; each test
 // gets a CopyFS copy (see gitFixtureTemplate).
 var treeFixtureTemplate = sync.OnceValues(buildTreeFixtureTemplate)

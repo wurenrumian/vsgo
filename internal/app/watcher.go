@@ -70,6 +70,12 @@ type localWatcher struct {
 
 	mu      sync.Mutex
 	watched map[string]bool // project-relative dirs under watch
+	// failed negative-caches dirs whose fsnotify Add already
+	// failed once: without it syncWatches (every poll round)
+	// retries the Add and re-toasts forever (the stale-treeOpen
+	// spam after a project switch). Entries are dropped when the
+	// dir leaves the expanded set, so re-expanding retries.
+	failed map[string]bool
 }
 
 // startLocalWatcher builds the watcher for a local project and
@@ -90,6 +96,7 @@ func (a *App) startLocalWatcher(ctx context.Context, lt *transport.Local, proj *
 		proj:    proj,
 		bufs:    bufs,
 		watched: map[string]bool{},
+		failed:  map[string]bool{},
 	}
 	lw.addWatch(".")
 	go lw.loop(ctx)
@@ -111,13 +118,16 @@ func (a *App) closeWatcher() {
 // a directory that cannot be watched degrades to poll refresh.
 func (lw *localWatcher) addWatch(rel string) {
 	lw.mu.Lock()
-	if lw.watched[rel] {
+	if lw.watched[rel] || lw.failed[rel] {
 		lw.mu.Unlock()
 		return
 	}
 	lw.mu.Unlock()
 	abs := lw.proj.T.RelToAbs(rel)
 	if err := lw.w.Add(abs); err != nil {
+		lw.mu.Lock()
+		lw.failed[rel] = true
+		lw.mu.Unlock()
 		lw.app.postRun(func() {
 			lw.app.toastRateLimited(fmt.Sprintf("watch %s: %v", rel, err))
 		})
@@ -143,9 +153,30 @@ func (a *App) syncWatches() {
 		return
 	}
 	lw.addWatch(".")
+	// Expanded dirs that no longer exist on disk (deleted
+	// externally, or left over from a previous project before the
+	// switch-clear in openProject) are pruned from the set:
+	// watching them would fail every round and toast forever.
+	var stale []string
 	for _, rel := range a.treeOpen.PeekKeys() {
+		if _, err := os.Stat(lw.proj.T.RelToAbs(rel)); err != nil {
+			stale = append(stale, rel)
+			continue
+		}
 		lw.addWatch(rel)
 	}
+	for _, rel := range stale {
+		a.treeOpen.Delete(rel)
+	}
+	// Failed adds stay negative-cached only while the dir remains
+	// expanded; collapsing (or the prune above) re-arms the retry.
+	lw.mu.Lock()
+	for rel := range lw.failed {
+		if !a.treeOpen.PeekHas(rel) {
+			delete(lw.failed, rel)
+		}
+	}
+	lw.mu.Unlock()
 	// Drop watches whose directory vanished (fsnotify usually
 	// removes them itself; the map must not believe otherwise, or
 	// a recreated dir would never be re-watched).
