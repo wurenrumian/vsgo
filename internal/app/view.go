@@ -1477,9 +1477,7 @@ func (a *App) tab(d *buffers.Doc) {
 				}
 				return colTabInactive
 			})).FocusRing(false).Tooltip(d.DisplayPath()).OnClick(func() {
-			a.activeRel.Set(d.Rel)
-			a.diffRel.Set("")
-			a.mdPreview.Set(false)
+			a.activateTab(d.Rel)
 		}).OnPointer(func(ev ui.PointerEvent) {
 			// Middle-click on the tab label closes it (the button
 			// itself takes the press, so the handler lives here,
