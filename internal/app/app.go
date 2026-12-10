@@ -1221,6 +1221,9 @@ func (a *App) restoreLastProject() {
 	}
 	a.restoredLast = true
 	a.consumeCrashNotice()
+	if !a.restoreLastEnabled() {
+		return // welcome page only; Close Remote's nil-ing of Last is unchanged
+	}
 	last := a.settings.Last
 	if last == nil {
 		return
@@ -1499,6 +1502,7 @@ func (a *App) wireEditor(d *buffers.Doc) {
 	if fs := a.settings.EditorFontSize; fs > 0 {
 		d.State.Font.Size = float32(fs)
 	}
+	a.applyFontPrefsToState(d.State)
 	ctx := a.lspCtx
 	mgr := a.lspm
 	d.State.OnCompletion = func(r editor.CompletionRequest) {
@@ -1850,7 +1854,9 @@ func (a *App) openDiff(rel string) {
 		a.postRun(func() {
 			baseBuf := editor.NewBuffer(base)
 			baseBuf.SetLanguage(editor.LanguageFor(d.Rel))
-			a.diffState = &editor.DiffState{Old: baseBuf, New: d.Buffer, Editable: true}
+			ds := &editor.DiffState{Old: baseBuf, New: d.Buffer, Editable: true}
+			a.applyEditorFontToDiffState(ds)
+			a.diffState = ds
 			a.commitDiff.Set("")
 			a.diffRel.Set(d.Rel)
 		})
@@ -2259,7 +2265,9 @@ func (a *App) openCommitDiff(hash, rel string) {
 			oldBuf.SetLanguage(editor.LanguageFor(rel))
 			newBuf := editor.NewBuffer(after)
 			newBuf.SetLanguage(editor.LanguageFor(rel))
-			a.diffState = &editor.DiffState{Old: oldBuf, New: newBuf}
+			ds := &editor.DiffState{Old: oldBuf, New: newBuf}
+			a.applyEditorFontToDiffState(ds)
+			a.diffState = ds
 			a.diffRel.Set("")
 			a.commitStat.Set("")
 			a.commitDiff.Set(rel)
