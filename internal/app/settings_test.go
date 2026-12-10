@@ -12,7 +12,12 @@ import (
 
 func tempSettingsFile(t *testing.T) string {
 	t.Helper()
-	p := filepath.Join(t.TempDir(), "settings.json")
+	// Retry-deleting removal (not stock t.TempDir): debounced
+	// saveSettings writes from a still-living app instance can
+	// land during RemoveAll and fail cleanup with "directory not
+	// empty" on Ubuntu CI. Registered first, so LIFO runs it last,
+	// after closeAppOnCleanup stops the writers.
+	p := filepath.Join(tempDirRetry(t), "settings.json")
 	t.Setenv("VSGO_SETTINGS", p)
 	return p
 }
