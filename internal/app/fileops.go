@@ -390,6 +390,9 @@ func (a *App) saveAsTo(target string) {
 		return
 	}
 	if target == d.Rel {
+		// T-0071 rule 7: Save As is an explicit action — even a
+		// same-name landing pins a preview tab.
+		a.pinEditedPreview(d)
 		a.saveDoc(d)
 		return
 	}
@@ -420,8 +423,13 @@ func (a *App) saveAsTo(target string) {
 	delete(a.wired, oldRel)
 	a.wireEditor(d)
 	a.evictDocSymbols(oldRel)
+	// T-0071 rule 7 (定版): the Save As landing is pinned. The
+	// preview slot is cleared, not transferred to the new rel — a
+	// transfer would keep the explicitly-saved doc replaceable by
+	// the next single-click, which is exactly what pinning avoids.
+	d.Transient = false
 	if a.previewRel == oldRel {
-		a.previewRel = target
+		a.previewRel = ""
 	}
 	if a.blameInlayRel == oldRel {
 		a.clearBlameInlays()

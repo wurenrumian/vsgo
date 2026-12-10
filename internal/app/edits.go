@@ -58,6 +58,10 @@ func (a *App) applyEdits(edits []lsp.Edit) {
 				d.Buffer.Edit(editor.Edit{Start: r.start, End: r.end, Text: r.text})
 			}
 		})
+		// T-0071 rule 4: programmatic edits pin a preview too.
+		// (applyEdits' openRel above already pinned the target;
+		// this keeps the rule explicit if that ever changes.)
+		a.pinEditedPreview(d)
 		if a.blameInlayRel == rel {
 			a.clearBlameInlays()
 			a.blameDirty.Set(true)
@@ -1134,6 +1138,9 @@ func (a *App) ReplaceAllInSearch() {
 				n = replaceInBuffer(d, q, with)
 			}
 			if n > 0 {
+				// T-0071 rule 4: Replace All bypasses editor
+				// input, so pin an edited preview explicitly.
+				a.pinEditedPreview(d)
 				total += n
 				files++
 			}
