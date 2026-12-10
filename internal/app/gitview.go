@@ -244,6 +244,7 @@ func (a *App) blamePanel() {
 		list := ui.List(a.blameLines,
 			blameRowID,
 			func(bl gitsvc.BlameLine, r ui.ListRow) {
+				armRowReclick(r.Element(), func() bool { return a.blameSel.Peek() == blameRowID(bl) }, func() { a.jumpToBlame(bl) })
 				ui.Row().Style(s.Gap(8), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
 					ui.Text(fmt.Sprintf("Ln %d", bl.Line)).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
 					ui.Text(bl.Author).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
@@ -257,7 +258,7 @@ func (a *App) blamePanel() {
 			RowHeight(22).
 			RowLabel(func(bl gitsvc.BlameLine) string {
 				return fmt.Sprintf("Ln %d  %s  %s  %s", bl.Line, bl.Author, bl.Time.Format("2006-01-02"), bl.Summary)
-			})
+			}).OnActivate(func(bl gitsvc.BlameLine) { a.jumpToBlame(bl) })
 	})
 }
 
@@ -301,6 +302,10 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 	list := ui.List(items,
 		func(rel string) string { return rel },
 		func(rel string, r ui.ListRow) {
+			armRowReclick(r.Element(), func() bool { return a.gitSel.Peek() == rel }, func() {
+				a.loadFileHunks(rel)
+				a.openDiff(rel)
+			})
 			row := ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.Tooltip(rel)
 			row.Children(func() {
@@ -346,6 +351,7 @@ func (a *App) gitCommitList() {
 	ui.List(func() []gitsvc.LogCommit { return a.commits.Get() },
 		func(c gitsvc.LogCommit) string { return c.Hash },
 		func(c gitsvc.LogCommit, r ui.ListRow) {
+			armRowReclick(r.Element(), func() bool { return a.commitSel.Peek() == c.Hash }, func() { a.showCommitStat(c.Hash) })
 			row := ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.Tooltip(c.Short + " · " + c.Author + " · " + c.Date + " · " + c.Subject)
 			row.Children(func() {
@@ -375,6 +381,7 @@ func (a *App) branchList() {
 		ui.List(func() []gitsvc.Branch { return a.branches.Get() },
 			func(b gitsvc.Branch) string { return b.Name },
 			func(b gitsvc.Branch, r ui.ListRow) {
+				armRowReclick(r.Element(), func() bool { return a.branchSel.Peek() == b.Name }, func() { a.selectBranch(b) })
 				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
 					ui.Text(b.Name).Style(s.FontSize(12), s.SingleLine(true), s.Grow(1), s.MinWidth(0),
 						s.TextColor(func() s.Color {
