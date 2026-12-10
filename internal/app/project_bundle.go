@@ -68,16 +68,19 @@ type projectBundle struct {
 	snap *bundleSnapshot
 
 	// Plain per-project mirrors swapped with App fields.
-	wired           map[string]bool
-	pendingGoto     map[string]editor.Pos
-	pendingScroll   map[string]int
-	backStack       []jumpEntry
-	fwdStack        []jumpEntry
-	previewRel      string
-	diffState       *editor.DiffState
-	mru             []string
-	warnedLarge     map[string]bool
-	searchCollapsed map[string]bool
+	wired            map[string]bool
+	pendingGoto      map[string]editor.Pos
+	pendingScroll    map[string]int
+	backStack        []jumpEntry
+	fwdStack         []jumpEntry
+	previewRel       string
+	diffState        *editor.DiffState
+	mru              []string
+	warnedLarge      map[string]bool
+	searchCollapsed  map[string]bool
+	docSyms          map[string][]lsp.Symbol
+	docSymsRequested map[string]bool
+	langOverrides    map[string]string
 }
 
 // bundleSnapshot is the signal-value copy taken at park time and
@@ -364,7 +367,7 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 			}
 		})
 	}
-	b.lspm.OnDiagnostics = func(uri string, diags []editor.Diagnostic) {
+	b.lspm.OnDiagnostics = func(uri string, diags []editor.Diagnostic, codes []string) {
 		a.postRun(func() {
 			if b.destroyed || b.bufs == nil {
 				return
@@ -377,12 +380,14 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 				return
 			}
 			doc.SetDiagnostics(diags)
+			doc.SetDiagnosticCodes(codes)
 			doc.State.SetDiagnostics(doc.Buffer.Version(), diags)
 			if a.bundleIsActive(b) {
 				a.recountDiagnostics()
 			}
 		})
 	}
+	b.lspm.ConfigurationFunc = a.lspConfigurationFunc(b)
 	ctx, cancel := context.WithCancel(context.Background())
 	b.ctx, b.cancel = ctx, cancel
 	go b.lspm.SyncLoop(ctx)
@@ -576,6 +581,9 @@ func (a *App) plainToBundle(b *projectBundle) {
 	b.mru = a.mru
 	b.warnedLarge = a.warnedLarge
 	b.searchCollapsed = a.searchCollapsed
+	b.docSyms = a.docSyms
+	b.docSymsRequested = a.docSymsRequested
+	b.langOverrides = a.langOverrides
 	b.folder = a.folder
 	b.remoteCfg = a.remoteCfg
 	b.remoteLabel = a.remoteLabel
@@ -605,6 +613,12 @@ func (a *App) plainFromBundle(b *projectBundle) {
 		b.searchCollapsed = map[string]bool{}
 	}
 	a.searchCollapsed = b.searchCollapsed
+	if b.docSymsRequested == nil {
+		b.docSymsRequested = map[string]bool{}
+	}
+	a.docSyms = b.docSyms
+	a.docSymsRequested = b.docSymsRequested
+	a.langOverrides = b.langOverrides
 	a.remoteCfg = b.remoteCfg
 	a.remoteLabel = b.remoteLabel
 	a.remoteHadPassword = b.remoteHadPassword
@@ -706,6 +720,7 @@ func (a *App) coldActivate(b *projectBundle) {
 	a.blameDirty.Set(false)
 	a.blameSel.Set("")
 	a.showBlame.Set(false)
+	a.clearBlameInlays()
 	a.activeRel.Set("")
 	a.diffRel.Set("")
 	a.serverText.Set("")
@@ -718,6 +733,9 @@ func (a *App) coldActivate(b *projectBundle) {
 	a.wired = map[string]bool{}
 	a.pendingGoto = map[string]editor.Pos{}
 	a.pendingScroll = map[string]int{}
+	a.docSyms = nil
+	a.docSymsRequested = map[string]bool{}
+	a.langOverrides = nil // restoreSession repopulates from the session
 	a.rootsVersion.Update(func(v int) int { return v + 1 })
 	a.restoreSession()
 	a.syncWatches()
@@ -775,6 +793,7 @@ func (a *App) activateBundle(b *projectBundle) bool {
 		a.syncWatches()
 		b.attachMissingOnly = true
 		a.refreshGitSoon()
+		a.applyBlameInlays() // restored panel: re-tail the active doc
 	}
 	a.recountDiagnostics()
 	b.everActivated = true

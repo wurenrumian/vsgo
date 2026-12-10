@@ -119,6 +119,12 @@ type Doc struct {
 	IsBinary  bool // read-only non-image binary preview; bytes in ImageData
 	ImageData []byte
 
+	// LangOverride, when set, is the LSP languageID the user picked
+	// for this file (T-0037 余项): it wins over the extension-derived
+	// LanguageID. "" means auto-detect by Rel. Owned by the app
+	// layer (bundle map + session); this field is its per-doc copy.
+	LangOverride string
+
 	encoding docEncoding
 
 	uri string
@@ -138,6 +144,11 @@ type Doc struct {
 	Transient bool
 
 	lastDiagnostics []editor.Diagnostic
+	// DiagnosticCodes is parallel to Diagnostics() (same order and
+	// length after SetDiagnostics/SetDiagnosticCodes alignment;
+	// "" when the server sent no code). Exported because the
+	// framework editor.Diagnostic has no Code field (T-0036).
+	DiagnosticCodes []string
 }
 
 // URI implements lsp.DocSource (uri stored at open time).
@@ -156,9 +167,15 @@ func (d *Doc) DisplayPath() string {
 	return d.Rel
 }
 
+// LanguageID is the doc's LSP languageID: the user override when
+// set, else the one derived from Rel's extension ("" when no server
+// serves the extension and no override applies).
 func (d *Doc) LanguageID() string {
 	if d.External() {
 		return lsp.LanguageIDForPath(d.Abs)
+	}
+	if d.LangOverride != "" {
+		return d.LangOverride
 	}
 	return lsp.LanguageIDForPath(d.Rel)
 }
@@ -169,8 +186,22 @@ func (d *Doc) Snapshot() editor.Snapshot { return d.Buffer.Snapshot() }
 // Diagnostics returns the last diagnostics delivered for this doc.
 func (d *Doc) Diagnostics() []editor.Diagnostic { return d.lastDiagnostics }
 
-// SetDiagnostics replaces the doc's diagnostics (called on the UI thread).
-func (d *Doc) SetDiagnostics(diags []editor.Diagnostic) { d.lastDiagnostics = diags }
+// SetDiagnostics replaces the doc's diagnostics (called on the UI
+// thread) and defensively re-aligns DiagnosticCodes to the new
+// length (pad "" / truncate).
+func (d *Doc) SetDiagnostics(diags []editor.Diagnostic) {
+	d.lastDiagnostics = diags
+	d.SetDiagnosticCodes(d.DiagnosticCodes)
+}
+
+// SetDiagnosticCodes stores codes parallel to Diagnostics(),
+// defensively aligned: short input is padded with "", long input
+// truncated, nil clears to empty strings. UI thread only.
+func (d *Doc) SetDiagnosticCodes(codes []string) {
+	out := make([]string, len(d.lastDiagnostics))
+	copy(out, codes)
+	d.DiagnosticCodes = out
+}
 
 // Name is the tab label. External docs name by their absolute
 // path's base, across both separators (a Windows Abs uses '\',

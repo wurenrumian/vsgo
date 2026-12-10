@@ -118,6 +118,21 @@ var settingsSchema = []settingsField{
 		Hint:   "Render Mermaid diagrams in Markdown preview; off shows the fence source.",
 	},
 	{
+		Key: "formatOnSave", Category: settingsCategoryEditor, Kind: settingsKindBool,
+		Folder: true,
+		Hint:   "Run Format Document as part of saving a file; absent means off.",
+	},
+	{
+		Key: "organizeImportsOnSave", Category: settingsCategoryEditor, Kind: settingsKindBool,
+		Folder: true,
+		Hint:   "Run Organize Imports as part of saving a file; absent means off.",
+	},
+	{
+		Key: "fixAllOnSave", Category: settingsCategoryEditor, Kind: settingsKindBool,
+		Folder: true,
+		Hint:   "Run Fix All (source.fixAll) as part of saving a file; absent means off.",
+	},
+	{
 		Key: "scmAllBranches", Category: settingsCategoryGit, Kind: settingsKindBool,
 		Folder: false,
 		Hint:   "Source Control history includes commits from all branches and tags.",

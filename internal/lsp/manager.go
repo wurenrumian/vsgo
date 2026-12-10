@@ -3,9 +3,12 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -180,6 +183,42 @@ func LanguageIDForPath(relPath string) string {
 	return ""
 }
 
+// LanguageInfo is one languageID the registry can serve, with the
+// extensions that map to it (picker surfaces, T-0037 余项).
+type LanguageInfo struct {
+	ID         string
+	Extensions []string
+}
+
+// AllLanguages returns every languageID served by the registry,
+// sorted by ID, extensions sorted within each ID.
+func AllLanguages() []LanguageInfo {
+	byID := map[string]map[string]bool{}
+	for _, s := range registry {
+		for ext, id := range s.Extensions {
+			if byID[id] == nil {
+				byID[id] = map[string]bool{}
+			}
+			byID[id][ext] = true
+		}
+	}
+	ids := make([]string, 0, len(byID))
+	for id := range byID {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	out := make([]LanguageInfo, 0, len(ids))
+	for _, id := range ids {
+		exts := make([]string, 0, len(byID[id]))
+		for ext := range byID[id] {
+			exts = append(exts, ext)
+		}
+		sort.Strings(exts)
+		out = append(out, LanguageInfo{ID: id, Extensions: exts})
+	}
+	return out
+}
+
 // Location is one definition/reference result. Character is in the
 // units of Encoding ("utf-8" byte column or "utf-16" code units) of the
 // target line; the caller converts using its line text.
@@ -212,6 +251,26 @@ type server struct {
 	// server accepted it (byte columns = editor columns, conversion is
 	// the identity), else "utf-16".
 	encoding string
+	// Navigation capability presence from the initialize result
+	// (typeDefinitionProvider / implementationProvider): a present
+	// bool true or any object counts; absent/false/null does not.
+	// SourceDefinition has no standard provider field, so it is
+	// never gated on these (see navigate).
+	hasTypeDefinition bool
+	hasImplementation bool
+}
+
+// ErrUnsupportedNavigation marks a navigation method whose provider
+// the server did not advertise in its initialize result (see
+// navigate). App code maps it to a "does not support" toast.
+var ErrUnsupportedNavigation = errors.New("lsp: server does not support this navigation")
+
+// WatchedFile is one workspace/didChangeWatchedFiles change (LSP
+// FileEvent): Type follows the protocol — 1 Created, 2 Changed,
+// 3 Deleted.
+type WatchedFile struct {
+	URI  string `json:"uri"`
+	Type int    `json:"type"`
 }
 
 // Manager owns the language servers of one project (one transport).
@@ -226,6 +285,11 @@ type Manager struct {
 	// server twice (two gopls processes, two console flashes).
 	startMu sync.Mutex
 	docs    map[string]*trackedDoc // by URI
+	// forceSync marks URIs whose next syncOnce pass must skip the
+	// 120ms debounce (save-chain / code-action callers that need the
+	// server's copy current before they send a request); consumed by
+	// the sync loop under mu.
+	forceSync map[string]bool
 	// servers keyed by spec name + root URI.
 	servers map[string]*server
 	// closed is set by Close (under mu) so no server starts after it:
@@ -235,9 +299,21 @@ type Manager struct {
 
 	CommandOverride map[string]string // spec name -> command path (settings)
 
-	OnDiagnostics func(uri string, diags []editor.Diagnostic)
-	OnServerState func(specName string, running bool, err error)
-	Logf          func(format string, args ...any)
+	// OnDiagnostics delivers publishDiagnostics. codes is parallel to
+	// diags (same order/length; "" when the server sent no code):
+	// the framework editor.Diagnostic has no Code field, so codes
+	// travel alongside (T-0036). Called on a server read goroutine.
+	OnDiagnostics func(uri string, diags []editor.Diagnostic, codes []string)
+	// ConfigurationFunc, when non-nil, answers workspace/configuration
+	// per section (see handleServerRequest); nil keeps the historical
+	// null-array answers. Called on a server read goroutine.
+	ConfigurationFunc func(section string) any
+	// OnWatchedFiles, when non-nil, observes every NotifyWatchedFiles
+	// call (test seam: there is no fake client in this package, and
+	// production leaves it nil).
+	OnWatchedFiles func(changes []WatchedFile)
+	OnServerState  func(specName string, running bool, err error)
+	Logf           func(format string, args ...any)
 }
 
 func NewManager(t transport.Transport) *Manager {
@@ -329,7 +405,15 @@ func (m *Manager) syncOnce() {
 		}
 		snap := td.src.Snapshot()
 		version := snap.Version()
-		if !td.opened {
+		// Consume a pending force-sync request for this doc (see
+		// RequestSync): the debounce below is skipped for this pass.
+		m.mu.Lock()
+		force := m.forceSync[uri]
+		delete(m.forceSync, uri)
+		opened, sentVersion, sentText := td.opened, td.sentVersion, td.sentText
+		pendingVer, pendingAt := td.pendingVer, td.pendingAt
+		m.mu.Unlock()
+		if !opened {
 			text := snap.String()
 			if err := srv.client.Notify("textDocument/didOpen", map[string]any{
 				"textDocument": map[string]any{
@@ -340,26 +424,32 @@ func (m *Manager) syncOnce() {
 				m.logf("lsp: didOpen %s: %v", uri, err)
 				continue
 			}
+			m.mu.Lock()
 			td.opened = true
 			td.sentVersion = version
 			td.sentText = text
+			m.mu.Unlock()
 			continue
 		}
-		if version == td.sentVersion {
+		if version == sentVersion {
+			m.mu.Lock()
 			td.pendingVer = 0
+			m.mu.Unlock()
 			continue
 		}
-		if td.pendingVer != version {
+		if !force && pendingVer != version {
+			m.mu.Lock()
 			td.pendingVer = version
 			td.pendingAt = time.Now()
+			m.mu.Unlock()
 			continue
 		}
-		if time.Since(td.pendingAt) < 120*time.Millisecond {
+		if !force && time.Since(pendingAt) < 120*time.Millisecond {
 			continue
 		}
 		text := snap.String()
 		change := map[string]any{"text": text}
-		if startLine, endLine, endChar, repl, ok := lineDiff(td.sentText, text, srv.encoding); ok {
+		if startLine, endLine, endChar, repl, ok := lineDiff(sentText, text, srv.encoding); ok {
 			change = map[string]any{
 				"range": map[string]any{
 					"start": map[string]any{"line": startLine, "character": 0},
@@ -375,10 +465,62 @@ func (m *Manager) syncOnce() {
 			m.logf("lsp: didChange %s: %v", uri, err)
 			continue
 		}
+		m.mu.Lock()
 		td.sentVersion = version
 		td.sentText = text
 		td.pendingVer = 0
+		m.mu.Unlock()
 	}
+}
+
+// RequestSync asks the sync loop to push the document's current
+// buffer to its server on the next pass, skipping the usual
+// debounce. Callers that issue a request whose result depends on
+// the server seeing the latest text (code actions, the save chain)
+// pair it with WaitSynced.
+func (m *Manager) RequestSync(uri string) {
+	m.mu.Lock()
+	if m.forceSync == nil {
+		m.forceSync = map[string]bool{}
+	}
+	m.forceSync[uri] = true
+	m.mu.Unlock()
+}
+
+// WaitSynced blocks until the sync loop has sent version to the
+// server (didOpen/didChange recorded), or ctx ends. It polls the
+// tracked doc's sentVersion under mu; the sync loop is the only
+// writer of that field (under mu since the force-sync path).
+func (m *Manager) WaitSynced(ctx context.Context, uri string, version uint64) bool {
+	for {
+		td := m.doc(uri)
+		if td != nil {
+			m.mu.Lock()
+			ok := td.opened && td.sentVersion == version
+			m.mu.Unlock()
+			if ok {
+				return true
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+}
+
+// sentVersionOf reports the version last sent to the server for uri
+// (the value a TextDocumentEdit.version echoes back) and whether the
+// document is tracked at all.
+func (m *Manager) sentVersionOf(uri string) (uint64, bool) {
+	td := m.doc(uri)
+	if td == nil {
+		return 0, false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return td.sentVersion, true
 }
 
 // DidSave tells the server a document was saved to disk.
@@ -521,7 +663,9 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 	client.OnNotify = func(method string, params json.RawMessage) {
 		m.handleNotify(s, method, params)
 	}
-	client.OnRequest = handleServerRequest
+	client.OnRequest = func(method string, params json.RawMessage) (any, error) {
+		return m.handleServerRequest(method, params)
+	}
 
 	params := map[string]any{
 		"processId": nil,
@@ -530,7 +674,21 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 			"textDocument": map[string]any{
 				"synchronization": map[string]any{"didSave": true},
 				"hover":           map[string]any{"contentFormat": []string{"markdown", "plaintext"}},
-				"completion":      map[string]any{},
+				"completion": map[string]any{
+					"completionItem": map[string]any{"snippetSupport": true},
+				},
+				// codeActionLiteralSupport advertises the two source
+				// kinds the app drives (organize imports, fix all);
+				// dataSupport stays off: gopls answers these kinds
+				// with a full edit inline, so no resolve round-trip
+				// (and no data echo) is needed.
+				"codeAction": map[string]any{
+					"codeActionLiteralSupport": map[string]any{
+						"codeActionKind": map[string]any{
+							"valueSet": []string{"source.organizeImports", "source.fixAll"},
+						},
+					},
+				},
 				"publishDiagnostics": map[string]any{
 					"relatedInformation": true,
 				},
@@ -545,6 +703,12 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 			"window": map[string]any{
 				"workDoneProgress": false,
 			},
+			"workspace": map[string]any{
+				// Dynamic registration stays answered with null by
+				// handleServerRequest (client/registerCapability);
+				// gopls depends on that answer not breaking.
+				"didChangeWatchedFiles": map[string]any{"dynamicRegistration": true},
+			},
 		},
 		"workspaceFolders": []map[string]any{{"uri": rootURI, "name": path.Base(rootURI)}},
 	}
@@ -555,14 +719,12 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 	defer cancelInit()
 	initResult, err := client.Call(initCtx, "initialize", params)
 	if err == nil {
-		var parsed struct {
-			Capabilities struct {
-				PositionEncoding string `json:"positionEncoding"`
-			} `json:"capabilities"`
+		enc, hasType, hasImpl := parseInitCapabilities(initResult)
+		if enc != "" {
+			s.encoding = enc
 		}
-		if json.Unmarshal(initResult, &parsed) == nil && parsed.Capabilities.PositionEncoding != "" {
-			s.encoding = parsed.Capabilities.PositionEncoding
-		}
+		s.hasTypeDefinition = hasType
+		s.hasImplementation = hasImpl
 		m.logf("lsp: %s position encoding %s", spec.Name, s.encoding)
 	}
 	if err != nil {
@@ -601,25 +763,121 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 	return s
 }
 
+// parseInitCapabilities extracts the initialize-result fields the
+// manager acts on: the negotiated position encoding plus the
+// presence of the typeDefinition / implementation providers. A
+// provider counts as present when its key carries bool true or any
+// object; absent, false and null count as absent. Pure — unit
+// tested without a server.
+func parseInitCapabilities(result json.RawMessage) (encoding string, hasTypeDefinition, hasImplementation bool) {
+	var parsed struct {
+		Capabilities struct {
+			PositionEncoding string          `json:"positionEncoding"`
+			TypeDefinition   json.RawMessage `json:"typeDefinitionProvider"`
+			Implementation   json.RawMessage `json:"implementationProvider"`
+		} `json:"capabilities"`
+	}
+	if json.Unmarshal(result, &parsed) != nil {
+		return "", false, false
+	}
+	return parsed.Capabilities.PositionEncoding,
+		providerPresent(parsed.Capabilities.TypeDefinition),
+		providerPresent(parsed.Capabilities.Implementation)
+}
+
+func providerPresent(raw json.RawMessage) bool {
+	s := strings.TrimSpace(string(raw))
+	return s != "" && s != "null" && s != "false"
+}
+
 // handleServerRequest answers the requests a server may send us during
-// normal operation. Everything gets a benign answer.
-func handleServerRequest(method string, params json.RawMessage) (any, error) {
+// normal operation. Everything else gets a benign answer.
+// workspace/configuration: with no ConfigurationFunc, the historical
+// null per item; with one, ConfigurationFunc(section) per item and a
+// nil return becomes {} (never null) so servers requesting a section
+// always see an object.
+func (m *Manager) handleServerRequest(method string, params json.RawMessage) (any, error) {
 	switch method {
 	case "workspace/configuration":
 		var p struct {
-			Items []json.RawMessage `json:"items"`
+			Items []struct {
+				Section string `json:"section"`
+			} `json:"items"`
 		}
+		_ = json.Unmarshal(params, &p)
 		n := 1
-		if json.Unmarshal(params, &p) == nil && len(p.Items) > 0 {
+		if len(p.Items) > 0 {
 			n = len(p.Items)
 		}
 		out := make([]any, n)
+		if m != nil && m.ConfigurationFunc != nil {
+			for i := range out {
+				section := ""
+				if i < len(p.Items) {
+					section = p.Items[i].Section
+				}
+				if v := m.ConfigurationFunc(section); v != nil {
+					out[i] = v
+				} else {
+					out[i] = map[string]any{}
+				}
+			}
+		}
 		return out, nil
 	default:
 		// window/workDoneProgress/create, client/registerCapability, and
 		// anything unknown: acknowledge with null.
 		return nil, nil
 	}
+}
+
+// NotifyDidChangeConfiguration tells every running server to re-pull
+// workspace/configuration (settings: nil makes the server ask again,
+// pairing with ConfigurationFunc answers). A no-op with no servers.
+// It never triggers a save: callers invoke it after one.
+func (m *Manager) NotifyDidChangeConfiguration() {
+	for _, s := range m.runningServers() {
+		_ = s.client.Notify("workspace/didChangeConfiguration", map[string]any{"settings": nil})
+	}
+}
+
+// Watched-file change types (LSP FileChangeType).
+const (
+	WatchedCreated = 1
+	WatchedChanged = 2
+	WatchedDeleted = 3
+)
+
+// watchedFilesParams builds the didChangeWatchedFiles payload. Pure.
+func watchedFilesParams(changes []WatchedFile) map[string]any {
+	return map[string]any{"changes": changes}
+}
+
+// NotifyWatchedFiles forwards local filesystem changes to every
+// running server. A no-op for an empty change set or with no
+// servers; OnWatchedFiles (when set) still observes the call.
+func (m *Manager) NotifyWatchedFiles(changes []WatchedFile) {
+	if len(changes) == 0 {
+		return
+	}
+	if m.OnWatchedFiles != nil {
+		m.OnWatchedFiles(changes)
+	}
+	for _, s := range m.runningServers() {
+		_ = s.client.Notify("workspace/didChangeWatchedFiles", watchedFilesParams(changes))
+	}
+}
+
+func (m *Manager) runningServers() []*server {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]*server, 0, len(m.servers))
+	for _, s := range m.servers {
+		if s != nil && s.client != nil {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 type lspPosition struct {
@@ -820,6 +1078,7 @@ type completionItem struct {
 	Detail              string            `json:"detail,omitempty"`
 	Documentation       json.RawMessage   `json:"documentation,omitempty"`
 	InsertText          string            `json:"insertText,omitempty"`
+	InsertTextFormat    int               `json:"insertTextFormat,omitempty"`
 	FilterText          string            `json:"filterText,omitempty"`
 	TextEdit            json.RawMessage   `json:"textEdit,omitempty"`
 	AdditionalTextEdits []json.RawMessage `json:"additionalTextEdits,omitempty"`
@@ -850,11 +1109,53 @@ func completionKind(kind int) editor.CompletionKind {
 	}
 }
 
+// completionItemToEditor converts one wire completionItem to the
+// framework editor shape. Plain items keep the historical mapping
+// (InsertText, with TextEdit.NewText as the empty-InsertText
+// fallback). A snippet item (InsertTextFormat 2) with non-empty
+// text is parsed into editor.Completion.Snippet — which the
+// framework applies instead of Insert — and Insert stays empty; an
+// unparseable snippet falls back to the raw text as plain Insert.
+// AdditionalTextEdits have no framework field and no reliable
+// accept-time hook (batch18 spike), so they are dropped here; the
+// organize-imports action/save chain is the fallback path.
+func completionItemToEditor(it completionItem) editor.Completion {
+	ec := editor.Completion{
+		Label:      it.Label,
+		Detail:     it.Detail,
+		Kind:       completionKind(it.Kind),
+		Insert:     it.InsertText,
+		FilterText: it.FilterText,
+	}
+	if ec.Insert == "" && len(it.TextEdit) > 0 {
+		var te struct {
+			NewText string `json:"newText"`
+		}
+		if json.Unmarshal(it.TextEdit, &te) == nil {
+			ec.Insert = te.NewText
+		}
+	}
+	if it.InsertTextFormat == 2 && ec.Insert != "" {
+		if snip, err := editor.ParseSnippet(ec.Insert); err == nil {
+			ec.Snippet = snip
+			ec.Insert = ""
+		}
+		// Parse failure: keep ec.Insert as the plain-text fallback.
+	}
+	if len(it.Documentation) > 0 {
+		ec.Documentation = markupText(it.Documentation)
+	}
+	return ec
+}
+
 // Completion returns editor completions at offset. Text edits carrying a
 // range are honored by narrowing Insert to the replacement text; the
 // editor replaces only the current word, which matches gopls behavior
-// for the common cases. AdditionalTextEdits (imports etc.) are skipped
-// in this first cut — the imported name still completes.
+// for the common cases. Snippet items (InsertTextFormat 2) are parsed
+// by completionItemToEditor. AdditionalTextEdits (imports etc.) are
+// still skipped: the framework Completion has no field for them and
+// no accept-time hook exists (batch18 spike) — the imported name
+// still completes, and organize-imports covers the import.
 func (m *Manager) Completion(ctx context.Context, uri string, offset int, explicit bool) ([]editor.Completion, error) {
 	td, s := m.serverForURI(uri)
 	if s == nil {
@@ -900,62 +1201,74 @@ func (m *Manager) Completion(ctx context.Context, uri string, offset int, explic
 	}
 	out := make([]editor.Completion, 0, len(items))
 	for _, it := range items {
-		ec := editor.Completion{
-			Label:      it.Label,
-			Detail:     it.Detail,
-			Kind:       completionKind(it.Kind),
-			Insert:     it.InsertText,
-			FilterText: it.FilterText,
-		}
-		if ec.Insert == "" && len(it.TextEdit) > 0 {
-			var te struct {
-				NewText string `json:"newText"`
-			}
-			if json.Unmarshal(it.TextEdit, &te) == nil {
-				ec.Insert = te.NewText
-			}
-		}
-		if len(it.Documentation) > 0 {
-			ec.Documentation = markupText(it.Documentation)
-		}
-		out = append(out, ec)
+		out = append(out, completionItemToEditor(it))
 	}
 	return out, nil
 }
 
-// Definition returns all definition locations for the word at offset.
-func (m *Manager) Definition(ctx context.Context, uri string, offset int) ([]Location, error) {
+// navigate is the shared body of the textDocument/* navigation
+// requests. Capability gates: typeDefinition/implementation answer
+// ErrUnsupportedNavigation when the initialize result did not
+// advertise the provider; sourceDefinition has no standard provider
+// field, so it is sent ungated and a method-not-found reply surfaces
+// as a call error (the app maps both to "does not support").
+// References keeps its includeDeclaration context verbatim.
+func (m *Manager) navigate(ctx context.Context, uri string, offset int, method string) ([]Location, error) {
 	td, s := m.serverForURI(uri)
 	if s == nil {
 		return nil, fmt.Errorf("lsp: no server for %s", uri)
 	}
+	switch method {
+	case "textDocument/typeDefinition":
+		if !s.hasTypeDefinition {
+			return nil, ErrUnsupportedNavigation
+		}
+	case "textDocument/implementation":
+		if !s.hasImplementation {
+			return nil, ErrUnsupportedNavigation
+		}
+	}
 	snap := td.src.Snapshot()
-	res, err := s.client.Call(ctx, "textDocument/definition", map[string]any{
+	params := map[string]any{
 		"textDocument": map[string]any{"uri": uri},
 		"position":     lspPosFromOffset(snap, offset, s.encoding),
-	})
+	}
+	if method == "textDocument/references" {
+		params["context"] = map[string]any{"includeDeclaration": true}
+	}
+	res, err := s.client.Call(ctx, method, params)
 	if err != nil {
 		return nil, err
 	}
 	return parseLocations(res, s.encoding)
 }
 
+// Definition returns all definition locations for the word at offset.
+func (m *Manager) Definition(ctx context.Context, uri string, offset int) ([]Location, error) {
+	return m.navigate(ctx, uri, offset, "textDocument/definition")
+}
+
 // References returns all reference locations for the word at offset.
 func (m *Manager) References(ctx context.Context, uri string, offset int) ([]Location, error) {
-	td, s := m.serverForURI(uri)
-	if s == nil {
-		return nil, fmt.Errorf("lsp: no server for %s", uri)
-	}
-	snap := td.src.Snapshot()
-	res, err := s.client.Call(ctx, "textDocument/references", map[string]any{
-		"textDocument": map[string]any{"uri": uri},
-		"position":     lspPosFromOffset(snap, offset, s.encoding),
-		"context":      map[string]any{"includeDeclaration": true},
-	})
-	if err != nil {
-		return nil, err
-	}
-	return parseLocations(res, s.encoding)
+	return m.navigate(ctx, uri, offset, "textDocument/references")
+}
+
+// TypeDefinition returns the type-definition locations for the word
+// at offset (ErrUnsupportedNavigation when unadvertised).
+func (m *Manager) TypeDefinition(ctx context.Context, uri string, offset int) ([]Location, error) {
+	return m.navigate(ctx, uri, offset, "textDocument/typeDefinition")
+}
+
+// Implementation returns the implementation locations for the word
+// at offset (ErrUnsupportedNavigation when unadvertised).
+func (m *Manager) Implementation(ctx context.Context, uri string, offset int) ([]Location, error) {
+	return m.navigate(ctx, uri, offset, "textDocument/implementation")
+}
+
+// SourceDefinition returns the source-definition locations for the
+// word at offset. Ungated: see navigate.
+func (m *Manager) SourceDefinition(ctx context.Context, uri string, offset int) ([]Location, error) {
+	return m.navigate(ctx, uri, offset, "textDocument/sourceDefinition")
 }
 
 // DocumentSymbols returns (name, line) pairs for the outline.
@@ -986,7 +1299,7 @@ func (m *Manager) DocumentSymbols(ctx context.Context, uri string) ([]Symbol, er
 		var walk func(list []docSym, depth int)
 		walk = func(list []docSym, depth int) {
 			for _, sy := range list {
-				out = append(out, Symbol{Name: sy.Name, Line: sy.Range.Start.Line, Character: sy.Range.Start.Character, Depth: depth, Encoding: s.encoding})
+				out = append(out, Symbol{Name: sy.Name, Line: sy.Range.Start.Line, Character: sy.Range.Start.Character, EndLine: sy.Range.End.Line, EndCharacter: sy.Range.End.Character, Depth: depth, Encoding: s.encoding})
 				walk(sy.Children, depth+1)
 			}
 		}
@@ -1007,18 +1320,24 @@ func (m *Manager) DocumentSymbols(ctx context.Context, uri string) ([]Symbol, er
 	}
 	out := make([]Symbol, 0, len(flat))
 	for _, sy := range flat {
-		out = append(out, Symbol{Name: sy.Name, Line: sy.Location.Range.Start.Line, Character: sy.Location.Range.Start.Character, Encoding: s.encoding})
+		out = append(out, Symbol{Name: sy.Name, Line: sy.Location.Range.Start.Line, Character: sy.Location.Range.Start.Character, EndLine: sy.Location.Range.End.Line, EndCharacter: sy.Location.Range.End.Character, Encoding: s.encoding})
 	}
 	return out, nil
 }
 
-// Symbol is one outline entry.
+// Symbol is one outline entry. Line/Character is the range start and
+// EndLine/EndCharacter the range end, both in the server's Encoding
+// units of the target file's lines (the breadcrumb containment test
+// uses the lines; a zero EndLine with a nonzero Line means the
+// server only reported a point).
 type Symbol struct {
-	Name      string
-	Line      int
-	Character int
-	Depth     int
-	Encoding  string
+	Name         string
+	Line         int
+	Character    int
+	EndLine      int
+	EndCharacter int
+	Depth        int
+	Encoding     string
 }
 
 // Edit is one text replacement from a WorkspaceEdit (format, rename).
@@ -1031,6 +1350,25 @@ type Edit struct {
 	EndChar   int
 	NewText   string
 	Encoding  string
+}
+
+// Range is an LSP range in the server's Encoding units (line and
+// character columns of the target document).
+type Range struct {
+	StartLine int
+	StartChar int
+	EndLine   int
+	EndChar   int
+}
+
+// CodeAction is one executable code action (organize imports, fix
+// all) reduced to the edits this document needs: Title/Kind for
+// display and matching, Edits already filtered to the requested
+// document by the manager.
+type CodeAction struct {
+	Title string
+	Kind  string
+	Edits []Edit
 }
 
 // Format returns the edits that format the whole document.
@@ -1047,6 +1385,99 @@ func (m *Manager) Format(ctx context.Context, uri string, tabSize int, insertSpa
 		return nil, err
 	}
 	return parseTextEdits(res, uri, s.encoding)
+}
+
+// CodeActions returns the server's code actions of the given kinds
+// (may be empty for all) over rng in uri. Only actions carrying a
+// WorkspaceEdit are returned, and only their edits for uri itself:
+// the app's apply path is single-document (organize-imports /
+// fix-all on the active file), so other documents' edits are
+// dropped (counted in the log). Command-only entries are rejected:
+// executing workspace/executeCommand is out of scope, and a bare
+// command would silently do nothing here. An edit whose
+// TextDocumentEdit.version does not match the version last sent to
+// the server rejects its whole action (stale snapshot).
+func (m *Manager) CodeActions(ctx context.Context, uri string, rng Range, kinds []string) ([]CodeAction, error) {
+	_, s := m.serverForURI(uri)
+	if s == nil {
+		return nil, fmt.Errorf("lsp: no server for %s", uri)
+	}
+	expectVersion, tracked := m.sentVersionOf(uri)
+	codeCtx := map[string]any{"diagnostics": []any{}}
+	if len(kinds) > 0 {
+		codeCtx["only"] = kinds
+	}
+	res, err := s.client.Call(ctx, "textDocument/codeAction", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"range": map[string]any{
+			"start": map[string]any{"line": rng.StartLine, "character": rng.StartChar},
+			"end":   map[string]any{"line": rng.EndLine, "character": rng.EndChar},
+		},
+		"context": codeCtx,
+	})
+	if err != nil {
+		return nil, err
+	}
+	out, stats, err := parseCodeActions(res, uri, s.encoding, expectVersion, tracked)
+	if err != nil {
+		return nil, err
+	}
+	if stats.SkippedCommands > 0 || stats.DroppedOtherDoc > 0 || stats.RejectedVersion > 0 {
+		m.logf("lsp: codeAction %s: skipped %d command-only, dropped %d other-doc edits, rejected %d stale-version actions",
+			uri, stats.SkippedCommands, stats.DroppedOtherDoc, stats.RejectedVersion)
+	}
+	return out, nil
+}
+
+// codeActionStats counts what parseCodeActions refused to surface.
+type codeActionStats struct {
+	SkippedCommands int
+	DroppedOtherDoc int
+	RejectedVersion int
+}
+
+// parseCodeActions decodes a textDocument/codeAction result: an
+// array mixing CodeAction (edit-bearing) and Command entries.
+// checkVersion compares a TextDocumentEdit.version against
+// expectVersion (the tracked doc's last-sent version); when the
+// document is untracked the caller passes checkVersion=false and
+// the check is skipped.
+func parseCodeActions(res json.RawMessage, uri, encoding string, expectVersion uint64, checkVersion bool) ([]CodeAction, codeActionStats, error) {
+	var stats codeActionStats
+	if len(res) == 0 || string(res) == "null" {
+		return nil, stats, nil
+	}
+	var raw []struct {
+		Title   string          `json:"title"`
+		Kind    string          `json:"kind,omitempty"`
+		Edit    json.RawMessage `json:"edit,omitempty"`
+		Command json.RawMessage `json:"command,omitempty"`
+	}
+	if err := json.Unmarshal(res, &raw); err != nil {
+		return nil, stats, err
+	}
+	var out []CodeAction
+	for _, a := range raw {
+		if len(a.Edit) == 0 || string(a.Edit) == "null" {
+			// Command-only (or empty) entry: rejected, never
+			// executed — see CodeActions.
+			if len(a.Command) > 0 {
+				stats.SkippedCommands++
+			}
+			continue
+		}
+		edits, wst, err := parseWorkspaceEditFiltered(a.Edit, encoding, uri, expectVersion, checkVersion)
+		if err != nil {
+			return nil, stats, err
+		}
+		if wst.VersionMismatch {
+			stats.RejectedVersion++
+			continue
+		}
+		stats.DroppedOtherDoc += wst.DroppedOtherDoc
+		out = append(out, CodeAction{Title: a.Title, Kind: a.Kind, Edits: edits})
+	}
+	return out, stats, nil
 }
 
 // Rename returns the edits renaming the symbol at offset to newName.
@@ -1091,8 +1522,28 @@ func parseTextEdits(res json.RawMessage, uri, encoding string) ([]Edit, error) {
 }
 
 func parseWorkspaceEdit(res json.RawMessage, encoding string) ([]Edit, error) {
+	out, _, err := parseWorkspaceEditFiltered(res, encoding, "", 0, false)
+	return out, err
+}
+
+// workspaceEditStats counts what parseWorkspaceEditFiltered refused
+// to surface under its filters.
+type workspaceEditStats struct {
+	DroppedOtherDoc int
+	VersionMismatch bool
+}
+
+// parseWorkspaceEditFiltered is parseWorkspaceEdit with the
+// code-action filters: onlyURI ("" keeps every document) keeps only
+// that document's edits — the app's apply path is single-document,
+// so other documents' edits are dropped and counted — and, when
+// checkVersion is set, a TextDocumentEdit whose version differs
+// from expectVersion (the version last sent to the server for the
+// tracked doc) rejects the whole edit (VersionMismatch).
+func parseWorkspaceEditFiltered(res json.RawMessage, encoding, onlyURI string, expectVersion uint64, checkVersion bool) ([]Edit, workspaceEditStats, error) {
+	var stats workspaceEditStats
 	if len(res) == 0 || string(res) == "null" {
-		return nil, nil
+		return nil, stats, nil
 	}
 	var we struct {
 		Changes map[string][]struct {
@@ -1101,7 +1552,8 @@ func parseWorkspaceEdit(res json.RawMessage, encoding string) ([]Edit, error) {
 		} `json:"changes"`
 		DocumentChanges []struct {
 			TextDocument struct {
-				URI string `json:"uri"`
+				URI     string `json:"uri"`
+				Version *int   `json:"version,omitempty"`
 			} `json:"textDocument"`
 			Edits []struct {
 				Range   rawRange `json:"range"`
@@ -1110,20 +1562,32 @@ func parseWorkspaceEdit(res json.RawMessage, encoding string) ([]Edit, error) {
 		} `json:"documentChanges"`
 	}
 	if err := json.Unmarshal(res, &we); err != nil {
-		return nil, err
+		return nil, stats, err
 	}
 	var out []Edit
 	for uri, edits := range we.Changes {
+		if onlyURI != "" && uri != onlyURI {
+			stats.DroppedOtherDoc += len(edits)
+			continue
+		}
 		for _, e := range edits {
 			out = append(out, Edit{URI: uri, StartLine: e.Range.Start.Line, StartChar: e.Range.Start.Character, EndLine: e.Range.End.Line, EndChar: e.Range.End.Character, NewText: e.NewText, Encoding: encoding})
 		}
 	}
 	for _, dc := range we.DocumentChanges {
+		if checkVersion && dc.TextDocument.Version != nil && uint64(*dc.TextDocument.Version) != expectVersion {
+			stats.VersionMismatch = true
+			return nil, stats, nil
+		}
+		if onlyURI != "" && dc.TextDocument.URI != onlyURI {
+			stats.DroppedOtherDoc += len(dc.Edits)
+			continue
+		}
 		for _, e := range dc.Edits {
 			out = append(out, Edit{URI: dc.TextDocument.URI, StartLine: e.Range.Start.Line, StartChar: e.Range.Start.Character, EndLine: e.Range.End.Line, EndChar: e.Range.End.Character, NewText: e.NewText, Encoding: encoding})
 		}
 	}
-	return out, nil
+	return out, stats, nil
 }
 
 func parseLocations(res json.RawMessage, encoding string) ([]Location, error) {
@@ -1191,10 +1655,11 @@ func (m *Manager) handleNotify(s *server, method string, params json.RawMessage)
 	var p struct {
 		URI         string `json:"uri"`
 		Diagnostics []struct {
-			Range    rawRange `json:"range"`
-			Severity int      `json:"severity,omitempty"`
-			Message  string   `json:"message"`
-			Source   string   `json:"source,omitempty"`
+			Range    rawRange        `json:"range"`
+			Severity int             `json:"severity,omitempty"`
+			Message  string          `json:"message"`
+			Source   string          `json:"source,omitempty"`
+			Code     json.RawMessage `json:"code,omitempty"`
 		} `json:"diagnostics"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
@@ -1214,6 +1679,7 @@ func (m *Manager) handleNotify(s *server, method string, params json.RawMessage)
 	}
 	snap := td.src.Snapshot()
 	diags := make([]editor.Diagnostic, 0, len(p.Diagnostics))
+	codes := make([]string, 0, len(p.Diagnostics))
 	for _, d := range p.Diagnostics {
 		diags = append(diags, editor.Diagnostic{
 			Start:    offsetFromLSPPos(snap, lspPosition(d.Range.Start), s.encoding),
@@ -1222,8 +1688,27 @@ func (m *Manager) handleNotify(s *server, method string, params json.RawMessage)
 			Message:  d.Message,
 			Source:   d.Source,
 		})
+		codes = append(codes, diagCodeString(d.Code))
 	}
-	m.OnDiagnostics(p.URI, diags)
+	m.OnDiagnostics(p.URI, diags, codes)
+}
+
+// diagCodeString renders an LSP diagnostic code (integer|string per
+// spec) as text; absent/null/other shapes yield "".
+func diagCodeString(raw json.RawMessage) string {
+	s := strings.TrimSpace(string(raw))
+	if s == "" || s == "null" {
+		return ""
+	}
+	var str string
+	if json.Unmarshal(raw, &str) == nil {
+		return str
+	}
+	var num float64
+	if json.Unmarshal(raw, &num) == nil {
+		return strconv.FormatFloat(num, 'f', -1, 64)
+	}
+	return ""
 }
 
 func severity(s int) editor.Severity {

@@ -241,6 +241,7 @@ func (a *App) restoreRemoteDocs(docs []remoteDocSnapshot, active string) {
 		if !ok {
 			continue
 		}
+		a.applyStoredLanguage(d)
 		a.wireEditor(d)
 		a.lspm.Track(d)
 		if s.Modified {

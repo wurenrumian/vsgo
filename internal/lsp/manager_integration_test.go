@@ -65,7 +65,7 @@ func TestGoplsIntegration(t *testing.T) {
 		t.Logf("server %s running=%v err=%v", spec, running, err)
 	}
 	diagCh := make(chan []editor.Diagnostic, 4)
-	mgr.OnDiagnostics = func(u string, diags []editor.Diagnostic) {
+	mgr.OnDiagnostics = func(u string, diags []editor.Diagnostic, codes []string) {
 		select {
 		case diagCh <- diags:
 		default:

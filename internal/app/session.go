@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"maps"
 
 	"github.com/egoist/mygo/ui/editor"
 
@@ -127,6 +128,9 @@ func (a *App) restoreSession() {
 	for _, rel := range ses.Expanded {
 		a.treeOpen.Add(rel)
 	}
+	if len(ses.Languages) > 0 {
+		a.langOverrides = maps.Clone(ses.Languages)
+	}
 	switch ses.Activity {
 	case "explorer", "search", "git":
 		a.activity.Set(ses.Activity)
@@ -220,6 +224,7 @@ func (a *App) saveSessionSoon() {
 		Activity:  a.activity.Peek(),
 		Cursors:   cursors,
 		Scrolls:   scrolls,
+		Languages: maps.Clone(a.langOverrides),
 	}
 	a.saveSettingsSoon()
 }

@@ -15,6 +15,11 @@ import (
 // manager uses: lspm.OnDiagnostics (set in openProject).
 func injectDiag(t *testing.T, a *App, rel string, diags ...editor.Diagnostic) {
 	t.Helper()
+	injectDiagCodes(t, a, rel, nil, diags...)
+}
+
+func injectDiagCodes(t *testing.T, a *App, rel string, codes []string, diags ...editor.Diagnostic) {
+	t.Helper()
 	d, ok := a.bufs.Get(rel)
 	if !ok {
 		t.Fatalf("%s is not open", rel)
@@ -22,7 +27,7 @@ func injectDiag(t *testing.T, a *App, rel string, diags ...editor.Diagnostic) {
 	if a.lspm == nil || a.lspm.OnDiagnostics == nil {
 		t.Fatal("lspm.OnDiagnostics not wired")
 	}
-	a.lspm.OnDiagnostics(d.URI(), diags)
+	a.lspm.OnDiagnostics(d.URI(), diags, codes)
 }
 
 func TestProblemsPanelToggleAndGroups(t *testing.T) {

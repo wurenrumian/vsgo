@@ -154,6 +154,27 @@ type App struct {
 	blameErr   *ui.Signal[string]
 	blameDirty *ui.Signal[bool]
 	blameSel   *ui.Signal[string]
+	// Blame trailing inlays (T-0063): the rel they were set on and a
+	// mirror of the last SetInlays argument. The framework's State
+	// exposes no inlay getter, so lifecycle decisions (edit-clear,
+	// panel-close clear) and tests read this mirror; the State copy
+	// itself rides the Doc, so it survives a bundle park.
+	blameInlayRel string
+	blameInlays   []editor.Inlay
+	// Document-symbol cache for the breadcrumb symbol segments
+	// (T-0063): rel -> flattened outline (Depth carries the nesting),
+	// fetched once per doc activation via bg and mirrored per bundle
+	// like wired/pendingGoto. docSymsVer bumps on every load so the
+	// breadcrumb strip re-renders.
+	docSyms          map[string][]lsp.Symbol
+	docSymsRequested map[string]bool
+	docSymsVer       *ui.Signal[int]
+	// langOverrides is rel -> LSP languageID picked by the user
+	// (T-0037 余项), mirrored per bundle and persisted in the
+	// session's Languages. Absent rel = auto-detect by extension.
+	langOverrides map[string]string
+	// langTargetRel is the file the "language" picker mode acts on.
+	langTargetRel string
 	// Errors panel (errors.go): visibility and the recorded-failure
 	// history (capped at maxErrorEntries, oldest dropped).
 	showErrors   *ui.Signal[bool]
@@ -393,6 +414,11 @@ type App struct {
 	// Toast rate limiting: the same message at most once per 30s.
 	toastLastMsg string
 	toastLastAt  time.Time
+	// saveChainInFlight marks docs with an async save chain running
+	// (organize-imports/fix-all/format on save); a second saveDoc for
+	// such a doc merges into the running chain (its final plain save
+	// snapshots the then-current buffer). UI-thread only.
+	saveChainInFlight map[*buffers.Doc]bool
 
 	// Persistence (settings.go): loaded in New, saved on changes.
 	settings     Settings
@@ -557,6 +583,7 @@ func New() *App {
 		sidebarVisible:  ui.NewSignal(!st.SidebarHidden),
 		mruVer:          ui.NewSignal(0),
 		symVer:          ui.NewSignal(0),
+		docSymsVer:      ui.NewSignal(0),
 		mdPreview:       ui.NewSignal(false),
 		imageVer:        ui.NewSignal(0),
 		imageCache:      map[string]imageCacheEntry{},
@@ -617,6 +644,8 @@ func New() *App {
 			return filterPickItems(a.symItems, query)
 		case "line":
 			return a.linePickItems(query)
+		case "language":
+			return filterPickItems(a.languagePickItems(), query)
 		default:
 			return filterPickItems(pickItemsFromFiles(a.fileCands, a.mru), query)
 		}
@@ -1466,6 +1495,7 @@ func (a *App) blameFile(rel string) {
 			}
 		}
 	}
+	a.clearBlameInlays() // a new target supersedes the old tail
 	a.blameRel.Set(rel)
 	a.blameLines.Set(nil)
 	a.blameErr.Set("")
@@ -1489,6 +1519,7 @@ func (a *App) blameFile(rel string) {
 				return
 			}
 			a.blameLines.Set(lines)
+			a.applyBlameInlays()
 		})
 	})
 }

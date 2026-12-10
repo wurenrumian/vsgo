@@ -74,21 +74,24 @@ type Settings struct {
 	SchemaVersion int `json:"schemaVersion"` // 0 in old files = v1; always CURRENT on save
 
 	// Prefs: user preferences.
-	ThemeMode          string  `json:"themeMode,omitempty"`          // "system" (default) | "dark" | "light"
-	EditorSoftWrap     *bool   `json:"editorSoftWrap,omitempty"`     // nil = framework default (off)
-	EditorTabSize      int     `json:"editorTabSize,omitempty"`      // 0 = framework default
-	EditorFontSize     int     `json:"editorFontSize,omitempty"`     // 0 = framework default (13)
-	EditorFontFamily   string  `json:"editorFontFamily,omitempty"`   // stored verbatim; "" = framework default (monospace generic added at apply time)
-	EditorFontWeight   int     `json:"editorFontWeight,omitempty"`   // 0 = unset (400)
-	EditorLineHeight   float32 `json:"editorLineHeight,omitempty"`   // 0 = unset sentinel, framework default 1.5 applies
-	EditorFontFeatures string  `json:"editorFontFeatures,omitempty"` // comma-separated OpenType features, e.g. calt=0, liga=0
-	ColumnGuides       []int   `json:"columnGuides,omitempty"`       // column ruler positions; empty hides
-	PreviewMermaid     *bool   `json:"previewMermaid,omitempty"`     // nil = render enabled (framework behaviour)
-	ConfirmBeforeQuit  bool    `json:"confirmBeforeQuit,omitempty"`
-	RestoreLastProject *bool   `json:"restoreLastProject,omitempty"` // nil = restore last project on startup
-	ScmAllBranches     bool    `json:"scmAllBranches,omitempty"`
-	UiFontSize         int     `json:"uiFontSize,omitempty"`    // window UI font size, 0 = framework default (13); window-level like Zoom, no folder override
-	SidebarHidden      bool    `json:"sidebarHidden,omitempty"` // activity-bar sidebar folded away
+	ThemeMode             string  `json:"themeMode,omitempty"`             // "system" (default) | "dark" | "light"
+	EditorSoftWrap        *bool   `json:"editorSoftWrap,omitempty"`        // nil = framework default (off)
+	EditorTabSize         int     `json:"editorTabSize,omitempty"`         // 0 = framework default
+	EditorFontSize        int     `json:"editorFontSize,omitempty"`        // 0 = framework default (13)
+	EditorFontFamily      string  `json:"editorFontFamily,omitempty"`      // stored verbatim; "" = framework default (monospace generic added at apply time)
+	EditorFontWeight      int     `json:"editorFontWeight,omitempty"`      // 0 = unset (400)
+	EditorLineHeight      float32 `json:"editorLineHeight,omitempty"`      // 0 = unset sentinel, framework default 1.5 applies
+	EditorFontFeatures    string  `json:"editorFontFeatures,omitempty"`    // comma-separated OpenType features, e.g. calt=0, liga=0
+	ColumnGuides          []int   `json:"columnGuides,omitempty"`          // column ruler positions; empty hides
+	PreviewMermaid        *bool   `json:"previewMermaid,omitempty"`        // nil = render enabled (framework behaviour)
+	FormatOnSave          *bool   `json:"formatOnSave,omitempty"`          // nil = off; save-chain format step
+	OrganizeImportsOnSave *bool   `json:"organizeImportsOnSave,omitempty"` // nil = off; save-chain organize-imports step
+	FixAllOnSave          *bool   `json:"fixAllOnSave,omitempty"`          // nil = off; save-chain fix-all step
+	ConfirmBeforeQuit     bool    `json:"confirmBeforeQuit,omitempty"`
+	RestoreLastProject    *bool   `json:"restoreLastProject,omitempty"` // nil = restore last project on startup
+	ScmAllBranches        bool    `json:"scmAllBranches,omitempty"`
+	UiFontSize            int     `json:"uiFontSize,omitempty"`    // window UI font size, 0 = framework default (13); window-level like Zoom, no folder override
+	SidebarHidden         bool    `json:"sidebarHidden,omitempty"` // activity-bar sidebar folded away
 
 	// State: window/session bookkeeping.
 	SidebarWidth      float32            `json:"sidebarWidth,omitempty"`
@@ -121,6 +124,10 @@ type Session struct {
 	// Scrolls is each open file's first visible line (0-based, the
 	// first value of editor.State.VisibleLines), keyed by rel path.
 	Scrolls map[string]int `json:"scrolls,omitempty"`
+	// Languages is rel -> user-picked LSP languageID (T-0037 余项),
+	// for files whose extension misleads (no-suffix scripts, .txt
+	// holding Go). Absent rel = auto-detect.
+	Languages map[string]string `json:"languages,omitempty"`
 }
 
 // FileCursor is a caret position in editor.Pos units (the same
@@ -407,6 +414,17 @@ func (a *App) saveSettings() {
 		return
 	}
 	a.saveSettingsMerged()
+	// T-0036: after the write lands, tell the active bundle's
+	// servers to re-pull workspace/configuration (settings: nil in
+	// lsp.NotifyDidChangeConfiguration). The notify only writes to
+	// the RPC client; it never calls back into a save (no re-entry).
+	mgr := a.lspm
+	if a.activeBundle != nil && a.activeBundle.lspm != nil {
+		mgr = a.activeBundle.lspm
+	}
+	if mgr != nil {
+		mgr.NotifyDidChangeConfiguration()
+	}
 }
 
 // saveSettingsSoon debounces settings writes (sidebar drags fire many
@@ -440,14 +458,20 @@ func settingsFileModTime(path string) time.Time {
 // The has* flags record explicit presence, so "the folder did not set
 // TabSize" is distinct from "the folder set TabSize to the default".
 type folderPrefs struct {
-	hasTheme        bool
-	ThemeMode       string
-	hasSoftWrap     bool
-	SoftWrap        bool
-	hasTabSize      bool
-	TabSize         int
-	hasColumnGuides bool
-	ColumnGuides    []int
+	hasTheme                 bool
+	ThemeMode                string
+	hasSoftWrap              bool
+	SoftWrap                 bool
+	hasTabSize               bool
+	TabSize                  int
+	hasColumnGuides          bool
+	ColumnGuides             []int
+	hasFormatOnSave          bool
+	FormatOnSave             bool
+	hasOrganizeImportsOnSave bool
+	OrganizeImportsOnSave    bool
+	hasFixAllOnSave          bool
+	FixAllOnSave             bool
 }
 
 // loadFolderPrefs reads .vsgo/settings.json through the project's own
@@ -504,6 +528,18 @@ func parseFolderPrefs(data []byte) (folderPrefs, error) {
 	if _, ok := present["editorSoftWrap"]; ok && isFolderKey("editorSoftWrap") && s.EditorSoftWrap != nil {
 		fp.hasSoftWrap = true
 		fp.SoftWrap = *s.EditorSoftWrap
+	}
+	if _, ok := present["formatOnSave"]; ok && isFolderKey("formatOnSave") && s.FormatOnSave != nil {
+		fp.hasFormatOnSave = true
+		fp.FormatOnSave = *s.FormatOnSave
+	}
+	if _, ok := present["organizeImportsOnSave"]; ok && isFolderKey("organizeImportsOnSave") && s.OrganizeImportsOnSave != nil {
+		fp.hasOrganizeImportsOnSave = true
+		fp.OrganizeImportsOnSave = *s.OrganizeImportsOnSave
+	}
+	if _, ok := present["fixAllOnSave"]; ok && isFolderKey("fixAllOnSave") && s.FixAllOnSave != nil {
+		fp.hasFixAllOnSave = true
+		fp.FixAllOnSave = *s.FixAllOnSave
 	}
 	if _, ok := present["editorTabSize"]; ok && isFolderKey("editorTabSize") && s.EditorTabSize >= 0 && s.EditorTabSize <= 32 {
 		fp.hasTabSize = true
@@ -628,6 +664,31 @@ func (a *App) effectivePreviewMermaid() bool {
 		return true
 	}
 	return *a.settings.PreviewMermaid
+}
+
+// folderOrUserBool resolves a *bool save-chain pref: the folder's
+// explicit value wins, else the user value, else false (nil).
+func folderOrUserBool(has bool, folderVal bool, user *bool) bool {
+	if has {
+		return folderVal
+	}
+	return user != nil && *user
+}
+
+// effectiveFormatOnSave reports whether saving runs the format step.
+func (a *App) effectiveFormatOnSave() bool {
+	return folderOrUserBool(a.folder.hasFormatOnSave, a.folder.FormatOnSave, a.settings.FormatOnSave)
+}
+
+// effectiveOrganizeImportsOnSave reports whether saving runs the
+// organize-imports step.
+func (a *App) effectiveOrganizeImportsOnSave() bool {
+	return folderOrUserBool(a.folder.hasOrganizeImportsOnSave, a.folder.OrganizeImportsOnSave, a.settings.OrganizeImportsOnSave)
+}
+
+// effectiveFixAllOnSave reports whether saving runs the fix-all step.
+func (a *App) effectiveFixAllOnSave() bool {
+	return folderOrUserBool(a.folder.hasFixAllOnSave, a.folder.FixAllOnSave, a.settings.FixAllOnSave)
 }
 
 // restoreLastEnabled reports whether startup reopens the last
@@ -854,6 +915,24 @@ func (a *App) setUserPref(key string, raw json.RawMessage) error {
 			return err
 		}
 		a.settings.PreviewMermaid = v
+	case "formatOnSave":
+		v, err := decodePrefJSON[*bool](raw)
+		if err != nil {
+			return err
+		}
+		a.settings.FormatOnSave = v
+	case "organizeImportsOnSave":
+		v, err := decodePrefJSON[*bool](raw)
+		if err != nil {
+			return err
+		}
+		a.settings.OrganizeImportsOnSave = v
+	case "fixAllOnSave":
+		v, err := decodePrefJSON[*bool](raw)
+		if err != nil {
+			return err
+		}
+		a.settings.FixAllOnSave = v
 	case "confirmBeforeQuit":
 		v, err := decodePrefJSON[bool](raw)
 		if err != nil {
@@ -930,6 +1009,12 @@ func (a *App) folderHas(key string) bool {
 		return a.folder.hasTabSize
 	case "columnGuides":
 		return a.folder.hasColumnGuides
+	case "formatOnSave":
+		return a.folder.hasFormatOnSave
+	case "organizeImportsOnSave":
+		return a.folder.hasOrganizeImportsOnSave
+	case "fixAllOnSave":
+		return a.folder.hasFixAllOnSave
 	}
 	return false
 }
