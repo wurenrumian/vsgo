@@ -1612,6 +1612,13 @@ func (a *App) mainArea() {
 					delete(a.pendingGoto, doc.Rel)
 					doc.State.GoTo(pos)
 				}
+				if line, ok := a.pendingScroll[doc.Rel]; ok {
+					delete(a.pendingScroll, doc.Rel)
+					// After GoTo on purpose: GoTo reveals the caret
+					// centered, ScrollTo then drops that reveal and
+					// puts the saved first line back on top.
+					doc.State.ScrollTo(line)
+				}
 				// Preview tabs don't steal the keyboard: focus stays in
 				// the tree/search that opened them (arrows keep moving
 				// through previews, Enter pins). Permanent opens focus.
