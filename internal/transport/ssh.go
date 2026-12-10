@@ -245,6 +245,15 @@ func NewSSHContext(ctx context.Context, cfg SSHConfig) (*SSH, error) {
 // account at connect when the caller left it empty).
 func (s *SSH) User() string { return s.cfg.User }
 
+// Host returns the dial host stored at connect (an ssh_config alias
+// has already been resolved to its HostName by the caller layer).
+func (s *SSH) Host() string { return s.cfg.Host }
+
+// Port returns the dial port stored at connect (NewSSHContext
+// normalizes 0 to 22 before storing, so a live transport never
+// reports 0; key builders still normalize defensively).
+func (s *SSH) Port() int { return s.cfg.Port }
+
 // startKeepAlive runs the keepalive loop when the caller asked for it.
 // A failed probe closes the client: keepalive only detects a dead
 // connection, it never retries here (reconnect is the app's job).
