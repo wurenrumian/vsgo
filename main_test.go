@@ -5,6 +5,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -98,6 +99,30 @@ func TestParseLaunchFlags(t *testing.T) {
 			want: launchFlags{Version: true},
 		},
 		{
+			name: "positional paths captured after flags",
+			args: []string{"-project", "/p", "-theme", "dark", "a.go", "sub/b.go"},
+			env:  nil,
+			want: launchFlags{Project: "/p", Theme: "dark", Paths: []string{"a.go", "sub/b.go"}},
+		},
+		{
+			name: "positional paths only, no flags",
+			args: []string{"Some Dir/file.txt"},
+			env:  nil,
+			want: launchFlags{Paths: []string{"Some Dir/file.txt"}},
+		},
+		{
+			name: "flags after first path are paths (flag stops parsing)",
+			args: []string{"a.go", "-version"},
+			env:  nil,
+			want: launchFlags{Paths: []string{"a.go", "-version"}},
+		},
+		{
+			name: "version with paths still short-circuits paths",
+			args: []string{"-version", "a.go"},
+			env:  map[string]string{"VSGO_PROJECT": "/e"},
+			want: launchFlags{Version: true},
+		},
+		{
 			name:    "help returns ErrHelp",
 			args:    []string{"-help"},
 			env:     nil,
@@ -126,8 +151,95 @@ func TestParseLaunchFlags(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parseLaunchFlags(%v) err = %v, want nil", tc.args, err)
 			}
-			if got != tc.want {
+			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("parseLaunchFlags(%v) = %+v, want %+v", tc.args, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestClassifyLaunchPaths(t *testing.T) {
+	// Fake fs rooted at the test cwd (portable abs paths on
+	// Windows and POSIX alike). Paths missing from the maps do
+	// not exist.
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := func(parts ...string) string {
+		return filepath.Join(append([]string{cwd}, parts...)...)
+	}
+	proj, sub, other, flagDir := j("proj"), j("proj", "sub"), j("other"), j("flag")
+	fileA, fileB := j("proj", "a.go"), j("proj", "sub", "b.go")
+	dirs := map[string]bool{cwd: true, proj: true, sub: true, other: true, flagDir: true}
+	files := map[string]bool{fileA: true, fileB: true, j("other", "c.txt"): true}
+	statFn := func(p string) (bool, bool) {
+		if dirs[p] {
+			return true, true
+		}
+		return false, files[p]
+	}
+	tests := []struct {
+		name string
+		lf   launchFlags
+		want launchTarget
+	}{
+		{
+			name: "relative dir becomes project",
+			lf:   launchFlags{Paths: []string{"proj"}},
+			want: launchTarget{ProjectDir: proj},
+		},
+		{
+			name: "relative file only: project is file parent",
+			lf:   launchFlags{Paths: []string{"proj/a.go"}},
+			want: launchTarget{ProjectDir: proj, Files: []string{fileA}},
+		},
+		{
+			name: "nested file only: parent is its own dir",
+			lf:   launchFlags{Paths: []string{"proj/sub/b.go"}},
+			want: launchTarget{ProjectDir: sub, Files: []string{fileB}},
+		},
+		{
+			name: "absolute dir + file in it",
+			lf:   launchFlags{Paths: []string{proj, fileA}},
+			want: launchTarget{ProjectDir: proj, Files: []string{fileA}},
+		},
+		{
+			name: "multiple dirs: first wins, rest ignored",
+			lf:   launchFlags{Paths: []string{"proj", other}},
+			want: launchTarget{ProjectDir: proj, Ignored: []string{other}},
+		},
+		{
+			name: "explicit -project beats positional dir (dir ignored)",
+			lf:   launchFlags{Project: flagDir, Paths: []string{proj, fileA}},
+			want: launchTarget{ProjectDir: flagDir, Files: []string{fileA}, Ignored: []string{proj}},
+		},
+		{
+			name: "relative -project anchored at cwd",
+			lf:   launchFlags{Project: "proj"},
+			want: launchTarget{ProjectDir: proj},
+		},
+		{
+			name: "nonexistent paths ignored, never files",
+			lf:   launchFlags{Paths: []string{"nope.go", fileA, "missing-dir"}},
+			want: launchTarget{ProjectDir: proj, Files: []string{fileA}, Ignored: []string{"nope.go", "missing-dir"}},
+		},
+		{
+			name: "nothing anywhere",
+			lf:   launchFlags{},
+			want: launchTarget{},
+		},
+		{
+			name: "only nonexistent: no project invented",
+			lf:   launchFlags{Paths: []string{"ghost.txt"}},
+			want: launchTarget{Ignored: []string{"ghost.txt"}},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := classifyLaunchPaths(tc.lf, cwd, statFn)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("classifyLaunchPaths(%+v) = %+v, want %+v", tc.lf, got, tc.want)
 			}
 		})
 	}
