@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
 	"vsgo/internal/lsp"
 )
@@ -72,7 +73,7 @@ func (a *App) FormatActive() {
 	if d.State.TabSize > 0 {
 		tabSize = d.State.TabSize
 	}
-	go func() {
+	bg.Go(func() {
 		edits, err := a.lspm.Format(ctx, uri, tabSize, true)
 		a.postRun(func() {
 			if err != nil {
@@ -85,7 +86,7 @@ func (a *App) FormatActive() {
 			}
 			a.applyEdits(edits)
 		})
-	}()
+	})
 }
 
 // wordAtCursor returns the identifier-ish word at the active caret.
@@ -161,7 +162,7 @@ func (a *App) ApplyRenamePanel() {
 	}
 	ctx := a.lspCtx
 	uri, off := doc.URI(), a.renameOff
-	go func() {
+	bg.Go(func() {
 		edits, err := a.lspm.Rename(ctx, uri, off, name)
 		a.postRun(func() {
 			if err != nil {
@@ -170,7 +171,7 @@ func (a *App) ApplyRenamePanel() {
 			}
 			a.applyEdits(edits)
 		})
-	}()
+	})
 }
 
 // OpenOutline shows document symbols in the locations picker (Ctrl+Shift+O).
@@ -181,7 +182,7 @@ func (a *App) OpenOutline() {
 	}
 	ctx := a.lspCtx
 	uri := d.URI()
-	go func() {
+	bg.Go(func() {
 		syms, err := a.documentSymbols(ctx, uri)
 		a.postRun(func() {
 			if err != nil {
@@ -210,7 +211,7 @@ func (a *App) OpenOutline() {
 			a.pickerOpen.Set(true)
 			a.focusPickerInput()
 		})
-	}()
+	})
 }
 
 // documentSymbols returns the outline of uri: through the LSP manager,
@@ -408,7 +409,7 @@ func (a *App) scheduleSearch() {
 		a.searchRunning.Set(false)
 		return
 	}
-	a.searchTimer = time.AfterFunc(250*time.Millisecond, func() {
+	a.searchTimer = bg.AfterFunc(250*time.Millisecond, func() {
 		a.postRun(func() { a.runSearch(gen) })
 	})
 }
@@ -447,10 +448,10 @@ func (a *App) runSearch(gen int) {
 	args := buildSearchArgs(o, dirtyRels)
 	a.searchRunning.Set(true)
 	t := a.proj.T
-	go func() {
+	bg.Go(func() {
 		out, err := t.Run(context.Background(), ".", "rg", args...)
 		a.postRun(func() { a.deliverSearch(gen, out, err, dirtyHits, dirtyRels, m) })
-	}()
+	})
 }
 
 // deliverSearch publishes one search result if gen is still the newest
@@ -1025,7 +1026,7 @@ func (a *App) ReplaceAllInSearch() {
 		return
 	}
 	t := a.proj.T
-	go func() {
+	bg.Go(func() {
 		firstErr := ""
 		for _, rel := range closed {
 			data, err := t.Read(rel)
@@ -1054,7 +1055,7 @@ func (a *App) ReplaceAllInSearch() {
 			a.refreshGitSoon()
 			a.scheduleSearch()
 		})
-	}()
+	})
 }
 
 func countClosed(a *App, rels []string) int {

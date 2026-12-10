@@ -13,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/transport"
 )
 
@@ -407,7 +408,7 @@ func (a *App) saveSettingsSoon() {
 	if a.saveTimer != nil {
 		a.saveTimer.Stop()
 	}
-	a.saveTimer = time.AfterFunc(400*time.Millisecond, func() { a.saveSettings() })
+	a.saveTimer = bg.AfterFunc(400*time.Millisecond, func() { a.saveSettings() })
 }
 
 // settingsFileModTime is the settings (Prefs) file's mtime, zero when

@@ -18,6 +18,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
 	"vsgo/internal/gitsvc"
 	"vsgo/internal/lsp"
@@ -195,7 +196,7 @@ type App struct {
 	diffState     *editor.DiffState
 	backStack     []jumpEntry
 	fwdStack      []jumpEntry
-	gitTimer      *time.Timer
+	gitTimer      *bg.Timer
 
 	// VS Code-style activity bar view: "explorer" | "search" | "git".
 	activity *ui.Signal[string]
@@ -383,7 +384,7 @@ type App struct {
 	settings     Settings
 	settingsFile string
 	settingsMod  time.Time // mtime recorded at load/save (external-change check)
-	saveTimer    *time.Timer
+	saveTimer    *bg.Timer
 	// settingsMergeMu serializes merge saves (settings_merge.go)
 	// against snapshot updates; it is held across the whole
 	// read-splice-write cycle of one save.
@@ -422,7 +423,7 @@ type App struct {
 	searchInclude *ui.Signal[string]
 	searchExclude *ui.Signal[string]
 	searchCapped  *ui.Signal[bool]
-	searchTimer   *time.Timer
+	searchTimer   *bg.Timer
 	searchFocus   bool // plain: consume on next searchView build
 	searchInputEl ui.Element
 	// searchListEl is the results list, focused by Down from the query
@@ -887,7 +888,7 @@ func (a *App) refreshGit() {
 	if a.proj != nil {
 		t = a.proj.T
 	}
-	go func() {
+	bg.Go(func() {
 		st := git.Refresh(ctx)
 		lost := false
 		if st.NotRepo && t != nil {
@@ -916,21 +917,21 @@ func (a *App) refreshGit() {
 				}
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) refreshGitSoon() {
 	if a.gitTimer != nil {
 		a.gitTimer.Stop()
 	}
-	a.gitTimer = time.AfterFunc(300*time.Millisecond, func() { a.refreshGit() })
+	a.gitTimer = bg.AfterFunc(300*time.Millisecond, func() { a.refreshGit() })
 }
 
 // attachBase fetches the HEAD text for a doc and installs it as DiffBase.
 func (a *App) attachBase(d *buffers.Doc) {
 	git := a.git
 	ctx := a.gitCtx()
-	go func() {
+	bg.Go(func() {
 		base, ok := git.BaseText(ctx, d.Rel)
 		a.postRun(func() {
 			if !ok {
@@ -942,7 +943,7 @@ func (a *App) attachBase(d *buffers.Doc) {
 			}
 			d.State.Refresh()
 		})
-	}()
+	})
 }
 
 // setActivity switches the sidebar view, with the classic side
@@ -980,7 +981,7 @@ func (a *App) openDiff(rel string) {
 	}
 	ctx := a.gitCtx()
 	git := a.git
-	go func() {
+	bg.Go(func() {
 		base, ok := git.BaseText(ctx, d.Rel)
 		if !ok {
 			// No HEAD version (untracked/new file): diff against the
@@ -997,7 +998,7 @@ func (a *App) openDiff(rel string) {
 			a.commitDiff.Set("")
 			a.diffRel.Set(d.Rel)
 		})
-	}()
+	})
 }
 
 // gitStageRel stages (or unstages) one path (the per-row SCM actions).
@@ -1007,7 +1008,7 @@ func (a *App) gitStageRel(rel string, stage bool) {
 		return
 	}
 	git := a.git
-	go func() {
+	bg.Go(func() {
 		var err error
 		if stage {
 			err = git.Stage(context.Background(), rel)
@@ -1021,7 +1022,7 @@ func (a *App) gitStageRel(rel string, stage bool) {
 			}
 			a.refreshGitSoon()
 		})
-	}()
+	})
 }
 
 // gitDiscardRel discards one path's worktree changes (the per-row
@@ -1039,7 +1040,7 @@ func (a *App) gitDiscardRel(rel string) {
 			return
 		}
 		t := a.proj.T
-		go func() {
+		bg.Go(func() {
 			err := t.Remove(rel)
 			a.postRun(func() {
 				if err != nil {
@@ -1049,14 +1050,14 @@ func (a *App) gitDiscardRel(rel string) {
 				a.gitSel.Set("")
 				a.refreshGitSoon()
 			})
-		}()
+		})
 		return
 	}
 	if !confirmAction(a, fmt.Sprintf("Discard changes to %s?", rel), "Discard") {
 		return
 	}
 	git := a.git
-	go func() {
+	bg.Go(func() {
 		err := git.Discard(context.Background(), rel)
 		a.postRun(func() {
 			if err != nil {
@@ -1065,7 +1066,7 @@ func (a *App) gitDiscardRel(rel string) {
 			}
 			a.refreshGitSoon()
 		})
-	}()
+	})
 }
 
 // gitCommitMessage commits the index with the Source Control message.
@@ -1079,7 +1080,7 @@ func (a *App) gitCommitMessage() {
 		return
 	}
 	git := a.git
-	go func() {
+	bg.Go(func() {
 		err := git.Commit(context.Background(), msg)
 		a.postRun(func() {
 			if err != nil {
@@ -1091,7 +1092,7 @@ func (a *App) gitCommitMessage() {
 			a.refreshCommits()
 			a.toastMsg("Committed")
 		})
-	}()
+	})
 }
 
 // gitErrorText turns an operation error into a status-bar hint, naming
@@ -1119,7 +1120,7 @@ func (a *App) gitOp(busy string, fn func(context.Context, *gitsvc.Service) error
 	}
 	a.gitBusy.Set(busy)
 	git := a.git
-	go func() {
+	bg.Go(func() {
 		err := fn(context.Background(), git)
 		a.postRun(func() {
 			a.gitBusy.Set("")
@@ -1136,7 +1137,7 @@ func (a *App) gitOp(busy string, fn func(context.Context, *gitsvc.Service) error
 				done()
 			}
 		})
-	}()
+	})
 }
 
 func (a *App) gitFetch() {
@@ -1180,13 +1181,13 @@ func (a *App) refreshCommits() {
 	}
 	git := a.git
 	ctx := a.gitCtx()
-	go func() {
+	bg.Go(func() {
 		cs, err := git.Log(ctx, 20, a.settings.ScmAllBranches)
 		if err != nil {
 			return
 		}
 		a.postRun(func() { a.commits.Set(cs) })
-	}()
+	})
 }
 
 // toggleBranchPanel opens (loading the list) or closes the inline
@@ -1208,7 +1209,7 @@ func (a *App) loadBranches() {
 	}
 	git := a.git
 	ctx := a.gitCtx()
-	go func() {
+	bg.Go(func() {
 		bs, err := git.Branches(ctx)
 		a.postRun(func() {
 			if err != nil {
@@ -1218,7 +1219,7 @@ func (a *App) loadBranches() {
 			}
 			a.branches.Set(bs)
 		})
-	}()
+	})
 }
 
 // commitInfo is the parsed head of `git show --stat` output for
@@ -1308,7 +1309,7 @@ func (a *App) showCommitStat(hash string) {
 	a.commitStatProject = project
 	git := a.git
 	ctx := a.gitCtx()
-	go func() {
+	bg.Go(func() {
 		text, err := git.ShowStat(ctx, hash)
 		files, ferr := git.CommitFiles(ctx, hash)
 		a.postRun(func() {
@@ -1330,7 +1331,7 @@ func (a *App) showCommitStat(hash string) {
 				}
 			}
 		})
-	}()
+	})
 }
 
 // blameCurrentFile is the git.blame command: blame the active file.
@@ -1375,7 +1376,7 @@ func (a *App) blameFile(rel string) {
 	a.showBlame.Set(true)
 	git := a.git
 	ctx := a.gitCtx()
-	go func() {
+	bg.Go(func() {
 		lines, err := git.Blame(ctx, rel)
 		a.postRun(func() {
 			if a.blameRel.Peek() != rel {
@@ -1387,7 +1388,7 @@ func (a *App) blameFile(rel string) {
 			}
 			a.blameLines.Set(lines)
 		})
-	}()
+	})
 }
 
 // blameRowID is the Blame list's row key for one line.
@@ -1422,7 +1423,7 @@ func (a *App) openCommitDiff(hash, rel string) {
 	}
 	git := a.git
 	ctx := a.gitCtx()
-	go func() {
+	bg.Go(func() {
 		before, after, err := git.CommitTextPair(ctx, hash, rel)
 		a.postRun(func() {
 			if err != nil {
@@ -1444,7 +1445,7 @@ func (a *App) openCommitDiff(hash, rel string) {
 			a.closeCommitStat()
 			a.commitDiff.Set(rel)
 		})
-	}()
+	})
 }
 
 // loadFileHunks refreshes the Hunks section for the SCM selection.
@@ -1467,7 +1468,7 @@ func (a *App) loadFileHunks(rel string) {
 	}
 	git := a.git
 	ctx := a.gitCtx()
-	go func() {
+	bg.Go(func() {
 		hs, err := git.FileHunks(ctx, rel)
 		a.postRun(func() {
 			if a.gitSel.Peek() != rel {
@@ -1479,7 +1480,7 @@ func (a *App) loadFileHunks(rel string) {
 			}
 			a.fileHunks.Set(hs)
 		})
-	}()
+	})
 }
 
 // gitStageHunk stages one unstaged hunk of the selected file; the
@@ -1504,7 +1505,7 @@ func (a *App) gitHunkOp(op func(context.Context, *gitsvc.Service, string) error)
 		return
 	}
 	git := a.git
-	go func() {
+	bg.Go(func() {
 		err := op(context.Background(), git, rel)
 		a.postRun(func() {
 			if err != nil {
@@ -1514,7 +1515,7 @@ func (a *App) gitHunkOp(op func(context.Context, *gitsvc.Service, string) error)
 			a.refreshGitSoon()
 			a.loadFileHunks(rel)
 		})
-	}()
+	})
 }
 
 // collapseTree clears every expanded folder (Explorer "Collapse").

@@ -311,18 +311,12 @@ func TestAltZFlipsPersistedSoftWrapOnce(t *testing.T) {
 		t.Fatalf("State.SoftWrap=%v does not match effective %v",
 			d.State.SoftWrap, a.effectiveSoftWrapOn())
 	}
-	// The flip persists to the settings file (debounced save, real clock).
-	deadline := time.Now().Add(3 * time.Second)
-	persisted := false
-	for time.Now().Before(deadline) {
+	// The flip persists to the settings file (debounced save, real clock;
+	// the save timer is bg-counted and pollUntil pumps settleStep).
+	if !pollUntil(tt, func() bool {
 		st := loadSettings(settingsPath)
-		if st.EditorSoftWrap != nil && *st.EditorSoftWrap == a.effectiveSoftWrapOn() {
-			persisted = true
-			break
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
-	if !persisted {
+		return st.EditorSoftWrap != nil && *st.EditorSoftWrap == a.effectiveSoftWrapOn()
+	}) {
 		t.Fatal("Alt+Z flip never persisted to the settings file")
 	}
 	// A second press flips back: no drift, no double-flip sticking.

@@ -12,6 +12,7 @@ import (
 
 	"github.com/fsnotify/fsnotify"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
 	"vsgo/internal/transport"
 	"vsgo/internal/workspace"
@@ -345,12 +346,12 @@ func (a *App) prefetchTree(ctx context.Context, proj *workspace.Project) {
 	dirs := make([]string, 0, 8)
 	dirs = append(dirs, ".")
 	dirs = append(dirs, a.treeOpen.PeekKeys()...)
-	go func() {
+	bg.Go(func() {
 		for _, rel := range dirs {
 			if ctx.Err() != nil {
 				return
 			}
 			proj.Prefetch(rel)
 		}
-	}()
+	})
 }
