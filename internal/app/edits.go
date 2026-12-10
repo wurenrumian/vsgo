@@ -97,6 +97,103 @@ func (a *App) FormatActive() {
 	})
 }
 
+// wholeDocRange is the LSP range covering all of d (start of the
+// last line as the end), in server encoding units — column 0 is
+// encoding-independent, so no conversion is needed.
+func wholeDocRange(d *buffers.Doc) lsp.Range {
+	last := d.Snapshot().LineCount() - 1
+	if last < 0 {
+		last = 0
+	}
+	return lsp.Range{StartLine: 0, StartChar: 0, EndLine: last, EndChar: 0}
+}
+
+// docTabSize is the tab width FormatActive has always used: the
+// editor state's when set, else 4 (insertSpaces always true there).
+func docTabSize(d *buffers.Doc) int {
+	if d.State != nil && d.State.TabSize > 0 {
+		return d.State.TabSize
+	}
+	return 4
+}
+
+// firstActionEdits returns the edits of the first action that has
+// any (actions arrive edit-bearing only; an action whose edits were
+// all filtered to other documents carries none).
+func firstActionEdits(actions []lsp.CodeAction) []lsp.Edit {
+	for _, a := range actions {
+		if len(a.Edits) > 0 {
+			return a.Edits
+		}
+	}
+	return nil
+}
+
+// OrganizeImportsActive runs editor.action.organizeImports on the
+// active document.
+func (a *App) OrganizeImportsActive() {
+	a.codeActionActive("source.organizeImports", "Organize Imports")
+}
+
+// FixAllActive runs editor.action.fixAll on the active document.
+func (a *App) FixAllActive() {
+	a.codeActionActive("source.fixAll", "Fix All")
+}
+
+// codeActionActive requests the given code-action kind for the
+// active doc and applies the first matching action's edits. The
+// request runs in the background behind a forced sync (so the
+// server's copy is current); the apply is guarded like
+// FormatActive's (bundle still active) plus a buffer-version check
+// so a slow answer never lands on text the user has since edited.
+// No matching action toasts (FormatActive's "no formatting
+// changes" precedent); external and image docs are a no-op.
+func (a *App) codeActionActive(kind, title string) {
+	d := a.activeDoc()
+	if d == nil || d.External() || d.IsImage {
+		return
+	}
+	uri := d.URI()
+	rng := wholeDocRange(d)
+	ver := d.Snapshot().Version()
+	bundle := a.activeBundle
+	mgr := a.lspm
+	ctx := a.gitCtx()
+	bg.Go(func() {
+		stepCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		mgr.RequestSync(uri)
+		if !mgr.WaitSynced(stepCtx, uri, ver) {
+			err := stepCtx.Err()
+			a.postRun(func() {
+				if a.bundleIsActive(bundle) && err != nil {
+					a.toastError(title + ": " + err.Error())
+				}
+			})
+			return
+		}
+		actions, err := mgr.CodeActions(stepCtx, uri, rng, []string{kind})
+		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
+			if err != nil {
+				a.toastError(title + ": " + err.Error())
+				return
+			}
+			if d.Buffer.Version() != ver {
+				return
+			}
+			edits := firstActionEdits(actions)
+			if len(edits) == 0 {
+				a.toastMsg(title + ": no action available")
+				return
+			}
+			a.applyEdits(edits)
+		})
+	})
+}
+
 // wordAtCursor returns the identifier-ish word at the active caret.
 func wordAtCursor(d *buffers.Doc) string {
 	snap := d.Snapshot()

@@ -219,23 +219,26 @@ func (r settingsRow) Category() string { return r.Field.Category }
 // settingsRowTitles overrides the camelCase humanization for keys
 // whose display title is established UI copy.
 var settingsRowTitles = map[string]string{
-	"themeMode":          "Theme",
-	"editorSoftWrap":     "Word Wrap",
-	"editorTabSize":      "Tab Size",
-	"editorFontSize":     "Editor Font Size",
-	"uiFontSize":         "UI Font Size",
-	"sidebarHidden":      "Sidebar",
-	"editorFontFamily":   "Editor Font Family",
-	"editorFontWeight":   "Editor Font Weight",
-	"editorLineHeight":   "Editor Line Height",
-	"editorFontFeatures": "Editor Font Features",
-	"columnGuides":       "Column Guides",
-	"previewMermaid":     "Mermaid Preview",
-	"scmAllBranches":     "All Branches (SCM)",
-	"confirmBeforeQuit":  "Confirm Before Quit",
-	"restoreLastProject": "Restore Last Project",
-	zoomRowKey:           "Window: Zoom",
-	kbRowKey:             "Keyboard Shortcuts",
+	"themeMode":             "Theme",
+	"editorSoftWrap":        "Word Wrap",
+	"editorTabSize":         "Tab Size",
+	"editorFontSize":        "Editor Font Size",
+	"uiFontSize":            "UI Font Size",
+	"sidebarHidden":         "Sidebar",
+	"editorFontFamily":      "Editor Font Family",
+	"editorFontWeight":      "Editor Font Weight",
+	"editorLineHeight":      "Editor Line Height",
+	"editorFontFeatures":    "Editor Font Features",
+	"columnGuides":          "Column Guides",
+	"previewMermaid":        "Mermaid Preview",
+	"formatOnSave":          "Format on Save",
+	"organizeImportsOnSave": "Organize Imports on Save",
+	"fixAllOnSave":          "Fix All on Save",
+	"scmAllBranches":        "All Branches (SCM)",
+	"confirmBeforeQuit":     "Confirm Before Quit",
+	"restoreLastProject":    "Restore Last Project",
+	zoomRowKey:              "Window: Zoom",
+	kbRowKey:                "Keyboard Shortcuts",
 }
 
 func settingsRowTitle(key string) string {
@@ -408,6 +411,12 @@ func (a *App) panelEffectiveRaw(key string) json.RawMessage {
 	case "columnGuides":
 		b, _ := json.Marshal(a.effectiveColumnGuides())
 		return b
+	case "formatOnSave":
+		return jsonBoolRaw(a.effectiveFormatOnSave())
+	case "organizeImportsOnSave":
+		return jsonBoolRaw(a.effectiveOrganizeImportsOnSave())
+	case "fixAllOnSave":
+		return jsonBoolRaw(a.effectiveFixAllOnSave())
 	}
 	return a.prefJSONValue(key)
 }
