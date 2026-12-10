@@ -157,6 +157,16 @@ func TestBundleParkActivateRetainsState(t *testing.T) {
 	if a.gitStatus.Peek() != stA {
 		t.Fatal("gitStatus is not A's parked snapshot pointer")
 	}
+	// Tear down now rather than in cleanup: this test registers
+	// the app cleanup before the fixture tempdir cleanup, so LIFO
+	// removes the tempdir first — and with attachBase synchronous
+	// (batch 21) gopls now has real time to start and hold the
+	// fixture dir, which the removal retry then races. Destroying
+	// here closes watcher/servers (Close waits for exit) before
+	// any tempdir removal runs; the registered cleanups re-run
+	// both calls harmlessly.
+	a.destroyAllBundles()
+	a.closeWatcher()
 }
 
 // 2. Cold dedup: reopening a live bundle's root activates it
