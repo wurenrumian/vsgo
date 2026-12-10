@@ -218,12 +218,16 @@ func TestPickerEmptyStates(t *testing.T) {
 	}
 }
 
-// keybindings.json parsing: single chords naming registered
-// commands survive (including a "-command" unbind); when-rows,
-// multi-chord rows, unknown commands, unparsable keys and args
-// rows are skipped (B2: args rows are unrecognized, see
+// keybindings.json model parsing (rewritten from the pre-B2
+// TestLoadKeybindingsParsing when loadKeybindings was folded away:
+// it had no production callers, so the assertions now target
+// loadKeybindingModel, the function it wrapped, directly): a valid
+// single chord and a "-command" unbind classify as app-single (the
+// rows the old wrapper returned, in file order); a two-part chord
+// classifies app-two; when-rows, args rows, unknown commands and
+// unparsable keys are unrecognized and counted (B2: see
 // commands_b2_test.go classification table).
-func TestLoadKeybindingsParsing(t *testing.T) {
+func TestLoadKeybindingModelParsing(t *testing.T) {
 	a := New()
 	valid := map[string]bool{}
 	for _, c := range a.commandList() {
@@ -242,26 +246,39 @@ func TestLoadKeybindingsParsing(t *testing.T) {
 	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	entries, err := loadKeybindings(path, valid)
+	model, err := loadKeybindingModel(path, valid)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 2 {
-		t.Fatalf("entries = %+v, want 2 (palette, unbind; args row now unrecognized)", entries)
+	if len(model.Rows) != 7 {
+		t.Fatalf("rows = %+v, want 7", model.Rows)
 	}
-	if entries[0].Mods != ui.Ctrl|ui.Shift || entries[0].Key != ui.KeyP || entries[0].Remove {
-		t.Errorf("entries[0] = %+v, want Ctrl+Shift+P showCommands", entries[0])
+	if model.AppSingleCount != 2 || model.AppTwoCount != 1 || model.EditorCount != 0 || model.UnrecognizedCount != 4 {
+		t.Errorf("counts = single %d two %d editor %d unrecognized %d, want 2/1/0/4",
+			model.AppSingleCount, model.AppTwoCount, model.EditorCount, model.UnrecognizedCount)
 	}
-	if !entries[1].Remove || entries[1].CommandID != "workbench.view.explorer" {
-		t.Errorf("entries[1] = %+v, want unbind of explorer", entries[1])
+	r0 := model.Rows[0]
+	if r0.Class != kbClassAppSingle || len(r0.Parts) != 1 || r0.Parts[0].Mods != ui.Ctrl|ui.Shift || r0.Parts[0].Key != ui.KeyP || r0.Remove || r0.CommandID != "workbench.action.showCommands" {
+		t.Errorf("rows[0] = %+v, want Ctrl+Shift+P showCommands app-single", r0)
+	}
+	if r1 := model.Rows[1]; r1.Class != kbClassAppTwo || len(r1.Parts) != 2 {
+		t.Errorf("rows[1] = %+v, want two-part app row", r1)
+	}
+	for i := 2; i <= 5; i++ {
+		if model.Rows[i].Class != kbClassUnrecognized {
+			t.Errorf("rows[%d] = %+v, want unrecognized (when/unknown/bad-key/args)", i, model.Rows[i])
+		}
+	}
+	if r6 := model.Rows[6]; r6.Class != kbClassAppSingle || !r6.Remove || r6.CommandID != "workbench.view.explorer" {
+		t.Errorf("rows[6] = %+v, want unbind of explorer", r6)
 	}
 
 	// Missing file and empty path are not errors.
-	if got, err := loadKeybindings(filepath.Join(t.TempDir(), "absent.json"), valid); err != nil || got != nil {
-		t.Errorf("absent file = %v, %v; want nil, nil", got, err)
+	if got, err := loadKeybindingModel(filepath.Join(t.TempDir(), "absent.json"), valid); err != nil || len(got.Rows) != 0 {
+		t.Errorf("absent file = %v, %v; want empty model, nil", got, err)
 	}
-	if got, err := loadKeybindings("", valid); err != nil || got != nil {
-		t.Errorf("empty path = %v, %v; want nil, nil", got, err)
+	if got, err := loadKeybindingModel("", valid); err != nil || len(got.Rows) != 0 {
+		t.Errorf("empty path = %v, %v; want empty model, nil", got, err)
 	}
 }
 

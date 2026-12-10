@@ -1,0 +1,344 @@
+package app
+
+import (
+	"fmt"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/buffers"
+	"vsgo/internal/lsp"
+)
+
+// wireEditor attaches LSP callbacks to a doc's editor state, once.
+func (a *App) wireEditor(d *buffers.Doc) {
+	if a.wired[d.Rel] {
+		return
+	}
+	a.wired[d.Rel] = true
+	if d.State.Theme == nil {
+		d.State.Theme = classicEditorTheme
+	}
+	// Effective editor preferences: folder .vsgo/settings.json (when it
+	// set the field) over the user settings; nil/0 keep the framework
+	// defaults (State.SoftWrap off, TabSize per language).
+	if p := a.effectiveSoftWrapPtr(); p != nil {
+		d.State.SoftWrap = *p
+	}
+	if ts := a.effectiveTabSize(); ts > 0 {
+		d.State.TabSize = ts
+	}
+	if fs := a.settings.EditorFontSize; fs > 0 {
+		d.State.Font.Size = float32(fs)
+	}
+	a.applyFontPrefsToState(d.State)
+	ctx := a.lspCtx
+	mgr := a.lspm
+	d.State.OnCompletion = func(r editor.CompletionRequest) {
+		uri, offset, explicit := d.URI(), r.Offset, r.Explicit
+		prefixLen := len(r.Prefix)
+		go func() {
+			items, err := mgr.Completion(ctx, uri, offset, explicit)
+			if err != nil || len(items) == 0 {
+				return
+			}
+			a.postRun(func() { d.State.ShowCompletions(offset-prefixLen, items) })
+		}()
+	}
+	d.State.OnHover = func(r editor.HoverRequest) {
+		uri, offset := d.URI(), r.Offset
+		go func() {
+			text, start, end, ok := mgr.Hover(ctx, uri, offset)
+			if !ok {
+				return
+			}
+			a.postRun(func() { d.State.ShowHover(start, end, text, nil) })
+		}()
+	}
+	d.State.OnDefinition = func(offset int) {
+		a.gotoDefinition(d, offset)
+	}
+	d.State.ContextMenu = func(m *ui.Menu) {
+		// Find/Replace have no registry entry: they are framework
+		// editor commands (editor.Find/FindReplace via State.Run)
+		// whose chords live in the editor's DefaultBindings, so
+		// their menu accelerators stay literal here (B4 owns the
+		// editor command group). The rest take their chords from
+		// the command registry — the single source View registers.
+		m.Item("Find").Shortcut(ui.Cmd, ui.KeyF).OnClick(func() { d.State.Run(editor.Find) })
+		m.Item("Replace").Shortcut(ui.Cmd, ui.KeyH).OnClick(func() { d.State.Run(editor.FindReplace) })
+		m.Separator()
+		defCmd, _ := a.commandByID("editor.action.revealDefinition")
+		m.Item("Go to Definition").Shortcut(defCmd.DefaultMods, defCmd.DefaultKey).OnClick(func() { a.gotoDefinition(d, d.State.Cursor()) })
+		refCmd, _ := a.commandByID("editor.action.referenceSearch")
+		m.Item("Find All References").Shortcut(refCmd.DefaultMods, refCmd.DefaultKey).OnClick(func() { a.findReferences(d, d.State.Cursor()) })
+		m.Separator()
+		fmtCmd, _ := a.commandByID("editor.action.formatDocument")
+		m.Item("Format Document").Shortcut(fmtCmd.DefaultMods, fmtCmd.DefaultKey).OnClick(func() { a.FormatActive() })
+		wrapCmd, _ := a.commandByID("editor.action.toggleWordWrap")
+		m.Item("Toggle Word Wrap").Shortcut(wrapCmd.DefaultMods, wrapCmd.DefaultKey).OnClick(func() { a.toggleSoftWrap(d) })
+		saveCmd, _ := a.commandByID("workbench.action.files.save")
+		m.Item("Save").Shortcut(saveCmd.DefaultMods, saveCmd.DefaultKey).OnClick(func() { a.saveDoc(d) })
+	}
+	// Editor overlay: built-in reservations (Cmd+P for the file
+	// finder; Alt+Z off macOS so the window toggle is the single
+	// wrap flip) plus the keybindings.json editor.* translation.
+	// A user editor row on a reserved chord makes the reservation
+	// yield (translateEditorModel). See commands.go.
+	d.State.Bindings = a.editorBindings()
+}
+
+// toggleSoftWrap flips word wrap for an open doc (editor context
+// menu). The flip is folder-override aware: when the current folder
+// sets wrap, the negated effective value is written to the folder
+// file (toggleWordWrapSetting), so menu, Alt+Z and the palette all
+// land in the same place.
+func (a *App) toggleSoftWrap(d *buffers.Doc) {
+	a.toggleWordWrap()
+}
+
+// toggleWordWrap is the Alt+Z / menu / palette flip with no doc in
+// hand. It delegates to toggleWordWrapSetting (settings_ui.go), the
+// single folder-aware writer.
+func (a *App) toggleWordWrap() {
+	a.toggleWordWrapSetting()
+}
+
+// toggleMarkdownPreview flips the read-only Markdown preview of the
+// active .md/.markdown document (editor.action.markdownPreview).
+// Other files say so instead of going blank.
+func (a *App) toggleMarkdownPreview() {
+	d := a.activeDoc()
+	if d == nil {
+		a.toastMsg("No active file to preview.")
+		return
+	}
+	if !isMarkdownPath(d.Rel) {
+		a.toastMsg("Not a Markdown file: " + d.Rel)
+		return
+	}
+	a.mdPreview.Set(!a.mdPreview.Peek())
+}
+
+// setWordWrapSetting writes the user-level wrap preference (not a
+// folder file) and applies the effective value to all open docs.
+func (a *App) setWordWrapSetting(on bool) {
+	v := on
+	a.settings.EditorSoftWrap = &v
+	a.applyEditorPrefs()
+	a.saveSettingsSoon()
+}
+
+// openRel opens (or focuses) a file, optionally landing at pos.
+func (a *App) openRel(rel string, pos *editor.Pos, pushJump bool) *buffers.Doc {
+	if a.bufs == nil {
+		return nil
+	}
+	d, err := a.bufs.Open(rel)
+	if err != nil {
+		a.toastError(err.Error())
+		return nil
+	}
+	// Large-file advisory (T-0027): DiskSize came from the Stat
+	// buffers.Open already did — no extra Stat here. Warns once
+	// per rel per project, then opens normally. There is no
+	// progress bar to show instead: Transport.Read is a whole-file
+	// read and the framework has no streaming/progress primitive.
+	if d.DiskSize > largeFileToastBytes && !a.warnedLarge[d.Rel] {
+		if a.warnedLarge == nil {
+			a.warnedLarge = map[string]bool{}
+		}
+		a.warnedLarge[d.Rel] = true
+		a.toastMsg(fmt.Sprintf("%s is large (%d MiB) and may open slowly.", rel, d.DiskSize>>20))
+	}
+	if pushJump {
+		a.pushCurrent()
+	}
+	// Picture previews are not text: no editor wiring, no LSP track,
+	// no diff base, no goto landing. The tab/preview semantics are
+	// the same as text files.
+	if !d.IsImage {
+		a.wireEditor(d)
+		a.lspm.Track(d)
+	}
+	a.noteRecentFile(rel)
+	a.tabs.Set(a.bufs.Docs())
+	a.activeRel.Set(rel)
+	a.diffRel.Set("")
+	a.mdPreview.Set(false)
+	if pos != nil && !d.IsImage {
+		a.pendingGoto[rel] = *pos
+	}
+	// A permanent open pins the tab (preview replacement goes through
+	// openPreviewRel, which re-marks it after this).
+	d.Transient = false
+	if a.previewRel == rel {
+		a.previewRel = ""
+	}
+	if !d.IsImage {
+		a.attachBase(d)
+	}
+	a.saveSessionSoon()
+	return d
+}
+
+// openPreviewRel opens rel as the transient preview tab: the previous
+// preview is closed (replaced) unless it was edited, in which case it
+// is pinned permanently. Single clicks in the tree and search results
+// preview; Enter/double-click, editing, the picker and jumps pin.
+func (a *App) openPreviewRel(rel string, pos *editor.Pos) *buffers.Doc {
+	if a.bufs == nil {
+		return nil
+	}
+	if a.previewRel != "" && a.previewRel != rel {
+		if pd, ok := a.bufs.Get(a.previewRel); ok {
+			if pd.Buffer.Modified() {
+				pd.Transient = false // edited previews stick
+			} else {
+				a.closeDocNow(pd.Rel)
+			}
+		}
+		a.previewRel = ""
+	}
+	d := a.openRel(rel, pos, false)
+	if d != nil {
+		d.Transient = true
+		a.previewRel = rel
+		a.saveSessionSoon()
+	}
+	return d
+}
+
+func (a *App) pushCurrent() {
+	cur := a.activeDoc()
+	if cur == nil {
+		return
+	}
+	a.backStack = append(a.backStack, jumpEntry{rel: cur.Rel, pos: cur.State.CursorPos()})
+	if len(a.backStack) > 50 {
+		a.backStack = a.backStack[1:]
+	}
+	a.fwdStack = nil
+}
+
+// gotoDefinition resolves the definition at offset and jumps to it.
+func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
+	ctx := a.lspCtx
+	uri := d.URI()
+	go func() {
+		locs, err := a.lspm.Definition(ctx, uri, offset)
+		a.postRun(func() {
+			if err != nil {
+				a.toastError("definition: " + err.Error())
+				return
+			}
+			if len(locs) == 0 {
+				a.toastMsg("no definition")
+				return
+			}
+			if len(locs) > 1 {
+				a.openLocationsPicker(locs)
+				return
+			}
+			a.jumpToLocation(locs[0])
+		})
+	}()
+}
+
+// jumpToLocation opens the target of an LSP location, converting its
+// UTF-16 character column through the target file's line text.
+func (a *App) jumpToLocation(loc lsp.Location) {
+	rel, ok := a.proj.T.URIToRel(loc.URI)
+	if !ok {
+		a.toastMsg("definition is outside the project: " + loc.URI)
+		return
+	}
+	d := a.openRel(rel, nil, true)
+	if d == nil {
+		return
+	}
+	snap := d.Snapshot()
+	byteCol := 0
+	if loc.Line >= 0 && loc.Line < snap.LineCount() {
+		line := lsp.TrimLineEnding(snap.Line(loc.Line))
+		if loc.Encoding == "utf-8" {
+			byteCol = loc.Character
+			if byteCol > len(line) {
+				byteCol = len(line)
+			}
+		} else {
+			byteCol = lsp.UTF16ColToByteCol(line, loc.Character)
+		}
+	}
+	pos := editor.Pos{Line: loc.Line, Col: byteCol}
+	a.pendingGoto[rel] = pos
+	d.State.GoTo(pos)
+}
+
+// findReferences resolves references at offset and shows the picker.
+func (a *App) findReferences(d *buffers.Doc, offset int) {
+	ctx := a.lspCtx
+	uri := d.URI()
+	go func() {
+		locs, err := a.lspm.References(ctx, uri, offset)
+		a.postRun(func() {
+			if err != nil {
+				a.toastError("references: " + err.Error())
+				return
+			}
+			if len(locs) == 0 {
+				a.toastMsg("no references")
+				return
+			}
+			if len(locs) == 1 {
+				a.jumpToLocation(locs[0])
+				return
+			}
+			a.openReferencesPicker(locs)
+		})
+	}()
+}
+
+// jumpBy moves through the jump stack (delta -1 back, +1 forward).
+func (a *App) jumpBy(delta int) {
+	var from, to *[]jumpEntry
+	if delta < 0 {
+		from, to = &a.backStack, &a.fwdStack
+	} else {
+		from, to = &a.fwdStack, &a.backStack
+	}
+	if len(*from) == 0 {
+		return
+	}
+	next := (*from)[len(*from)-1]
+	*from = (*from)[:len(*from)-1]
+	if cur := a.activeDoc(); cur != nil {
+		*to = append(*to, jumpEntry{rel: cur.Rel, pos: cur.State.CursorPos()})
+	}
+	a.openRel(next.rel, &next.pos, false)
+}
+
+// SaveActive writes the active doc.
+func (a *App) SaveActive() {
+	d := a.activeDoc()
+	if d == nil {
+		return
+	}
+	a.saveDoc(d)
+}
+
+func (a *App) saveDoc(d *buffers.Doc) {
+	if d.IsImage {
+		a.toastMsg("binary file, read-only preview")
+		return
+	}
+	if err := a.bufs.Save(d); err != nil {
+		a.toastError("save: " + err.Error())
+		return
+	}
+	a.lspm.DidSave(d.URI())
+	a.refreshGitSoon()
+	if a.searchRan.Peek() {
+		a.scheduleSearch()
+	}
+}

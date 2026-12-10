@@ -1,0 +1,175 @@
+package app
+
+import (
+	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/transport"
+)
+
+// projectKeyFor is the settings-session key of a transport's project.
+func projectKeyFor(t transport.Transport) string {
+	if _, ok := t.(*transport.SSH); ok {
+		return "ssh|" + t.RootAbs()
+	}
+	return "local|" + t.RootAbs()
+}
+
+// recordRecent folds r into the persisted recents (and Last) and saves.
+func (a *App) recordRecent(r RecentProject) {
+	a.settings.recordRecent(r)
+	a.saveSettings()
+}
+
+// restoreLastProject reopens the project left open at quit (locally
+// at once; over SSH by redialing with the saved, passwordless-target).
+// Runs once, at the first View, before the pending-root handling.
+func (a *App) restoreLastProject() {
+	if a.restoredLast {
+		return
+	}
+	a.restoredLast = true
+	a.consumeCrashNotice()
+	// An explicit startup hand-off (-project/VSGO_PROJECT or
+	// positional paths via OpenLaunchPaths, T-0057/A1) wins over
+	// the last session — otherwise a local restore would silently
+	// overwrite pendingRoot (and an SSH restore would land later
+	// and replace the handed-off project).
+	if a.pendingRoot != nil || len(a.pendingFiles) > 0 {
+		return
+	}
+	if !a.restoreLastEnabled() {
+		return // welcome page only; Close Remote's nil-ing of Last is unchanged
+	}
+	last := a.settings.Last
+	if last == nil {
+		return
+	}
+	switch last.Kind {
+	case "local":
+		if lt, err := transport.NewLocal(last.Path); err == nil {
+			a.pendingRoot = lt
+		}
+	case "ssh":
+		cfg := transport.SSHConfig{
+			Host: last.Host, User: last.User, Port: last.Port,
+			IdentityFile: last.Key, Root: last.Root,
+			Logf: a.sshLogf,
+		}
+		a.postRun(func() {
+			a.serverText.Set("connecting to " + last.Host + "…")
+			a.remoteState.Set(remoteStateConnecting)
+		})
+		a.dialSSHHandled(cfg, func(t transport.Transport) {
+			a.openProject(t)
+			a.markRemoteConnected(cfg, last.Host, t)
+			a.serverText.Set("SSH " + a.remoteHost.Peek())
+		}, func(err error) {
+			a.remoteState.Set(remoteStateDisconnected)
+			a.toastError(err.Error())
+		})
+	}
+}
+
+// restoreSession gives a reopened project its files back: expanded
+// folders, the sidebar view, and the tabs that were open. Saved
+// carets and first-visible lines ride the same pending path as a
+// jump: pendingGoto/pendingScroll are consumed when the editor View
+// for the file first mounts (see view.go), so restoration lands even
+// though the editor does not exist yet here.
+func (a *App) restoreSession() {
+	ses, ok := a.settings.Sessions[a.projectKey]
+	if !ok || a.bufs == nil {
+		return
+	}
+	for _, rel := range ses.Expanded {
+		a.treeOpen.Add(rel)
+	}
+	switch ses.Activity {
+	case "explorer", "search", "git":
+		a.activity.Set(ses.Activity)
+	}
+	lastOpened := ""
+	for _, rel := range ses.OpenFiles {
+		if _, err := a.proj.T.Stat(rel); err != nil {
+			continue // deleted since: skip quietly
+		}
+		d := a.openRel(rel, nil, false)
+		if d == nil {
+			continue
+		}
+		lastOpened = rel
+		if d.IsImage {
+			continue // no editor State: nothing to restore into
+		}
+		if cur, ok := ses.Cursors[rel]; ok {
+			if a.pendingGoto == nil {
+				a.pendingGoto = map[string]editor.Pos{}
+			}
+			a.pendingGoto[rel] = editor.Pos{Line: cur.Line, Col: cur.Col}
+		}
+		if line, ok := ses.Scrolls[rel]; ok {
+			if a.pendingScroll == nil {
+				a.pendingScroll = map[string]int{}
+			}
+			a.pendingScroll[rel] = line
+		}
+	}
+	active := ses.Active
+	if _, ok := a.bufs.Get(active); !ok {
+		active = lastOpened
+	}
+	if active != "" {
+		a.activeRel.Set(active)
+		a.diffRel.Set("")
+	}
+	for _, rel := range ses.Transient {
+		if d, ok := a.bufs.Get(rel); ok {
+			d.Transient = true
+			a.previewRel = rel
+		}
+	}
+}
+
+// saveSessionSoon snapshots the current session (open files, active,
+// expanded folders, sidebar view, and each wired editor's caret and
+// first visible line) into the settings for the next open. Docs
+// without an editor State (images, binaries, never-wired previews)
+// contribute no cursor/scroll entry.
+func (a *App) saveSessionSoon() {
+	if a.projectKey == "" || a.bufs == nil {
+		return
+	}
+	var files, transient []string
+	var cursors map[string]FileCursor
+	var scrolls map[string]int
+	for _, d := range a.bufs.Docs() {
+		files = append(files, d.Rel)
+		if d.Transient {
+			transient = append(transient, d.Rel)
+		}
+		if d.State == nil {
+			continue
+		}
+		if cursors == nil {
+			cursors = map[string]FileCursor{}
+			scrolls = map[string]int{}
+		}
+		pos := d.State.CursorPos()
+		cursors[d.Rel] = FileCursor{Line: pos.Line, Col: pos.Col}
+		first, _ := d.State.VisibleLines()
+		scrolls[d.Rel] = first
+	}
+	if a.settings.Sessions == nil {
+		a.settings.Sessions = map[string]Session{}
+	}
+	a.settings.Sessions[a.projectKey] = Session{
+		OpenFiles: files,
+		Transient: transient,
+		Active:    a.activeRel.Peek(),
+		Expanded:  a.treeOpen.PeekKeys(),
+		Activity:  a.activity.Peek(),
+		Cursors:   cursors,
+		Scrolls:   scrolls,
+	}
+	a.saveSettingsSoon()
+}

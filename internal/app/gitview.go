@@ -1,0 +1,605 @@
+package app
+
+import (
+	"fmt"
+	"path"
+	"sort"
+	"strings"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"vsgo/internal/gitsvc"
+)
+
+// gitView is the classic VS Code Source Control panel: branch row with
+// fetch/pull/push, commit box, Staged / Changes / Untracked groups,
+// actions for the selected file, and the COMMITS history.
+func (a *App) gitView() {
+	// Group predicates. Ignored paths never reach st.Files (gitsvc
+	// keeps them in st.Ignored), so they cannot appear here.
+	stagedOf := func() []string {
+		st := a.gitStatus.Get()
+		if st == nil || st.NotRepo {
+			return nil
+		}
+		var out []string
+		for p, f := range st.Files {
+			if !f.Untracked && !f.Conflict && f.Staged != ' ' && f.Staged != '.' {
+				out = append(out, p)
+			}
+		}
+		sort.Strings(out)
+		return out
+	}
+	conflictsOf := func() []string {
+		st := a.gitStatus.Get()
+		if st == nil || st.NotRepo {
+			return nil
+		}
+		var out []string
+		for p, f := range st.Files {
+			if f.Conflict {
+				out = append(out, p)
+			}
+		}
+		sort.Strings(out)
+		return out
+	}
+	changesOf := func() []string {
+		st := a.gitStatus.Get()
+		if st == nil || st.NotRepo {
+			return nil
+		}
+		var out []string
+		for p, f := range st.Files {
+			// Untracked gets its own group; conflicts have their
+			// own group above (priority: conflict > staged/worktree),
+			// so a conflicted file is never double-counted here.
+			if !f.Conflict && !f.Untracked && f.Worktree != ' ' && f.Worktree != '.' {
+				out = append(out, p)
+			}
+		}
+		sort.Strings(out)
+		return out
+	}
+	untrackedOf := func() []string {
+		st := a.gitStatus.Get()
+		if st == nil || st.NotRepo {
+			return nil
+		}
+		var out []string
+		for p, f := range st.Files {
+			if f.Untracked {
+				out = append(out, p)
+			}
+		}
+		sort.Strings(out)
+		return out
+	}
+
+	ui.Column().Style(fill, s.Padding(8), s.Gap(8)).Children(func() {
+		ui.Text("SOURCE CONTROL").Style(sectionHead)
+		// Branch row: clickable name (branch panel) + ahead/behind. A
+		// second row carries the sync actions, so a long branch name
+		// truncates instead of pushing them off the sidebar.
+		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
+			ui.Icon(iconBranch).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
+			ui.Button(func() string {
+				st := a.gitStatus.Get()
+				if st == nil || st.NotRepo {
+					return "Not a git repository"
+				}
+				return st.Branch
+			}).Style(
+				s.Grow(1), s.MinWidth(0), s.Height(22), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
+				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+				s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText),
+				s.Justify(s.Start), s.SingleLine(true), s.Cursor(s.CursorPointer),
+			).Tooltip("Switch branch…").
+				Disabled(func() bool { return a.gitBusy.Get() != "" }).
+				OnClick(func() { a.toggleBranchPanel() })
+			ui.Text(func() string {
+				st := a.gitStatus.Get()
+				if st == nil || st.NotRepo || (st.Ahead == 0 && st.Behind == 0) {
+					return ""
+				}
+				ab := ""
+				if st.Ahead > 0 {
+					ab += fmt.Sprintf("↑%d", st.Ahead)
+				}
+				if st.Behind > 0 {
+					if ab != "" {
+						ab += " "
+					}
+					ab += fmt.Sprintf("↓%d", st.Behind)
+				}
+				return ab
+			}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
+		})
+		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
+			ui.Text(func() string {
+				if b := a.gitBusy.Get(); b != "" {
+					return b + "…"
+				}
+				return ""
+			}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
+			a.scmAction("Fetch", "Fetch from all remotes", a.gitFetch)
+			a.scmAction("Pull", "Pull (fast-forward only) from the upstream", a.gitPull)
+			a.scmAction("Push", "Push the current branch to its upstream", a.gitPush)
+		})
+		ui.Show(func() bool { return a.branchPanel.Get() }, func() { a.branchList() })
+		// Commit box (classic position, under the branch).
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			msg := ui.TextInput(a.commitMsg)
+			msg.Placeholder("Message for staged changes")
+			msg.Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+			msg.OnSubmit(func() { a.gitCommitMessage() })
+			ui.Button("Commit").Style(styleBoxButton, s.Height(26)).OnClick(func() { a.gitCommitMessage() })
+		})
+		// The change groups and history scroll together: with three
+		// groups plus COMMITS a tall repository overflows the sidebar,
+		// while the commit box and actions stay put.
+		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				ui.Show(func() bool { return len(conflictsOf()) > 0 }, func() {
+					ui.Text(func() string {
+						return fmt.Sprintf("Merge Conflicts (%d)", len(conflictsOf()))
+					}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colorDeleted), s.Padding(4, 4, 0))
+					a.gitChangeList(conflictsOf, "conflicts", 132)
+				})
+				ui.Show(func() bool { return len(stagedOf()) > 0 }, func() {
+					ui.Text(func() string {
+						return fmt.Sprintf("Staged Changes (%d)", len(stagedOf()))
+					}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(4, 4, 0))
+					a.gitChangeList(stagedOf, "staged", 132)
+				})
+				ui.Text(func() string {
+					return fmt.Sprintf("Changes (%d)", len(changesOf()))
+				}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(4, 4, 0))
+				a.gitChangeList(changesOf, "changes", 176)
+				ui.Show(func() bool { return len(untrackedOf()) > 0 }, func() {
+					ui.Text(func() string {
+						return fmt.Sprintf("Untracked (%d)", len(untrackedOf()))
+					}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(4, 4, 0))
+					a.gitChangeList(untrackedOf, "untracked", 132)
+				})
+				ui.Show(func() bool {
+					st := a.gitStatus.Get()
+					return st != nil && !st.NotRepo && len(st.Files) == 0
+				}, func() {
+					ui.Text("No changes detected.").Style(mutedText, s.Padding(0, 4))
+				})
+				ui.Text("COMMITS").Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Padding(8, 4, 2))
+				a.gitCommitList()
+			})
+		})
+		// Selected-file extras. Stage/Unstage/Discard live on the
+		// file rows themselves (gitChangeList row actions, the
+		// VS Code shape — the action sits on the file it acts
+		// on); Blame stays here next to the selection label.
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Text(func() string {
+				if rel := a.gitSel.Get(); rel != "" {
+					return rel
+				}
+				return "No file selected"
+			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+			ui.Button("Blame").Style(styleBoxButton, s.Height(24)).
+				Tooltip("Blame the selected file (committed version)").Disabled(func() bool { return a.gitSel.Get() == "" }).
+				OnClick(func() { a.blameFile(a.gitSel.Peek()) })
+		})
+		// Hunks of the selected file (unstaged only; untracked and
+		// conflicted files never reach here — see loadFileHunks).
+		ui.Show(func() bool { return len(a.fileHunks.Get()) > 0 }, func() {
+			ui.Column().Style(s.Gap(2), s.Padding(0, 4)).Children(func() {
+				ui.Text(func() string {
+					return fmt.Sprintf("Hunks (%d)", len(a.fileHunks.Get()))
+				}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText), s.Padding(2, 0, 0))
+				ui.Dynamic(func() {
+					for _, h := range a.fileHunks.Get() {
+						h := h
+						ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+							ui.Text(fmt.Sprintf("%s  -%d,%d → +%d,%d", truncRunes(h.Header, 26), h.OldStart, h.OldLines, h.NewStart, h.NewLines)).
+								Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+							a.scmAction("Stage Hunk", "Stage this hunk only", func() { a.gitStageHunk(h) })
+							a.scmAction("Revert Hunk", "Discard this hunk from the worktree", func() { a.gitRevertHunk(h) })
+						})
+					}
+				})
+			})
+		})
+		ui.Text("Click files for diffs · commits for stats.").Style(mutedText)
+	})
+}
+
+// blamePanel is the VS Code-style bottom panel for git blame: header
+// with a close button over one "Ln n  author  date  summary" row per
+// committed line. A dirty file gets the muted committed-version note
+// first; a failed fetch shows its error text as a row.
+func (a *App) blamePanel() {
+	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Background(colSidebarBG),
+		s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {
+		ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text("BLAME").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+			ui.Text(func() string { return a.blameRel.Get() }).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
+			ui.Box().Style(s.Grow(1))
+			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+				s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).
+				Tooltip("Close Blame").
+				OnClick(func() { a.showBlame.Set(false) })
+		})
+		ui.Show(func() bool { return a.blameDirty.Get() }, func() {
+			ui.Text("Blame based on committed version").Style(mutedText, s.Padding(6, 12, 0))
+		})
+		ui.Show(func() bool { return a.blameErr.Get() != "" }, func() {
+			ui.Text(func() string { return a.blameErr.Get() }).Style(s.FontSize(12), s.TextColor(colError), s.SingleLine(true), s.Padding(6, 12))
+		})
+		ui.Show(func() bool {
+			return a.blameErr.Get() == "" && len(a.blameLines.Get()) == 0
+		}, func() {
+			ui.Text("No blame information").Style(mutedText, s.Padding(6, 12))
+		})
+		list := ui.List(a.blameLines,
+			blameRowID,
+			func(bl gitsvc.BlameLine, r ui.ListRow) {
+				ui.Row().Style(s.Gap(8), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
+					ui.Text(fmt.Sprintf("Ln %d", bl.Line)).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
+					ui.Text(bl.Author).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
+					ui.Text(bl.Time.Format("2006-01-02")).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
+					ui.Text(bl.Summary).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+				})
+			})
+		list.Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer)).
+			Select(a.blameSel).
+			SelectionColor(colSelection).
+			RowHeight(22).
+			RowLabel(func(bl gitsvc.BlameLine) string {
+				return fmt.Sprintf("Ln %d  %s  %s  %s", bl.Line, bl.Author, bl.Time.Format("2006-01-02"), bl.Summary)
+			})
+	})
+}
+
+// scmAction is a compact flat button in the SCM branch row; while a
+// git operation runs every one of them is disabled.
+func (a *App) scmAction(label, tip string, onClick func()) {
+	ui.Button(label).Style(
+		s.Height(20), s.Padding(0, 5), s.Radius(radiusControl), s.BorderWidth(0),
+		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+		s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer),
+	).Tooltip(tip).
+		Disabled(func() bool { return a.gitBusy.Get() != "" }).
+		OnClick(onClick)
+}
+
+// scmRowAction is a compact per-row SCM button (+ stage, -
+// unstage, discard): the verb sits on the file it acts on, with
+// the full sentence as label/tooltip (assistive tech and tests
+// find it by words, not glyph). Disabled while a git operation
+// runs, like scmAction.
+func (a *App) scmRowAction(glyph, tip string, onClick func()) {
+	ui.Button(glyph).Style(
+		s.Width(20), s.Height(18), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0),
+		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+		s.FontSize(12), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), s.NoShrink(true),
+	).Label(tip).Tooltip(tip).FocusRing(false).
+		Disabled(func() bool { return a.gitBusy.Get() != "" }).
+		OnClick(onClick)
+}
+
+// gitChangeList is one SCM group list (group: staged, changes,
+// untracked or conflicts). Rows lead with the status letter badge
+// (see statusBadge for the gitsvc code mapping), then the
+// basename in its git color and the directory muted, so a long
+// path can never push the filename out of view; the tooltip has
+// the full path. Rows also carry their own actions (stage /
+// unstage / discard by group; conflicts get none — they resolve
+// in the editor).
+func (a *App) gitChangeList(items func() []string, group string, cap int) {
+	staged := group == "staged"
+	list := ui.List(items,
+		func(rel string) string { return rel },
+		func(rel string, r ui.ListRow) {
+			row := ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
+			row.Tooltip(rel)
+			row.Children(func() {
+				ui.Text(func() string {
+					letter, _ := statusBadge(a.fileStatus(rel), staged)
+					return letter
+				}).Style(s.Width(20), s.FontSize(11), s.FontWeight(s.Bold),
+					s.TextAlign(s.Center),
+					s.TextColor(func() s.Color {
+						_, ink := statusBadge(a.fileStatus(rel), staged)
+						return ink
+					}))
+				ui.Text(path.Base(rel)).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true),
+					s.TextColor(colChromeText))
+				ui.Text(func() string {
+					d := path.Dir(rel)
+					if d == "." || d == "/" {
+						return ""
+					}
+					return d
+				}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true),
+					s.Grow(1), s.MinWidth(0))
+				switch group {
+				case "staged":
+					a.scmRowAction("-", "Unstage "+rel, func() { a.gitStageRel(rel, false) })
+				case "changes", "untracked":
+					a.scmRowAction("+", "Stage "+rel, func() { a.gitStageRel(rel, true) })
+					a.scmRowAction("↩", "Discard "+rel, func() { a.gitDiscardRel(rel) })
+				}
+			})
+		})
+	list.Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
+		s.Height(func() float32 { return listHeight(len(items()), 22, cap) })).
+		Select(a.gitSel).
+		SelectionColor(colSelection).
+		RowHeight(22).
+		RowLabel(func(rel string) string { return rel }).
+		OnActivate(func(rel string) { a.openDiff(rel) })
+}
+
+// gitCommitList is the COMMITS section: short hash, subject, date.
+func (a *App) gitCommitList() {
+	ui.List(func() []gitsvc.LogCommit { return a.commits.Get() },
+		func(c gitsvc.LogCommit) string { return c.Hash },
+		func(c gitsvc.LogCommit, r ui.ListRow) {
+			row := ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
+			row.Tooltip(c.Short + " · " + c.Author + " · " + c.Date + " · " + c.Subject)
+			row.Children(func() {
+				ui.Text(c.Short).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
+				// No date column: same-day dates were pure noise
+				// crowding the subject out of a narrow sidebar;
+				// the tooltip carries short · author · date.
+				ui.Text(c.Subject).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+			})
+		}).Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
+		// All 20 history rows are listed; the panel's scroll view
+		// moves them (only the change groups cap their own height).
+		s.Height(func() float32 { return listHeight(len(a.commits.Get()), 24, 600) })).
+		Select(a.commitSel).
+		SelectionColor(colSelection).
+		RowHeight(24).
+		RowLabel(func(c gitsvc.LogCommit) string { return c.Short + " " + c.Subject }).
+		OnActivate(func(c gitsvc.LogCommit) { a.showCommitStat(c.Hash) })
+}
+
+// branchList is the inline branch panel under the SCM branch row:
+// local branches first (as git prints them), remote-tracking refs
+// muted and labelled, the current one marked.
+func (a *App) branchList() {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(4), s.Gap(1),
+		s.Background(colInputBG), s.Radius(radiusControl)).Children(func() {
+		ui.List(func() []gitsvc.Branch { return a.branches.Get() },
+			func(b gitsvc.Branch) string { return b.Name },
+			func(b gitsvc.Branch, r ui.ListRow) {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
+					ui.Text(b.Name).Style(s.FontSize(12), s.SingleLine(true), s.Grow(1), s.MinWidth(0),
+						s.TextColor(func() s.Color {
+							if b.Remote {
+								return colChromeMuted
+							}
+							return colChromeText
+						}))
+					if b.Current {
+						ui.Text("current").Style(s.FontSize(10), s.TextColor(colorAdded), s.NoShrink(true))
+					} else if b.Remote {
+						ui.Text("remote").Style(s.FontSize(10), s.TextColor(colChromeMuted), s.NoShrink(true))
+					}
+				})
+			}).Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
+			s.Height(func() float32 { return listHeight(len(a.branches.Get()), 22, 176) })).
+			Select(a.branchSel).
+			RowHeight(22).
+			RowLabel(func(b gitsvc.Branch) string { return b.Name }).
+			OnActivate(func(b gitsvc.Branch) { a.selectBranch(b) })
+		ui.Show(func() bool { return len(a.branches.Get()) == 0 }, func() {
+			ui.Text("No branches (not a git repository?)").Style(s.FontSize(12), s.TextColor(colChromeMuted), s.Padding(0, 4))
+		})
+	})
+}
+
+// selectBranch checks out a local branch; a remote-tracking ref is
+// only switched to through its same-named local branch (checking out
+// "origin/main" directly would detach HEAD, which is not what a click
+// in this list means).
+func (a *App) selectBranch(b gitsvc.Branch) {
+	if b.Current {
+		a.branchPanel.Set(false)
+		return
+	}
+	if !b.Remote {
+		a.gitCheckout(b.Name)
+		return
+	}
+	local := b.Name
+	if i := strings.IndexByte(local, '/'); i >= 0 {
+		local = local[i+1:]
+	}
+	for _, lb := range a.branches.Peek() {
+		if !lb.Remote && lb.Name == local {
+			a.gitCheckout(local)
+			return
+		}
+	}
+	a.toastMsg("Remote branch " + b.Name + " has no local branch; create one first.")
+}
+
+// listHeight sizes a list to its rows up to cap (22px rows, +2 breathing
+// room), so a short group does not leave a tall empty box behind.
+func listHeight(n, row, cap int) float32 {
+	if n <= 0 {
+		return 0
+	}
+	h := float32(n*row + 2)
+	if h > float32(cap) {
+		h = float32(cap)
+	}
+	return h
+}
+
+// truncRunes cuts s to n runes with an ellipsis tail.
+func truncRunes(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n]) + "…"
+}
+
+// fileStatus reads a path's SCM status (reactive when called inside a
+// binding).
+func (a *App) fileStatus(rel string) gitsvc.FileStatus {
+	st := a.gitStatus.Get()
+	if st == nil || st.NotRepo {
+		return gitsvc.FileStatus{}
+	}
+	return st.Files[rel]
+}
+
+// statusBadge maps a gitsvc status to the one-letter SCM/tree badge and
+// its semantic color. The mapping follows porcelain v2's XY codes
+// (FileStatus): M modified, A added, D deleted, R renamed, C copied,
+// T typechange (shown as M). Untracked is 'U' (gitsvc's '?', VS Code's
+// letter) and a merge conflict is '!' (VS Code's marker). staged
+// selects the index side (Staged Changes rows); worktree rows fall
+// back to the index letter when the worktree side is clean, so a
+// staged-only add still shows A in the tree.
+func statusBadge(f gitsvc.FileStatus, staged bool) (string, s.Color) {
+	if f.Conflict {
+		a, b := f.Staged, f.Worktree
+		if a >= 'A' && a <= 'Z' && b >= 'A' && b <= 'Z' {
+			return string([]byte{a, b}), colorDeleted
+		}
+		return "!", colorDeleted
+	}
+	if f.Untracked {
+		return "U", colorUntrack
+	}
+	code := f.Worktree
+	if staged {
+		code = f.Staged
+	} else if code == ' ' || code == '.' || code == 0 {
+		code = f.Staged
+	}
+	switch code {
+	case 'M', 'T':
+		return "M", colorModified
+	case 'A':
+		return "A", colorAdded
+	case 'D':
+		return "D", colorDeleted
+	case 'R':
+		return "R", colorRenamed
+	case 'C':
+		return "C", colorRenamed
+	case '?':
+		return "U", colorUntrack
+	}
+	return "", s.Palette.Text
+}
+
+// gitFileBadge is the tree's single-letter badge for a file.
+func (a *App) gitFileBadge(rel string) string {
+	letter, _ := statusBadge(a.fileStatus(rel), false)
+	return letter
+}
+
+func (a *App) gitFileBadgeColor(rel string) s.Color {
+	_, ink := statusBadge(a.fileStatus(rel), false)
+	return ink
+}
+
+// dirDirty reports whether any changed file lives beneath rel.
+func (a *App) dirDirty(rel string) bool {
+	st := a.gitStatus.Get()
+	if st == nil || st.NotRepo {
+		return false
+	}
+	prefix := rel + "/"
+	for p, f := range st.Files {
+		if strings.HasPrefix(p, prefix) && f.Dirty() {
+			return true
+		}
+	}
+	return false
+}
+
+// ignoredAt reports whether rel is ignored, or lives under an ignored
+// directory (gitsvc lists whole ignored directories without the
+// trailing slash).
+func (a *App) ignoredAt(rel string) bool {
+	st := a.gitStatus.Get()
+	if st == nil || len(st.Ignored) == 0 {
+		return false
+	}
+	// Ancestor-chain lookup (exact path or an ignored directory above
+	// it), O(depth): a big ignored tree must not make every tree row
+	// scan the whole blacklist.
+	for p := rel; ; {
+		if st.Ignored[p] {
+			return true
+		}
+		i := strings.LastIndexByte(p, '/')
+		if i < 0 {
+			return false
+		}
+		p = p[:i]
+	}
+}
+
+// gitChangeCount is the SCM badge's source: every dirty file (the same
+// count the status bar shows).
+func gitChangeCount(st *gitsvc.Status) int {
+	if st == nil || st.NotRepo {
+		return 0
+	}
+	n := 0
+	for _, f := range st.Files {
+		if f.Dirty() {
+			n++
+		}
+	}
+	return n
+}
+
+func badgeCount(n int) string {
+	if n > 99 {
+		return "99+"
+	}
+	return fmt.Sprintf("%d", n)
+}
+
+// gitColor maps a rel path's git status to a label color.
+func (a *App) gitColor(rel string) s.Color {
+	st := a.gitStatus.Get()
+	if st == nil || st.NotRepo {
+		return s.Palette.Text
+	}
+	fs, ok := st.Files[rel]
+	if !ok {
+		// Directory rows: dirty when anything beneath them changed. A
+		// file path cannot prefix another path with "/", so this loop is
+		// a no-op for files.
+		prefix := rel + "/"
+		for p, f := range st.Files {
+			if strings.HasPrefix(p, prefix) && f.Dirty() {
+				return colorModified
+			}
+		}
+		return s.Palette.Text
+	}
+	switch {
+	case fs.Untracked:
+		return colorUntrack
+	case fs.Conflict:
+		return s.RGB(0xc0, 0x39, 0x2b)
+	case fs.Worktree == 'M' || fs.Worktree == 'A' || fs.Worktree == 'D':
+		return colorModified
+	case fs.Staged != ' ' && fs.Staged != '.':
+		return colorAdded
+	}
+	return s.Palette.Text
+}

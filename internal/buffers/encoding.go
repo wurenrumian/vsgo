@@ -107,6 +107,13 @@ func (d *Doc) EncodingStatusLabel() string {
 	return d.encoding.statusLabel()
 }
 
+// EncodingLabel is the remembered on-disk encoding name: "UTF-8",
+// "UTF-8 BOM", "UTF-16 LE BOM", "GBK", "Windows-1252", …
+func (d *Doc) EncodingLabel() string { return d.encoding.label() }
+
+// EOL is the remembered on-disk line ending (LF by default).
+func (d *Doc) EOL() EOLKind { return d.encoding.eol }
+
 var (
 	utf8BOM    = []byte{0xEF, 0xBB, 0xBF}
 	utf16LEBOM = []byte{0xFF, 0xFE}
