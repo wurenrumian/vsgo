@@ -3,10 +3,12 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -249,6 +251,26 @@ type server struct {
 	// server accepted it (byte columns = editor columns, conversion is
 	// the identity), else "utf-16".
 	encoding string
+	// Navigation capability presence from the initialize result
+	// (typeDefinitionProvider / implementationProvider): a present
+	// bool true or any object counts; absent/false/null does not.
+	// SourceDefinition has no standard provider field, so it is
+	// never gated on these (see navigate).
+	hasTypeDefinition bool
+	hasImplementation bool
+}
+
+// ErrUnsupportedNavigation marks a navigation method whose provider
+// the server did not advertise in its initialize result (see
+// navigate). App code maps it to a "does not support" toast.
+var ErrUnsupportedNavigation = errors.New("lsp: server does not support this navigation")
+
+// WatchedFile is one workspace/didChangeWatchedFiles change (LSP
+// FileEvent): Type follows the protocol — 1 Created, 2 Changed,
+// 3 Deleted.
+type WatchedFile struct {
+	URI  string `json:"uri"`
+	Type int    `json:"type"`
 }
 
 // Manager owns the language servers of one project (one transport).
@@ -277,9 +299,21 @@ type Manager struct {
 
 	CommandOverride map[string]string // spec name -> command path (settings)
 
-	OnDiagnostics func(uri string, diags []editor.Diagnostic)
-	OnServerState func(specName string, running bool, err error)
-	Logf          func(format string, args ...any)
+	// OnDiagnostics delivers publishDiagnostics. codes is parallel to
+	// diags (same order/length; "" when the server sent no code):
+	// the framework editor.Diagnostic has no Code field, so codes
+	// travel alongside (T-0036). Called on a server read goroutine.
+	OnDiagnostics func(uri string, diags []editor.Diagnostic, codes []string)
+	// ConfigurationFunc, when non-nil, answers workspace/configuration
+	// per section (see handleServerRequest); nil keeps the historical
+	// null-array answers. Called on a server read goroutine.
+	ConfigurationFunc func(section string) any
+	// OnWatchedFiles, when non-nil, observes every NotifyWatchedFiles
+	// call (test seam: there is no fake client in this package, and
+	// production leaves it nil).
+	OnWatchedFiles func(changes []WatchedFile)
+	OnServerState  func(specName string, running bool, err error)
+	Logf           func(format string, args ...any)
 }
 
 func NewManager(t transport.Transport) *Manager {
@@ -629,7 +663,9 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 	client.OnNotify = func(method string, params json.RawMessage) {
 		m.handleNotify(s, method, params)
 	}
-	client.OnRequest = handleServerRequest
+	client.OnRequest = func(method string, params json.RawMessage) (any, error) {
+		return m.handleServerRequest(method, params)
+	}
 
 	params := map[string]any{
 		"processId": nil,
@@ -667,6 +703,12 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 			"window": map[string]any{
 				"workDoneProgress": false,
 			},
+			"workspace": map[string]any{
+				// Dynamic registration stays answered with null by
+				// handleServerRequest (client/registerCapability);
+				// gopls depends on that answer not breaking.
+				"didChangeWatchedFiles": map[string]any{"dynamicRegistration": true},
+			},
 		},
 		"workspaceFolders": []map[string]any{{"uri": rootURI, "name": path.Base(rootURI)}},
 	}
@@ -677,14 +719,12 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 	defer cancelInit()
 	initResult, err := client.Call(initCtx, "initialize", params)
 	if err == nil {
-		var parsed struct {
-			Capabilities struct {
-				PositionEncoding string `json:"positionEncoding"`
-			} `json:"capabilities"`
+		enc, hasType, hasImpl := parseInitCapabilities(initResult)
+		if enc != "" {
+			s.encoding = enc
 		}
-		if json.Unmarshal(initResult, &parsed) == nil && parsed.Capabilities.PositionEncoding != "" {
-			s.encoding = parsed.Capabilities.PositionEncoding
-		}
+		s.hasTypeDefinition = hasType
+		s.hasImplementation = hasImpl
 		m.logf("lsp: %s position encoding %s", spec.Name, s.encoding)
 	}
 	if err != nil {
@@ -723,25 +763,121 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 	return s
 }
 
+// parseInitCapabilities extracts the initialize-result fields the
+// manager acts on: the negotiated position encoding plus the
+// presence of the typeDefinition / implementation providers. A
+// provider counts as present when its key carries bool true or any
+// object; absent, false and null count as absent. Pure — unit
+// tested without a server.
+func parseInitCapabilities(result json.RawMessage) (encoding string, hasTypeDefinition, hasImplementation bool) {
+	var parsed struct {
+		Capabilities struct {
+			PositionEncoding string          `json:"positionEncoding"`
+			TypeDefinition   json.RawMessage `json:"typeDefinitionProvider"`
+			Implementation   json.RawMessage `json:"implementationProvider"`
+		} `json:"capabilities"`
+	}
+	if json.Unmarshal(result, &parsed) != nil {
+		return "", false, false
+	}
+	return parsed.Capabilities.PositionEncoding,
+		providerPresent(parsed.Capabilities.TypeDefinition),
+		providerPresent(parsed.Capabilities.Implementation)
+}
+
+func providerPresent(raw json.RawMessage) bool {
+	s := strings.TrimSpace(string(raw))
+	return s != "" && s != "null" && s != "false"
+}
+
 // handleServerRequest answers the requests a server may send us during
-// normal operation. Everything gets a benign answer.
-func handleServerRequest(method string, params json.RawMessage) (any, error) {
+// normal operation. Everything else gets a benign answer.
+// workspace/configuration: with no ConfigurationFunc, the historical
+// null per item; with one, ConfigurationFunc(section) per item and a
+// nil return becomes {} (never null) so servers requesting a section
+// always see an object.
+func (m *Manager) handleServerRequest(method string, params json.RawMessage) (any, error) {
 	switch method {
 	case "workspace/configuration":
 		var p struct {
-			Items []json.RawMessage `json:"items"`
+			Items []struct {
+				Section string `json:"section"`
+			} `json:"items"`
 		}
+		_ = json.Unmarshal(params, &p)
 		n := 1
-		if json.Unmarshal(params, &p) == nil && len(p.Items) > 0 {
+		if len(p.Items) > 0 {
 			n = len(p.Items)
 		}
 		out := make([]any, n)
+		if m != nil && m.ConfigurationFunc != nil {
+			for i := range out {
+				section := ""
+				if i < len(p.Items) {
+					section = p.Items[i].Section
+				}
+				if v := m.ConfigurationFunc(section); v != nil {
+					out[i] = v
+				} else {
+					out[i] = map[string]any{}
+				}
+			}
+		}
 		return out, nil
 	default:
 		// window/workDoneProgress/create, client/registerCapability, and
 		// anything unknown: acknowledge with null.
 		return nil, nil
 	}
+}
+
+// NotifyDidChangeConfiguration tells every running server to re-pull
+// workspace/configuration (settings: nil makes the server ask again,
+// pairing with ConfigurationFunc answers). A no-op with no servers.
+// It never triggers a save: callers invoke it after one.
+func (m *Manager) NotifyDidChangeConfiguration() {
+	for _, s := range m.runningServers() {
+		_ = s.client.Notify("workspace/didChangeConfiguration", map[string]any{"settings": nil})
+	}
+}
+
+// Watched-file change types (LSP FileChangeType).
+const (
+	WatchedCreated = 1
+	WatchedChanged = 2
+	WatchedDeleted = 3
+)
+
+// watchedFilesParams builds the didChangeWatchedFiles payload. Pure.
+func watchedFilesParams(changes []WatchedFile) map[string]any {
+	return map[string]any{"changes": changes}
+}
+
+// NotifyWatchedFiles forwards local filesystem changes to every
+// running server. A no-op for an empty change set or with no
+// servers; OnWatchedFiles (when set) still observes the call.
+func (m *Manager) NotifyWatchedFiles(changes []WatchedFile) {
+	if len(changes) == 0 {
+		return
+	}
+	if m.OnWatchedFiles != nil {
+		m.OnWatchedFiles(changes)
+	}
+	for _, s := range m.runningServers() {
+		_ = s.client.Notify("workspace/didChangeWatchedFiles", watchedFilesParams(changes))
+	}
+}
+
+func (m *Manager) runningServers() []*server {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]*server, 0, len(m.servers))
+	for _, s := range m.servers {
+		if s != nil && s.client != nil {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 type lspPosition struct {
@@ -1070,39 +1206,69 @@ func (m *Manager) Completion(ctx context.Context, uri string, offset int, explic
 	return out, nil
 }
 
-// Definition returns all definition locations for the word at offset.
-func (m *Manager) Definition(ctx context.Context, uri string, offset int) ([]Location, error) {
+// navigate is the shared body of the textDocument/* navigation
+// requests. Capability gates: typeDefinition/implementation answer
+// ErrUnsupportedNavigation when the initialize result did not
+// advertise the provider; sourceDefinition has no standard provider
+// field, so it is sent ungated and a method-not-found reply surfaces
+// as a call error (the app maps both to "does not support").
+// References keeps its includeDeclaration context verbatim.
+func (m *Manager) navigate(ctx context.Context, uri string, offset int, method string) ([]Location, error) {
 	td, s := m.serverForURI(uri)
 	if s == nil {
 		return nil, fmt.Errorf("lsp: no server for %s", uri)
 	}
+	switch method {
+	case "textDocument/typeDefinition":
+		if !s.hasTypeDefinition {
+			return nil, ErrUnsupportedNavigation
+		}
+	case "textDocument/implementation":
+		if !s.hasImplementation {
+			return nil, ErrUnsupportedNavigation
+		}
+	}
 	snap := td.src.Snapshot()
-	res, err := s.client.Call(ctx, "textDocument/definition", map[string]any{
+	params := map[string]any{
 		"textDocument": map[string]any{"uri": uri},
 		"position":     lspPosFromOffset(snap, offset, s.encoding),
-	})
+	}
+	if method == "textDocument/references" {
+		params["context"] = map[string]any{"includeDeclaration": true}
+	}
+	res, err := s.client.Call(ctx, method, params)
 	if err != nil {
 		return nil, err
 	}
 	return parseLocations(res, s.encoding)
 }
 
+// Definition returns all definition locations for the word at offset.
+func (m *Manager) Definition(ctx context.Context, uri string, offset int) ([]Location, error) {
+	return m.navigate(ctx, uri, offset, "textDocument/definition")
+}
+
 // References returns all reference locations for the word at offset.
 func (m *Manager) References(ctx context.Context, uri string, offset int) ([]Location, error) {
-	td, s := m.serverForURI(uri)
-	if s == nil {
-		return nil, fmt.Errorf("lsp: no server for %s", uri)
-	}
-	snap := td.src.Snapshot()
-	res, err := s.client.Call(ctx, "textDocument/references", map[string]any{
-		"textDocument": map[string]any{"uri": uri},
-		"position":     lspPosFromOffset(snap, offset, s.encoding),
-		"context":      map[string]any{"includeDeclaration": true},
-	})
-	if err != nil {
-		return nil, err
-	}
-	return parseLocations(res, s.encoding)
+	return m.navigate(ctx, uri, offset, "textDocument/references")
+}
+
+// TypeDefinition returns the type-definition locations for the word
+// at offset (ErrUnsupportedNavigation when unadvertised).
+func (m *Manager) TypeDefinition(ctx context.Context, uri string, offset int) ([]Location, error) {
+	return m.navigate(ctx, uri, offset, "textDocument/typeDefinition")
+}
+
+// Implementation returns the implementation locations for the word
+// at offset (ErrUnsupportedNavigation when unadvertised).
+func (m *Manager) Implementation(ctx context.Context, uri string, offset int) ([]Location, error) {
+	return m.navigate(ctx, uri, offset, "textDocument/implementation")
+}
+
+// SourceDefinition returns the source-definition locations for the
+// word at offset. Ungated: see navigate.
+func (m *Manager) SourceDefinition(ctx context.Context, uri string, offset int) ([]Location, error) {
+	return m.navigate(ctx, uri, offset, "textDocument/sourceDefinition")
 }
 
 // DocumentSymbols returns (name, line) pairs for the outline.
@@ -1489,10 +1655,11 @@ func (m *Manager) handleNotify(s *server, method string, params json.RawMessage)
 	var p struct {
 		URI         string `json:"uri"`
 		Diagnostics []struct {
-			Range    rawRange `json:"range"`
-			Severity int      `json:"severity,omitempty"`
-			Message  string   `json:"message"`
-			Source   string   `json:"source,omitempty"`
+			Range    rawRange        `json:"range"`
+			Severity int             `json:"severity,omitempty"`
+			Message  string          `json:"message"`
+			Source   string          `json:"source,omitempty"`
+			Code     json.RawMessage `json:"code,omitempty"`
 		} `json:"diagnostics"`
 	}
 	if err := json.Unmarshal(params, &p); err != nil {
@@ -1512,6 +1679,7 @@ func (m *Manager) handleNotify(s *server, method string, params json.RawMessage)
 	}
 	snap := td.src.Snapshot()
 	diags := make([]editor.Diagnostic, 0, len(p.Diagnostics))
+	codes := make([]string, 0, len(p.Diagnostics))
 	for _, d := range p.Diagnostics {
 		diags = append(diags, editor.Diagnostic{
 			Start:    offsetFromLSPPos(snap, lspPosition(d.Range.Start), s.encoding),
@@ -1520,8 +1688,27 @@ func (m *Manager) handleNotify(s *server, method string, params json.RawMessage)
 			Message:  d.Message,
 			Source:   d.Source,
 		})
+		codes = append(codes, diagCodeString(d.Code))
 	}
-	m.OnDiagnostics(p.URI, diags)
+	m.OnDiagnostics(p.URI, diags, codes)
+}
+
+// diagCodeString renders an LSP diagnostic code (integer|string per
+// spec) as text; absent/null/other shapes yield "".
+func diagCodeString(raw json.RawMessage) string {
+	s := strings.TrimSpace(string(raw))
+	if s == "" || s == "null" {
+		return ""
+	}
+	var str string
+	if json.Unmarshal(raw, &str) == nil {
+		return str
+	}
+	var num float64
+	if json.Unmarshal(raw, &num) == nil {
+		return strconv.FormatFloat(num, 'f', -1, 64)
+	}
+	return ""
 }
 
 func severity(s int) editor.Severity {

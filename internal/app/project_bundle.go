@@ -367,7 +367,7 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 			}
 		})
 	}
-	b.lspm.OnDiagnostics = func(uri string, diags []editor.Diagnostic) {
+	b.lspm.OnDiagnostics = func(uri string, diags []editor.Diagnostic, codes []string) {
 		a.postRun(func() {
 			if b.destroyed || b.bufs == nil {
 				return
@@ -380,6 +380,7 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 				return
 			}
 			doc.SetDiagnostics(diags)
+			doc.SetDiagnosticCodes(codes)
 			doc.State.SetDiagnostics(doc.Buffer.Version(), diags)
 			if a.bundleIsActive(b) {
 				a.recountDiagnostics()
