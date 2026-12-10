@@ -205,9 +205,8 @@ func (a *App) applyWatchedSettings(loaded Settings, hash [sha256.Size]byte) {
 	}
 	a.settings = loaded
 	a.settingsMod = settingsFileModTime(a.settingsFile)
-	if loaded.SidebarWidth > 0 {
-		a.sidebarW.Set(loaded.SidebarWidth)
-	}
+	a.setSidebarWidth(loaded.SidebarWidth)
+	a.setBottomPanelHeight(loaded.BottomPanelHeight)
 	a.sidebarVisible.Set(!loaded.SidebarHidden)
 	a.themeMode.Set(loaded.ThemeMode)
 	a.applyEditorPrefs()

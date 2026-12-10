@@ -60,10 +60,10 @@ const folderSettingsRel = ".vsgo/settings.json"
 //	  SidebarHidden, ConfirmBeforeQuit, RestoreLastProject,
 //	  ScmAllBranches — the settingsSchema rows — written to
 //	  settings.json with schemaVersion.
-//	State (window/session bookkeeping): SidebarWidth, Zoom, Recent,
-//	  Last, Sessions, ServerOverrides. These describe the window and
-//	  the projects it has seen, and are written to state.json beside
-//	  settings.json.
+//	State (window/session bookkeeping): SidebarWidth, BottomPanelHeight,
+//	  Zoom, Recent, Last, Sessions, ServerOverrides. These describe
+//	  the window and the projects it has seen, and are written to
+//	  state.json beside settings.json.
 //	Version: SchemaVersion, written on every save (settings.json).
 //
 // A pre-v3 single file still loads: State keys come from state.json
@@ -90,7 +90,8 @@ type Settings struct {
 	SidebarHidden      bool    `json:"sidebarHidden,omitempty"` // activity-bar sidebar folded away
 
 	// State: window/session bookkeeping.
-	SidebarWidth    float32            `json:"sidebarWidth,omitempty"`
+	SidebarWidth      float32            `json:"sidebarWidth,omitempty"`
+	BottomPanelHeight float32            `json:"bottomPanelHeight,omitempty"` // bottom panel area height, 0 = default (180)
 	Zoom            float32            `json:"zoom,omitempty"` // window zoom, 0 = 100%
 	Recent          []RecentProject    `json:"recent,omitempty"`
 	Last            *RecentProject     `json:"last,omitempty"`
@@ -186,7 +187,7 @@ func CrashLogDir() string {
 }
 
 func defaultSettings() Settings {
-	return Settings{SidebarWidth: 264}
+	return Settings{SidebarWidth: sidebarDefaultWidth, BottomPanelHeight: bottomPanelDefaultHeight}
 }
 
 // normalizeEditorFontWeight maps an out-of-range weight to the 0
@@ -294,12 +295,8 @@ func loadSettings(path string) Settings {
 	if err := json.Unmarshal(data, &loaded); err != nil {
 		return s
 	}
-	loaded.SidebarWidth = func() float32 {
-		if loaded.SidebarWidth <= 0 {
-			return 264
-		}
-		return loaded.SidebarWidth
-	}()
+	loaded.SidebarWidth = clampSidebarWidth(loaded.SidebarWidth)
+	loaded.BottomPanelHeight = clampBottomPanelHeight(loaded.BottomPanelHeight)
 	if loaded.Zoom < 0.25 || loaded.Zoom > 5 {
 		loaded.Zoom = 0
 	}
