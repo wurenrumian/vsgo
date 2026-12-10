@@ -1,17 +1,45 @@
 package app
 
 import (
+	"fmt"
+
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/transport"
 )
 
 // projectKeyFor is the settings-session key of a transport's project.
+// SSH keys carry host/port/user (T-0060) so two machines serving the
+// same remote path never share a session; the format mirrors
+// RecentProject.key (ssh|Host|Port|User|Root). One deliberate
+// difference: Host/User here are the transport's stored dial
+// identity — applySSHConfigAlias resolved them before dialing
+// (HostName, alias-filled User), and NewSSHContext normalized an
+// empty User and Port 0->22 into the stored cfg — whereas a
+// RecentProject keeps the alias as typed and the raw port. Session
+// identity wants the machine actually dialed; same machine via two
+// aliases therefore shares one session (by design).
 func projectKeyFor(t transport.Transport) string {
-	if _, ok := t.(*transport.SSH); ok {
-		return "ssh|" + t.RootAbs()
+	if ssh, ok := t.(*transport.SSH); ok {
+		return sshSessionKey(ssh.Host(), ssh.Port(), ssh.User(), t.RootAbs())
 	}
-	return "local|" + t.RootAbs()
+	return localSessionKey(t.RootAbs())
+}
+
+// sshSessionKey builds the SSH session key; port 0 normalizes to
+// the dial default 22 (transport.NewSSHContext does the same), so
+// "no port" and "port 22" never split one machine into two keys.
+func sshSessionKey(host string, port int, user, root string) string {
+	if port == 0 {
+		port = 22
+	}
+	return fmt.Sprintf("ssh|%s|%d|%s|%s", host, port, user, root)
+}
+
+// localSessionKey builds the local session key through the same
+// normalization as sameLocalRootPath (Clean; Windows-lowercased).
+func localSessionKey(root string) string {
+	return "local|" + normalizeLocalRootKey(root)
 }
 
 // recordRecent folds r into the persisted recents (and Last) and saves.
