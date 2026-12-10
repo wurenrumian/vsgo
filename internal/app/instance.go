@@ -2,6 +2,8 @@ package app
 
 import (
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	"vsgo/internal/transport"
 )
@@ -49,6 +51,29 @@ func (a *App) OpenLaunchPaths(projectDir string, files []string) {
 	a.openLaunchFiles(files)
 }
 
+// sameLocalRootPath reports whether a and b name the same local
+// root: both filepath.Cleaned, and case-folded only on Windows
+// (POSIX paths are case-sensitive; T-0060). Shared by atLocalRoot,
+// the openProjectLocal guard, and the local session key
+// (normalizeLocalRootKey) so all three agree on identity.
+func sameLocalRootPath(a, b string) bool {
+	ca, cb := filepath.Clean(a), filepath.Clean(b)
+	if runtime.GOOS == "windows" {
+		return strings.EqualFold(ca, cb)
+	}
+	return ca == cb
+}
+
+// normalizeLocalRootKey is sameLocalRootPath's key form: Clean, and
+// lowercased on Windows (EqualFold's twin for map keys).
+func normalizeLocalRootKey(p string) string {
+	c := filepath.Clean(p)
+	if runtime.GOOS == "windows" {
+		return strings.ToLower(c)
+	}
+	return c
+}
+
 // atLocalRoot reports whether dir is the root of the currently open
 // local project (so a same-project launch keeps its tabs/dirty
 // buffers instead of reopening the project underneath them).
@@ -57,7 +82,7 @@ func (a *App) atLocalRoot(dir string) bool {
 		return false
 	}
 	lt, ok := a.proj.T.(*transport.Local)
-	return ok && filepath.Clean(lt.RootAbs()) == filepath.Clean(dir)
+	return ok && sameLocalRootPath(lt.RootAbs(), dir)
 }
 
 // openLaunchFiles opens each absolute local file that relativizes

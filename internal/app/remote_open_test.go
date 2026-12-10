@@ -200,7 +200,7 @@ func TestRemoteFolderSwitchRelative(t *testing.T) {
 	if got := h.lastCfg().Root; got != h.target {
 		t.Fatalf("dial cfg.Root = %q, want %q (RootAbs-joined target)", got, h.target)
 	}
-	wantKey := "local|" + filepath.Clean(filepath.Join(dir, "sub"))
+	wantKey := localSessionKey(filepath.Join(dir, "sub"))
 	if a.projectKey != wantKey {
 		t.Fatalf("projectKey = %q, want %q", a.projectKey, wantKey)
 	}
@@ -234,7 +234,7 @@ func TestRemoteFolderSwitchAbsolute(t *testing.T) {
 	if got := h.lastCfg().Root; got != absTarget {
 		t.Fatalf("dial cfg.Root = %q, want absolute input %q", got, absTarget)
 	}
-	wantKey := "local|" + filepath.Clean(filepath.Join(dir, "other"))
+	wantKey := localSessionKey(filepath.Join(dir, "other"))
 	if a.projectKey != wantKey {
 		t.Fatalf("projectKey = %q, want %q", a.projectKey, wantKey)
 	}
