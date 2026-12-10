@@ -1510,8 +1510,13 @@ func (a *App) refreshGit() {
 				a.remoteState.Set(remoteStateDisconnected)
 				a.toastRateLimited("SSH connection lost; use Reconnect in the banner.")
 			}
-			for _, d := range a.bufs.Docs() {
-				a.attachBase(d)
+			// bufs is nil after Close Remote / project teardown;
+			// this completion may land after that (found by the
+			// macOS CI run of TestCloseRemoteReturnsToWelcome).
+			if a.bufs != nil {
+				for _, d := range a.bufs.Docs() {
+					a.attachBase(d)
+				}
 			}
 		})
 	}()
