@@ -135,8 +135,22 @@ type App struct {
 	rootsVersion *ui.Signal[int]
 	tabs         *ui.Signal[[]*buffers.Doc]
 	activeRel    *ui.Signal[string]
-	gitStatus    *ui.Signal[*gitsvc.Status]
-	diagCount    *ui.Signal[int]
+	// Split panes (T-0022, batch25 W1): left pane keeps activeRel,
+	// right pane is pane2Rel; paneFocus (0 left / 1 right) routes
+	// tab clicks, opens and jumps. splitPct is ui.SplitPercent's
+	// unit (first pane percent). Invariant: activeRel != pane2Rel
+	// when both non-empty (one Doc.State cannot mount twice — the
+	// framework State embeds a single editor; see split.go).
+	pane2Rel        *ui.Signal[string]
+	paneFocus       *ui.Signal[int]
+	splitOpen       *ui.Signal[bool]
+	splitPct        *ui.Signal[float32]
+	leftPreviewRel  *ui.Signal[string]
+	rightPreviewRel *ui.Signal[string]
+	mdPreviewTabs   *ui.Signal[[]string]
+	winSize         ui.Reader[ui.Size]
+	gitStatus       *ui.Signal[*gitsvc.Status]
+	diagCount       *ui.Signal[int]
 	// Problems panel (problems.go): visibility, a version bumped on
 	// every diagnostics recount (so the panel re-reads buffer docs),
 	// the list selection, and the flattened grouped rows memo.
@@ -403,6 +417,7 @@ type App struct {
 	symbolSource  func(context.Context, string) ([]lsp.Symbol, error)
 	pickerInputEl ui.Element
 	editorEl      ui.Element
+	editorEl2     ui.Element
 
 	// Settings panel (settings_ui.go): Ctrl+, overlay with a search
 	// field and reset rows.
@@ -538,6 +553,13 @@ func New() *App {
 		rootsVersion:    ui.NewSignal(0),
 		tabs:            ui.NewSignalFunc([]*buffers.Doc(nil), func(a, b []*buffers.Doc) bool { return slices.Equal(a, b) }),
 		activeRel:       ui.NewSignal(""),
+		pane2Rel:        ui.NewSignal(""),
+		paneFocus:       ui.NewSignal(0),
+		splitOpen:       ui.NewSignal(false),
+		splitPct:        ui.NewSignal[float32](50),
+		leftPreviewRel:  ui.NewSignal(""),
+		rightPreviewRel: ui.NewSignal(""),
+		mdPreviewTabs:   ui.NewSignalFunc([]string(nil), func(a, b []string) bool { return slices.Equal(a, b) }),
 		gitStatus:       ui.NewSignal(gitsvcEmpty()),
 		diagCount:       ui.NewSignal(0),
 		showProblems:    ui.NewSignal(false),
@@ -798,25 +820,11 @@ func (a *App) consumeCrashNotice() {
 	})
 }
 
-// activeDoc returns the active buffer doc, or nil. For handlers.
+// activeDoc returns the focused pane's effective doc (its Markdown
+// preview source when a preview tab is shown there), or nil. For
+// handlers. Single-pane behavior is unchanged (left pane).
 func (a *App) activeDoc() *buffers.Doc {
-	rel := a.activeRel.Peek()
-	if rel == "" || a.bufs == nil {
-		return nil
-	}
-	d, _ := a.bufs.Get(rel)
-	return d
-}
-
-// activeDocBound is activeDoc for bindings: it reads the signal with Get
-// so a Dynamic/binding re-runs when the active tab changes.
-func (a *App) activeDocBound() *buffers.Doc {
-	rel := a.activeRel.Get()
-	if rel == "" || a.bufs == nil {
-		return nil
-	}
-	d, _ := a.bufs.Get(rel)
-	return d
+	return a.docForPanePeek(a.focusedPanePeek())
 }
 
 // postRun runs fn on the UI thread when a post func is known.
@@ -1876,14 +1884,33 @@ func (a *App) closeDocNow(rel string) {
 	if a.previewRel == rel {
 		a.previewRel = ""
 	}
+	// Markdown preview tabs keyed by this source rel die with it
+	// (batch25 W1): no dangling preview entry or pane surface.
+	a.closeMarkdownPreviewTab(rel)
 	docs := a.bufs.Docs()
 	a.tabs.Set(docs)
-	if a.activeRel.Peek() == rel {
-		next := ""
-		if len(docs) > 0 {
-			next = docs[len(docs)-1].Rel
+	// Per-pane fallback (existing last-doc rule, minus the other
+	// pane's doc so the one-State invariant holds): a pane whose
+	// doc closed falls back to the most recent remaining doc that
+	// the other pane does not show, else "" (empty pane).
+	fallback := func(other string) string {
+		for i := len(docs) - 1; i >= 0; i-- {
+			if docs[i].Rel != other {
+				return docs[i].Rel
+			}
 		}
-		a.activeRel.Set(next)
+		return ""
+	}
+	right := a.pane2Rel.Peek()
+	left := a.activeRel.Peek()
+	if left == rel {
+		left = fallback(right)
+		a.activeRel.Set(left)
+		a.leftPreviewRel.Set("")
+	}
+	if right == rel {
+		a.pane2Rel.Set(fallback(left))
+		a.rightPreviewRel.Set("")
 	}
 	if a.diffRel.Peek() == rel {
 		a.diffRel.Set("")
@@ -1936,14 +1963,14 @@ func (a *App) reopenClosedEditor() {
 	}
 }
 
-// activateTab makes rel the active tab: the one activation path
-// the tab click, Ctrl+Tab cycling and the saveAs redirect share.
-// It is exactly the tab click's side effects (active signal plus
-// clearing the diff/markdown-preview surfaces); editor focus and
-// LSP attachment are view-level consequences of activeRel — LSP
-// tracking already happened at open — so nothing else is needed.
+// activateTab makes rel the shown doc of the FOCUSED pane: the one
+// activation path the tab click, Ctrl+Tab cycling and the saveAs
+// redirect share. Side effects are the tab click's (pane assignment
+// plus clearing the diff/markdown-preview surfaces); editor focus
+// and LSP attachment are view-level consequences — LSP tracking
+// already happened at open — so nothing else is needed.
 func (a *App) activateTab(rel string) {
-	a.activeRel.Set(rel)
+	a.setFocusedPaneDoc(rel)
 	a.diffRel.Set("")
 	a.mdPreview.Set(false)
 }
@@ -1963,7 +1990,7 @@ func (a *App) stepEditor(delta int) {
 	}
 	idx := -1
 	for i, d := range tabs {
-		if d.Rel == a.activeRel.Peek() {
+		if d.Rel == a.paneDocRelPeek(a.focusedPanePeek()) {
 			idx = i
 			break
 		}

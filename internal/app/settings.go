@@ -128,6 +128,12 @@ type Session struct {
 	// for files whose extension misleads (no-suffix scripts, .txt
 	// holding Go). Absent rel = auto-detect.
 	Languages map[string]string `json:"languages,omitempty"`
+	// Split editor (batch25 W1, T-0022): right pane open, its doc
+	// rel, and the divider ratio (0..1 of the editor width). Zero
+	// values keep old state.json files compatible (omitempty).
+	SplitOpen   bool    `json:"splitOpen,omitempty"`
+	SplitSecond string  `json:"splitSecond,omitempty"`
+	SplitRatio  float64 `json:"splitRatio,omitempty"`
 }
 
 // FileCursor is a caret position in editor.Pos units (the same
