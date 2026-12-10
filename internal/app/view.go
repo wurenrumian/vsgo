@@ -1822,6 +1822,62 @@ func (a *App) mainArea() {
 		}, func() {
 			editorArea()
 		})
+		// Splitter grip pills live in mainArea's layer, centered
+		// in the frame seams between cards (the sidebar pill in
+		// the 8px seam at the editor's left edge; the panel pill
+		// on the editor/panel divider line), so neither card's
+		// clipping can cut them. They are shown on hover over
+		// the pill itself and drive their split through their
+		// own OnPointer drags (press captures the pointer); the
+		// framework grips keep working along the divider lines
+		// themselves. Double-click resets to the default size.
+		ui.Show(func() bool { return a.sidebarVisible.Get() }, func() {
+			grip := ui.Box().Style(s.Position(s.Absolute), s.Left(1), s.Top(s.Percent(50)), s.MarginTop(-16),
+				s.Width(6), s.Height(32), s.Radius(3), s.Background(s.Transparent),
+				s.Hover(s.Background(colChromeMuted)), s.Pressed(s.Background(colChromePressed)))
+			grip.Label("sidebar-grip").OnPointer(func(ev ui.PointerEvent) {
+				switch ev.Kind {
+				case ui.PointerPress:
+					if ev.Clicks >= 2 {
+						a.setSidebarWidth(sidebarDefaultWidth)
+						return
+					}
+					a.gripSideOn = true
+					a.gripSideStartX = ev.Window.X
+					a.gripSideStartW = a.sidebarW.Peek()
+				case ui.PointerMove:
+					if a.gripSideOn {
+						a.setSidebarWidth(a.gripSideStartW + (ev.Window.X - a.gripSideStartX))
+					}
+				case ui.PointerRelease:
+					a.gripSideOn = false
+				}
+			})
+		})
+		ui.Show(func() bool { return a.anyBottomPanelOpen() }, func() {
+			grip := ui.Box().Style(s.Position(s.Absolute), s.Left(s.Percent(50)), s.MarginLeft(-16),
+				s.Dynamic(func() s.Attr { return s.Of(s.Bottom(a.bottomPanelH.Get() + 8 - 3)) }),
+				s.Width(32), s.Height(6), s.Radius(3), s.Background(s.Transparent),
+				s.Hover(s.Background(colChromeMuted)), s.Pressed(s.Background(colChromePressed)))
+			grip.Label("bottom-panel-grip").OnPointer(func(ev ui.PointerEvent) {
+				switch ev.Kind {
+				case ui.PointerPress:
+					if ev.Clicks >= 2 {
+						a.setBottomPanelHeight(bottomPanelDefaultHeight)
+						return
+					}
+					a.gripDragOn = true
+					a.gripStartY = ev.Window.Y
+					a.gripStartH = a.bottomPanelH.Peek()
+				case ui.PointerMove:
+					if a.gripDragOn {
+						a.setBottomPanelHeight(a.gripStartH + (a.gripStartY - ev.Window.Y))
+					}
+				case ui.PointerRelease:
+					a.gripDragOn = false
+				}
+			})
+		})
 		// Commit summary card (parsed `git show --stat` from the
 		// COMMITS list): subject, hash·author·date meta, the
 		// totals line, then clickable files with status chips —

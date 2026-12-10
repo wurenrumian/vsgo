@@ -174,6 +174,14 @@ type App struct {
 	quitWired     bool // window OnClose quit-confirm registration done (View)
 	sidebarW      *ui.Signal[float32]
 	bottomPanelH  *ui.Signal[float32]
+	// Bottom-panel grip pill drag state (view.go): on the
+	// App so it survives re-renders mid-drag.
+	gripDragOn   bool
+	gripStartY   float32
+	gripStartH   float32
+	gripSideOn     bool
+	gripSideStartX float32
+	gripSideStartW float32
 	diffRel       *ui.Signal[string]
 
 	wired         map[string]bool
