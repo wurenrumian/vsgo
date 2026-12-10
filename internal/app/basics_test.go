@@ -15,6 +15,7 @@ import (
 // Ctrl+Shift+F switches to Search (popping it up), and typing in the
 // query auto-runs the search after a pause — no button press needed.
 func TestSearchShortcutAndAutoSearch(t *testing.T) {
+	skipIfNoRg(t)
 	dir := writeTreeFixture(t)
 	lt, err := transport.NewLocal(dir)
 	if err != nil {
