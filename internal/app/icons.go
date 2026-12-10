@@ -44,4 +44,22 @@ var (
 	// Small disclosure chevron for the workspace folder header.
 	iconChevronDown = iconSVG(
 		`<path d="M5 9l7 7 7-7" fill="none" ` + inkRound + `/>`)
+	// Explorer header actions (T-0033): the Lucide file-plus /
+	// folder-plus / refresh-cw / chevrons up-down shapes, redrawn
+	// in this set's 1.8 stroke. Hover icon bar on the project row.
+	iconFilePlus = iconSVG(
+		`<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" fill="none" ` + inkRound + `/>` +
+			`<path d="M14 2v4a2 2 0 0 0 2 2h4" fill="none" ` + inkRound + `/>` +
+			`<path d="M9 15h6M12 18v-6" fill="none" ` + inkRound + `/>`)
+	iconFolderPlus = iconSVG(
+		`<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" fill="none" ` + inkRound + `/>` +
+			`<path d="M12 10v6M9 13h6" fill="none" ` + inkRound + `/>`)
+	iconRefresh = iconSVG(
+		`<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" fill="none" ` + inkRound + `/>` +
+			`<path d="M21 3v5h-5" fill="none" ` + inkRound + `/>` +
+			`<path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" fill="none" ` + inkRound + `/>` +
+			`<path d="M8 16H3v5" fill="none" ` + inkRound + `/>`)
+	iconCollapseAll = iconSVG(
+		`<path d="m7 20 5-5 5 5" fill="none" ` + inkRound + `/>` +
+			`<path d="m7 4 5 5 5-5" fill="none" ` + inkRound + `/>`)
 )

@@ -189,9 +189,14 @@ func (a *App) settingsPanel() {
 
 // settingsCard is the panel's card, rebuilt by the Dynamic above.
 func (a *App) settingsCard() {
+	// Global Esc (T-0032②, same pattern as the picker): takes Esc
+	// wherever the focus is after the search field's own OnKey,
+	// so the panel closes even after focus leaves the field —
+	// closeSettings returns focus to the editor.
 	ui.Column().Style(s.Width(680), s.Height(448), s.Padding(12), s.Gap(8),
 		s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
-		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).Children(func() {
+		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).
+		OverlayShortcut(0, ui.KeyEscape, func() { a.closeSettings() }).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("Settings").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Grow(1))
 			ui.Text("Ctrl+,").Style(s.FontSize(12), s.TextColor(colChromeMuted))

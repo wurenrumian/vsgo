@@ -86,13 +86,15 @@ func TestSCMGroupsCountsAndBasename(t *testing.T) {
 	}
 }
 
-// Explorer toolbar: New File reaches the shared prompt and creates at
-// the selected folder; Collapse hides deep rows; Refresh is present.
+// Explorer toolbar (T-0033 hover icon bar): New File reaches the
+// shared prompt and creates at the selected folder; Collapse hides
+// deep rows; Refresh is present. Buttons are icon-only now, found
+// by their full-sentence labels.
 func TestExplorerToolbar(t *testing.T) {
 	a, tt := openTreeApp(t)
 	dir := a.proj.T.RootAbs()
 
-	for _, label := range []string{"New File", "New Folder", "Refresh", "Collapse"} {
+	for _, label := range []string{"New File in the selected folder", "New Folder in the selected folder", "Refresh Explorer (re-read the tree and git status)", "Collapse All Folders"} {
 		if !tt.HasText(label) {
 			t.Fatalf("toolbar button %q missing; texts=%q", label, tt.Texts())
 		}
@@ -102,7 +104,7 @@ func TestExplorerToolbar(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(50 * time.Millisecond)
-	if err := tt.Click("New File"); err != nil {
+	if err := tt.Click("New File in the selected folder"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(50 * time.Millisecond)
@@ -125,7 +127,7 @@ func TestExplorerToolbar(t *testing.T) {
 	if !tt.HasText("deep.go") {
 		t.Fatalf("deep.go not shown after expanding; texts=%q", tt.Texts())
 	}
-	if err := tt.Click("Collapse"); err != nil {
+	if err := tt.Click("Collapse All Folders"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(100 * time.Millisecond)

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"path"
 	"sort"
 	"strconv"
@@ -177,30 +178,128 @@ func (a *App) openFilesPicker() {
 	}()
 }
 
-// openLocationsPicker shows definition/reference results.
+// openLocationsPicker shows definition results.
 func (a *App) openLocationsPicker(locs []lsp.Location) {
-	items := make([]pickItem, 0, len(locs))
-	for i := range locs {
-		loc := locs[i]
-		rel, ok := a.proj.T.URIToRel(loc.URI)
-		title := loc.URI
-		if ok {
-			title = fmt.Sprintf("%s:%d", rel, loc.Line+1)
-		}
-		items = append(items, pickItem{
-			ID:    fmt.Sprintf("loc-%d-%s-%d-%d", i, loc.URI, loc.Line, loc.Character),
-			Title: title,
-			Sub:   "",
-			Rel:   rel,
-			Loc:   &loc,
-		})
+	a.openLocationPicker(locs, false)
+}
+
+// openReferencesPicker shows reference results: every row carries
+// its column, so same-line hits stay tellable apart (Mayoi's
+// locationsAt shape, T-0032①).
+func (a *App) openReferencesPicker(locs []lsp.Location) {
+	a.openLocationPicker(locs, true)
+}
+
+func (a *App) openLocationPicker(locs []lsp.Location, references bool) {
+	var uriToRel func(string) (string, bool)
+	if a.proj != nil && a.proj.T != nil {
+		uriToRel = a.proj.T.URIToRel
 	}
-	a.locItems = items
+	a.locItems = locationPickItems(locs, references, uriToRel)
 	a.pickerMode.Set("locations")
 	a.pickerQuery.Set("")
 	a.pickerOpen.Set(true)
 	a.resetPickerSelection()
 	a.focusPickerInput()
+}
+
+// locationPickItems builds the picker rows for LSP locations
+// (T-0032①): deduped by (path, line, column), titled
+// "basename:line" — with ":col" appended for every row of a
+// references result and for rows sharing a file and line — and
+// subtitled with the directory: the project-relative directory
+// inside the project, the absolute directory outside it. The full
+// file:// URI never reaches the title. Search keeps the whole
+// display path, so filtering by directory or file name still
+// works after the title shrank to the basename.
+func locationPickItems(locs []lsp.Location, references bool, uriToRel func(string) (string, bool)) []pickItem {
+	type place struct {
+		loc  lsp.Location
+		rel  string // "" outside the project
+		base string
+		dir  string // Sub: relative dir inside, absolute dir outside
+		full string // Search text: rel inside, absolute path outside
+		key  string // path identity; dedupe/group keys add line/col
+	}
+	seen := make(map[string]bool, len(locs))
+	places := make([]place, 0, len(locs))
+	for i := range locs {
+		loc := locs[i]
+		rel, ok := "", false
+		if uriToRel != nil {
+			rel, ok = uriToRel(loc.URI)
+		}
+		p := place{loc: loc}
+		switch {
+		case ok:
+			p.rel = rel
+			p.base = path.Base(rel)
+			p.dir = path.Dir(rel)
+			p.full = rel
+			p.key = rel
+		default:
+			abs := uriAbsSlash(loc.URI)
+			p.base = path.Base(abs)
+			if p.base == "." || p.base == "/" {
+				// Unparseable URI: fall back to the URI's own tail
+				// rather than showing "." as a file name.
+				p.base = path.Base(loc.URI)
+			}
+			p.dir = path.Dir(abs)
+			p.full = abs
+			p.key = abs
+		}
+		id := fmt.Sprintf("%s\x00%d\x00%d", p.key, loc.Line, loc.Character)
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		places = append(places, p)
+	}
+	// Places on one line are told apart by their column.
+	onLine := make(map[string]int, len(places))
+	for _, p := range places {
+		onLine[fmt.Sprintf("%s\x00%d", p.key, p.loc.Line)]++
+	}
+	items := make([]pickItem, 0, len(places))
+	for i, p := range places {
+		title := fmt.Sprintf("%s:%d", p.base, p.loc.Line+1)
+		if references || onLine[fmt.Sprintf("%s\x00%d", p.key, p.loc.Line)] > 1 {
+			title += fmt.Sprintf(":%d", p.loc.Character+1)
+		}
+		loc := p.loc
+		items = append(items, pickItem{
+			ID:     fmt.Sprintf("loc-%d-%s-%d-%d", i, loc.URI, loc.Line, loc.Character),
+			Title:  title,
+			Sub:    p.dir,
+			Rel:    p.rel,
+			Loc:    &loc,
+			Search: p.full,
+		})
+	}
+	return items
+}
+
+// uriAbsSlash is the absolute slash path a file:// URI names, for
+// display only (the Sub of an outside-project location): percent
+// escapes decoded by url.Parse, a Windows drive's leading slash
+// dropped ("C:/…"), POSIX roots kept ("/usr/…", also for a remote
+// POSIX host seen from a Windows window). A non-file or
+// unparseable URI is returned as-is; the caller derives its
+// base/dir from that string.
+func uriAbsSlash(uri string) string {
+	u, err := url.Parse(uri)
+	if err != nil || u.Scheme != "file" {
+		return uri
+	}
+	p := u.Path
+	if p == "" && u.Host != "" {
+		p = u.Host + p
+	}
+	if len(p) >= 3 && p[0] == '/' && p[2] == ':' {
+		p = p[1:]
+	}
+	return p
 }
 
 // openCommandsPicker shows the command palette (Ctrl+Shift+P, or
@@ -426,7 +525,15 @@ func isBoundary(prev, c rune) bool {
 func (a *App) pickerPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(36), s.Left(0), s.Right(0), s.ZIndex(50),
 		s.Padding(14, 24, 0), s.Justify(s.Center)).Children(func() {
-		ui.Column().Style(s.Width(620), s.Height(340), s.Padding(10), s.Gap(6), s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).Children(func() {
+		// Global Esc (T-0032②): the framework's overlay shortcut
+		// takes Esc wherever the focus is, after the focused
+		// Filter's own OnKey (arrows/Enter/Esc there are unchanged)
+		// and before the window shortcuts, so Esc closes the card
+		// even when focus has left the input. closePicker returns
+		// focus to the editor. Signed per ui/inputmore.go:
+		// OverlayShortcut(mods, key, fn).
+		ui.Column().Style(s.Width(620), s.Height(340), s.Padding(10), s.Gap(6), s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).
+			OverlayShortcut(0, ui.KeyEscape, func() { a.closePicker() }).Children(func() {
 			searchField := ui.SearchField(a.pickerQuery)
 			searchField.Placeholder(func() string {
 				switch a.pickerEffectiveMode() {
@@ -493,6 +600,21 @@ func (a *App) pickerPanel() {
 							ui.Text(path.Base(it.Rel)).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))
 							if dir := path.Dir(it.Rel); dir != "." {
 								ui.Text(dir).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+							} else {
+								ui.Box().Style(s.Grow(1))
+							}
+							return
+						}
+						if it.Loc != nil {
+							// Location/symbol rows in the files
+							// mode's two-tone shape (T-0032①):
+							// the basename:line[:col] title in
+							// the main ink, the directory (Sub)
+							// muted behind it. The title never
+							// shrinks; the directory truncates.
+							ui.Text(it.Title).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))
+							if it.Sub != "" {
+								ui.Text(it.Sub).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 							} else {
 								ui.Box().Style(s.Grow(1))
 							}
