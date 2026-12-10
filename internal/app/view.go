@@ -147,6 +147,15 @@ func (a *App) View() {
 	// once at registration, which is the startup-narrow edge) rather
 	// than per pixel; writing sidebarVisible in apply is legal.
 	winSize := c.Size()
+	a.winSize = winSize
+	// Persist the split divider ratio with the project session
+	// (batch25 W1): dragging writes splitPct; the snapshot rides
+	// saveSessionSoon like the other session fields.
+	ui.Watch(func() float32 { return a.splitPct.Get() }, func(pct, prev float32) {
+		if pct != prev && a.splitOpen.Peek() {
+			a.saveSessionSoon()
+		}
+	})
 	ui.WatchFunc(func() int { return int(winSize.Get().Width) }, func(w, prev int) {
 		a.applyNarrowSidebar(w)
 	}, func(x, y int) bool { return narrowBand(x) == narrowBand(y) })
@@ -857,149 +866,13 @@ func (a *App) mainArea() {
 		// below can mount it as its first pane (see the panel area).
 		editorArea := func() {
 			ui.Dynamic(func() {
-				doc := a.activeDocBound()
-				if a.commitDiff.Get() != "" && a.diffState != nil {
-					ui.Column().Style(editorPane).Children(func() {
-						ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
-							flatButton("← Source Control", func() {
-								a.commitDiff.Set("")
-								a.setActivity("git")
-							})
-							ui.Text(func() string { return a.commitDiff.Get() }).Style(mutedText)
-						})
-						editor.DiffView(a.diffState).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
-					})
+				if a.splitTwoPanes() {
+					ui.SplitPercent(a.splitPct, func() { a.paneView(0) }, func() { a.paneView(1) }).
+						Gap(0).Limits(ui.SplitLimits{FirstMin: 240, SecondMin: 240}).Reset(50).
+						Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
 					return
 				}
-				if doc == nil {
-					ui.Column().Style(editorPane, s.Align(s.Center), s.Justify(s.Center), s.Gap(16)).Children(func() {
-						if src := appIconSource(); src != nil {
-							img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
-							img.Label("vsgo").Style(s.Width(96), s.Height(96))
-						} else {
-							ui.Text("vsgo").Style(s.FontSize(28), s.FontWeight(s.Bold), s.TextColor(colChromeMuted))
-						}
-						ui.Text("Open a folder to get started").Style(mutedText)
-						ui.Row().Style(s.Gap(8)).Children(func() {
-							ui.PrimaryButton("Open Folder…").Style(s.Height(30), s.Padding(0, 14), s.Radius(radiusControl), s.Cursor(s.CursorPointer)).OnClick(func() { a.openFolder() })
-							ui.Button("Connect SSH…").Style(styleBoxButton, s.Height(30)).OnClick(func() { a.sshOpen.Set(true) })
-						})
-						ui.Text(fmt.Sprintf("%s Quick Open  ·  %s Command Palette  ·  %s Settings", a.commandKeyText("workbench.action.quickOpen"), a.commandKeyText("workbench.action.showCommands"), a.commandKeyText("workbench.action.openSettings"))).Style(s.FontSize(12), s.TextColor(colChromeMuted))
-						if len(a.settings.Recent) > 0 {
-							ui.Text("Recent").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
-							for _, r := range a.settings.Recent {
-								r := r
-								ui.Button(r.Label()).Style(s.Width(460), s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).Tooltip(r.Label()).OnClick(func() {
-									if r.Kind == "ssh" {
-										a.openRecentSSH(r)
-									} else {
-										a.openProjectLocal(r.Path)
-									}
-								})
-							}
-						}
-					})
-					return
-				}
-				if a.diffRel.Get() == doc.Rel && a.diffState != nil {
-					ui.Column().Style(editorPane).Children(func() {
-						ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
-							flatButton("← Editor", func() { a.diffRel.Set("") })
-							ui.Text(doc.DisplayPath()).Style(mutedText)
-						})
-						editor.DiffView(a.diffState).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
-					})
-					return
-				}
-				if doc.IsImage {
-					_ = a.imageVer.Get()
-					ui.Column().Style(editorPane).Children(func() {
-						a.breadcrumbs(doc.Rel)
-						ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault)).Children(func() {
-							if src := a.imageSourceFor(doc); src != nil {
-								img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
-								img.Label("image-preview")
-								img.Style(s.Width(s.Fill), s.Height(s.Fill))
-							} else {
-								ui.Text("Cannot display this image (unsupported format)").Style(s.FontSize(13), s.TextColor(colChromeMuted))
-								ui.Text(doc.DisplayPath()).Style(mutedText)
-							}
-						})
-					})
-					return
-				}
-				if doc.IsBinary {
-					ui.Column().Style(editorPane).Children(func() {
-						a.breadcrumbs(doc.Rel)
-						ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault), s.Gap(6)).Children(func() {
-							ui.Text("Binary file").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText))
-							ui.Text(doc.DisplayPath()).Style(mutedText)
-							ui.Text(fmt.Sprintf("%s · preview not available for this format", formatBytes(doc.DiskSize))).Style(mutedText)
-						})
-					})
-					return
-				}
-				if a.mdPreview.Get() && isMarkdownPath(doc.Rel) {
-					ui.Column().Style(editorPane).Children(func() {
-						a.breadcrumbs(doc.Rel)
-						ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
-							flatButton("← Editor", func() { a.mdPreview.Set(false) })
-							ui.Text(doc.DisplayPath() + " (preview)").Style(mutedText)
-						})
-						ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-							ui.Column().Style(s.Width(s.Fill), s.Padding(16, 24, 24), s.Gap(14)).Children(func() {
-								// Mermaid fences render as diagrams in
-								// place (pele-go, mermaid.go); every
-								// other segment keeps the stock
-								// Markdown view. The Dynamic re-splits
-								// on each edit (State.Version).
-								ui.Dynamic(func() {
-									_ = doc.State.Version()
-									for _, chunk := range splitMermaidChunksFor(doc.Buffer.String(), a.effectivePreviewMermaid()) {
-										chunk := chunk
-										if chunk.diagram {
-											a.mermaidDiagramView(chunk.text)
-											continue
-										}
-										text := chunk.text
-										markdown.View(func() string {
-											_ = doc.State.Version()
-											return text
-										}, nil)
-									}
-								})
-							})
-						})
-					})
-					return
-				}
-				ui.Column().Style(editorPane).Children(func() {
-					a.breadcrumbs(doc.Rel)
-					// CursorPointer on the editor root: the editor's own
-					// dynamic cursor still yields Text over the text and
-					// Pointer over links, while its internal chrome
-					// (Ctrl+F find bar buttons) inherits Pointer instead
-					// of the root's Text cursor.
-					el := editor.View(doc.State).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
-					a.editorEl = el
-					if pos, ok := a.pendingGoto[doc.Rel]; ok {
-						delete(a.pendingGoto, doc.Rel)
-						doc.State.GoTo(pos)
-					}
-					if line, ok := a.pendingScroll[doc.Rel]; ok {
-						delete(a.pendingScroll, doc.Rel)
-						// After GoTo on purpose: GoTo reveals the caret
-						// centered, ScrollTo then drops that reveal and
-						// puts the saved first line back on top.
-						doc.State.ScrollTo(line)
-					}
-					// Preview tabs don't steal the keyboard: focus stays in
-					// the tree/search that opened them (arrows keep moving
-					// through previews, Enter pins). Permanent opens focus.
-					if !doc.Transient {
-						el.Focus()
-					}
-				})
+				a.paneView(a.displayedPane())
 			})
 		}
 		// Bottom panel area (Problems Ctrl+Shift+M, Errors, Blame;
@@ -1194,6 +1067,193 @@ func (a *App) mainArea() {
 		})
 		// Settings panel: mounted at the View root (see View) so it
 		// centers on the whole window.
+	})
+}
+
+// paneView renders one editor pane (0 left, 1 right; batch25 W1).
+// Its surface follows the pane's effective doc: a Markdown preview
+// tab shown in the pane wins, then the whole-pane surfaces
+// (commit diff on the focused pane, per-doc diff, image, binary,
+// whole-pane Markdown preview), then the editor itself.
+func (a *App) paneView(pane int) {
+	wrap := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).
+		OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind == ui.PointerPress {
+				a.paneFocus.Set(pane)
+			}
+		})
+	wrap.Children(func() {
+		ui.Dynamic(func() {
+			previewRel := a.panePreviewSig(pane).Get()
+			docRel := a.paneDocRel(pane)
+			effRel := docRel
+			if previewRel != "" {
+				effRel = previewRel
+			}
+			focused := a.focusedPanePeek() == pane
+			if focused && a.commitDiff.Get() != "" && a.diffState != nil {
+				ui.Column().Style(editorPane).Children(func() {
+					ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
+						flatButton("← Source Control", func() {
+							a.commitDiff.Set("")
+							a.setActivity("git")
+						})
+						ui.Text(func() string { return a.commitDiff.Get() }).Style(mutedText)
+					})
+					editor.DiffView(a.diffState).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
+				})
+				return
+			}
+			var doc *buffers.Doc
+			if effRel != "" && a.bufs != nil {
+				doc, _ = a.bufs.Get(effRel)
+			}
+			if doc == nil {
+				if pane == 0 && !a.splitOpen.Peek() {
+					a.welcomeView()
+				} else {
+					ui.Column().Style(editorPane, s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+						ui.Text("No file selected in this pane.").Style(mutedText)
+					})
+				}
+				return
+			}
+			if previewRel != "" {
+				a.markdownSurface(doc, func() { a.panePreviewSig(pane).Set("") })
+				return
+			}
+			if a.diffRel.Get() == doc.Rel && a.diffState != nil {
+				ui.Column().Style(editorPane).Children(func() {
+					ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
+						flatButton("← Editor", func() { a.diffRel.Set("") })
+						ui.Text(doc.DisplayPath()).Style(mutedText)
+					})
+					editor.DiffView(a.diffState).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
+				})
+				return
+			}
+			if doc.IsImage {
+				_ = a.imageVer.Get()
+				ui.Column().Style(editorPane).Children(func() {
+					a.breadcrumbs(doc.Rel)
+					ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault)).Children(func() {
+						if src := a.imageSourceFor(doc); src != nil {
+							img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
+							img.Label("image-preview")
+							img.Style(s.Width(s.Fill), s.Height(s.Fill))
+						} else {
+							ui.Text("Cannot display this image (unsupported format)").Style(s.FontSize(13), s.TextColor(colChromeMuted))
+							ui.Text(doc.DisplayPath()).Style(mutedText)
+						}
+					})
+				})
+				return
+			}
+			if doc.IsBinary {
+				ui.Column().Style(editorPane).Children(func() {
+					a.breadcrumbs(doc.Rel)
+					ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault), s.Gap(6)).Children(func() {
+						ui.Text("Binary file").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+						ui.Text(doc.DisplayPath()).Style(mutedText)
+						ui.Text(fmt.Sprintf("%s · preview not available for this format", formatBytes(doc.DiskSize))).Style(mutedText)
+					})
+				})
+				return
+			}
+			if a.mdPreview.Get() && isMarkdownPath(doc.Rel) {
+				a.markdownSurface(doc, func() { a.mdPreview.Set(false) })
+				return
+			}
+			ui.Column().Style(editorPane).Children(func() {
+				a.breadcrumbs(doc.Rel)
+				el := editor.View(doc.State).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
+				if pane == 1 {
+					a.editorEl2 = el
+				} else {
+					a.editorEl = el
+				}
+				if pos, ok := a.pendingGoto[doc.Rel]; ok {
+					delete(a.pendingGoto, doc.Rel)
+					doc.State.GoTo(pos)
+				}
+				if line, ok := a.pendingScroll[doc.Rel]; ok {
+					delete(a.pendingScroll, doc.Rel)
+					doc.State.ScrollTo(line)
+				}
+				// Preview tabs don't steal the keyboard: focus stays in
+				// the tree/search that opened them (arrows keep moving
+				// through previews, Enter pins). Permanent opens focus
+				// the editor of the FOCUSED pane only — in a split the
+				// other pane's editor must not steal it on mount.
+				if !doc.Transient && (focused || !a.splitOpen.Peek()) {
+					el.Focus()
+				}
+			})
+		})
+	})
+}
+
+// welcomeView is the no-doc left pane (pre-split behavior).
+func (a *App) welcomeView() {
+	ui.Column().Style(editorPane, s.Align(s.Center), s.Justify(s.Center), s.Gap(16)).Children(func() {
+		if src := appIconSource(); src != nil {
+			img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
+			img.Label("vsgo").Style(s.Width(96), s.Height(96))
+		} else {
+			ui.Text("vsgo").Style(s.FontSize(28), s.FontWeight(s.Bold), s.TextColor(colChromeMuted))
+		}
+		ui.Text("Open a folder to get started").Style(mutedText)
+		ui.Row().Style(s.Gap(8)).Children(func() {
+			ui.PrimaryButton("Open Folder…").Style(s.Height(30), s.Padding(0, 14), s.Radius(radiusControl), s.Cursor(s.CursorPointer)).OnClick(func() { a.openFolder() })
+			ui.Button("Connect SSH…").Style(styleBoxButton, s.Height(30)).OnClick(func() { a.sshOpen.Set(true) })
+		})
+		ui.Text(fmt.Sprintf("%s Quick Open  ·  %s Command Palette  ·  %s Settings", a.commandKeyText("workbench.action.quickOpen"), a.commandKeyText("workbench.action.showCommands"), a.commandKeyText("workbench.action.openSettings"))).Style(s.FontSize(12), s.TextColor(colChromeMuted))
+		if len(a.settings.Recent) > 0 {
+			ui.Text("Recent").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
+			for _, r := range a.settings.Recent {
+				r := r
+				ui.Button(r.Label()).Style(s.Width(460), s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).Tooltip(r.Label()).OnClick(func() {
+					if r.Kind == "ssh" {
+						a.openRecentSSH(r)
+					} else {
+						a.openProjectLocal(r.Path)
+					}
+				})
+			}
+		}
+	})
+}
+
+// markdownSurface renders doc's Markdown (whole-pane preview and
+// preview-tab share it): Mermaid fences as diagrams in place, every
+// other segment the stock Markdown view, re-split on each edit via
+// State.Version. onBack returns to the editor surface.
+func (a *App) markdownSurface(doc *buffers.Doc, onBack func()) {
+	ui.Column().Style(editorPane).Children(func() {
+		a.breadcrumbs(doc.Rel)
+		ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
+			flatButton("← Editor", onBack)
+			ui.Text(doc.DisplayPath() + " (preview)").Style(mutedText)
+		})
+		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(16, 24, 24), s.Gap(14)).Children(func() {
+				ui.Dynamic(func() {
+					_ = doc.State.Version()
+					for _, chunk := range splitMermaidChunksFor(doc.Buffer.String(), a.effectivePreviewMermaid()) {
+						chunk := chunk
+						if chunk.diagram {
+							a.mermaidDiagramView(chunk.text)
+							continue
+						}
+						text := chunk.text
+						markdown.View(func() string {
+							_ = doc.State.Version()
+							return text
+						}, nil)
+					}
+				})
+			})
+		})
 	})
 }
 
@@ -1435,35 +1495,70 @@ func (a *App) renamePanel() {
 func (a *App) tabBar() {
 	// Padded strip with a gap between tabs: the tabs are soft
 	// floating chips on it (radiusTab), not a flush tessellation.
-	// Vertical padding is tight (4px — the old 6px + pane top
-	// margin read as a big empty band under the tabs), and the
-	// left padding 12 aligns the first chip's edge with the
-	// breadcrumb text (main column padding 8 + 12 here = pane
-	// left 8 + breadcrumb padding 12).
+	// Vertical padding is tight (4px), and the left padding 12
+	// aligns the first chip's edge with the breadcrumb text.
+	// Batch25 W1: Markdown preview tabs (keyed by source rel) ride
+	// directly after their source tab in this one shared bar.
 	ui.Row().Style(s.Background(colFrameBG), s.Padding(4, 8, 4, 12), s.Gap(6), s.Align(s.Center)).Children(func() {
-		ui.For(a.tabs, func(d *buffers.Doc) string { return d.Rel }, func(d *buffers.Doc) {
-			a.tab(d)
+		ui.Dynamic(func() {
+			docs := a.tabs.Get()
+			previews := a.mdPreviewTabs.Get()
+			for _, d := range docs {
+				a.tabChip(d, "")
+				if idx := indexOfString(previews, d.Rel); idx >= 0 {
+					a.tabChip(d, d.Rel)
+				}
+			}
 		})
 	})
 }
 
-// tab is one editor tab: a 28px rounded chip (radiusTab) floating in
-// the padded tab bar. The active chip takes the editor's own
-// background; inactive chips are transparent over the bar. A dirty
-// dot stands next to the close button.
-func (a *App) tab(d *buffers.Doc) {
-	active := func() bool { return a.activeRel.Get() == d.Rel }
+func indexOfString(list []string, s string) int {
+	for i, v := range list {
+		if v == s {
+			return i
+		}
+	}
+	return -1
+}
+
+// tabChip is one tab-bar chip: a source doc tab (previewOf "") or
+// its Markdown preview tab (previewOf = source rel). Clicking the
+// source activates it in the focused pane; clicking the preview
+// shows the rendering in the focused pane. Each × closes only its
+// own entry (source close cascades to its preview tab).
+func (a *App) tabChip(d *buffers.Doc, previewOf string) {
+	isPreview := previewOf != ""
+	active := func() bool {
+		if isPreview {
+			return a.leftPreviewRel.Get() == previewOf || a.rightPreviewRel.Get() == previewOf
+		}
+		if a.activeRel.Get() == d.Rel && a.leftPreviewRel.Get() == "" {
+			return true
+		}
+		return a.splitOpen.Get() && a.pane2Rel.Get() == d.Rel && a.rightPreviewRel.Get() == ""
+	}
+	closeEntry := func() {
+		if isPreview {
+			a.closeMarkdownPreviewTab(previewOf)
+		} else {
+			a.CloseDoc(d.Rel)
+		}
+	}
 	ui.Row().Style(s.Height(28), s.Padding(0, 6, 0, 12), s.Gap(4), s.Align(s.Center), s.Radius(radiusTab), s.Cursor(s.CursorPointer), s.Background(func() s.Color {
 		if active() {
 			return colEditorBG
 		}
 		return s.Transparent
 	})).OnPointer(func(ev ui.PointerEvent) {
-		// Middle-click closes the tab (VS Code behavior).
 		if ev.Kind == ui.PointerPress && ev.Button == 2 {
-			a.CloseDoc(d.Rel)
+			closeEntry()
 		}
 	}).ContextMenu(func(m *ui.Menu) {
+		if isPreview {
+			m.Item("Close Preview").OnClick(closeEntry)
+			return
+		}
 		m.Item("Close").OnClick(func() { a.CloseDoc(d.Rel) })
 		m.Item("Close Others").OnClick(func() { a.closeOthers(d.Rel) })
 		m.Item("Close All").OnClick(func() { a.closeAllDocs() })
@@ -1472,55 +1567,56 @@ func (a *App) tab(d *buffers.Doc) {
 		m.Item("Save").Shortcut(saveCmd.DefaultMods, saveCmd.DefaultKey).OnClick(func() { a.saveDoc(d) })
 	}).Children(func() {
 		a.fileIcon(d.Name())
-		// A real Button (not clickable text): its press handling is the
-		// framework's own, so activation is reliable. Flat styling
-		// overrides the button's pill face; FocusRing off kills the
-		// rounded focus outline that read as a border in screenshots.
+		tooltip := d.DisplayPath()
+		if isPreview {
+			tooltip += " (preview)"
+		}
 		ui.Button(func() string {
 			name := d.Name()
 			_ = d.State.Version() // follow edits
 			if d.Conflict {
 				name += " ⚠"
 			}
+			if isPreview {
+				name += " (Preview)"
+			}
 			return name
 		}).Style(s.Height(28), s.Padding(0, 2), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 			s.Justify(s.Center), s.Align(s.Center),
 			s.Background(s.Transparent), s.Hover(s.Background(s.Transparent)),
 			s.Pressed(s.Background(s.Transparent)),
-			// Preview tabs are italic. The !Modified guard is not
-			// the pin mechanism (pinEditedPreview pins live edits
-			// instantly, T-0071 rule 4); it only covers a restored
-			// dirty transient (session/remote restore), which
-			// legitimately stays transient until edited again.
 			s.Italic(func() bool {
 				_ = a.activeRel.Get()
 				_ = d.State.Version()
-				return d.Transient && !d.Buffer.Modified()
+				return isPreview || (d.Transient && !d.Buffer.Modified())
 			}),
 			s.FontSize(13), s.TextColor(func() s.Color {
 				if active() {
 					return colTabActiveText
 				}
 				return colTabInactive
-			})).FocusRing(false).Tooltip(d.DisplayPath()).OnClick(func() {
-			a.activateTab(d.Rel)
+			})).FocusRing(false).Tooltip(tooltip).OnClick(func() {
+			if isPreview {
+				a.activateMarkdownPreviewTab(previewOf)
+			} else {
+				a.activateTab(d.Rel)
+			}
 		}).OnPointer(func(ev ui.PointerEvent) {
-			// Middle-click on the tab label closes it (the button
-			// itself takes the press, so the handler lives here,
-			// not on the row around it).
 			if ev.Kind == ui.PointerPress && ev.Button == 2 {
-				a.CloseDoc(d.Rel)
+				closeEntry()
 			}
 		})
-		ui.Show(func() bool {
-			_ = d.State.Version() // follow edits
-			return d.Buffer.Modified()
-		}, func() {
-			ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(colChromeMuted))
-		})
+		if !isPreview {
+			ui.Show(func() bool {
+				_ = d.State.Version() // follow edits
+				return d.Buffer.Modified()
+			}, func() {
+				ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(colChromeMuted))
+			})
+		}
 		ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 			s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-			s.FontSize(13), s.TextColor(colChromeMuted)).OnClick(func() { a.CloseDoc(d.Rel) })
+			s.FontSize(13), s.TextColor(colChromeMuted)).OnClick(closeEntry)
 	})
 }
 

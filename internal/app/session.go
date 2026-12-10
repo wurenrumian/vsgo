@@ -175,6 +175,19 @@ func (a *App) restoreSession() {
 			a.previewRel = rel
 		}
 	}
+
+	// Split restore (batch25 W1): only when both panes' docs actually
+	// reopened and differ (one-State invariant); Markdown preview
+	// tabs are deliberately not session-restored.
+	if ses.SplitOpen && ses.SplitSecond != "" && ses.SplitSecond != active {
+		if _, ok := a.bufs.Get(ses.SplitSecond); ok {
+			a.pane2Rel.Set(ses.SplitSecond)
+			a.splitOpen.Set(true)
+			if ses.SplitRatio > 0 && ses.SplitRatio < 1 {
+				a.splitPct.Set(float32(ses.SplitRatio * 100))
+			}
+		}
+	}
 }
 
 // saveSessionSoon snapshots the current session (open files, active,
@@ -213,18 +226,25 @@ func (a *App) saveSessionSoon() {
 		a.settings.Sessions = map[string]Session{}
 	}
 	active := a.activeRel.Peek()
-	if d := a.activeDoc(); d != nil && d.External() {
+	if d, ok := a.bufs.Get(active); ok && d.External() {
 		active = "" // never persist an external key as the session's active file (T-0032③)
 	}
+	splitSecond := a.pane2Rel.Peek()
+	if d, ok := a.bufs.Get(splitSecond); !ok || d.External() || splitSecond == active {
+		splitSecond = ""
+	}
 	a.settings.Sessions[a.projectKey] = Session{
-		OpenFiles: files,
-		Transient: transient,
-		Active:    active,
-		Expanded:  a.treeOpen.PeekKeys(),
-		Activity:  a.activity.Peek(),
-		Cursors:   cursors,
-		Scrolls:   scrolls,
-		Languages: maps.Clone(a.langOverrides),
+		OpenFiles:   files,
+		Transient:   transient,
+		Active:      active,
+		Expanded:    a.treeOpen.PeekKeys(),
+		Activity:    a.activity.Peek(),
+		Cursors:     cursors,
+		Scrolls:     scrolls,
+		Languages:   maps.Clone(a.langOverrides),
+		SplitOpen:   a.splitOpen.Peek() && splitSecond != "",
+		SplitSecond: splitSecond,
+		SplitRatio:  float64(a.splitPct.Peek()) / 100,
 	}
 	a.saveSettingsSoon()
 }

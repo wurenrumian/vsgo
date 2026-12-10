@@ -58,6 +58,13 @@ func TestCommandDefaultChordsGolden(t *testing.T) {
 		"workbench.action.previousEditor":     {ui.Ctrl | ui.Shift, ui.KeyTab, false},
 		"workbench.action.reopenClosedEditor": {ui.Cmd | ui.Shift, ui.KeyT, false},
 		"workbench.action.files.saveAs":       {ui.Cmd | ui.Shift, ui.KeyS, false},
+		// Batch25 W1 split + Markdown preview tab.
+		"workbench.action.splitEditorRight":       {ui.Cmd, ui.KeyBackslash, false},
+		"workbench.action.closeSplitEditor":       {0, 0, false},
+		"workbench.action.focusFirstEditorGroup":  {0, 0, false},
+		"workbench.action.focusSecondEditorGroup": {0, 0, false},
+		"editor.action.markdownPreviewTab":        {0, 0, false},
+		"editor.action.markdownPreview":           {0, 0, false},
 	}
 	a := New()
 	cmds := a.commandList()

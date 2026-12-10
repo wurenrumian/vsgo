@@ -431,6 +431,12 @@ func (a *App) saveAsTo(target string) {
 	if a.previewRel == oldRel {
 		a.previewRel = ""
 	}
+	// The doc changed rel: its Markdown preview tab (keyed by the
+	// old rel) dies with the old name, panes fall back to editors.
+	a.closeMarkdownPreviewTab(oldRel)
+	if a.pane2Rel.Peek() == oldRel {
+		a.pane2Rel.Set(target)
+	}
 	if a.blameInlayRel == oldRel {
 		a.clearBlameInlays()
 	}

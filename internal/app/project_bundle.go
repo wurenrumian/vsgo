@@ -130,13 +130,20 @@ type bundleSnapshot struct {
 	showErrors   bool
 	problemSel   string
 
-	diffRel      string
-	commitDiff   string
-	commitMsg    string
-	treeSel      string
-	treeOpenList []string
-	treeRootOpen bool
-	activeRel    string
+	diffRel         string
+	commitDiff      string
+	commitMsg       string
+	treeSel         string
+	treeOpenList    []string
+	treeRootOpen    bool
+	activeRel       string
+	pane2Rel        string
+	paneFocus       int
+	splitOpen       bool
+	splitPct        float32
+	leftPreviewRel  string
+	rightPreviewRel string
+	mdPreviewTabs   []string
 
 	remoteHost  string
 	remoteState string
@@ -520,6 +527,13 @@ func (a *App) captureSnapshot() *bundleSnapshot {
 		treeOpenList:    a.treeOpen.PeekKeys(),
 		treeRootOpen:    a.treeRootOpen.Peek(),
 		activeRel:       a.activeRel.Peek(),
+		pane2Rel:        a.pane2Rel.Peek(),
+		paneFocus:       a.paneFocus.Peek(),
+		splitOpen:       a.splitOpen.Peek(),
+		splitPct:        a.splitPct.Peek(),
+		leftPreviewRel:  a.leftPreviewRel.Peek(),
+		rightPreviewRel: a.rightPreviewRel.Peek(),
+		mdPreviewTabs:   append([]string(nil), a.mdPreviewTabs.Peek()...),
 		remoteHost:      a.remoteHost.Peek(),
 		remoteState:     a.remoteState.Peek(),
 		serverText:      a.serverText.Peek(),
@@ -567,6 +581,13 @@ func (a *App) applySnapshot(b *projectBundle) {
 	a.treeSel.Set(s.treeSel)
 	a.treeRootOpen.Set(s.treeRootOpen)
 	a.activeRel.Set(s.activeRel)
+	a.pane2Rel.Set(s.pane2Rel)
+	a.paneFocus.Set(s.paneFocus)
+	a.splitOpen.Set(s.splitOpen)
+	a.splitPct.Set(s.splitPct)
+	a.leftPreviewRel.Set(s.leftPreviewRel)
+	a.rightPreviewRel.Set(s.rightPreviewRel)
+	a.mdPreviewTabs.Set(append([]string(nil), s.mdPreviewTabs...))
 	a.remoteHost.Set(s.remoteHost)
 	a.remoteState.Set(s.remoteState)
 	a.serverText.Set(s.serverText)
@@ -741,6 +762,13 @@ func (a *App) coldActivate(b *projectBundle) {
 	a.showBlame.Set(false)
 	a.clearBlameInlays()
 	a.activeRel.Set("")
+	a.pane2Rel.Set("")
+	a.paneFocus.Set(0)
+	a.splitOpen.Set(false)
+	a.splitPct.Set(50)
+	a.leftPreviewRel.Set("")
+	a.rightPreviewRel.Set("")
+	a.mdPreviewTabs.Set(nil)
 	a.diffRel.Set("")
 	a.serverText.Set("")
 	a.lspStates.Set(nil)
@@ -1129,6 +1157,13 @@ func (a *App) resetToWelcome() {
 	a.rootsVersion.Update(func(v int) int { return v + 1 })
 	a.tabs.Set(nil)
 	a.activeRel.Set("")
+	a.pane2Rel.Set("")
+	a.paneFocus.Set(0)
+	a.splitOpen.Set(false)
+	a.splitPct.Set(50)
+	a.leftPreviewRel.Set("")
+	a.rightPreviewRel.Set("")
+	a.mdPreviewTabs.Set(nil)
 	a.diffRel.Set("")
 	a.diffState = nil
 	a.serverText.Set("")
