@@ -2,6 +2,7 @@ package app
 
 import (
 	"path"
+	"sort"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -114,6 +115,7 @@ func (a *App) loadRemoteBrowseDir(rel string) {
 					dirs = append(dirs, e)
 				}
 			}
+			sortBrowseDirs(dirs)
 			a.remoteBrowseEntries.Set(dirs)
 		})
 	}()
@@ -124,6 +126,42 @@ func (a *App) loadRemoteBrowseDir(rel string) {
 // clamps again at load time (double insurance against escape).
 func (a *App) navigateRemoteBrowser(rel string) {
 	a.loadRemoteBrowseDir(rel)
+}
+
+// sortBrowseDirs orders browser entries visible-first (so a
+// home root leads with real folders, not dotdirs), then
+// alphabetical within each group (case-insensitive).
+func sortBrowseDirs(dirs []transport.DirEntry) {
+	sort.SliceStable(dirs, func(i, j int) bool {
+		hi := strings.HasPrefix(dirs[i].Name, ".")
+		hj := strings.HasPrefix(dirs[j].Name, ".")
+		if hi != hj {
+			return !hi // non-hidden first
+		}
+		return strings.ToLower(dirs[i].Name) < strings.ToLower(dirs[j].Name)
+	})
+}
+
+// browseDirRow is one directory entry in the remote folder
+// browsers (remote-open and the SSH panel's pre-connection
+// browser): a 28px row with the folder icon, name and a
+// trailing chevron when it navigates deeper. The label stays
+// a real text node; the caller passes the tester/a11y name.
+func (a *App) browseDirRow(iconRel, name, label string, chevron bool, onClick func()) {
+	el := ui.Button("").Style(s.Width(s.Fill), s.Height(28), s.Padding(0, 10), s.Radius(9), s.BorderWidth(0),
+		s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Justify(s.Start),
+		s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)))
+	el.Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
+			a.folderIcon(iconRel)
+			ui.Text(name).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
+			ui.Box().Style(s.Grow(1))
+			if chevron {
+				ui.Text("›").Style(s.FontSize(14), s.TextColor(colChromeMuted))
+			}
+		})
+	})
+	el.Label(label).FocusRing(false).OnClick(onClick)
 }
 
 // confirmRemoteFolderBrowser applies the selection: a non-empty
@@ -143,7 +181,7 @@ func (a *App) confirmRemoteFolderBrowser() {
 func (a *App) remoteFolderBrowserView() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(36), s.Left(0), s.Right(0), s.ZIndex(50),
 		s.Padding(14, 24, 0), s.Justify(s.Center)).Children(func() {
-		ui.Column().Style(s.Width(500), s.Padding(10), s.Gap(8), s.Background(colOverlayBG), s.Radius(radiusCard), s.Overflow(s.Clip), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).Children(func() {
+		ui.Column().Style(s.Width(500), s.Padding(10), s.Gap(8), s.Background(colOverlayBG), s.Radius(radiusCard), s.Overflow(s.Clip), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).OverlayShortcut(0, ui.KeyEscape, func() { a.closeRemoteFolderBrowser() }).Children(func() {
 			ui.Text("Open Remote Folder").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
 			// Root displays as "." (project-relative by design);
 			// the absolute root is the transport's RootAbs.
@@ -161,31 +199,32 @@ func (a *App) remoteFolderBrowserView() {
 				ui.Text(a.remoteBrowseErr).Style(s.FontSize(12), s.TextColor(colError))
 			})
 			// Dynamic: entries/path change long after first build.
-			ui.Dynamic(func() {
-				// No ".." at the root: the root IS the current
-				// project (parent dirs via absolute path only).
-				ui.Show(func() bool { return a.remoteBrowsePath.Get() != "." }, func() {
-					ui.Button("..").Style(s.Width(460), s.Height(24), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).FocusRing(false).Label("remoteUp").OnClick(func() {
-						a.navigateRemoteBrowser(path.Dir(cleanRemoteBrowseRel(a.remoteBrowsePath.Peek())))
+			ui.ScrollView().Style(s.Height(240), s.Width(s.Fill)).Children(func() {
+				ui.Dynamic(func() {
+					// No ".." at the root: the root IS the current
+					// project (parent dirs via absolute path only).
+					ui.Show(func() bool { return a.remoteBrowsePath.Get() != "." }, func() {
+						cur := cleanRemoteBrowseRel(a.remoteBrowsePath.Peek())
+						a.browseDirRow(path.Dir(cur), "..", "remoteUp", false, func() {
+							a.navigateRemoteBrowser(path.Dir(cur))
+						})
 					})
-				})
-				for _, e := range a.remoteBrowseEntries.Get() {
-					e := e
-					cur := cleanRemoteBrowseRel(a.remoteBrowsePath.Peek())
-					rel := e.Name
-					if cur != "." {
-						rel = path.Join(cur, e.Name)
+					for _, e := range a.remoteBrowseEntries.Get() {
+						e := e
+						cur := cleanRemoteBrowseRel(a.remoteBrowsePath.Peek())
+						rel := e.Name
+						if cur != "." {
+							rel = path.Join(cur, e.Name)
+						}
+						a.browseDirRow(rel, e.Name, "remoteDir:"+rel, true, func() {
+							a.navigateRemoteBrowser(rel)
+						})
 					}
-					// Label distinguishes the row from a same-named
-					// explorer tree row (the crumb: pattern).
-					ui.Button(e.Name).Style(s.Width(460), s.Height(24), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).FocusRing(false).Label("remoteDir:" + rel).OnClick(func() {
-						a.navigateRemoteBrowser(rel)
+					ui.Show(func() bool {
+						return !a.remoteBrowseLoading.Get() && a.remoteBrowseErr.Get() == "" && len(a.remoteBrowseEntries.Get()) == 0
+					}, func() {
+						ui.Text("No subfolders here.").Style(mutedText)
 					})
-				}
-				ui.Show(func() bool {
-					return !a.remoteBrowseLoading.Get() && a.remoteBrowseErr.Get() == "" && len(a.remoteBrowseEntries.Get()) == 0
-				}, func() {
-					ui.Text("No subfolders here.").Style(mutedText)
 				})
 			})
 			input := ui.TextInput(a.remoteBrowseAbs)

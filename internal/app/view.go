@@ -508,6 +508,15 @@ func (a *App) titleBar(c *ui.Context) {
 			return "Open Folder…"
 		}, "Open a folder on this machine or the connected remote", func() { a.openFolder() })
 		titleBarButton(iconGlobe, func() string { return "Connect SSH…" }, "Connect via SSH", func() { a.sshOpen.Set(!a.sshOpen.Peek()) })
+		// Return to the local host: visible exactly while a
+		// remote session is active (the command exists too,
+		// but a hidden command is no way back).
+		ui.Show(func() bool { return a.remoteHost.Get() != "" }, func() {
+			titleBarButton(iconMonitor, func() string { return "Open Local Folder…" }, "Open a local folder (leaves this remote session)", func() {
+				a.closeRemoteFolderBrowser()
+				a.openLocalFolder()
+			})
+		})
 		// Centered classic title ("deep.go - myproj - vsgo"), truncated
 		// with an ellipsis instead of pushing the bar wider.
 		ui.Text(func() string {
