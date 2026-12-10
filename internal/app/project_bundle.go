@@ -674,6 +674,9 @@ func (a *App) parkBundle(b *projectBundle) {
 	a.searchRunning.Set(false)
 	a.gitBusy.Set("")
 	a.pickerOpen.Set(false)
+	// Switching bundles clears the reopen stack with the picker
+	// teardown (T-0040: the stack follows the App, not a bundle).
+	a.closedStack = nil
 	a.pickerLoadGen++
 	a.pickerLoading.Set(false)
 	a.closeCommitStat()

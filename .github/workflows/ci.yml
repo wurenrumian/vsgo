@@ -23,24 +23,25 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # Blobs in git are LF, but Windows checkouts may materialize CRLF
-      # (core.autocrlf=true), and gofmt -l compares formatting byte-wise,
-      # so it would flag every file for line endings alone. Re-write the
-      # tracked files from the index with autocrlf off first; this is a
-      # no-op on ubuntu/macos (already LF).
-      - name: Normalize line endings to LF
-        shell: bash
-        run: |
-          git config core.autocrlf false
-          git checkout-index -f -a
-
+      # gofmt gate over the committed blobs (what will actually be
+      # committed), not on-disk files: Windows checkouts may
+      # materialize CRLF (core.autocrlf=true), which gofmt -l flags
+      # byte-wise even for perfectly formatted blobs. A previous
+      # checkout-index normalization step proved unreliable on some
+      # runner images (files stayed CRLF and every file was listed).
+      # Checking `git show HEAD:<path> | gofmt -d` per tracked file is
+      # immune to checkout line-ending conversion on every platform.
       - name: gofmt check
         shell: bash
         run: |
-          files="$(gofmt -l .)"
-          if [ -n "$files" ]; then
-            echo "gofmt needed on:"
-            echo "$files"
+          bad=""
+          while IFS= read -r f; do
+            if [ -n "$(git show HEAD:"$f" | gofmt -d)" ]; then
+              bad="$bad $f"
+            fi
+          done < <(git ls-files '*.go')
+          if [ -n "$bad" ]; then
+            echo "gofmt needed on:$bad"
             exit 1
           fi
 

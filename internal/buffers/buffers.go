@@ -426,6 +426,59 @@ func (m *Manager) Save(d *Doc) error {
 	return nil
 }
 
+// SaveAs writes d's encoded snapshot to newRel and re-keys d to
+// newRel in place: the tab order in Manager.order is preserved,
+// the old path's disk file is untouched, and d is marked saved
+// with fresh disk stats. Encoding follows Save exactly (the
+// doc's recorded charset/BOM/EOL). newRel is cleaned; a target
+// another open doc owns is refused rather than silently
+// diverging the two buffers. Same-rel is a plain Save.
+func (m *Manager) SaveAs(d *Doc, newRel string) error {
+	if d.External() {
+		return ErrExternalReadonly
+	}
+	if d.IsImage || d.IsBinary {
+		return ErrImageReadOnly
+	}
+	newRel, err := transport.CleanRel(newRel)
+	if err != nil {
+		return err
+	}
+	if newRel == d.Rel {
+		return m.Save(d)
+	}
+	if _, ok := m.docs[newRel]; ok {
+		return fmt.Errorf("%s is already open", newRel)
+	}
+	snap := d.Buffer.Snapshot()
+	var buf bytes.Buffer
+	if _, err := snap.WriteTo(&buf); err != nil {
+		return err
+	}
+	if err := m.t.Write(newRel, encodeText(buf.String(), d.encoding)); err != nil {
+		return err
+	}
+	oldRel := d.Rel
+	delete(m.docs, oldRel)
+	m.docs[newRel] = d
+	for i, rel := range m.order {
+		if rel == oldRel {
+			m.order[i] = newRel
+			break
+		}
+	}
+	d.Rel = newRel
+	d.uri = m.t.RelURI(newRel)
+	d.State.Label = newRel
+	d.Buffer.MarkSaved()
+	if info, err := m.t.Stat(newRel); err == nil {
+		d.DiskSize = info.Size
+		d.DiskMod = info.ModTime
+	}
+	d.Conflict = false
+	return nil
+}
+
 // SaveAll saves every modified doc, returning the first error (if any). External docs are skipped silently (T-0032③).
 func (m *Manager) SaveAll() error {
 	for _, d := range m.Docs() {
