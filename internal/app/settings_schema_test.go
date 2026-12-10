@@ -301,7 +301,7 @@ func TestSettingsV2SingleFileMigration(t *testing.T) {
 // fresh app restores both through the pending path.
 func TestSessionCursorScrollSnapshotRestore(t *testing.T) {
 	tempSettingsFile(t) // VSGO_SETTINGS -> temp file; never the real user settings
-	dir := t.TempDir()
+	dir := tempDirRetry(t)
 	var b strings.Builder
 	for i := range 200 {
 		fmt.Fprintf(&b, "line %d content here\n", i)
