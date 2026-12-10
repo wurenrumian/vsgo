@@ -100,9 +100,25 @@ func (a *App) projectCapsule(b *projectBundle, compact bool) {
 	if compact {
 		minW, maxW = 56, 120
 	}
+	// Active fill is a dynamic Background reading bundlesVer (the
+	// searchToggle pattern): a plain-field Checked func is not
+	// re-evaluated when the active bundle pointer swaps, so the
+	// fill would stick to whichever capsule rendered first.
+	// Checked stays only as the hover merge (active fill survives
+	// hover), with its func reading bundlesVer for the same reason.
 	el := ui.Button("").Style(styleFlatButton, s.Padding(0, 10),
+		s.Background(func() s.Color {
+			_ = a.bundlesVer.Get()
+			if a.activeBundle == b {
+				return colEditorBG
+			}
+			return s.Transparent
+		}),
 		s.Checked(s.Background(colEditorBG), s.TextColor(colChromeText)))
-	el.Checked(func() bool { return a.activeBundle == b })
+	el.Checked(func() bool {
+		_ = a.bundlesVer.Get()
+		return a.activeBundle == b
+	})
 	el.Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			if a.bundleIsRemote(b) {
