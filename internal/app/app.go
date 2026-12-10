@@ -316,7 +316,7 @@ type App struct {
 	// Picker (Ctrl+P files, Ctrl+Shift+P commands, locations).
 	pickerOpen  *ui.Signal[bool]
 	pickerQuery *ui.Signal[string]
-	pickerMode  *ui.Signal[string] // "files" | "commands" | "locations" | "symbols" | "line"
+	pickerMode  *ui.Signal[string] // "files" | "commands" | "locations" | "symbols" | "line" | "recent"
 	pickerSel   *ui.Signal[string] // chosen row's ID (List Select)
 	pickerItems *ui.Memo[[]pickItem]
 	keybinds    []resolvedKeybinding // keybindings.json rows applied in View
@@ -593,6 +593,8 @@ func New() *App {
 			return filterPickItems(a.locItems, query)
 		case "commands":
 			return filterPickItems(pickItemsFromCommands(a.commandList()), query)
+		case "recent":
+			return filterPickItems(pickItemsFromRecents(a.settings.Recent), query)
 		case "symbols":
 			return filterPickItems(a.symItems, query)
 		case "line":
@@ -1592,6 +1594,13 @@ func (a *App) closeDocNow(rel string) {
 // the VSGO_PROJECT env var for smoke runs). Settles the outgoing project
 // first: a refused discard confirm aborts the switch untouched (T-0059).
 func (a *App) openProjectLocal(dir string) {
+	// Re-selecting the current folder is a no-op (T-0060): do not
+	// destroy the project or ask the dirty-discard confirm. In a
+	// remote session proj.T is not Local, so atLocalRoot is false
+	// and the return-to-local path below is unchanged.
+	if a.atLocalRoot(dir) {
+		return
+	}
 	lt, err := transport.NewLocal(dir)
 	if err != nil {
 		a.toastError(err.Error())

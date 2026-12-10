@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"path"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -19,8 +20,9 @@ import (
 )
 
 // pickItem is one picker row: a file, an LSP location, a symbol, a
-// line, or a command (commands mode). CmdID/Keybinding/Search serve
-// commands; Search, when set, joins Title as fallback fuzzy text.
+// line, a command (commands mode), or a recent project (recent
+// mode). CmdID/Keybinding/Search serve commands; Search, when set,
+// joins Title as fallback fuzzy text.
 type pickItem struct {
 	ID         string
 	Title      string
@@ -29,9 +31,10 @@ type pickItem struct {
 	File       bool   // files mode: draw the type icon and a two-tone path
 	Line       int    // line mode: 1-based target line
 	Loc        *lsp.Location
-	CmdID      string // commands mode: registry ID to run
-	Keybinding string // commands mode: right-aligned hint, e.g. "Ctrl+Shift+F"
-	Search     string // extra fuzzy text (category, ID)
+	Recent     *RecentProject // recent mode: entry to open on Enter
+	CmdID      string         // commands mode: registry ID to run
+	Keybinding string         // commands mode: right-aligned hint, e.g. "Ctrl+Shift+F"
+	Search     string         // extra fuzzy text (category, ID)
 }
 
 // mruLimit caps the session's most-recently-opened file list.
@@ -313,6 +316,56 @@ func (a *App) openCommandsPicker() {
 	a.focusPickerInput()
 }
 
+// openRecentPicker shows the recent-projects picker (T-0060): the
+// persisted recents as pickable rows, most recent first. The
+// title-bar capsule (T-0061) reuses this mode and data source.
+func (a *App) openRecentPicker() {
+	a.pickerMode.Set("recent")
+	a.pickerQuery.Set("")
+	a.pickerOpen.Set(true)
+	a.resetPickerSelection()
+	a.focusPickerInput()
+}
+
+// pickItemsFromRecents adapts settings.Recent to picker rows in
+// storage order (most recent first): a local entry titles its
+// directory base with the full path as Sub; an SSH entry titles
+// the remote root's base with sshRecentLabel (user@host[:port] +
+// root, the panel/welcome row shape) as Sub. Search covers
+// path/host/user/port/root so any of them filters.
+func pickItemsFromRecents(recents []RecentProject) []pickItem {
+	items := make([]pickItem, 0, len(recents))
+	for i := range recents {
+		r := recents[i]
+		var title, sub, search string
+		if r.Kind == "ssh" {
+			sub = sshRecentLabel(r)
+			title = sub
+			if r.Root != "" {
+				if base := path.Base(r.Root); base != "." && base != "/" {
+					title = base
+				}
+			}
+			search = fmt.Sprintf("ssh %s %s %d %s %s", r.Host, r.User, r.Port, r.Root, r.Key)
+		} else {
+			sub = r.Path
+			title = filepath.Base(filepath.Clean(r.Path))
+			if title == "." || title == string(filepath.Separator) {
+				title = r.Path
+			}
+			search = "local " + r.Path
+		}
+		items = append(items, pickItem{
+			ID:     fmt.Sprintf("recent-%d-%s", i, r.key()),
+			Title:  title,
+			Sub:    sub,
+			Recent: &r,
+			Search: search,
+		})
+	}
+	return items
+}
+
 // pickerModeAndQuery resolves the effective mode: in files mode a
 // leading ">" means commands, "@" the active document's symbols and
 // ":" a line number (the prefix is stripped for filtering; the View
@@ -421,6 +474,18 @@ func (a *App) choosePick(it pickItem) {
 		// may itself open a picker, e.g. Quick Open.
 		a.closePicker()
 		a.runCommandByID(it.CmdID)
+		return
+	}
+	if it.Recent != nil {
+		// Close before switching, like the command branch: the
+		// switch tears down the row's project (and, over SSH,
+		// settles inside openRecentSSH/dialPanelSSH).
+		a.closePicker()
+		if it.Recent.Kind == "ssh" {
+			a.openRecentSSH(*it.Recent)
+		} else {
+			a.openProjectLocal(it.Recent.Path)
+		}
 		return
 	}
 	a.pickerOpen.Set(false)
@@ -553,6 +618,8 @@ func (a *App) pickerPanel() {
 				switch a.pickerEffectiveMode() {
 				case "commands":
 					return "> Type a command"
+				case "recent":
+					return "Type a project path or host"
 				case "locations":
 					return "Filter results"
 				case "symbols":
@@ -664,6 +731,8 @@ func (a *App) pickerPanel() {
 					switch a.pickerEffectiveMode() {
 					case "commands":
 						return "No matching commands"
+					case "recent":
+						return "No recent projects"
 					case "locations":
 						return "No matching results"
 					case "symbols":

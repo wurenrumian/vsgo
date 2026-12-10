@@ -103,6 +103,10 @@ func (a *App) commandList() []Command {
 			Run: func() { a.setActivity("search") }},
 		{ID: "workbench.action.files.openFolder", Title: "Open Folder…", Category: "File",
 			Run: func() { a.openFolder() }},
+		// T-0060: recents reachable while a project is open (the
+		// welcome page list is gone then); no default chord.
+		{ID: "workbench.action.openRecentProject", Title: "Open Recent Project…", Category: "File",
+			Run: func() { a.openRecentPicker() }},
 		// Explicit local escape hatch from a remote session:
 		// openFolder dispatches to the remote browser while a
 		// remote marker is present, so leaving for a local folder

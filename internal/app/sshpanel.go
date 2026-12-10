@@ -993,6 +993,25 @@ func (a *App) openRecentSSH(r RecentProject) {
 		a.markRemoteConnected(cfg, r.Host, t)
 		a.serverText.Set("SSH " + a.remoteHost.Peek())
 	}, func(err error) {
+		// Host-key failures join the panel trust flow (T-0060):
+		// handlePanelDialError opens the panel in form state,
+		// sets the trust prompt, and retains cfg/originalHost so
+		// Trust retries through dialPanelSSH (settle included).
+		// Restore the pre-dial remote state first, exactly as
+		// dialPanelSSH's failure path does, so a live session is
+		// not mislabeled disconnected under the trust prompt.
+		var unk *transport.UnknownHostKeyError
+		var mism *transport.HostKeyMismatchError
+		if errors.As(err, &unk) || errors.As(err, &mism) {
+			switch prevState {
+			case remoteStateConnected, remoteStateDisconnected, remoteStateReconnecting:
+				a.remoteState.Set(prevState)
+			default:
+				a.remoteState.Set(remoteStateDisconnected)
+			}
+			a.handlePanelDialError(cfg, r.Host, err)
+			return
+		}
 		a.remoteState.Set(remoteStateDisconnected)
 		a.serverText.Set("")
 		a.toastMsg(err.Error())
