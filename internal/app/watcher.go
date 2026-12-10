@@ -347,14 +347,22 @@ func (lw *localWatcher) flush(ctx context.Context, dirs, files map[string]bool) 
 	a := lw.app
 	proj, bufs := lw.proj, lw.bufs
 	a.postRun(func() {
+		// Entry guard (T-0078), the same destroyed+active double
+		// check pollExternalOnce uses: a parked bundle's flush is
+		// dropped whole here — no cache invalidation, no signal
+		// writes, and crucially no syncWatches against the active
+		// project's watch set. Activation re-lists/polls catch up.
+		if lw.bundle != nil && lw.bundle.destroyed {
+			return
+		}
+		if !a.bundleIsActive(lw.bundle) {
+			return
+		}
 		if ctx.Err() != nil {
 			return
 		}
 		for dir := range dirs {
 			proj.InvalidateDir(dir)
-		}
-		if !a.bundleIsActive(lw.bundle) {
-			return // parked: own tree cache refreshed above; signals stay the active bundle's
 		}
 		if lw.bundle != nil && lw.bundle.lspm != nil {
 			lw.bundle.lspm.NotifyWatchedFiles(watched)
