@@ -40,6 +40,10 @@ func TestCommandDefaultChordsGolden(t *testing.T) {
 		"workbench.action.closeActiveEditor":       {ui.Cmd, ui.KeyW, false},
 		"workbench.action.gotoLine":                {ui.Ctrl, ui.KeyG, false},
 		"workbench.action.toggleSidebarVisibility": {ui.Cmd, ui.KeyB, false},
+		"workbench.action.activateProject1":        {ui.Ctrl | ui.Alt, ui.Key1, false},
+		"workbench.action.activateProject2":        {ui.Ctrl | ui.Alt, ui.Key2, false},
+		"workbench.action.activateProject3":        {ui.Ctrl | ui.Alt, ui.Key3, false},
+		"workbench.action.activateProject4":        {ui.Ctrl | ui.Alt, ui.Key4, false},
 	}
 	a := New()
 	cmds := a.commandList()

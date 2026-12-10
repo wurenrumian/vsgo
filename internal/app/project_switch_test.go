@@ -3,7 +3,6 @@ package app
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
 
@@ -12,11 +11,11 @@ import (
 	"vsgo/internal/transport"
 )
 
-// T-0059: switching projects settles the outgoing project first —
-// a refused discard confirm aborts the switch untouched, an accepted
-// one lets it proceed. Covers the local dialog entry
-// (openProjectLocal, settleBeforeProjectSwitch); the confirm seam is
-// the same confirmDialog the CloseDoc/quit/Close Remote tests drive.
+// T-0061 ruling (superseding the T-0059 switch-settle): switching
+// projects via the dialog entry only parks the outgoing bundle —
+// no discard confirm, dirty text retained. Confirmations remain
+// only on destroy paths (remote root switch, bundle close,
+// Close Remote), covered by their own tests.
 
 // dirtyREADME opens README.md in the tree fixture and edits it.
 func dirtyREADME(t *testing.T, a *App) string {
@@ -32,9 +31,9 @@ func dirtyREADME(t *testing.T, a *App) string {
 	return d.Buffer.String()
 }
 
-func TestProjectSwitchDirtyConfirmRejectThenAccept(t *testing.T) {
+func TestProjectSwitchParksDirtyWithoutConfirm(t *testing.T) {
 	a, _ := openTreeApp(t)
-	oldRoot := a.projectName.Peek()
+	oldKey := a.projectKey
 	text := dirtyREADME(t, a)
 	oldBufs := a.bufs
 
@@ -43,37 +42,37 @@ func TestProjectSwitchDirtyConfirmRejectThenAccept(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Refusal: still in the old project, text and manager untouched,
-	// exactly one per-document confirm naming the dirty file.
+	// The switch must not ask at all: the confirm seam records
+	// every call and refuses — a settle here would abort the switch.
 	var calls []string
-	allow := false
 	a.confirmDialog = func(msg, label string) bool {
 		calls = append(calls, msg+"|"+label)
-		return allow
+		return false
 	}
 	a.openProjectLocal(other)
-	if len(calls) != 1 || !strings.Contains(calls[0], "README.md") || !strings.Contains(calls[0], "Close without saving") {
-		t.Fatalf("confirm calls = %v, want one discard confirm for README.md", calls)
+	if len(calls) != 0 {
+		t.Fatalf("park-only switch asked confirms: %v", calls)
 	}
-	if a.projectName.Peek() != oldRoot {
-		t.Fatalf("project switched despite refusal: root = %q, want %q", a.projectName.Peek(), oldRoot)
+	if got, want := a.projectName.Peek(), filepath.Clean(other); got != want {
+		t.Fatalf("root after switch = %q, want %q", got, want)
 	}
+	if _, ok := a.bufs.Get("README.md"); ok {
+		t.Fatal("old project's README.md open in the new project")
+	}
+	oldBundle := a.bundleByKey(oldKey)
+	if oldBundle == nil {
+		t.Fatal("outgoing bundle was destroyed instead of parked")
+	}
+
+	// Switching back restores the parked bundle verbatim, dirty
+	// text included — the retention the pre-bundle confirm denied.
+	a.activateBundleByKey(oldKey)
 	if a.bufs != oldBufs {
-		t.Fatal("buffers manager replaced despite refused switch")
+		t.Fatal("reactivation replaced the parked buffers manager")
 	}
 	d, ok := a.bufs.Get("README.md")
 	if !ok || d.Buffer.String() != text || !d.Buffer.Modified() {
-		t.Fatalf("dirty doc disturbed by refused switch: ok=%v text=%q", ok, d.Buffer.String())
-	}
-
-	// Acceptance: the switch proceeds and the old project is gone.
-	allow = true
-	a.openProjectLocal(other)
-	if got, want := a.projectName.Peek(), filepath.Clean(other); got != want {
-		t.Fatalf("root after accepted switch = %q, want %q", got, want)
-	}
-	if _, ok := a.bufs.Get("README.md"); ok {
-		t.Fatal("old project's README.md still open after switch")
+		t.Fatalf("dirty doc lost across park: ok=%v text=%q", ok, d.Buffer.String())
 	}
 }
 

@@ -98,6 +98,13 @@ type Settings struct {
 	Last              *RecentProject     `json:"last,omitempty"`
 	Sessions          map[string]Session `json:"sessions,omitempty"`
 	ServerOverrides   map[string]string  `json:"serverOverrides,omitempty"`
+	// OpenProjects/ActiveProject (T-0061): the resident bundle list
+	// in first-open order and the active bundle's session key, so
+	// the next launch seeds one stub per project and cold-activates
+	// only the active one. Absent in old files = empty (the
+	// Last-based restore path then applies).
+	OpenProjects  []RecentProject `json:"openProjects,omitempty"`
+	ActiveProject string          `json:"activeProject,omitempty"`
 }
 
 // Session is what reopening a project gives back (Mayoi-style

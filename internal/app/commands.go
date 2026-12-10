@@ -107,6 +107,18 @@ func (a *App) commandList() []Command {
 		// welcome page list is gone then); no default chord.
 		{ID: "workbench.action.openRecentProject", Title: "Open Recent Project…", Category: "File",
 			Run: func() { a.openRecentPicker() }},
+		// T-0061: activate resident project bundles by first-open
+		// order (Ctrl+Alt+1..4; out-of-range is a no-op). They enter
+		// the shortcuts page via the B3 auto-collect like every
+		// registry row.
+		{ID: "workbench.action.activateProject1", Title: "Project: Activate 1st Open Project", Category: "Workbench", DefaultMods: ui.Ctrl | ui.Alt, DefaultKey: ui.Key1,
+			Run: func() { a.activateByIndex(0) }},
+		{ID: "workbench.action.activateProject2", Title: "Project: Activate 2nd Open Project", Category: "Workbench", DefaultMods: ui.Ctrl | ui.Alt, DefaultKey: ui.Key2,
+			Run: func() { a.activateByIndex(1) }},
+		{ID: "workbench.action.activateProject3", Title: "Project: Activate 3rd Open Project", Category: "Workbench", DefaultMods: ui.Ctrl | ui.Alt, DefaultKey: ui.Key3,
+			Run: func() { a.activateByIndex(2) }},
+		{ID: "workbench.action.activateProject4", Title: "Project: Activate 4th Open Project", Category: "Workbench", DefaultMods: ui.Ctrl | ui.Alt, DefaultKey: ui.Key4,
+			Run: func() { a.activateByIndex(3) }},
 		// Explicit local escape hatch from a remote session:
 		// openFolder dispatches to the remote browser while a
 		// remote marker is present, so leaving for a local folder

@@ -18,12 +18,12 @@ import (
 // pendingRoot and the files to pendingFiles, both consumed by the
 // first View run (openProject needs the view's ui.Current wiring).
 // Once running, it opens immediately through the existing channels:
-// the project via openProject (a different local root replaces the
-// current project, remote session included, exactly like opening a
-// folder from the UI — settleBeforeProjectSwitch runs first, so a
-// refused discard confirm aborts the switch and the handed-off files
-// are not opened into the old project either), then each file
-// that lands inside the resulting project root via openRel.
+// the project via openProject (a different local root parks the
+// current project and switches, remote session included, exactly
+// like opening a folder from the UI — T-0061 park semantics, no
+// discard confirm; the handed-off files then open into the new
+// project), then each file that lands inside the resulting
+// project root via openRel.
 // A same-root launch never reaches openProject (atLocalRoot): it keeps
 // the current tabs/dirty buffers and only opens the handed-off files.
 //
@@ -42,9 +42,6 @@ func (a *App) OpenLaunchPaths(projectDir string, files []string) {
 	}
 	if projectDir != "" && !a.atLocalRoot(projectDir) {
 		if lt, err := transport.NewLocal(projectDir); err == nil {
-			if !a.settleBeforeProjectSwitch() {
-				return
-			}
 			a.openProject(lt)
 		}
 	}
