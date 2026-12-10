@@ -586,6 +586,7 @@ func (a *App) loadSSHBrowserDir(rel string) {
 					dirs = append(dirs, e)
 				}
 			}
+			sortBrowseDirs(dirs)
 			a.sshBrowseEntries.Set(dirs)
 		})
 	}()
@@ -639,24 +640,26 @@ func (a *App) sshBrowserView() {
 		// Dynamic: the entries/path signals change long after the
 		// panel first built; a plain loop here would freeze at the
 		// initial (empty) listing.
-		ui.Dynamic(func() {
-			ui.Show(func() bool { return a.sshBrowsePath.Get() != "." }, func() {
-				ui.Button("..").Style(s.Width(460), s.Height(24), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).FocusRing(false).OnClick(func() {
+		ui.ScrollView().Style(s.Height(168), s.Width(s.Fill)).Children(func() {
+			ui.Dynamic(func() {
+				ui.Show(func() bool { return a.sshBrowsePath.Get() != "." }, func() {
 					parent := path.Dir(a.sshBrowsePath.Peek())
-					a.navigateSSHBrowser(parent)
+					a.browseDirRow(parent, "..", "..", false, func() {
+						a.navigateSSHBrowser(parent)
+					})
 				})
-			})
-			for _, e := range a.sshBrowseEntries.Get() {
-				e := e
-				ui.Button(e.Name).Style(s.Width(460), s.Height(24), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).FocusRing(false).OnClick(func() {
+				for _, e := range a.sshBrowseEntries.Get() {
+					e := e
 					cur := a.sshBrowsePath.Peek()
 					rel := e.Name
 					if cur != "." {
 						rel = path.Join(cur, e.Name)
 					}
-					a.navigateSSHBrowser(rel)
-				})
-			}
+					a.browseDirRow(rel, e.Name, e.Name, true, func() {
+						a.navigateSSHBrowser(rel)
+					})
+				}
+			})
 		})
 		ui.Row().Style(s.Gap(8)).Children(func() {
 			ui.PrimaryButton("Use this folder").Style(s.Height(28), s.Radius(radiusControl), s.Padding(0, 12), s.Cursor(s.CursorPointer)).OnClick(func() { a.useSSHBrowserFolder() })
