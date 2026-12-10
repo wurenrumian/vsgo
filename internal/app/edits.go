@@ -58,6 +58,10 @@ func (a *App) applyEdits(edits []lsp.Edit) {
 				d.Buffer.Edit(editor.Edit{Start: r.start, End: r.end, Text: r.text})
 			}
 		})
+		if a.blameInlayRel == rel {
+			a.clearBlameInlays()
+			a.blameDirty.Set(true)
+		}
 	}
 }
 

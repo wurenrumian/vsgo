@@ -35,6 +35,8 @@ type pickItem struct {
 	CmdID      string         // commands mode: registry ID to run
 	Keybinding string         // commands mode: right-aligned hint, e.g. "Ctrl+Shift+F"
 	Search     string         // extra fuzzy text (category, ID)
+	LangID     string         // language mode: languageID to apply ("" = auto)
+	LangRel    string         // language mode: file the override targets
 }
 
 // mruLimit caps the session's most-recently-opened file list.
@@ -493,6 +495,11 @@ func (a *App) choosePick(it pickItem) {
 			// pendingGoto): move its caret directly too.
 			d.State.GoTo(pos)
 		}
+		return
+	}
+	if it.LangRel != "" {
+		a.closePicker()
+		a.setLanguageOverride(it.LangRel, it.LangID)
 		return
 	}
 	if it.CmdID != "" {

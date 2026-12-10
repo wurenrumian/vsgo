@@ -1237,6 +1237,33 @@ func (a *App) breadcrumbs(rel string) {
 					a.openFilesPickerAt(strings.Join(parts[:i+1], "/") + "/")
 				})
 		}
+		// Symbol segments (T-0063): the cached outline chain at the
+		// caret, after the path segments. Dynamic re-runs the block
+		// on outline loads (docSymsVer) and caret moves (tracked in
+		// breadcrumbSymbolChain); pure reads, no fetch here.
+		// Unknown rels / no cache degrade to the path strip alone.
+		ui.Dynamic(func() {
+			if a.docSymsVer != nil {
+				_ = a.docSymsVer.Get()
+			}
+			if a.bufs == nil {
+				return
+			}
+			d, ok := a.bufs.Get(rel)
+			if !ok {
+				return
+			}
+			for _, sy := range a.breadcrumbSymbolChain(rel) {
+				ui.Text("›").Style(s.FontSize(13), s.TextColor(colChromeMuted))
+				seg := sy
+				ui.Button(seg.Name).Style(s.Height(20), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
+					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+					s.FontSize(13), s.TextColor(colChromeText), s.Cursor(s.CursorPointer),
+					s.Justify(s.Center), s.Align(s.Center)).FocusRing(false).
+					Label("crumbsym:" + seg.Name).
+					OnClick(func() { a.jumpToSymbolSeg(d, seg) })
+			}
+		})
 	})
 }
 

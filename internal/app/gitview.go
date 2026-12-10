@@ -228,7 +228,7 @@ func (a *App) blamePanel() {
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).
 				Tooltip("Close Blame").
-				OnClick(func() { a.showBlame.Set(false) })
+				OnClick(func() { a.closeBlamePanel() })
 		})
 		ui.Show(func() bool { return a.blameDirty.Get() }, func() {
 			ui.Text("Blame based on committed version").Style(mutedText, s.Padding(6, 12, 0))
