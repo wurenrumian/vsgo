@@ -520,14 +520,20 @@ type LogCommit struct {
 // Subject (the last field) rather than dropping the commit.
 const logFormat = "%H%x1f%h%x1f%an%x1f%ad%x1f%s"
 
-// Log returns the newest n commits of HEAD, or an empty list before the
-// first commit (an unborn HEAD is not an error).
-func (s *Service) Log(ctx context.Context, n int) ([]LogCommit, error) {
+// Log returns the newest n commits of HEAD (allBranches=false), or
+// of every ref (true adds --all, so commits unique to other branches
+// appear), or an empty list before the first commit (an unborn HEAD
+// is not an error).
+func (s *Service) Log(ctx context.Context, n int, allBranches bool) ([]LogCommit, error) {
 	if n <= 0 {
 		n = 20
 	}
-	out, err := s.t.Run(ctx, ".", "git", "log", "-z", "-n", strconv.Itoa(n),
-		"--no-color", "--date=short", "--format="+logFormat)
+	args := []string{"log", "-z", "-n", strconv.Itoa(n),
+		"--no-color", "--date=short", "--format=" + logFormat}
+	if allBranches {
+		args = append(args, "--all")
+	}
+	out, err := s.t.Run(ctx, ".", "git", args...)
 	if err != nil {
 		if _, headErr := s.t.Run(ctx, ".", "git", "rev-parse", "--verify", "-q", "HEAD"); headErr != nil {
 			return nil, nil // no commits yet

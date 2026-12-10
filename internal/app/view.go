@@ -50,6 +50,7 @@ func (a *App) View() {
 	a.post = c.Post
 	a.toast = c.Toast
 	a.viewCtx = c
+	a.wireQuitConfirm()
 
 	// Classic VS Code light/dark themes: follow the system unless the
 	// user forced one (toggle at the activity bar's foot, or VSGO_THEME).
@@ -1581,7 +1582,7 @@ func (a *App) mainArea() {
 							// on each edit (State.Version).
 							ui.Dynamic(func() {
 								_ = doc.State.Version()
-								for _, chunk := range splitMermaidChunks(doc.Buffer.String()) {
+								for _, chunk := range splitMermaidChunksFor(doc.Buffer.String(), a.effectivePreviewMermaid()) {
 									chunk := chunk
 									if chunk.diagram {
 										a.mermaidDiagramView(chunk.text)
@@ -2200,4 +2201,70 @@ func confirmClose(a *App, d *buffers.Doc) (int, error) {
 		return -1, err
 	}
 	return res.Button, nil
+}
+
+// quitNeedsExtraConfirm is the pure quit-confirm decision: an extra
+// total confirmation is due only when the setting asks for it and
+// there are no dirty documents (dirty docs always run the existing
+// per-document confirmClose flow first, never both).
+func quitNeedsExtraConfirm(confirmBeforeQuit bool, dirtyCount int) bool {
+	return confirmBeforeQuit && dirtyCount == 0
+}
+
+// wireQuitConfirm registers the window-close veto once (from View,
+// the only place a live window is reachable without main.go handing
+// us its handle: mygo.Windows()). Window.OnClose is a true veto —
+// PreventDefault keeps the window open — except on OS session end,
+// where the framework ignores prevention by design.
+func (a *App) wireQuitConfirm() {
+	if a.quitWired {
+		return
+	}
+	a.quitWired = true
+	for _, w := range mygo.Windows() {
+		w.OnClose(a.handleWindowClose)
+	}
+}
+
+func (a *App) handleWindowClose(e *mygo.CloseEvent) {
+	if !a.confirmQuit() {
+		e.PreventDefault()
+	}
+}
+
+// confirmQuit decides a window close: dirty documents run the
+// existing per-document discard flow (any cancel aborts the quit,
+// no second total confirm after they all pass); a clean tree asks
+// once more only when confirmBeforeQuit asks.
+func (a *App) confirmQuit() bool {
+	var dirty []*buffers.Doc
+	if a.bufs != nil {
+		for _, d := range a.bufs.Docs() {
+			if d.Buffer.Modified() {
+				dirty = append(dirty, d)
+			}
+		}
+	}
+	if len(dirty) > 0 {
+		for _, d := range dirty {
+			if !a.confirmDiscardDoc(d) {
+				return false
+			}
+		}
+		return true
+	}
+	if !quitNeedsExtraConfirm(a.settings.ConfirmBeforeQuit, 0) {
+		return true
+	}
+	return a.confirmCloseRemote("Quit vsgo?", "Quit")
+}
+
+// confirmDiscardDoc is confirmClose for the quit path, honoring the
+// confirmDialog test seam like confirmCloseRemote does.
+func (a *App) confirmDiscardDoc(d *buffers.Doc) bool {
+	if a.confirmDialog != nil {
+		return a.confirmDialog(d.Rel+" has unsaved changes.", "Close without saving")
+	}
+	res, err := confirmClose(a, d)
+	return err == nil && res == 1
 }
