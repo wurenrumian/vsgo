@@ -251,7 +251,7 @@ func writeScreenshot(t *testing.T, tt *ui.Tester, out string) {
 // names are "<slug>.png" under VSGO_GALLERY.
 var gallerySlugs = []string{
 	"welcome", "explorer", "search-empty", "source-control",
-	"problems", "errors", "ssh-panel", "settings", "commands",
+	"problems", "errors", "ssh-panel", "settings", "commands", "keybindings",
 }
 
 // galleryProjectApp opens the tree fixture the same way the VSGO_SHOT
@@ -343,7 +343,12 @@ func runGallery(t *testing.T, dir string) {
 	a.openCommandsPicker()
 	galleryShot(t, tt, dir, "commands")
 	a.closePicker()
-	// All nine files must exist and be non-empty.
+	// Keyboard Shortcuts page (B3).
+	a.openKeybindingsPage()
+	galleryShot(t, tt, dir, "keybindings")
+	a.closeKeybindingsPage()
+	tt.Advance(100 * time.Millisecond)
+	// All gallery files must exist and be non-empty.
 	for _, slug := range gallerySlugs {
 		p := filepath.Join(dir, slug+".png")
 		info, err := os.Stat(p)

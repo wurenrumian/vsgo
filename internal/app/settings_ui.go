@@ -42,6 +42,10 @@ const (
 // zoomRowKey is the synthetic (State, non-schema) row's match key.
 const zoomRowKey = "zoom"
 
+// kbRowKey is the synthetic (Window, non-schema) Keyboard
+// Shortcuts row's match key (B3), beside the manual Zoom row.
+const kbRowKey = "keyboardShortcuts"
+
 // zoomRowHint renders the manual Zoom row's hint from the zoom
 // commands' registered chords (no hand-written keybinding text).
 func (a *App) zoomRowHint() string {
@@ -203,6 +207,9 @@ type settingsRow struct {
 	Field      settingsField
 	Title      string
 	ManualZoom bool
+	// ManualKeybindings marks the synthetic Keyboard Shortcuts
+	// row (B3): a plain button opening the keybindings page.
+	ManualKeybindings bool
 }
 
 func (r settingsRow) Key() string      { return r.Field.Key }
@@ -228,6 +235,7 @@ var settingsRowTitles = map[string]string{
 	"confirmBeforeQuit":  "Confirm Before Quit",
 	"restoreLastProject": "Restore Last Project",
 	zoomRowKey:           "Window: Zoom",
+	kbRowKey:             "Keyboard Shortcuts",
 }
 
 func settingsRowTitle(key string) string {
@@ -267,6 +275,14 @@ func (a *App) allSettingsRows() []settingsRow {
 		Title:      settingsRowTitle(zoomRowKey),
 		ManualZoom: true,
 	})
+	rows = append(rows, settingsRow{
+		Field: settingsField{
+			Key: kbRowKey, Category: settingsCategoryWindow,
+			Kind: settingsKindText, Hint: "Open the Keyboard Shortcuts page: reassign, reset, and inspect conflicts.",
+		},
+		Title:             settingsRowTitle(kbRowKey),
+		ManualKeybindings: true,
+	})
 	return rows
 }
 
@@ -305,11 +321,12 @@ func panelCategoryLabel(cat string) string {
 }
 
 // rowsForScope filters rows the scope may edit/show: Folder shows
-// only schema Folder=true rows (Zoom is window State, never folder).
+// only schema Folder=true rows (Zoom and the Keyboard Shortcuts
+// button are window State, never folder — the ManualZoom rule).
 func (a *App) rowsForScope(scope string) []settingsRow {
 	var out []settingsRow
 	for _, r := range a.allSettingsRows() {
-		if scope == panelScopeFolder && (r.ManualZoom || !r.Field.Folder) {
+		if scope == panelScopeFolder && (r.ManualZoom || r.ManualKeybindings || !r.Field.Folder) {
 			continue
 		}
 		out = append(out, r)
@@ -932,7 +949,7 @@ func (a *App) panelSearchResultsEl(filtered []settingsRow) {
 // In the User scope a folder-overridden control is disabled with a
 // tooltip saying why.
 func (a *App) settingsRowEl(row settingsRow, scope string) {
-	overridden := scope == panelScopeUser && !row.ManualZoom && a.folderHas(row.Key())
+	overridden := scope == panelScopeUser && !row.ManualZoom && !row.ManualKeybindings && a.folderHas(row.Key())
 	hint := row.Hint()
 	if overridden {
 		hint = "Overridden by folder. " + hint
@@ -964,7 +981,7 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 			ui.Button("Inherit").Style(styleBoxButton).Label(row.Title + " inherit").
 				Tooltip("Remove the folder value and inherit the user value").
 				OnClick(func() { a.panelReset(row, scope) })
-		case scope == panelScopeUser && !a.isPrefDefault(row.Key()):
+		case scope == panelScopeUser && !row.ManualKeybindings && !a.isPrefDefault(row.Key()):
 			ui.Button("Reset").Style(styleBoxButton).Label(row.Title + " reset").
 				Tooltip("Restore the default").OnClick(func() { a.panelReset(row, scope) })
 		}
@@ -974,6 +991,12 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 func (a *App) panelControlEl(row settingsRow, scope string, overridden bool) {
 	if row.ManualZoom {
 		a.panelZoomControl()
+		return
+	}
+	if row.ManualKeybindings {
+		ui.Button("Open…").Style(styleBoxButton).Label("Keyboard Shortcuts…").
+			Tooltip("Open the Keyboard Shortcuts page").
+			OnClick(func() { a.openKeybindingsPage() })
 		return
 	}
 	switch row.Field.Kind {

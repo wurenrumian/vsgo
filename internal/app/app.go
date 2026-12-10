@@ -355,6 +355,16 @@ type App struct {
 	settingsOpen    *ui.Signal[bool]
 	settingsQuery   *ui.Signal[string]
 	settingsInputEl ui.Element
+	// Keyboard Shortcuts page (keybindings_ui.go, B3): overlay state,
+	// search query, and the per-command recorder signals. Recorder
+	// signals are invariant-zero between recordings: the field shows
+	// the effective chord as its Placeholder, and a captured chord
+	// appears as a non-zero value exactly once, at recording stop.
+	kbPageOpen    *ui.Signal[bool]
+	kbPageQuery   *ui.Signal[string]
+	kbPageInputEl ui.Element
+	kbRecordingID *ui.Signal[string]
+	kbRecSigs     map[string]*ui.Signal[ui.KeyShortcut]
 	// sidebarVisible folds the sidebar away (activity bar stays), a
 	// window-level user preference persisted as SidebarHidden.
 	sidebarVisible *ui.Signal[bool]
@@ -524,6 +534,10 @@ func New() *App {
 		kbReloadVer:     ui.NewSignal(0),
 		settingsOpen:    ui.NewSignal(false),
 		settingsQuery:   ui.NewSignal(""),
+		kbPageOpen:      ui.NewSignal(false),
+		kbPageQuery:     ui.NewSignal(""),
+		kbRecordingID:   ui.NewSignal(""),
+		kbRecSigs:       map[string]*ui.Signal[ui.KeyShortcut]{},
 		sidebarVisible:  ui.NewSignal(!st.SidebarHidden),
 		mruVer:          ui.NewSignal(0),
 		symVer:          ui.NewSignal(0),

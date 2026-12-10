@@ -52,6 +52,7 @@ func TestCommandRegistry(t *testing.T) {
 		"workbench.action.openFolderSettings",
 		"workbench.action.openUserSettings",
 		"workbench.action.openKeybindings",
+		"workbench.action.openKeybindingsFile",
 	} {
 		if !seen[id] {
 			t.Errorf("registry missing %q", id)

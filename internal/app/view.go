@@ -171,11 +171,12 @@ func (a *App) View() {
 	// source for default chords (B1). Every entry with a default
 	// key registers here through its Run, except EditorHandled
 	// entries (framework-editor-native chords such as F12, see
-	// commands.go). The two component-level Escape bindings stay
+	// commands.go). The component-level Escape bindings stay
 	// hand-driven from escShortcutOccupancy (settings panel,
-	// markdown preview — component semantics, not commands), in
-	// table order so the later-registered markdown close still
-	// wins a shared Escape exactly as before.
+	// keyboard shortcuts page, markdown preview — component
+	// semantics, not commands), in table order so the
+	// later-registered markdown close still wins a shared
+	// Escape exactly as before.
 	for _, c := range a.commandList() {
 		if c.DefaultKey == 0 || c.EditorHandled {
 			continue
@@ -314,6 +315,9 @@ func (a *App) View() {
 		// pane it used to overlay from inside mainArea.
 		ui.Show(func() bool { return a.settingsOpen.Get() }, func() {
 			a.settingsPanel()
+		})
+		ui.Show(func() bool { return a.kbPageOpen.Get() }, func() {
+			a.keybindingsPanel()
 		})
 	})
 }
