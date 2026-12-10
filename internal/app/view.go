@@ -328,6 +328,30 @@ func (a *App) View() {
 	})
 }
 
+// armRowReclick arms one ui.List/ui.Tree row for re-click activation
+// (T-0073): the framework's row press only CHOOSES the row (Select),
+// and the Select watches in View activate on a change — so a click
+// on the already-selected row changed nothing and never entered.
+// The row element's OnPointer runs BEFORE the list's own press
+// handler (framework beforePointer), so its press snapshot of
+// "already selected" is exact; the release OnClick then activates
+// only in that case, and the first click stays solely with the
+// watch's activation (exactly one activation per click). A physical
+// double-click still ends in the list's OnActivate (pin paths).
+func armRowReclick(el ui.Element, selected func() bool, activate func()) {
+	was := false
+	el.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 {
+			was = selected()
+		}
+	})
+	el.OnClick(func() {
+		if was {
+			activate()
+		}
+	})
+}
+
 // Activity-bar card geometry, shared with the title-bar logo cell
 // (T-0068): the card sits 8px inside the frame air and is 48px
 // wide, so its icon column spans absolute x 8..56 — the title-bar
@@ -554,6 +578,14 @@ func (a *App) fileTree() {
 					a.syncWatches() // watch the newly expanded dir (no-op remote)
 					a.saveSessionSoon()
 				})
+			} else {
+				// Re-clicking the already-selected file re-previews
+				// it (T-0073; the watch above only fires on a change).
+				// A pinned target stays pinned (openPreviewRel never
+				// demotes), so a double-click's pin survives release.
+				armRowReclick(r.Element(), func() bool { return a.treeSel.Peek() == n.Rel }, func() {
+					a.openPreviewRel(n.Rel, nil)
+				})
 			}
 			row.Children(func() {
 				if n.IsDir {
@@ -687,6 +719,18 @@ func (a *App) searchView() {
 		list := ui.List(a.searchRowsMemo,
 			func(row searchRow) string { return row.ID },
 			func(row searchRow, r ui.ListRow) {
+				// Re-click of the already-selected row (T-0073): same
+				// entry the Select watch performs on a change —
+				// header folds, result previews at its line.
+				armRowReclick(r.Element(), func() bool { return a.searchSel.Peek() == row.ID }, func() {
+					if row.Header {
+						a.searchCollapsed[row.Rel] = !a.searchCollapsed[row.Rel]
+						a.searchFoldVer.Update(func(v int) int { return v + 1 })
+						return
+					}
+					pos := editor.Pos{Line: row.Line - 1, Col: 0}
+					a.openPreviewRel(row.Rel, &pos)
+				})
 				if row.Header {
 					ui.Row().Style(s.Gap(6), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
 						if a.searchCollapsed[row.Rel] {
