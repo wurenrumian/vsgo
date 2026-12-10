@@ -33,6 +33,14 @@ func closeAppOnCleanup(t *testing.T, a *App) {
 		if a.settingsWatchStop != nil {
 			a.settingsWatchStop()
 		}
+		// The local fsnotify watcher must die too: every test that
+		// opened a local project otherwise leaks one inotify
+		// instance for the whole binary, and Ubuntu's per-user
+		// instance cap (default 128) then makes later w.Add calls
+		// fail with ENOSPC (watcher_test timed out on ubuntu CI
+		// once the suite grew past the cap; Windows/macOS have no
+		// such limit, so only ubuntu went red).
+		a.closeWatcher()
 	})
 }
 
