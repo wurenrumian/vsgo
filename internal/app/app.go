@@ -240,7 +240,7 @@ type App struct {
 	// bundle mirror, not persisted). CloseDoc pushes user-closed
 	// rels; openProject/parkBundle clear it on switch.
 	closedStack []string
-	gitTimer      *bg.Timer
+	gitTimer    *bg.Timer
 
 	// VS Code-style activity bar view: "explorer" | "search" | "git".
 	activity *ui.Signal[string]
