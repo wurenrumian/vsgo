@@ -420,56 +420,149 @@ func flatButton(label string, onClick func()) ui.Element {
 	return ui.Button(label).Style(styleFlatButton).OnClick(onClick)
 }
 
+// titleActionsVisible reports whether the title bar's right-side
+// action group fits: below the existing 900px narrow threshold
+// (narrowBand, the sidebar fold rule in app.go) the centered title
+// keeps the width and the group folds away.
+func titleActionsVisible(width int) bool {
+	return narrowBand(width) > 0
+}
+
+// titleBarButton is one pill action in the title bar (T-0046): the
+// shared box-button face (28px tall, the card radius scale's inner
+// step) with a 16px line icon and its label side by side. The label
+// stays a real text node (and the a11y/tester name), so dynamic
+// labels — Open Folder vs Open Remote Folder — keep working.
+func titleBarButton(icon *ui.SVG, label func() string, tip string, onClick func()) {
+	el := ui.Button("").Style(styleBoxButton, s.Padding(0, 10))
+	el.Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			if icon != nil {
+				ui.Icon(icon).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
+			}
+			ui.Text(label).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
+		})
+	})
+	el.Label(label).Tooltip(tip).OnClick(onClick)
+}
+
 func (a *App) titleBar(c *ui.Context) {
 	// The window's system title bar is hidden (TitleBarHidden in
-	// main.go); this bar replaces it. It stays clear of the native
-	// window controls overlaid at its right (and left, on macOS),
-	// is at least as tall as they are, and drags the window by its
-	// empty areas — the classic VS Code custom title bar.
+	// main.go); this bar replaces it. Since T-0046 it speaks the
+	// same visual language as the cards below it: a floating card
+	// on the frame (the root Column's colFrameBG) with radiusCard
+	// corners, the sidebar/status cards' tone (colSidebarBG — the
+	// old title tone sat within a few levels of the frame in light
+	// theme, so the card edge read as the old full-width strip),
+	// and the shared 8px air — the wrapper Column's padding is
+	// that air on the left, right and top (the 8px gap below the
+	// card to the rail/sidebar row comes from those cards' own
+	// top padding/margin, like every other card pair).
+	// Insetting via the wrapper's padding, not the card's margins:
+	// Fill-width rows with margins overflow the right edge
+	// (AGENTS hard constraint 6, the editor-pane lesson).
+	//
+	// It stays clear of the native window controls overlaid at
+	// its right (and left, on macOS): the Dynamic padding below
+	// subtracts the wrapper's 8px air from each native inset, so
+	// content starts/ends exactly where the old full-width bar
+	// put it (max(b.Left, 8) / max(b.Right, 8) from the window
+	// edge). The card is at least 36px tall (28px pill buttons
+	// plus air) and grows with the controls' height minus the
+	// 8px top air, so it never reads shorter than the controls
+	// overlapping its top-right corner. Empty card areas drag
+	// the window (DragWindow on the card row); button clicks
+	// are consumed by the buttons and never start a drag.
 	bar := c.TitleBar()
-	ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
-		b := bar.Get()
-		return s.Of(s.Height(max(b.Height, 32)), s.Padding(0, max(b.Right, 8), 0, max(b.Left, 8)))
-	}), s.Width(s.Fill), s.Gap(2), s.Align(s.Center), s.Background(colTitleBG)).Children(func() {
-		if src := appIconSource(); src != nil {
-			img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
-			img.Label("vsgo").Style(s.Width(18), s.Height(18), s.Padding(0, 6, 0, 2))
-		} else {
-			ui.Text("vsgo").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(0, 6, 0, 2))
-		}
-		// Dynamic label (the zoom button's pattern): in a remote
-		// session Open Folder opens the remote folder browser, so
-		// the title-bar button says so; elsewhere it is the local
-		// dialog. Both reach openFolder(), which dispatches.
-		ui.Button(func() string {
-			if a.remoteHost.Get() != "" {
-				return "Open Remote Folder…"
+	size := c.Size()
+	ui.Column().Style(s.Padding(8, 8, 0, 8), s.Cursor(s.CursorDefault)).Children(func() {
+		ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
+			b := bar.Get()
+			return s.Of(s.Height(max(b.Height-8, 36)), s.Padding(0, max(b.Right-8, 8), 0, max(b.Left-8, 8)))
+		}), s.Width(s.Fill), s.Gap(6), s.Align(s.Center), s.Background(colSidebarBG), s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {
+			if src := appIconSource(); src != nil {
+				img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
+				img.Label("vsgo").Style(s.Width(18), s.Height(18), s.Padding(0, 0, 0, 2))
+			} else {
+				ui.Text("vsgo").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(0, 0, 0, 2))
 			}
-			return "Open Folder…"
-		}).Style(styleFlatButton).OnClick(func() { a.openFolder() })
-		flatButton("Connect SSH…", func() { a.sshOpen.Set(!a.sshOpen.Peek()) })
-		// Centered classic title ("deep.go - myproj - vsgo"), truncated
-		// with an ellipsis instead of pushing the bar wider.
-		ui.Text(func() string {
-			proj := a.projectName.Get()
-			base := ""
-			if proj != "" {
-				base = filepath.Base(proj)
-			}
-			if rel := a.activeRel.Get(); rel != "" && a.bufs != nil {
-				if d, ok := a.bufs.Get(rel); ok && base != "" {
-					return d.Name() + " - " + base + " - vsgo"
+			// Dynamic label (the zoom button's pattern): in a remote
+			// session Open Folder opens the remote folder browser, so
+			// the title-bar button says so; elsewhere it is the local
+			// dialog. Both reach openFolder(), which dispatches.
+			titleBarButton(iconFolder, func() string {
+				if a.remoteHost.Get() != "" {
+					return "Open Remote Folder…"
 				}
-			}
-			if base != "" {
-				return base + " - vsgo"
-			}
-			return ""
-		}).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextAlign(s.Center), s.FontSize(13), s.TextColor(colChromeMuted)).TooltipTruncated()
-		// No Save/Diff buttons here (classic VS Code has none): saving
-		// is Ctrl+S / the editor's right-click menu, diffing is a click
-		// in Source Control. The dirty dot on the tab shows save state.
+				return "Open Folder…"
+			}, "Open a folder on this machine or the connected remote", func() { a.openFolder() })
+			titleBarButton(iconGlobe, func() string { return "Connect SSH…" }, "Connect via SSH", func() { a.sshOpen.Set(!a.sshOpen.Peek()) })
+			// Centered classic title ("deep.go - myproj - vsgo"), truncated
+			// with an ellipsis instead of pushing the bar wider.
+			ui.Text(func() string {
+				proj := a.projectName.Get()
+				base := ""
+				if proj != "" {
+					base = filepath.Base(proj)
+				}
+				if rel := a.activeRel.Get(); rel != "" && a.bufs != nil {
+					if d, ok := a.bufs.Get(rel); ok && base != "" {
+						return d.Name() + " - " + base + " - vsgo"
+					}
+				}
+				if base != "" {
+					return base + " - vsgo"
+				}
+				return ""
+			}).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextAlign(s.Center), s.FontSize(13), s.TextColor(colChromeMuted)).TooltipTruncated()
+			// Right-side high-frequency actions (T-0046), folded
+			// away below the 900px narrow threshold so the centered
+			// title never collides with them: the command palette
+			// (the one entry to every command), Settings, and the
+			// theme cycle — same cycleThemeSetting the rail toggle
+			// calls, mirrored here where the eye already is. Still
+			// no Save/Diff buttons (classic VS Code has none):
+			// saving is Ctrl+S / the editor's right-click menu,
+			// diffing is a click in Source Control.
+			ui.Show(func() bool { return titleActionsVisible(int(size.Get().Width)) }, func() {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					titleBarButton(iconTerminal, func() string { return "Commands" }, "Command Palette (Ctrl+Shift+P)", func() { a.openCommandsPicker() })
+					titleBarButton(iconSliders, func() string { return "Settings" }, "Settings (Ctrl+,)", func() { a.openSettings() })
+					a.titleThemeButton()
+				})
+			})
+		})
 	})
+}
+
+// titleThemeButton is the title-bar twin of the rail's theme toggle:
+// same dynamic sun/moon/monitor icon by effective mode, same
+// cycleThemeSetting handler, same tooltip — in the title bar's pill
+// size with a visible "Theme" label so the two never share a tester
+// or assistive-tech name ("Toggle Theme" stays the rail's alone).
+func (a *App) titleThemeButton() {
+	el := ui.Button("").Style(styleBoxButton, s.Padding(0, 10))
+	el.Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Icon(func() *ui.SVG {
+				switch a.effectiveThemeModeBound() {
+				case "dark":
+					return iconSun
+				case "light":
+					return iconMoon
+				default:
+					return iconMonitor
+				}
+			}).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
+			ui.Text("Theme").Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
+		})
+	})
+	el.Label("Theme").Tooltip(func() string {
+		if a.folder.hasTheme {
+			return themeModeTip(a.folder.ThemeMode, a.effectiveDark()) + " (folder override; Toggle writes the folder setting)"
+		}
+		return themeModeTip(a.themeMode.Get(), a.effectiveDark())
+	}).OnClick(func() { a.cycleThemeSetting() })
 }
 
 // openLocalFolder is the pre-existing local folder dialog (the

@@ -62,4 +62,20 @@ var (
 	iconCollapseAll = iconSVG(
 		`<path d="m7 20 5-5 5 5" fill="none" ` + inkRound + `/>` +
 			`<path d="m7 4 5 5 5-5" fill="none" ` + inkRound + `/>`)
+	// Title-bar actions (T-0046): folder outline for Open Folder
+	// (the explorer's folder-plus keeps its "new" meaning), globe
+	// for the remote SSH session, terminal prompt for the command
+	// palette, sliders for Settings. Same 1.8 stroke set.
+	iconFolder = iconSVG(
+		`<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" fill="none" ` + inkRound + `/>`)
+	iconGlobe = iconSVG(
+		`<circle cx="12" cy="12" r="8.5" fill="none" ` + inkRound + `/>` +
+			`<path d="M3.5 12h17M12 3.5c2.5 2.4 3.8 5.2 3.8 8.5s-1.3 6.1-3.8 8.5c-2.5-2.4-3.8-5.2-3.8-8.5S9.5 5.9 12 3.5Z" fill="none" ` + inkRound + `/>`)
+	iconTerminal = iconSVG(
+		`<path d="m4 17 6-6-6-6M12 19h8" fill="none" ` + inkRound + `/>`)
+	iconSliders = iconSVG(
+		`<path d="M3 6h9M16 6h5M3 12h5M12 12h9M3 18h11M18 18h3" fill="none" ` + inkRound + `/>` +
+			`<circle cx="14" cy="6" r="2" fill="none" ` + inkRound + `/>` +
+			`<circle cx="10" cy="12" r="2" fill="none" ` + inkRound + `/>` +
+			`<circle cx="16" cy="18" r="2" fill="none" ` + inkRound + `/>`)
 )
