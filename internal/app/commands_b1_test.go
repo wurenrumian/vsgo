@@ -1,0 +1,108 @@
+package app
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// B1 golden table: ID -> default chord (+ EditorHandled). The
+// registry is the single source View registers from, so changing a
+// default key must update this table in the same commit — drift is
+// a red test. Chords are checked against the pre-B1 View
+// registrations (the behavior truth source) plus the framework
+// editor's native F12 (revealDefinition, EditorHandled).
+func TestCommandDefaultChordsGolden(t *testing.T) {
+	want := map[string]struct {
+		mods          ui.Modifiers
+		key           ui.Key
+		editorHandled bool
+	}{
+		"workbench.action.quickOpen":           {ui.Cmd, ui.KeyP, false},
+		"workbench.action.showCommands":        {ui.Cmd | ui.Shift, ui.KeyP, false},
+		"workbench.view.explorer":              {ui.Cmd | ui.Shift, ui.KeyE, false},
+		"workbench.view.search":                {ui.Cmd | ui.Shift, ui.KeyF, false},
+		"workbench.view.scm":                   {ui.Cmd | ui.Shift, ui.KeyG, false},
+		"editor.action.revealDefinition":       {0, ui.KeyF12, true},
+		"editor.action.referenceSearch":        {ui.Shift, ui.KeyF12, false},
+		"workbench.action.showDocumentSymbols": {ui.Cmd | ui.Shift, ui.KeyO, false},
+		"editor.action.rename":                 {0, ui.KeyF2, false},
+		"editor.action.formatDocument":         {ui.Shift | ui.Alt, ui.KeyF, false},
+		"workbench.action.zoomReset":           {ui.Cmd, ui.Key0, false},
+		"workbench.action.files.save":          {ui.Cmd, ui.KeyS, false},
+		"workbench.action.openSettings":        {ui.Cmd, ui.KeyComma, false},
+		"workbench.action.zoomIn":              {ui.Cmd, ui.KeyEqual, false},
+		"workbench.action.zoomOut":             {ui.Cmd, ui.KeyMinus, false},
+		"editor.action.toggleWordWrap":         {ui.Alt, ui.KeyZ, false},
+		"workbench.action.navigateBack":        {ui.Alt, ui.KeyLeft, false},
+		"workbench.action.navigateForward":     {ui.Alt, ui.KeyRight, false},
+		"workbench.action.toggleProblemsPanel": {ui.Cmd | ui.Shift, ui.KeyM, false},
+	}
+	a := New()
+	cmds := a.commandList()
+	byID := map[string]Command{}
+	for _, c := range cmds {
+		byID[c.ID] = c
+	}
+	for id, w := range want {
+		c, ok := byID[id]
+		if !ok {
+			t.Errorf("golden command %q missing from registry", id)
+			continue
+		}
+		if c.DefaultMods != w.mods || c.DefaultKey != w.key || c.EditorHandled != w.editorHandled {
+			t.Errorf("%s chord = (%v,%v,editorHandled=%v), want (%v,%v,%v)",
+				id, c.DefaultMods, c.DefaultKey, c.EditorHandled, w.mods, w.key, w.editorHandled)
+		}
+		if got, exp := c.KeybindingText(), ui.ShortcutText(w.mods, w.key); got != exp {
+			t.Errorf("%s KeybindingText() = %q, want ui.ShortcutText %q", id, got, exp)
+		}
+	}
+	// Reverse: no registry entry may carry a default chord outside
+	// the golden table (findInFiles is the known zero-chord alias
+	// of view.search), and chord-less entries render "".
+	loopChords := map[[2]any]string{}
+	for _, c := range cmds {
+		if _, ok := want[c.ID]; !ok && c.DefaultKey != 0 {
+			t.Errorf("%s has default chord (%v,%v) but is not in the golden table", c.ID, c.DefaultMods, c.DefaultKey)
+		}
+		if c.DefaultKey == 0 {
+			if got := c.KeybindingText(); got != "" {
+				t.Errorf("%s KeybindingText() = %q, want \"\" for no default chord", c.ID, got)
+			}
+			continue
+		}
+		if c.EditorHandled {
+			continue // native editor chord: excluded from loop uniqueness
+		}
+		chord := [2]any{c.DefaultMods, c.DefaultKey}
+		if prev, dup := loopChords[chord]; dup {
+			t.Errorf("loop-registered chord %q claimed by both %s and %s", c.KeybindingText(), prev, c.ID)
+		}
+		loopChords[chord] = c.ID
+	}
+}
+
+// The two component-level Escape bindings: owner order matters
+// (later registration wins the shared chord), and the table must
+// stay exactly the settings-panel / markdown-preview pair View
+// registers from.
+func TestEscShortcutOccupancy(t *testing.T) {
+	a := New()
+	esc := a.escShortcutOccupancy()
+	if len(esc) != 2 {
+		t.Fatalf("escShortcutOccupancy() has %d entries, want 2", len(esc))
+	}
+	wantOwners := []string{"settingsPanel", "markdownPreview"}
+	for i, e := range esc {
+		if e.Owner != wantOwners[i] {
+			t.Errorf("esc[%d].Owner = %q, want %q", i, e.Owner, wantOwners[i])
+		}
+		if e.Mods != 0 || e.Key != ui.KeyEscape {
+			t.Errorf("esc[%d] chord = (%v,%v), want (0,KeyEscape)", i, e.Mods, e.Key)
+		}
+		if e.Run == nil {
+			t.Errorf("esc[%d] (%s) has nil Run", i, e.Owner)
+		}
+	}
+}

@@ -322,7 +322,7 @@ func TestCloseRemoteReturnsToWelcome(t *testing.T) {
 	if !ok {
 		t.Fatal("workbench.action.remote.closeRemote not registered")
 	}
-	if cmd.Title != "Remote: Close Remote Window" || cmd.Keybinding != "" {
+	if cmd.Title != "Remote: Close Remote Window" || cmd.DefaultKey != 0 || cmd.KeybindingText() != "" {
 		t.Fatalf("closeRemote command = %+v, want title Remote: Close Remote Window, no keybinding", cmd)
 	}
 	cmd.Run()
