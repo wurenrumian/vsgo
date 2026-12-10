@@ -19,12 +19,15 @@ const (
 	settingsKindList   settingsKind = "list"
 )
 
-// Settings categories. The six current Prefs fields span all three;
-// the panel groups rows by category once it is rebuilt on the schema.
+// Settings categories. The Prefs fields span these; the panel groups
+// rows by category once it is rebuilt on the schema.
 const (
 	settingsCategoryAppearance = "appearance"
 	settingsCategoryEditor     = "editor"
 	settingsCategoryWindow     = "window"
+	settingsCategoryFonts      = "fonts"
+	settingsCategoryGit        = "git"
+	settingsCategoryGeneral    = "general"
 )
 
 // settingsField is one row of the schema table: everything the app
@@ -83,6 +86,51 @@ var settingsSchema = []settingsField{
 		Key: "sidebarHidden", Category: settingsCategoryWindow, Kind: settingsKindBool,
 		Folder: false,
 		Hint:   "Activity-bar sidebar folded away. Window-level, no folder override.",
+	},
+	{
+		Key: "editorFontFamily", Category: settingsCategoryFonts, Kind: settingsKindText,
+		Folder: false,
+		Hint:   "Code font family (comma list allowed); empty = framework default (monospace generic). Stored verbatim; a monospace generic tail is added at apply time.",
+	},
+	{
+		Key: "editorFontWeight", Category: settingsCategoryFonts, Kind: settingsKindNumber,
+		Min: 100, Max: 900, Step: 100, Folder: false,
+		Hint: "0 = unset (400).",
+	},
+	{
+		Key: "editorLineHeight", Category: settingsCategoryFonts, Kind: settingsKindNumber,
+		Min: 1, Max: 3, Step: 0.05, Folder: false,
+		Hint: "0 = unset sentinel, framework default 1.5 applies.",
+	},
+	{
+		Key: "editorFontFeatures", Category: settingsCategoryFonts, Kind: settingsKindText,
+		Folder: false,
+		Hint:   "Comma-separated OpenType features, e.g. calt=0, liga=0; empty disables features.",
+	},
+	{
+		Key: "columnGuides", Category: settingsCategoryEditor, Kind: settingsKindList,
+		Folder: true,
+		Hint:   "Column ruler positions (e.g. 80, 100); empty hides. Folder [] explicitly hides the user value.",
+	},
+	{
+		Key: "previewMermaid", Category: settingsCategoryEditor, Kind: settingsKindBool,
+		Folder: false,
+		Hint:   "Render Mermaid diagrams in Markdown preview; off shows the fence source.",
+	},
+	{
+		Key: "scmAllBranches", Category: settingsCategoryGit, Kind: settingsKindBool,
+		Folder: false,
+		Hint:   "Source Control history includes commits from all branches and tags.",
+	},
+	{
+		Key: "confirmBeforeQuit", Category: settingsCategoryGeneral, Kind: settingsKindBool,
+		Folder: false,
+		Hint:   "Ask before quitting the app.",
+	},
+	{
+		Key: "restoreLastProject", Category: settingsCategoryGeneral, Kind: settingsKindBool,
+		Folder: false,
+		Hint:   "Reopen the last project on startup; absent = on.",
 	},
 }
 

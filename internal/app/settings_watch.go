@@ -214,19 +214,15 @@ func (a *App) applyWatchedSettings(loaded Settings, hash [sha256.Size]byte) {
 	a.applyThemeNow()
 }
 
-// settingsPrefsEqual reports whether the six Prefs fields of two
-// Settings are all equal. EditorSoftWrap is a *bool (nil = unset),
-// so equality is by pointed-to value, field by field.
+// settingsPrefsEqual reports whether every Prefs field of two
+// Settings encodes identically (schema-driven, so new Prefs fields
+// are covered automatically; *bool nil vs false stay distinct).
 func settingsPrefsEqual(x, y Settings) bool {
-	if x.ThemeMode != y.ThemeMode ||
-		x.EditorTabSize != y.EditorTabSize ||
-		x.EditorFontSize != y.EditorFontSize ||
-		x.UiFontSize != y.UiFontSize ||
-		x.SidebarHidden != y.SidebarHidden {
-		return false
+	xm, ym := settingsJSONMap(x), settingsJSONMap(y)
+	for _, k := range prefsKeys() {
+		if string(xm[k]) != string(ym[k]) {
+			return false
+		}
 	}
-	if x.EditorSoftWrap == nil || y.EditorSoftWrap == nil {
-		return x.EditorSoftWrap == nil && y.EditorSoftWrap == nil
-	}
-	return *x.EditorSoftWrap == *y.EditorSoftWrap
+	return true
 }

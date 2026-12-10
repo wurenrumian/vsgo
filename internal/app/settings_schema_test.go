@@ -37,13 +37,17 @@ func readJSONKeys(t *testing.T, path string) map[string]any {
 }
 
 // The schema is the single source of truth for the Prefs group: it must
-// cover exactly the six Prefs JSON keys of Settings — no missing, no
-// unknown, no duplicates — and the folder whitelist must stay the
-// historical three keys.
+// cover exactly the fifteen Prefs JSON keys of Settings — no missing,
+// no unknown, no duplicates — and the folder whitelist must stay the
+// four Folder keys (themeMode, editorSoftWrap, editorTabSize,
+// columnGuides).
 func TestSettingsSchemaCoversPrefs(t *testing.T) {
 	wantPrefs := []string{
 		"themeMode", "editorSoftWrap", "editorTabSize",
 		"editorFontSize", "uiFontSize", "sidebarHidden",
+		"editorFontFamily", "editorFontWeight", "editorLineHeight",
+		"editorFontFeatures", "columnGuides", "previewMermaid",
+		"confirmBeforeQuit", "restoreLastProject", "scmAllBranches",
 	}
 	structKeys := keySet(settingsJSONKeys())
 	seen := map[string]bool{}
@@ -55,7 +59,10 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 		if !structKeys[f.Key] {
 			t.Errorf("schema key %q is not a Settings JSON key", f.Key)
 		}
-		if f.Category != settingsCategoryAppearance && f.Category != settingsCategoryEditor && f.Category != settingsCategoryWindow {
+		switch f.Category {
+		case settingsCategoryAppearance, settingsCategoryEditor, settingsCategoryWindow,
+			settingsCategoryFonts, settingsCategoryGit, settingsCategoryGeneral:
+		default:
 			t.Errorf("schema key %q: unknown category %q", f.Key, f.Category)
 		}
 		if f.Hint == "" {
@@ -71,7 +78,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 		}
 	}
 
-	wantFolder := map[string]bool{"themeMode": true, "editorSoftWrap": true, "editorTabSize": true}
+	wantFolder := map[string]bool{"themeMode": true, "editorSoftWrap": true, "editorTabSize": true, "columnGuides": true}
 	gotFolder := folderKeys()
 	if len(gotFolder) != len(wantFolder) {
 		t.Fatalf("folderKeys() = %v, want %v", gotFolder, wantFolder)
@@ -84,7 +91,12 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 			t.Errorf("isFolderKey(%q) = false, want true", k)
 		}
 	}
-	for _, k := range []string{"editorFontSize", "uiFontSize", "sidebarHidden"} {
+	for _, k := range []string{
+		"editorFontSize", "uiFontSize", "sidebarHidden",
+		"editorFontFamily", "editorFontWeight", "editorLineHeight",
+		"editorFontFeatures", "previewMermaid", "confirmBeforeQuit",
+		"restoreLastProject", "scmAllBranches",
+	} {
 		if isFolderKey(k) {
 			t.Errorf("isFolderKey(%q) = true, want false (window/user-level only)", k)
 		}
