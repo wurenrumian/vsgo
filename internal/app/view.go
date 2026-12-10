@@ -164,6 +164,14 @@ func (a *App) View() {
 	// Problems panel: Ctrl+Shift+M (distinct from the editor's
 	// Ctrl+M bracket jump — the Shift makes them different chords).
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyM, func() { a.toggleProblems() })
+	// Settings panel: Esc closes it wherever focus is — a focused
+	// button consumes Escape before the card's OverlayShortcut, so
+	// the panel needs this global binding as the reliable path.
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		if a.settingsOpen.Peek() {
+			a.closeSettings()
+		}
+	})
 	// Window zoom: Ctrl+= / Ctrl+- / Ctrl+0 (VS Code), persisted.
 	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { a.zoomBy(1) })
 	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { a.zoomBy(-1) })

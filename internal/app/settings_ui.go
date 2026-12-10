@@ -714,6 +714,12 @@ func (a *App) panelFilteredRows(scope string) []settingsRow {
 func (a *App) settingsPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(60),
 		s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+		// Modal scrim behind the card: a click outside the card
+		// closes the panel. Absolute so it stays out of the
+		// centering row's flow; the card paints (and hit-tests)
+		// above it.
+		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
+			s.Background(s.RGBA(0, 0, 0, 0.22))).OnClick(func() { a.closeSettings() })
 		ui.Dynamic(func() { a.settingsCard() })
 	})
 }
@@ -1072,6 +1078,17 @@ func formatNumberValue(v float64, f settingsField) string {
 
 // panelNumberControl is the "− N +" stepper (the established
 // pattern): range/step from the schema, 0 displays as "Default".
+// styleStepperButton is the transparent inner button of the joined
+// pill stepper (panelNumberControl/panelZoomControl): the pill
+// container carries the input background, the −/+ buttons only
+// show hover/pressed washes, so the control reads as one field
+// instead of two small squares.
+var styleStepperButton = s.Of(
+	s.Height(22), s.Padding(0), s.Radius(11), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+	s.Background(s.Transparent), s.FontSize(15), s.TextColor(colChromeText),
+	s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
+)
+
 func (a *App) panelNumberControl(row settingsRow, scope string, overridden bool) {
 	key := row.Key()
 	f := row.Field
@@ -1107,13 +1124,14 @@ func (a *App) panelNumberControl(row settingsRow, scope string, overridden bool)
 	if raw != 0 {
 		label = formatNumberValue(raw, f)
 	}
-	ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-		dec := ui.Button("-").Style(styleBoxButton, s.Width(28), s.Padding(0)).
+	ui.Row().Style(s.Height(30), s.Padding(0, 4), s.Gap(2), s.Align(s.Center),
+		s.Background(colInputBG), s.Radius(15)).Children(func() {
+		dec := ui.Button("-").Style(styleStepperButton, s.Width(30)).
 			Label(row.Title + " decrease").
 			Tooltip("Decrease").OnClick(func() { apply(-1) })
 		ui.Text(label).
-			Style(s.FontSize(13), s.TextColor(colChromeText), s.Width(52), s.TextAlign(s.Center))
-		inc := ui.Button("+").Style(styleBoxButton, s.Width(28), s.Padding(0)).
+			Style(s.FontSize(13), s.TextColor(colChromeText), s.Width(54), s.TextAlign(s.Center))
+		inc := ui.Button("+").Style(styleStepperButton, s.Width(30)).
 			Label(row.Title + " increase").
 			Tooltip("Increase").OnClick(func() { apply(1) })
 		if overridden {
@@ -1126,13 +1144,14 @@ func (a *App) panelNumberControl(row settingsRow, scope string, overridden bool)
 // panelZoomControl is the manual Window: Zoom stepper over the
 // existing zoom levels (zoom.go); the level text is live-bound.
 func (a *App) panelZoomControl() {
-	ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-		ui.Button("-").Style(styleBoxButton, s.Width(28), s.Padding(0)).
+	ui.Row().Style(s.Height(30), s.Padding(0, 4), s.Gap(2), s.Align(s.Center),
+		s.Background(colInputBG), s.Radius(15)).Children(func() {
+		ui.Button("-").Style(styleStepperButton, s.Width(30)).
 			Label("Window: Zoom decrease").Tooltip("Zoom out").
 			OnClick(func() { a.zoomBy(-1); a.panelBump() })
 		ui.Text(func() string { return zoomPercent(ui.Current().Zoom()) }).
-			Style(s.FontSize(13), s.TextColor(colChromeText), s.Width(52), s.TextAlign(s.Center))
-		ui.Button("+").Style(styleBoxButton, s.Width(28), s.Padding(0)).
+			Style(s.FontSize(13), s.TextColor(colChromeText), s.Width(54), s.TextAlign(s.Center))
+		ui.Button("+").Style(styleStepperButton, s.Width(30)).
 			Label("Window: Zoom increase").Tooltip("Zoom in").
 			OnClick(func() { a.zoomBy(1); a.panelBump() })
 	})

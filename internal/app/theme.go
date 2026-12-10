@@ -62,12 +62,17 @@ var styleFlatButton = s.Of(
 )
 
 // Secondary button for panels and the empty state: a filled,
-// borderless rectangle (classic VS Code buttons carry no outline).
+// borderless rounded rectangle (classic VS Code buttons carry no
+// outline). Softer than the control radius scale and a touch
+// taller so box buttons read as buttons, not small squares.
 var styleBoxButton = s.Of(
-	s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
-	s.Background(colButtonBG),
+	s.Height(28), s.Padding(0, 12), s.Radius(9), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+	// Base fill is the button-hover tone: colButtonBG equals the
+	// overlay/sidebar card tone in light theme, which made box
+	// buttons read as bare text there.
+	s.Background(colButtonHover),
 	s.FontSize(13), s.TextColor(colChromeText),
-	s.Hover(s.Background(colButtonHover)),
+	s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
 )
 
 // effectiveWindowFontSize resolves a window font size setting: 0 is
