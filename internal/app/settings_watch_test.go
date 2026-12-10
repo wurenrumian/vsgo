@@ -9,11 +9,13 @@ import (
 )
 
 // pollSettingsWatch pumps the tester (which drains the postRun queue
-// the watcher posts applies to) until cond holds, capped at 2s: the
+// the watcher posts applies to) until cond holds, capped at 5s: the
 // fsnotify path is wall-clock (80ms settle + event latency), so a
-// poll, not a fixed advance, is the honest wait.
+// poll, not a fixed advance, is the honest wait. The generous cap
+// only stretches failure detection; success returns as soon as the
+// condition holds (2s proved tight on loaded CI runners).
 func pollSettingsWatch(tt *ui.Tester, cond func() bool) bool {
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		if cond() {
 			return true

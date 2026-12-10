@@ -50,14 +50,14 @@ func TestCommandDefaultChordsGolden(t *testing.T) {
 		"workbench.action.activateProject4":        {ui.Ctrl | ui.Alt, ui.Key4, false},
 		// Batch20 W1: stash four (T-0019 余项, no chords) and the
 		// tab trio + saveAs (T-0040 余三项).
-		"git.stash":      {0, 0, false},
-		"git.stashApply": {0, 0, false},
-		"git.stashPop":   {0, 0, false},
-		"git.stashDrop":  {0, 0, false},
-		"workbench.action.nextEditor":              {ui.Ctrl, ui.KeyTab, false},
-		"workbench.action.previousEditor":          {ui.Ctrl | ui.Shift, ui.KeyTab, false},
-		"workbench.action.reopenClosedEditor":      {ui.Cmd | ui.Shift, ui.KeyT, false},
-		"workbench.action.files.saveAs":            {ui.Cmd | ui.Shift, ui.KeyS, false},
+		"git.stash":                           {0, 0, false},
+		"git.stashApply":                      {0, 0, false},
+		"git.stashPop":                        {0, 0, false},
+		"git.stashDrop":                       {0, 0, false},
+		"workbench.action.nextEditor":         {ui.Ctrl, ui.KeyTab, false},
+		"workbench.action.previousEditor":     {ui.Ctrl | ui.Shift, ui.KeyTab, false},
+		"workbench.action.reopenClosedEditor": {ui.Cmd | ui.Shift, ui.KeyT, false},
+		"workbench.action.files.saveAs":       {ui.Cmd | ui.Shift, ui.KeyS, false},
 	}
 	a := New()
 	cmds := a.commandList()
