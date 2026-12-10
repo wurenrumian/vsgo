@@ -601,7 +601,7 @@ func (a *App) sidebar() {
 	// the frame (the rail's right margin and the editor pane's left
 	// margin provide the side gaps), card radius clipped. Still no
 	// divider lines: background steps alone separate the cards.
-	ui.Column().Group().Style(fill, s.Background(colSidebarBG), s.MarginY(8), s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {
+	ui.Column().Style(fill, s.Background(colSidebarBG), s.MarginY(8), s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {
 		ui.Show(func() bool { return !a.hasProject.Get() }, func() {
 			ui.Text("No project open.").Style(s.Padding(12))
 			ui.Text("Use “Open Folder…” in the title bar.").Style(mutedText, s.Padding(0, 12))
@@ -616,19 +616,6 @@ func (a *App) sidebar() {
 					a.explorerView()
 				}
 			})
-			// Splitter grip (user design): a small vertical tab
-			// at mid-height on the divider, shown while the
-			// pointer is over the sidebar card. The tab is
-			// purely visual (the framework Split grip owns the
-			// drag; presses on it fall through). Visibility uses
-			// the card's GroupHover group: the framework delivers
-			// hover to the deepest element, so a divider-strip
-			// zone cannot be detected reliably, while group hover
-			// (the Explorer toolbar's mechanism) tracks the
-			// card's bounds.
-			ui.Box().Style(s.Position(s.Absolute), s.Right(0), s.Top(s.Percent(50)), s.MarginTop(-16),
-				s.Width(6), s.Height(32), s.Radius(3), s.Background(s.Transparent),
-				s.GroupHover(s.Background(colChromeMuted))).Label("sidebar-grip")
 		})
 	})
 }
@@ -1820,7 +1807,7 @@ func (a *App) mainArea() {
 			ui.SplitVertical(a.bottomPanelH, func() {
 				editorArea()
 			}, func() {
-				ui.Column().Group().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8), s.Padding(0, 0, 8)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8), s.Padding(0, 0, 8)).Children(func() {
 					ui.Show(func() bool { return a.showProblems.Get() }, func() {
 						a.problemsPanel()
 					})
@@ -1830,45 +1817,66 @@ func (a *App) mainArea() {
 					ui.Show(func() bool { return a.showBlame.Get() }, func() {
 						a.blamePanel()
 					})
-						// Splitter grip pill for the panel divider (user
-						// design): horizontal tab just under the divider
-						// line inside this pane, shown only on hover. The
-						// framework grip strip is only ±3px around the
-						// divider and the pane clips anything above its
-						// top edge, so a pill centered on the line can
-						// neither show fully nor be grabbed reliably — the
-						// pill therefore drives the height itself through
-						// OnPointer (press captures the pointer; moves set
-						// bottomPanelH clamped, double-click resets), while
-						// the framework grip keeps working on the line
-						// itself. Drag state lives on the App (gripDrag*).
-						grip := ui.Box().Style(s.Position(s.Absolute), s.Top(2),
-							s.Left(s.Percent(50)), s.MarginLeft(-16),
-							s.Width(32), s.Height(6), s.Radius(3),
-							s.Background(s.Transparent), s.GroupHover(s.Background(colChromeMuted)),
-							s.Hover(s.Background(colChromeMuted)), s.Pressed(s.Background(colChromePressed)))
-						grip.Label("bottom-panel-grip").OnPointer(func(ev ui.PointerEvent) {
-							switch ev.Kind {
-							case ui.PointerPress:
-								if ev.Clicks >= 2 {
-									a.setBottomPanelHeight(bottomPanelDefaultHeight)
-									return
-								}
-								a.gripDragOn = true
-								a.gripStartY = ev.Window.Y
-								a.gripStartH = a.bottomPanelH.Peek()
-							case ui.PointerMove:
-								if a.gripDragOn {
-									a.setBottomPanelHeight(a.gripStartH + (a.gripStartY - ev.Window.Y))
-								}
-							case ui.PointerRelease:
-								a.gripDragOn = false
-							}
-						})
 				})
 			}).Second().Gap(0).Limits(ui.SplitLimits{FirstMin: 80, SecondMin: bottomPanelMinHeight, SecondMax: bottomPanelMaxHeight}).Reset(bottomPanelDefaultHeight).Style(s.Grow(1), s.Width(s.Fill))
 		}, func() {
 			editorArea()
+		})
+		// Splitter grip pills live in mainArea's layer, centered
+		// in the frame seams between cards (the sidebar pill in
+		// the 8px seam at the editor's left edge; the panel pill
+		// on the editor/panel divider line), so neither card's
+		// clipping can cut them. They are shown on hover over
+		// the pill itself and drive their split through their
+		// own OnPointer drags (press captures the pointer); the
+		// framework grips keep working along the divider lines
+		// themselves. Double-click resets to the default size.
+		ui.Show(func() bool { return a.sidebarVisible.Get() }, func() {
+			grip := ui.Box().Style(s.Position(s.Absolute), s.Left(1), s.Top(s.Percent(50)), s.MarginTop(-16),
+				s.Width(6), s.Height(32), s.Radius(3), s.Background(s.Transparent),
+				s.Hover(s.Background(colChromeMuted)), s.Pressed(s.Background(colChromePressed)))
+			grip.Label("sidebar-grip").OnPointer(func(ev ui.PointerEvent) {
+				switch ev.Kind {
+				case ui.PointerPress:
+					if ev.Clicks >= 2 {
+						a.setSidebarWidth(sidebarDefaultWidth)
+						return
+					}
+					a.gripSideOn = true
+					a.gripSideStartX = ev.Window.X
+					a.gripSideStartW = a.sidebarW.Peek()
+				case ui.PointerMove:
+					if a.gripSideOn {
+						a.setSidebarWidth(a.gripSideStartW + (ev.Window.X - a.gripSideStartX))
+					}
+				case ui.PointerRelease:
+					a.gripSideOn = false
+				}
+			})
+		})
+		ui.Show(func() bool { return a.anyBottomPanelOpen() }, func() {
+			grip := ui.Box().Style(s.Position(s.Absolute), s.Left(s.Percent(50)), s.MarginLeft(-16),
+				s.Dynamic(func() s.Attr { return s.Of(s.Bottom(a.bottomPanelH.Get() + 8 - 3)) }),
+				s.Width(32), s.Height(6), s.Radius(3), s.Background(s.Transparent),
+				s.Hover(s.Background(colChromeMuted)), s.Pressed(s.Background(colChromePressed)))
+			grip.Label("bottom-panel-grip").OnPointer(func(ev ui.PointerEvent) {
+				switch ev.Kind {
+				case ui.PointerPress:
+					if ev.Clicks >= 2 {
+						a.setBottomPanelHeight(bottomPanelDefaultHeight)
+						return
+					}
+					a.gripDragOn = true
+					a.gripStartY = ev.Window.Y
+					a.gripStartH = a.bottomPanelH.Peek()
+				case ui.PointerMove:
+					if a.gripDragOn {
+						a.setBottomPanelHeight(a.gripStartH + (a.gripStartY - ev.Window.Y))
+					}
+				case ui.PointerRelease:
+					a.gripDragOn = false
+				}
+			})
 		})
 		// Commit summary card (parsed `git show --stat` from the
 		// COMMITS list): subject, hash·author·date meta, the

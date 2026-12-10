@@ -179,6 +179,9 @@ type App struct {
 	gripDragOn   bool
 	gripStartY   float32
 	gripStartH   float32
+	gripSideOn     bool
+	gripSideStartX float32
+	gripSideStartW float32
 	diffRel       *ui.Signal[string]
 
 	wired         map[string]bool
