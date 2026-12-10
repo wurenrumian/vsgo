@@ -839,7 +839,7 @@ func (a *App) panelNavEl(scope, cat string, searching bool) {
 						return colButtonBG
 					}
 					return s.Transparent
-				}), s.Hover(s.Background(colChromeHover)))
+				}), s.Hover(s.Background(stateHoverColor(selected, colButtonHover))))
 			btn.Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 					lbl := ui.Text(panelCategoryLabel(catName)).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.SingleLine(true))

@@ -363,6 +363,9 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 		}),
 		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.08))),
 		s.Pressed(s.Background(s.RGBA(255, 255, 255, 0.18))),
+		// Checked merges over Hover: hovering the active pill must
+		// keep its fill, not dim to the inactive hover tint (T-0043).
+		s.Checked(s.Background(s.RGBA(255, 255, 255, 0.14))),
 	)
 	el.Children(func() {
 		ui.ZStack().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
@@ -381,6 +384,7 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 			}
 		})
 	})
+	el.Checked(active)
 	el.Label(label).Tooltip(label).OnClick(func() { a.setActivity(id) })
 }
 
@@ -856,6 +860,20 @@ func (a *App) focusSearchQuery() {
 	}
 }
 
+// stateHoverColor is the hover fill for a build-time-selected row
+// (the settings rail's selected category, T-0043): an
+// unconditional chrome hover would paint the selected row the same
+// grey an unselected row shows on hover. Signal-driven toggles
+// use s.Checked instead (state attributes are constants and a
+// plain signal read here would be untracked); this helper serves
+// the plain-bool case.
+func stateHoverColor(on bool, onHover s.Color) s.Color {
+	if on {
+		return onHover
+	}
+	return colChromeHover
+}
+
 // searchToggle is one Aa/ab/.* option toggle button; active shows
 // the accent, and toggling re-runs the search.
 func (a *App) searchToggle(label string, sig *ui.Signal[bool], tip string) ui.Element {
@@ -874,7 +892,11 @@ func (a *App) searchToggle(label string, sig *ui.Signal[bool], tip string) ui.El
 			return colChromeMuted
 		}),
 		s.Hover(s.Background(colChromeHover)),
-	).Tooltip(tip).OnClick(func() {
+		// Checked merges over Hover, so hovering an ON toggle
+		// keeps the accent instead of greying to the OFF hover
+		// shade (T-0043).
+		s.Checked(s.Background(s.Palette.Accent)),
+	).Checked(func() bool { return sig.Get() }).Tooltip(tip).OnClick(func() {
 		sig.Set(!sig.Peek())
 		a.scheduleSearch()
 	})
