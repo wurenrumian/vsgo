@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
 	"vsgo/internal/lsp"
 )
@@ -37,23 +38,23 @@ func (a *App) wireEditor(d *buffers.Doc) {
 	d.State.OnCompletion = func(r editor.CompletionRequest) {
 		uri, offset, explicit := d.URI(), r.Offset, r.Explicit
 		prefixLen := len(r.Prefix)
-		go func() {
+		bg.Go(func() {
 			items, err := mgr.Completion(ctx, uri, offset, explicit)
 			if err != nil || len(items) == 0 {
 				return
 			}
 			a.postRun(func() { d.State.ShowCompletions(offset-prefixLen, items) })
-		}()
+		})
 	}
 	d.State.OnHover = func(r editor.HoverRequest) {
 		uri, offset := d.URI(), r.Offset
-		go func() {
+		bg.Go(func() {
 			text, start, end, ok := mgr.Hover(ctx, uri, offset)
 			if !ok {
 				return
 			}
 			a.postRun(func() { d.State.ShowHover(start, end, text, nil) })
-		}()
+		})
 	}
 	d.State.OnDefinition = func(offset int) {
 		a.gotoDefinition(d, offset)
@@ -225,7 +226,7 @@ func (a *App) pushCurrent() {
 func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
 	ctx := a.lspCtx
 	uri := d.URI()
-	go func() {
+	bg.Go(func() {
 		locs, err := a.lspm.Definition(ctx, uri, offset)
 		a.postRun(func() {
 			if err != nil {
@@ -242,7 +243,7 @@ func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
 			}
 			a.jumpToLocation(locs[0])
 		})
-	}()
+	})
 }
 
 // jumpToLocation opens the target of an LSP location, converting its
@@ -279,7 +280,7 @@ func (a *App) jumpToLocation(loc lsp.Location) {
 func (a *App) findReferences(d *buffers.Doc, offset int) {
 	ctx := a.lspCtx
 	uri := d.URI()
-	go func() {
+	bg.Go(func() {
 		locs, err := a.lspm.References(ctx, uri, offset)
 		a.postRun(func() {
 			if err != nil {
@@ -296,7 +297,7 @@ func (a *App) findReferences(d *buffers.Doc, offset int) {
 			}
 			a.openReferencesPicker(locs)
 		})
-	}()
+	})
 }
 
 // jumpBy moves through the jump stack (delta -1 back, +1 forward).

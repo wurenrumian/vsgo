@@ -368,7 +368,7 @@ func TestSettingsPanelFolderRowDisabled(t *testing.T) {
 		t.Fatalf("click disabled theme control: %v", err)
 	}
 	tt.Advance(100 * time.Millisecond)
-	time.Sleep(450 * time.Millisecond) // let a would-be debounced save land
+	settle(t, tt) // a wrongly scheduled debounced save is bg-counted; settle cannot return while it is pending
 	if got := loadSettings(p).ThemeMode; got != "light" {
 		t.Fatalf("disabled folder row wrote user themeMode = %q, want light", got)
 	}
