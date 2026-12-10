@@ -6,6 +6,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 // Keyboard Shortcuts page (B3): a centered overlay card in the
@@ -14,13 +15,19 @@ import (
 // It lists the application command group — every registry command —
 // with its effective chord derived from the B2 model (kbModel):
 // a user AppSingle/Editor row wins, else a "-cmd" remove row means
-// unbound, else the registry default. Editor-class rows and
-// unrecognized rows are never edited here; the footer counts them.
-// Recording goes through ui.ShortcutRecorder (single chord only);
-// a captured chord is written back with setUserKeybinding and
-// re-applied with requestKeybindingsReload. Two-part app chords
-// stay unregistered (framework limitation, B2 spike §1) and are
-// only noted on their row.
+// unbound, else the registry default. Below it, the Editor group
+// (B4) lists every framework editor command the same way (user
+// editor row, else "-editor.<name>" unbound, else the first
+// DefaultBindings() default; editor-row titles from
+// editor_cmds_table.go). Unrecognized rows are never edited here;
+// the footer counts them. Recording goes through
+// ui.ShortcutRecorder (single chord only): for editor commands the
+// recorder captures the FIRST key and a two-part command keeps its
+// second key (existing user row's second key first, else the
+// default's). A captured chord is written back with
+// setUserKeybinding and re-applied with requestKeybindingsReload.
+// Two-part app chords stay unregistered (framework limitation,
+// B2 spike §1) and are only noted on their row.
 
 // iconWarning is the conflict marker: a triangle with "!" in the
 // same 1.8-stroke line set as icons.go.
@@ -143,6 +150,205 @@ func (a *App) buildKbRows() []kbCommandRow {
 		rows = append(rows, row)
 	}
 	return rows
+}
+
+// editorKbRow is one Editor-group page line (B4): a framework editor
+// command with its effective chord derived from the B2 model the
+// same way kbCommandRow derives an app row's. DefaultParts is the
+// FIRST DefaultBindings() entry for the command (commands with
+// several defaults show the first; a user rebind unbinds every
+// default chord in translateEditorModel — B2 semantics, locked by
+// TestTranslateEditorModel), nil when the command has no default on
+// this platform.
+type editorKbRow struct {
+	Cmd          editor.Command
+	Name         string // framework name, e.g. "toggleSoftWrap"
+	ID           string // canonical keybindings.json ID, "editor.toggleSoftWrap"
+	Title        string
+	Source       kbRowSource
+	Parts        []chordPart // effective chord; nil = none/unbound
+	ChordText    string
+	Placeholder  string
+	DefaultParts []chordPart
+	Conflict     *keybindingConflict
+}
+
+// buildEditorKbRows derives every framework editor command's page
+// row, in framework command order.
+func (a *App) buildEditorKbRows() []editorKbRow {
+	conflicts := map[string]*keybindingConflict{}
+	for _, c := range a.keybindingConflicts() {
+		c := c
+		conflicts[c.Chord] = &c
+	}
+	firstDefault := map[editor.Command][]chordPart{}
+	for _, b := range editor.DefaultBindings() {
+		if _, seen := firstDefault[b.Command]; !seen {
+			firstDefault[b.Command] = partsOfBinding(b)
+		}
+	}
+	rows := make([]editorKbRow, 0)
+	for _, ecmd := range allEditorFrameworkCommands() {
+		name := ecmd.String()
+		id := canonicalEditorID(name)
+		var userParts []chordPart
+		removeSeen := false
+		for _, r := range a.kbModel.Rows {
+			if r.Class != kbClassEditor || canonicalEditorID(r.EditorName) != id {
+				continue
+			}
+			if r.Remove {
+				removeSeen = true
+				continue
+			}
+			userParts = r.Parts // last user row wins, as in buildKbRows
+		}
+		row := editorKbRow{Cmd: ecmd, Name: name, ID: id,
+			Title: editorCommandTitle(name), DefaultParts: firstDefault[ecmd]}
+		switch {
+		case userParts != nil:
+			row.Source = kbSrcUser
+			row.Parts = userParts
+		case removeSeen:
+			row.Source = kbSrcUnbound
+		case row.DefaultParts != nil:
+			row.Parts = row.DefaultParts
+		}
+		if row.Parts != nil {
+			row.ChordText = chordDisplay(row.Parts)
+			row.Placeholder = row.ChordText
+			if c, ok := conflicts[row.ChordText]; ok {
+				row.Conflict = c
+			}
+		} else if row.Source == kbSrcUnbound && row.DefaultParts != nil {
+			row.Placeholder = chordDisplay(row.DefaultParts)
+		}
+		if row.Placeholder == "" {
+			row.Placeholder = "Record shortcut"
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// editorKbRowMatches is kbRowMatches for an Editor-group row:
+// title/ID/group/chord haystack, every query word must appear.
+func editorKbRowMatches(row editorKbRow, words []string) bool {
+	if len(words) == 0 {
+		return true
+	}
+	hay := strings.ToLower(row.Title + " " + row.ID + " editor " +
+		row.ChordText + " " + row.Placeholder)
+	for _, w := range words {
+		if !strings.Contains(hay, w) {
+			return false
+		}
+	}
+	return true
+}
+
+// editorDefaultSecondPart returns the second part of the command's
+// first two-part default binding, if any.
+func editorDefaultSecondPart(cmd editor.Command) (chordPart, bool) {
+	for _, b := range editor.DefaultBindings() {
+		if b.Command == cmd && b.ThenKey != 0 {
+			return partsOfBinding(b)[1], true
+		}
+	}
+	return chordPart{}, false
+}
+
+// editorRecordingParts is the full chord a first-key recording on
+// row writes back: the recorded first key plus, for a two-part
+// command, the kept second key — the existing user row's second
+// key when the effective chord is already two-part, else the
+// default's second key (e.g. recording Ctrl+Alt+J on toggleFold
+// writes "ctrl+alt+j ctrl+l" on Windows).
+func editorRecordingParts(row editorKbRow, first chordPart) []chordPart {
+	parts := []chordPart{first}
+	if len(row.Parts) == 2 {
+		return append(parts, row.Parts[1])
+	}
+	if second, ok := editorDefaultSecondPart(row.Cmd); ok {
+		return append(parts, second)
+	}
+	return parts
+}
+
+// kbValidateEditorRecorder mirrors kbValidateRecorder for the
+// Editor group, with two differences from the app side:
+//   - a chord another editor USER row already owns (identical full
+//     chord, or — for a two-part candidate — the same first key,
+//     which the framework keymap would shadow) is refused, since
+//     the appended user row would silently lose the first match;
+//   - app-owned and editor-default collisions PASS and surface as
+//     the EditorPriority warning on the row (the same two-tier
+//     outcome the app side gets for editor collisions).
+//
+// Editor-internal default-vs-user duplicates are not conflicts
+// under keybindingConflicts rule 3 and are not flagged.
+func (a *App) kbValidateEditorRecorder(row editorKbRow) func(ui.KeyShortcut) error {
+	return func(ks ui.KeyShortcut) error {
+		if ks.Key == ui.KeyEscape && ks.Mods == 0 {
+			return fmt.Errorf("escape closes panels and cannot be a shortcut")
+		}
+		if formatChordForFile(ks.Mods, ks.Key) == "" {
+			return fmt.Errorf("this key cannot be recorded as a shortcut")
+		}
+		candidate := editorRecordingParts(row, chordPart{Mods: ks.Mods, Key: ks.Key})
+		if renderChord(candidate) == "" {
+			return fmt.Errorf("this key cannot be recorded as a shortcut")
+		}
+		if partsEqual(candidate, row.Parts) {
+			return nil
+		}
+		for _, other := range a.buildEditorKbRows() {
+			if other.ID == row.ID || other.Source != kbSrcUser || other.Parts == nil {
+				continue
+			}
+			if partsEqual(candidate, other.Parts) {
+				return fmt.Errorf("used by %s", other.Title)
+			}
+			if len(candidate) == 2 && partsEqual(candidate[:1], other.Parts[:1]) {
+				return fmt.Errorf("used by %s", other.Title)
+			}
+		}
+		return nil
+	}
+}
+
+// kbCommitEditorRecording is kbCommitRecording for the Editor
+// group: the recorded first key is completed with the kept second
+// key (editorRecordingParts on a fresh row, so a model reload
+// during recording cannot stale the second key) and written back
+// as one editor user row. setUserKeybinding replaces the command's
+// earlier user rows; translateEditorModel then unbinds every
+// default chord of the command (except an identical one).
+func (a *App) kbCommitEditorRecording(row editorKbRow, sig *ui.Signal[ui.KeyShortcut]) {
+	a.kbRecordingID.Set("")
+	v := sig.Peek()
+	if v.IsZero() {
+		return
+	}
+	sig.Set(ui.KeyShortcut{})
+	fresh := row
+	for _, r := range a.buildEditorKbRows() {
+		if r.ID == row.ID {
+			fresh = r
+			break
+		}
+	}
+	parts := editorRecordingParts(fresh, chordPart{Mods: v.Mods, Key: v.Key})
+	chord := renderChord(parts)
+	if chord == "" {
+		a.toastError("This key cannot be saved as a shortcut.")
+		return
+	}
+	if err := a.setUserKeybinding(row.ID, chord); err != nil {
+		a.toastError("keybindings.json: " + err.Error())
+		return
+	}
+	a.requestKeybindingsReload()
 }
 
 // kbRowMatches reports whether row survives the search query:
@@ -288,6 +494,13 @@ func (a *App) keybindingsCard() {
 			filtered = append(filtered, r)
 		}
 	}
+	allEditor := a.buildEditorKbRows()
+	filteredEditor := make([]editorKbRow, 0, len(allEditor))
+	for _, r := range allEditor {
+		if editorKbRowMatches(r, words) {
+			filteredEditor = append(filteredEditor, r)
+		}
+	}
 
 	// 760x560: narrower/shorter than the settings card (880x600) —
 	// the content is one scrolling list column, so the width only
@@ -326,7 +539,7 @@ func (a *App) keybindingsCard() {
 				}
 				return false
 			})
-			ui.Text(fmt.Sprintf("%d commands", len(filtered))).
+			ui.Text(fmt.Sprintf("%d commands", len(filtered)+len(filteredEditor))).
 				Style(s.FontSize(12), s.TextColor(colChromeMuted))
 			ui.Button("×").Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
@@ -335,10 +548,21 @@ func (a *App) keybindingsCard() {
 		})
 		ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-				for _, row := range filtered {
-					a.kbRowEl(row)
+				if len(filtered) > 0 {
+					ui.Text("Application").Style(s.FontSize(12), s.FontWeight(s.Bold),
+						s.TextColor(colChromeMuted), s.Padding(8, 4, 0, 2))
+					for _, row := range filtered {
+						a.kbRowEl(row)
+					}
 				}
-				if len(filtered) == 0 {
+				if len(filteredEditor) > 0 {
+					ui.Text("Editor").Style(s.FontSize(12), s.FontWeight(s.Bold),
+						s.TextColor(colChromeMuted), s.Padding(8, 4, 0, 2))
+					for _, row := range filteredEditor {
+						a.kbEditorRowEl(row)
+					}
+				}
+				if len(filtered) == 0 && len(filteredEditor) == 0 {
 					ui.Text("No matching commands").Style(mutedText, s.Padding(0, 10, 0, 4))
 				}
 			})
@@ -352,7 +576,7 @@ func (a *App) keybindingsCard() {
 				ui.Text("keybindings.json: "+path).
 					Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
 			}
-			ui.Text(fmt.Sprintf("%d unrecognized rows kept but inactive · %d two-part app rows not registered · %d editor bindings in keybindings.json are not edited here",
+			ui.Text(fmt.Sprintf("%d unrecognized rows kept but inactive · %d two-part app rows not registered · %d editor bindings in keybindings.json",
 				a.kbModel.UnrecognizedCount, a.kbModel.AppTwoCount, a.kbModel.EditorCount)).
 				Style(s.FontSize(11), s.TextColor(colChromeMuted))
 			ui.Text("Changes made here apply immediately. Edits made directly in keybindings.json take effect after restarting the app (hot reload is deferred).").
@@ -415,6 +639,65 @@ func (a *App) kbRowEl(row kbCommandRow) {
 				Label(cmd.Title + " reset").
 				Tooltip("Remove this command's rows from keybindings.json").
 				OnClick(func() { a.kbResetRow(cmd.ID) })
+		}
+	})
+}
+
+// kbEditorRowEl renders one Editor-group row, isomorphic to
+// kbRowEl: title + canonical editor.* ID, the first-key recorder,
+// the source pill, the conflict marker, and Reset for non-default
+// rows (resetUserKeybinding deletes the command's user rows,
+// restoring the default — a "-editor.<name>" unbind row resets the
+// same way). Two-part rows note that recording replaces only the
+// first key; the second key is kept (editorRecordingParts).
+func (a *App) kbEditorRowEl(row editorKbRow) {
+	sig := a.kbRecSig(row.ID)
+	ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center),
+		s.Radius(radiusControl), s.Hover(s.Background(colChromeHover))).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(row.Title).Style(s.FontSize(13), s.TextColor(colChromeText),
+					s.FontWeight(s.Medium), s.SingleLine(true))
+				ui.Text(row.ID).Style(s.FontSize(11), s.TextColor(colChromeMuted),
+					s.Font("monospace"), s.SingleLine(true))
+			})
+			if len(row.DefaultParts) == 2 || len(row.Parts) == 2 {
+				ui.Text("Two-part chord: recording replaces only the first key").
+					Style(s.FontSize(11), s.TextColor(colChromeMuted))
+			}
+		})
+		rec := ui.ShortcutRecorder(sig)
+		rec.Label(row.Title + " shortcut").
+			Placeholder(row.Placeholder).
+			Validate(a.kbValidateEditorRecorder(row)).
+			OnRecording(func(on bool) {
+				if on {
+					a.kbRecordingID.Set(row.ID)
+					return
+				}
+				a.kbCommitEditorRecording(row, sig)
+			})
+		rec.Style(s.Width(168), s.Height(28), s.Radius(radiusControl),
+			s.BorderWidth(0), s.Background(colInputBG))
+		pillColor := colChromeMuted
+		switch row.Source {
+		case kbSrcUser:
+			pillColor = s.Palette.Accent
+		case kbSrcUnbound:
+			pillColor = colWarning
+		}
+		ui.Text(row.Source.label()).Style(s.FontSize(11), s.TextColor(pillColor),
+			s.Background(colButtonBG), s.Padding(2, 8), s.Radius(radiusControl)).
+			Tooltip(kbSourceTooltip(row.Source))
+		if row.Conflict != nil {
+			ui.Icon(iconWarning).Style(s.Width(16), s.Height(16), s.TextColor(colWarning)).
+				Tooltip(kbConflictTooltip(row.Conflict))
+		}
+		if row.Source != kbSrcDefault {
+			ui.Button("Reset").Style(styleBoxButton).
+				Label(row.Title + " reset").
+				Tooltip("Remove this command's rows from keybindings.json").
+				OnClick(func() { a.kbResetRow(row.ID) })
 		}
 	})
 }
