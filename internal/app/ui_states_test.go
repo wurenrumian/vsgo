@@ -180,17 +180,14 @@ func TestUiFontSizePanelPersistsAndApplies(t *testing.T) {
 
 	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Advance(200 * time.Millisecond)
-	if !tt.HasText("Window: Font Size") {
-		t.Fatalf("window font size row missing; texts=%q", tt.Texts())
-	}
 	tt.Type("font size")
 	tt.Advance(150 * time.Millisecond)
-	// Click the window row's "-" (left of its unique "16" value).
-	vr, ok := tt.Find("16")
-	if !ok {
-		t.Fatalf("window font value 16 not found; texts=%q", tt.Texts())
+	if !tt.HasText("UI Font Size") {
+		t.Fatalf("window font size row missing; texts=%q", tt.Texts())
 	}
-	tt.ClickAt(ui.Point{X: vr.X - 4 - 14, Y: vr.Y + vr.H/2})
+	if err := tt.Click("UI Font Size decrease"); err != nil {
+		t.Fatalf("click UI font decrease: %v", err)
+	}
 	if !pollUntil(tt, func() bool { return loadSettings(p).UiFontSize == 15 }) {
 		t.Fatalf("persisted uiFontSize = %d, want 15", loadSettings(p).UiFontSize)
 	}

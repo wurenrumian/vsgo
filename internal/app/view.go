@@ -167,7 +167,7 @@ func (a *App) View() {
 	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { a.zoomBy(1) })
 	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { a.zoomBy(-1) })
 	ui.Shortcut(ui.Cmd, ui.Key0, func() { a.resetZoom() })
-	ui.Shortcut(ui.Alt, ui.KeyZ, func() { a.toggleWordWrap() })
+	ui.Shortcut(ui.Alt, ui.KeyZ, func() { a.toggleWordWrapSetting() })
 	ui.Shortcut(0, ui.KeyEscape, func() {
 		if a.mdPreview.Peek() {
 			a.mdPreview.Set(false)
@@ -394,10 +394,10 @@ func (a *App) themeToggleButton() {
 	})
 	el.Label("Toggle Theme").Tooltip(func() string {
 		if a.folder.hasTheme {
-			return themeModeTip(a.folder.ThemeMode, a.effectiveDark()) + " (overridden by this folder)"
+			return themeModeTip(a.folder.ThemeMode, a.effectiveDark()) + " (folder override; Toggle writes the folder setting)"
 		}
 		return themeModeTip(a.themeMode.Get(), a.effectiveDark())
-	}).OnClick(func() { a.toggleTheme() })
+	}).OnClick(func() { a.cycleThemeSetting() })
 }
 
 // flatButton is a borderless title-bar command (classic VS Code).

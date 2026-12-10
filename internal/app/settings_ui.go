@@ -1,41 +1,136 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
+	"math"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
-// Settings panel (T-0018 MVP): a floating card opened with Ctrl+, in
-// the picker's visual register (absolute overlay, Esc closes). It is
-// not a picker and does not touch picker.go: rows are labels with an
-// inline value control and a reset button.
+// Settings panel: a floating card opened with Ctrl+, in the picker's
+// visual register (absolute overlay, Esc closes). Rows are derived
+// from settingsSchema (the single source of truth): the left rail
+// lists categories with modified-count badges, the main area shows
+// the selected category's rows (or cross-category search results),
+// and every write goes through setUserPref / setFolderPref /
+// clearFolderPref so applySettingsKey side effects stay in one place.
 //
-// Folder override: when the current project's .vsgo/settings.json set
-// a field, its row shows "folder" and the control/reset are disabled
-// (the user value stays editable in the file, but this folder wins).
+// Scopes: "User" edits settings.json; "Folder" (only with a project
+// open) edits the project's .vsgo/settings.json through its
+// Transport and shows only schema Folder=true keys. In the User
+// scope a folder-overridden row shows the effective value with a
+// "folder" badge and a disabled control, as before.
 //
-// External edits: opening the panel stats the user settings file and
-// reloads it when its mtime is newer than the one recorded at load/save
-// — the MVP stand-in for fsnotify (deferred in T-0018).
+// Panel-local UI state (scope, category, control signals) lives in a
+// per-App registry in this file rather than on the App struct: the
+// struct is owned by app.go, and the registry keeps every panel
+// signal together with the panel that reads them. Entries are never
+// evicted; an App outlives its panel state in practice.
 
-// settingsRow is one line of the panel: a title, the control that
-// edits the setting, and a reset action.
-type settingsRow struct {
-	Title      string
-	Folder     bool // this project's folder file overrides the value
-	Build      func() ui.Element
-	ResetLabel string
-	Reset      func()
+const (
+	panelScopeUser   = "user"
+	panelScopeFolder = "folder"
+)
+
+// zoomRowKey is the synthetic (State, non-schema) row's match key.
+const zoomRowKey = "zoom"
+
+const zoomRowHint = "Window zoom level; Ctrl+= / Ctrl+- step, Ctrl+0 resets."
+
+// fontDefaultLabel is the editorFontFamily dropdown entry standing
+// for the stored empty value (framework monospace generic).
+const fontDefaultLabel = "Default (monospace generic)"
+
+// panelCategoryOrder is the rail's preferred category order; any
+// category the schema adds later slots in after these, in schema
+// order, so the rail is fully derived from the schema.
+var panelCategoryOrder = []string{
+	settingsCategoryAppearance, "fonts", settingsCategoryEditor,
+	"git", settingsCategoryWindow, "general",
 }
+
+// settingsPanelState is the panel's reactive state for one App.
+type settingsPanelState struct {
+	scope   *ui.Signal[int] // 0 = User, 1 = Folder
+	cat     *ui.Signal[string]
+	ver     *ui.Signal[int] // bumped after every panel write; rebuilds the card
+	bools   map[string]*ui.Signal[bool]
+	enums   map[string]*ui.Signal[string]
+	texts   map[string]*ui.Signal[string]
+	editing string // texts-map id of the text field being edited ("" = none)
+}
+
+var settingsPanelStates sync.Map // *App -> *settingsPanelState
+
+func (a *App) panelState() *settingsPanelState {
+	if v, ok := settingsPanelStates.Load(a); ok {
+		return v.(*settingsPanelState)
+	}
+	st := &settingsPanelState{
+		scope: ui.NewSignal(0),
+		cat:   ui.NewSignal(""),
+		ver:   ui.NewSignal(0),
+		bools: map[string]*ui.Signal[bool]{},
+		enums: map[string]*ui.Signal[string]{},
+		texts: map[string]*ui.Signal[string]{},
+	}
+	actual, _ := settingsPanelStates.LoadOrStore(a, st)
+	return actual.(*settingsPanelState)
+}
+
+// Control signal getters take the value to seed a just-created
+// signal with: the panel owns these signals (not the App struct),
+// and seeding at creation keeps view bodies free of signal writes.
+func (st *settingsPanelState) boolSig(id string, initial bool) *ui.Signal[bool] {
+	if sig, ok := st.bools[id]; ok {
+		return sig
+	}
+	sig := ui.NewSignal(initial)
+	st.bools[id] = sig
+	return sig
+}
+
+func (st *settingsPanelState) enumSig(id string, initial string) *ui.Signal[string] {
+	if sig, ok := st.enums[id]; ok {
+		return sig
+	}
+	sig := ui.NewSignal(initial)
+	st.enums[id] = sig
+	return sig
+}
+
+func (st *settingsPanelState) textSig(id string, initial string) *ui.Signal[string] {
+	if sig, ok := st.texts[id]; ok {
+		return sig
+	}
+	sig := ui.NewSignal(initial)
+	st.texts[id] = sig
+	return sig
+}
+
+func (a *App) panelBump() {
+	a.panelState().ver.Set(a.panelState().ver.Peek() + 1)
+}
+
+// --- open/close (unchanged contract) ---
 
 func (a *App) openSettings() {
 	// Re-read the user file first: an editor outside vsgo may have
-	// changed it (fsnotify is deferred; this is the mtime check).
+	// changed it (fsnotify also applies external edits live; the
+	// mtime path stays as the open-time fallback).
 	a.reloadSettingsIfChanged()
+	st := a.panelState()
+	st.scope.Set(0)
+	st.cat.Set(a.panelFirstCategory(panelScopeUser))
+	st.editing = ""
+	a.panelSyncSignals()
 	a.settingsQuery.Set("")
 	a.settingsOpen.Set(true)
 }
@@ -70,7 +165,8 @@ func (a *App) applyThemeNow() {
 // reloadSettingsIfChanged reloads the user settings file when it was
 // modified after our last load/save. Signals that mirror settings are
 // refreshed and editor/theme preferences re-applied; the folder
-// override (a separate project file) is untouched.
+// override (a separate project file) is untouched. The panel (when
+// open) rebuilds via the ver bump; no extra toast is shown here.
 func (a *App) reloadSettingsIfChanged() {
 	if a.settingsFile == "" {
 		return
@@ -89,6 +185,7 @@ func (a *App) reloadSettingsIfChanged() {
 	a.themeMode.Set(st.ThemeMode)
 	a.applyEditorPrefs()
 	a.applyThemeNow()
+	a.panelBump()
 }
 
 // settingsRows lists the panel's rows, in display order. The minimum
@@ -159,27 +256,441 @@ func (a *App) settingsRows() []settingsRow {
 			Reset:      func() { a.setSidebarVisible(true) },
 		},
 	}
-}
-
-// visibleSettingsRows filters rows by title against the query.
-func (a *App) visibleSettingsRows() []settingsRow {
-	all := a.settingsRows()
-	q := strings.ToLower(strings.TrimSpace(a.settingsQuery.Get()))
-	if q == "" {
-		return all
+	out := make([]string, 0, len(firstSeen))
+	for _, c := range panelCategoryOrder {
+		if seen[c] {
+			out = append(out, c)
+			delete(seen, c)
+		}
 	}
-	out := make([]settingsRow, 0, len(all))
-	for _, row := range all {
-		if strings.Contains(strings.ToLower(row.Title), q) {
-			out = append(out, row)
+	for _, c := range firstSeen {
+		if seen[c] {
+			out = append(out, c)
 		}
 	}
 	return out
 }
 
-// settingsPanel renders the overlay. Same shape as pickerPanel: the
-// card floats over the editor, nothing is squeezed. A Dynamic around
-// the card re-runs it when the query or a setting signal changes.
+func panelCategoryLabel(cat string) string {
+	if cat == "" {
+		return cat
+	}
+	return strings.ToUpper(cat[:1]) + cat[1:]
+}
+
+// rowsForScope filters rows the scope may edit/show: Folder shows
+// only schema Folder=true rows (Zoom is window State, never folder).
+func (a *App) rowsForScope(scope string) []settingsRow {
+	var out []settingsRow
+	for _, r := range a.allSettingsRows() {
+		if scope == panelScopeFolder && (r.ManualZoom || !r.Field.Folder) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// categoriesForScope is panelCategories restricted to categories
+// that have at least one row in the scope.
+func (a *App) categoriesForScope(scope string) []string {
+	have := map[string]bool{}
+	for _, r := range a.rowsForScope(scope) {
+		have[r.Category()] = true
+	}
+	var out []string
+	for _, c := range a.panelCategories() {
+		if have[c] {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func (a *App) panelFirstCategory(scope string) string {
+	cats := a.categoriesForScope(scope)
+	if len(cats) == 0 {
+		return ""
+	}
+	return cats[0]
+}
+
+// changedCount is the rail badge: User scope counts keys diverged
+// from their default; Folder scope counts keys the folder sets.
+func (a *App) changedCount(cat, scope string) int {
+	n := 0
+	for _, r := range a.rowsForScope(scope) {
+		if r.Category() != cat || r.ManualZoom {
+			continue
+		}
+		if scope == panelScopeFolder {
+			if a.folderHas(r.Key()) {
+				n++
+			}
+		} else if !a.isPrefDefault(r.Key()) {
+			n++
+		}
+	}
+	return n
+}
+
+// --- effective/display values per scope ---
+
+func jsonStringRaw(v string) json.RawMessage {
+	b, _ := json.Marshal(v)
+	return b
+}
+
+func jsonBoolRaw(v bool) json.RawMessage {
+	if v {
+		return json.RawMessage("true")
+	}
+	return json.RawMessage("false")
+}
+
+// panelEffectiveRaw is the in-force encoding of a key (folder value
+// when the folder sets it, else the user value), marshaled from the
+// effective accessors for folder-capable keys so no folderprefs
+// internals are needed.
+func (a *App) panelEffectiveRaw(key string) json.RawMessage {
+	switch key {
+	case "themeMode":
+		return jsonStringRaw(a.effectiveThemeMode())
+	case "editorSoftWrap":
+		return jsonBoolRaw(a.effectiveSoftWrapOn())
+	case "editorTabSize":
+		return json.RawMessage(strconv.Itoa(a.effectiveTabSize()))
+	case "uiFontSize":
+		return json.RawMessage(strconv.Itoa(a.effectiveUiFontSize()))
+	case "columnGuides":
+		b, _ := json.Marshal(a.effectiveColumnGuides())
+		return b
+	}
+	return a.prefJSONValue(key)
+}
+
+// panelScopeRaw is the value a row displays in a scope: the folder
+// scope shows the folder value when set, else the inherited user
+// value; the user scope shows the effective value.
+func (a *App) panelScopeRaw(key, scope string) json.RawMessage {
+	if scope == panelScopeFolder && !a.folderHas(key) {
+		return a.prefJSONValue(key)
+	}
+	return a.panelEffectiveRaw(key)
+}
+
+// panelBoolDefault is the display default for an absent (*bool-style)
+// bool key: previewMermaid and restoreLastProject default on.
+func panelBoolDefault(key string) bool {
+	switch key {
+	case "previewMermaid", "restoreLastProject":
+		return true
+	}
+	return false
+}
+
+func decodeBoolRaw(raw json.RawMessage, key string) bool {
+	if len(raw) == 0 || string(raw) == "null" {
+		return panelBoolDefault(key)
+	}
+	var v bool
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return panelBoolDefault(key)
+	}
+	return v
+}
+
+func decodeNumRaw(raw json.RawMessage) float64 {
+	if len(raw) == 0 || string(raw) == "null" {
+		return 0
+	}
+	var v float64
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return 0
+	}
+	return v
+}
+
+func decodeStringRaw(raw json.RawMessage) string {
+	if len(raw) == 0 || string(raw) == "null" {
+		return ""
+	}
+	var v string
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return ""
+	}
+	return v
+}
+
+func decodeListRaw(raw json.RawMessage) []int {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var v []int
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return nil
+	}
+	return v
+}
+
+func formatGuidesText(guides []int) string {
+	parts := make([]string, len(guides))
+	for i, g := range guides {
+		parts[i] = strconv.Itoa(g)
+	}
+	return strings.Join(parts, ", ")
+}
+
+// parseGuidesText parses "80, 100" (comma/space separated); invalid
+// tokens are ignored, an empty result is an explicit empty list.
+func parseGuidesText(s string) []int {
+	out := []int{}
+	for _, tok := range strings.FieldsFunc(s, func(r rune) bool {
+		return r == ',' || r == ' ' || r == '\t'
+	}) {
+		if n, err := strconv.Atoi(tok); err == nil {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// --- writes: the only paths panel/bypass edits take ---
+
+// panelWriteScoped writes one key in a scope; failures toast (never
+// silent) and the caller-visible error is returned.
+func (a *App) panelWriteScoped(key string, raw json.RawMessage, scope string) error {
+	var err error
+	if scope == panelScopeFolder {
+		err = a.setFolderPref(key, raw)
+	} else {
+		err = a.setUserPref(key, raw)
+	}
+	if err != nil {
+		a.toastError(fmt.Sprintf("Settings: %s: %v", key, err))
+		a.panelSyncSignals()
+		return err
+	}
+	a.panelBump()
+	return nil
+}
+
+// panelReset restores a row's default (User: write null; Folder:
+// delete the key so it inherits) and offers Undo via the framework
+// toast action.
+func (a *App) panelReset(row settingsRow, scope string) {
+	if row.ManualZoom {
+		a.resetZoom()
+		a.panelBump()
+		return
+	}
+	key := row.Key()
+	var prev json.RawMessage
+	var undo func()
+	if scope == panelScopeFolder {
+		prev = a.panelEffectiveRaw(key) // folder value while set
+		if err := a.clearFolderPref(key); err != nil {
+			a.toastError(fmt.Sprintf("Settings: %s: %v", key, err))
+			return
+		}
+		undo = func() {
+			if err := a.setFolderPref(key, prev); err != nil {
+				a.toastError(fmt.Sprintf("Settings: %s: %v", key, err))
+			}
+			a.panelBump()
+		}
+	} else {
+		prev = a.prefJSONValue(key)
+		if err := a.setUserPref(key, json.RawMessage("null")); err != nil {
+			a.toastError(fmt.Sprintf("Settings: %s: %v", key, err))
+			return
+		}
+		undo = func() {
+			if err := a.setUserPref(key, prev); err != nil {
+				a.toastError(fmt.Sprintf("Settings: %s: %v", key, err))
+			}
+			a.panelBump()
+		}
+	}
+	a.panelBump()
+	a.panelUndoToast(fmt.Sprintf("Reset %s (%s)", row.Title, key), undo)
+}
+
+// panelUndoToast shows an action toast (framework ToastAction
+// carries an Undo button, 8s); without a window context it degrades
+// to a plain toast.
+func (a *App) panelUndoToast(msg string, undo func()) {
+	if a.viewCtx != nil {
+		a.viewCtx.ToastAction(msg, "Undo", undo)
+		return
+	}
+	a.toastMsg(msg)
+}
+
+// nextThemeCycle is the panel/bypass theme cycle on the effective
+// mode: system (-> dark) -> light -> system.
+func nextThemeCycle(mode string) string {
+	switch mode {
+	case "dark":
+		return "light"
+	case "light":
+		return "system"
+	default: // "", "system"
+		return "dark"
+	}
+}
+
+// cycleThemeSetting advances the theme by one step. When the folder
+// overrides themeMode it writes the folder file (next step from the
+// effective mode); otherwise it writes the user preference. This is
+// the single writer behind the activity-bar theme button and bypass
+// toggling; failures toast.
+func (a *App) cycleThemeSetting() {
+	next := nextThemeCycle(a.effectiveThemeMode())
+	if a.folderHas("themeMode") {
+		if err := a.setFolderPref("themeMode", jsonStringRaw(next)); err != nil {
+			a.toastError(fmt.Sprintf("Settings: themeMode: %v", err))
+			return
+		}
+	} else if err := a.setUserPref("themeMode", jsonStringRaw(next)); err != nil {
+		a.toastError(fmt.Sprintf("Settings: themeMode: %v", err))
+		return
+	}
+	a.panelBump()
+}
+
+// toggleWordWrapSetting flips word wrap. When the folder overrides
+// editorSoftWrap it writes the negated effective value to the folder
+// file; otherwise it takes the existing user-level path. Single
+// writer behind Alt+Z and the palette wrap toggle's panel-side
+// entry; failures toast.
+func (a *App) toggleWordWrapSetting() {
+	if a.folderHas("editorSoftWrap") {
+		next := !a.effectiveSoftWrapOn()
+		if err := a.setFolderPref("editorSoftWrap", jsonBoolRaw(next)); err != nil {
+			a.toastError(fmt.Sprintf("Settings: editorSoftWrap: %v", err))
+			return
+		}
+	} else {
+		a.toggleWordWrap()
+	}
+	a.panelBump()
+}
+
+// setSidebarVisible keeps its historical signature (manual sidebar
+// toggle paths and tests call it); the write itself now goes
+// through setUserPref like every other panel write.
+func (a *App) setSidebarVisible(visible bool) {
+	a.noteManualSidebar()
+	if err := a.setUserPref("sidebarHidden", jsonBoolRaw(!visible)); err != nil {
+		a.toastError(fmt.Sprintf("Settings: sidebarHidden: %v", err))
+	}
+}
+
+// --- signal syncing (existing control signals follow the prefs) ---
+
+// panelScopeBound reports the current scope for builds (tracked read).
+func (a *App) panelScopeBound() string {
+	if a.proj == nil {
+		return panelScopeUser
+	}
+	if a.panelState().scope.Get() == 1 {
+		return panelScopeFolder
+	}
+	return panelScopeUser
+}
+
+func panelSignalID(scope, key string) string { return scope + ":" + key }
+
+// panelSyncSignals pushes current scope values into the persistent
+// control signals (only ones already created by a build). A text
+// field being edited keeps its draft.
+func (a *App) panelSyncSignals() {
+	st := a.panelState()
+	for _, scope := range []string{panelScopeUser, panelScopeFolder} {
+		for _, row := range a.allSettingsRows() {
+			if row.ManualZoom {
+				continue
+			}
+			key := row.Key()
+			id := panelSignalID(scope, key)
+			raw := a.panelScopeRaw(key, scope)
+			switch row.Field.Kind {
+			case settingsKindBool:
+				if sig, ok := st.bools[id]; ok {
+					if want := decodeBoolRaw(raw, key); sig.Peek() != want {
+						sig.Set(want)
+					}
+				}
+			case settingsKindEnum:
+				if key != "themeMode" {
+					if sig, ok := st.enums[id]; ok {
+						if want := decodeStringRaw(raw); sig.Peek() != want {
+							sig.Set(want)
+						}
+					}
+				}
+			case settingsKindText:
+				if sig, ok := st.texts[id]; ok && st.editing != id {
+					if want := decodeStringRaw(raw); sig.Peek() != want {
+						sig.Set(want)
+					}
+				}
+				if key == "editorFontFamily" {
+					if sig, ok := st.enums[id]; ok {
+						want := decodeStringRaw(raw)
+						if want == "" {
+							want = fontDefaultLabel
+						}
+						if sig.Peek() != want {
+							sig.Set(want)
+						}
+					}
+				}
+			case settingsKindList:
+				if sig, ok := st.texts[id]; ok && st.editing != id {
+					if want := formatGuidesText(decodeListRaw(raw)); sig.Peek() != want {
+						sig.Set(want)
+					}
+				}
+			}
+		}
+	}
+}
+
+// --- search ---
+
+// matchWords splits the query into lowercase words; empty = no filter.
+func matchWords(query string) []string {
+	return strings.Fields(strings.ToLower(query))
+}
+
+func settingsRowMatches(row settingsRow, words []string) bool {
+	hay := strings.ToLower(row.Key() + " " + row.Title + " " + row.Hint() +
+		" " + row.Category() + " " + panelCategoryLabel(row.Category()))
+	for _, w := range words {
+		if !strings.Contains(hay, w) {
+			return false
+		}
+	}
+	return true
+}
+
+// panelFilteredRows returns rows in scope matching every query word
+// (multi-word AND over key/title/hint/category, lowercase substring).
+func (a *App) panelFilteredRows(scope string) []settingsRow {
+	words := matchWords(a.settingsQuery.Get())
+	var out []settingsRow
+	for _, r := range a.rowsForScope(scope) {
+		if settingsRowMatches(r, words) {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// --- panel rendering ---
+
 func (a *App) settingsPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(36), s.Left(0), s.Right(0), s.ZIndex(60),
 		s.Padding(14, 24, 0), s.Justify(s.Center)).Children(func() {
@@ -187,7 +698,6 @@ func (a *App) settingsPanel() {
 	})
 }
 
-// settingsCard is the panel's card, rebuilt by the Dynamic above.
 func (a *App) settingsCard() {
 	// Global Esc (T-0032②, same pattern as the picker): takes Esc
 	// wherever the focus is after the search field's own OnKey,
@@ -199,6 +709,8 @@ func (a *App) settingsCard() {
 		OverlayShortcut(0, ui.KeyEscape, func() { a.closeSettings() }).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("Settings").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Grow(1))
+			ui.Text(fmt.Sprintf("%d settings", len(filtered))).
+				Style(s.FontSize(12), s.TextColor(colChromeMuted))
 			ui.Text("Ctrl+,").Style(s.FontSize(12), s.TextColor(colChromeMuted))
 			ui.Button("×").Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
@@ -220,214 +732,523 @@ func (a *App) settingsCard() {
 			}
 			return false
 		})
-		rows := a.visibleSettingsRows()
-		ui.Text(fmt.Sprintf("%d settings", len(rows))).
-			Style(s.FontSize(12), s.TextColor(colChromeMuted), s.Padding(0, 4))
-		ui.Column().Style(s.Grow(1), s.Gap(2)).Children(func() {
-			for _, row := range rows {
-				a.settingsRowEl(row)
+		// Scope switch: User always; Folder only with a project.
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			if a.proj != nil {
+				ui.Segmented(st.scope, "User", "Folder").Label("Settings scope").
+					Tooltip("User: your settings.json. Folder: this project's .vsgo/settings.json")
+			} else {
+				ui.Text("User").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colChromeText),
+					s.Background(colButtonBG), s.Padding(4, 10), s.Radius(radiusControl))
 			}
+			ui.Text(func() string {
+				if scope == panelScopeFolder {
+					return "Folder scope: .vsgo/settings.json in this project"
+				}
+				return "User scope: your settings.json"
+			}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Grow(1))
 		})
-		ui.Show(func() bool { return len(a.visibleSettingsRows()) == 0 }, func() {
-			ui.Text("No matching settings").Style(mutedText, s.Padding(0, 10, 0, 4))
+		// Category rail + main list.
+		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(10)).Children(func() {
+			a.panelNavEl(scope, cat, query != "")
+			ui.ScrollView().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+					if query != "" {
+						a.panelSearchResultsEl(filtered)
+					} else {
+						a.panelCategoryRowsEl(scope, cat)
+					}
+					if len(filtered) == 0 {
+						ui.Text("No matching settings").Style(mutedText, s.Padding(0, 10, 0, 4))
+					}
+				})
+			})
 		})
 		ui.Text(func() string {
-			if a.proj == nil {
-				return "Changes save to your user settings."
+			if scope == panelScopeFolder {
+				return "Changes save to this project's .vsgo/settings.json via its Transport (a remote project's file stays on the remote machine)."
 			}
-			return "Changes save to user settings; .vsgo/settings.json in this folder can override."
-		}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
+			return "Changes save to your user settings.json; a folder's .vsgo/settings.json can override Folder-enabled keys."
+		}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
 	})
 }
 
-// settingsRowEl lays out one row: title, folder source badge, control,
-// reset. A folder-overridden control is disabled with a tooltip saying
-// why, rather than silently accepting edits that cannot win.
-func (a *App) settingsRowEl(row settingsRow) {
-	ui.Row().Style(s.Width(s.Fill), s.Height(42), s.Padding(0, 8), s.Gap(10), s.Align(s.Center),
+// panelNavEl is the left category rail with modified-count badges.
+func (a *App) panelNavEl(scope, cat string, searching bool) {
+	st := a.panelState()
+	ui.Column().Style(s.Width(150), s.Gap(2)).Children(func() {
+		for _, c := range a.categoriesForScope(scope) {
+			catName, n := c, a.changedCount(c, scope)
+			selected := catName == cat && !searching
+			btn := ui.Button("").Style(s.Width(s.Fill), s.Height(28), s.Padding(0, 10), s.Radius(radiusControl),
+				s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Justify(s.Start), s.Align(s.Center),
+				s.Background(func() s.Color {
+					if selected {
+						return colButtonBG
+					}
+					return s.Transparent
+				}), s.Hover(s.Background(colChromeHover)))
+			btn.Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+					lbl := ui.Text(panelCategoryLabel(catName)).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+					if selected {
+						lbl.Style(s.TextColor(s.Palette.Accent), s.FontWeight(s.Bold))
+					} else {
+						lbl.Style(s.TextColor(colChromeText))
+					}
+					if n > 0 {
+						ui.Text(strconv.Itoa(n)).Style(s.FontSize(11), s.TextColor(s.Palette.Accent),
+							s.Background(colButtonBG), s.Padding(0, 6), s.Radius(radiusControl))
+					}
+				})
+			})
+			btn.Label(panelCategoryLabel(catName) + " category").
+				OnClick(func() { st.cat.Set(catName) })
+		}
+	})
+}
+
+// panelCategoryRowsEl renders the selected category's rows.
+func (a *App) panelCategoryRowsEl(scope, cat string) {
+	rows := a.rowsForScope(scope)
+	if cat == "" || !slices.ContainsFunc(rows, func(r settingsRow) bool { return r.Category() == cat }) {
+		cat = a.panelFirstCategory(scope)
+	}
+	for _, r := range rows {
+		if r.Category() == cat {
+			a.settingsRowEl(r, scope)
+		}
+	}
+}
+
+// panelSearchResultsEl renders cross-category matches grouped under
+// category headers (no deep-jump/highlight, by design).
+func (a *App) panelSearchResultsEl(filtered []settingsRow) {
+	scope := a.panelScopeBound()
+	for _, c := range a.panelCategories() {
+		var inCat []settingsRow
+		for _, r := range filtered {
+			if r.Category() == c {
+				inCat = append(inCat, r)
+			}
+		}
+		if len(inCat) == 0 {
+			continue
+		}
+		ui.Text(panelCategoryLabel(c)).Style(s.FontSize(11), s.FontWeight(s.Bold),
+			s.TextColor(colChromeMuted), s.Padding(6, 8, 0))
+		for _, r := range inCat {
+			a.settingsRowEl(r, scope)
+		}
+	}
+}
+
+// settingsRowEl lays out one row: title, json key, hint and status
+// on the left; the kind control plus Reset/Inherit on the right.
+// In the User scope a folder-overridden control is disabled with a
+// tooltip saying why.
+func (a *App) settingsRowEl(row settingsRow, scope string) {
+	overridden := scope == panelScopeUser && !row.ManualZoom && a.folderHas(row.Key())
+	hint := row.Hint()
+	if overridden {
+		hint = "Overridden by folder. " + hint
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center),
 		s.Radius(radiusControl), s.Hover(s.Background(colChromeHover))).Children(func() {
-		ui.Text(row.Title).Style(s.FontSize(13), s.TextColor(colChromeText),
-			s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-		if row.Folder {
-			ui.Text("folder").Style(s.FontSize(11), s.TextColor(s.Palette.Accent)).
-				Tooltip("Overridden by this folder's .vsgo/settings.json")
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				ui.Text(row.Title).Style(s.FontSize(13), s.TextColor(colChromeText),
+					s.FontWeight(s.Medium), s.SingleLine(true))
+				ui.Text(row.Key()).Style(s.FontSize(11), s.TextColor(colChromeMuted),
+					s.Font("monospace"), s.SingleLine(true))
+				if overridden {
+					ui.Text("folder").Style(s.FontSize(11), s.TextColor(s.Palette.Accent)).
+						Tooltip("Overridden by this folder's .vsgo/settings.json")
+				}
+			})
+			if hint != "" {
+				ui.Text(hint).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+			}
+		})
+		a.panelControlEl(row, scope, overridden)
+		// Reset / Inherit, only when there is something to undo.
+		switch {
+		case row.ManualZoom && scope == panelScopeUser:
+			ui.Button("Reset").Style(styleBoxButton).Label(row.Title + " reset").
+				Tooltip("Reset zoom to 100%").OnClick(func() { a.panelReset(row, scope) })
+		case scope == panelScopeFolder && a.folderHas(row.Key()):
+			ui.Button("Inherit").Style(styleBoxButton).Label(row.Title + " inherit").
+				Tooltip("Remove the folder value and inherit the user value").
+				OnClick(func() { a.panelReset(row, scope) })
+		case scope == panelScopeUser && !a.isPrefDefault(row.Key()):
+			ui.Button("Reset").Style(styleBoxButton).Label(row.Title + " reset").
+				Tooltip("Restore the default").OnClick(func() { a.panelReset(row, scope) })
 		}
-		ctl := row.Build()
-		if row.Folder {
-			ctl.Disabled(true).Tooltip("Overridden by this folder's .vsgo/settings.json")
-		}
-		ui.Button(row.ResetLabel).Style(styleBoxButton).Disabled(row.Folder).
-			Tooltip("Restore the default").OnClick(row.Reset)
 	})
 }
 
-// tabSizeControl is "− N +" for the 2..8 setting; the displayed value
-// is the effective one (folder or user), with the framework's 4 as the
-// unset default.
-func (a *App) tabSizeControl() ui.Element {
-	step := func(delta int) {
-		n := a.effectiveTabDisplay() + delta
-		if n < 2 {
-			n = 2
-		}
-		if n > 8 {
-			n = 8
-		}
-		a.settings.EditorTabSize = n
-		a.applyEditorPrefs()
-		a.saveSettingsSoon()
+func (a *App) panelControlEl(row settingsRow, scope string, overridden bool) {
+	if row.ManualZoom {
+		a.panelZoomControl()
+		return
 	}
-	return ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-		ui.Button("-").Style(styleBoxButton, s.Width(28), s.Padding(0)).
-			Tooltip("Narrower tab").OnClick(func() { step(-1) })
-		ui.Text(fmt.Sprintf("%d", a.effectiveTabDisplay())).
-			Style(s.FontSize(13), s.TextColor(colChromeText), s.Width(20), s.TextAlign(s.Center))
-		ui.Button("+").Style(styleBoxButton, s.Width(28), s.Padding(0)).
-			Tooltip("Wider tab").OnClick(func() { step(1) })
+	switch row.Field.Kind {
+	case settingsKindBool:
+		a.panelBoolControl(row, scope, overridden)
+	case settingsKindEnum:
+		if row.Key() == "themeMode" {
+			a.panelThemeControl(row, scope, overridden)
+		} else {
+			a.panelEnumControl(row, scope, overridden)
+		}
+	case settingsKindNumber:
+		a.panelNumberControl(row, scope, overridden)
+	case settingsKindText:
+		if row.Key() == "editorFontFamily" {
+			a.panelFontFamilyControl(row, scope, overridden)
+		} else {
+			a.panelTextControl(row, scope, overridden)
+		}
+	case settingsKindList:
+		a.panelListControl(row, scope, overridden)
+	default:
+		ui.Text(decodeStringRaw(a.panelScopeRaw(row.Key(), scope))).
+			Style(s.FontSize(13), s.TextColor(colChromeText))
+	}
+}
+
+// panelBoolControl is the framework Switch bound to a persistent
+// signal; a Watch commit (first/echo runs skipped) writes the pref.
+func (a *App) panelBoolControl(row settingsRow, scope string, overridden bool) {
+	key := row.Key()
+	st := a.panelState()
+	sig := st.boolSig(panelSignalID(scope, key), decodeBoolRaw(a.panelScopeRaw(key, scope), key))
+	first := true
+	ui.Watch(func() bool { return sig.Get() }, func(v, _ bool) {
+		if first {
+			first = false
+			return
+		}
+		if overridden || v == decodeBoolRaw(a.panelScopeRaw(key, scope), key) {
+			return
+		}
+		_ = a.panelWriteScoped(key, jsonBoolRaw(v), scope)
+	})
+	ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+		sw := ui.Switch(sig, "").Label(row.Title + " toggle")
+		if overridden {
+			sw.Disabled(true).Tooltip("Overridden by this folder's .vsgo/settings.json")
+		}
+		ui.Text(func() string {
+			if key == "sidebarHidden" {
+				return visibleLabel(!sig.Get())
+			}
+			return onOffLabel(sig.Get())
+		}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.Width(42))
 	})
 }
 
-func (a *App) effectiveTabDisplay() int {
-	if t := a.effectiveTabSize(); t > 0 {
-		return t
+// panelThemeControl keeps the cycle-button precedent: it shows the
+// effective value; folder scope cycles from the displayed value
+// into the folder file, user scope cycles the user preference
+// (disabled while the folder overrides).
+func (a *App) panelThemeControl(row settingsRow, scope string, overridden bool) {
+	display := func() string { return decodeStringRaw(a.panelScopeRaw(row.Key(), scope)) }
+	btn := ui.Button(func() string { return themeModeLabel(display()) }).
+		Style(styleBoxButton).
+		Tooltip("Cycle: follow system → dark → light").
+		Label(row.Title + " cycle")
+	if overridden {
+		btn.Disabled(true).Tooltip("Overridden by this folder's .vsgo/settings.json")
 	}
-	return 4 // framework default when neither user nor folder set one
-}
-
-// editorFontSizeControl is "− N +" for the 9..24 editor font size;
-// 0 (unset) displays as "Default" (the framework's 13) and steps
-// from that default, like tabSizeControl steps from 4.
-func (a *App) editorFontSizeControl() ui.Element {
-	step := func(delta int) {
-		n := a.effectiveFontDisplay() + delta
-		if n < 9 {
-			n = 9
+	btn.OnClick(func() {
+		if overridden {
+			return
 		}
-		if n > 24 {
-			n = 24
+		if scope == panelScopeFolder {
+			next := nextThemeCycle(display())
+			_ = a.panelWriteScoped(row.Key(), jsonStringRaw(next), scope)
+			return
 		}
-		a.setEditorFontSizeSetting(n)
-	}
-	label := "Default"
-	if n := a.settings.EditorFontSize; n > 0 {
-		label = fmt.Sprintf("%d", n)
-	}
-	return ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-		ui.Button("-").Style(styleBoxButton, s.Width(28), s.Padding(0)).
-			Tooltip("Smaller editor font").OnClick(func() { step(-1) })
-		ui.Text(label).
-			Style(s.FontSize(13), s.TextColor(colChromeText), s.Width(52), s.TextAlign(s.Center))
-		ui.Button("+").Style(styleBoxButton, s.Width(28), s.Padding(0)).
-			Tooltip("Larger editor font").OnClick(func() { step(1) })
+		a.cycleThemeSetting()
 	})
 }
 
-func (a *App) effectiveFontDisplay() int {
-	if n := a.effectiveEditorFontSize(); n > 0 {
-		return n
+// panelEnumControl is ui.Select for generic enums.
+func (a *App) panelEnumControl(row settingsRow, scope string, overridden bool) {
+	key := row.Key()
+	st := a.panelState()
+	sig := st.enumSig(panelSignalID(scope, key), decodeStringRaw(a.panelScopeRaw(key, scope)))
+	first := true
+	ui.Watch(func() string { return sig.Get() }, func(v, _ string) {
+		if first {
+			first = false
+			return
+		}
+		if overridden || v == decodeStringRaw(a.panelScopeRaw(key, scope)) {
+			return
+		}
+		_ = a.panelWriteScoped(key, jsonStringRaw(v), scope)
+	})
+	sel := ui.Select(sig, slices.Clone(row.Field.Options)).
+		Label(row.Title + " select")
+	if overridden {
+		sel.Disabled(true).Tooltip("Overridden by this folder's .vsgo/settings.json")
 	}
-	return 13 // framework default when unset
+	sel.Style(s.Width(180), s.Height(28))
 }
 
-// uiFontSizeControl is "− N +" for the 11..16 window font size;
-// 0 (unset) displays as "Default" (the framework's 13) and steps
-// from that default, like editorFontSizeControl steps from 13.
-func (a *App) uiFontSizeControl() ui.Element {
-	step := func(delta int) {
-		n := a.effectiveUiFontDisplay() + delta
-		if n < 11 {
-			n = 11
+// panelNumberDefault is the framework default a 0-sentinel displays
+// (and steps from) when the schema names none explicitly.
+func panelNumberDefault(key string, f settingsField) float64 {
+	switch key {
+	case "editorTabSize":
+		return 4
+	case "editorFontSize", "uiFontSize":
+		return 13
+	case "editorFontWeight":
+		return 400
+	case "editorLineHeight":
+		return 1.5
+	}
+	if f.Min > 0 {
+		return f.Min
+	}
+	return 0
+}
+
+func formatNumberValue(v float64, f settingsField) string {
+	if f.Step >= 1 || v == math.Trunc(v) {
+		return strconv.FormatInt(int64(math.Round(v)), 10)
+	}
+	return strconv.FormatFloat(v, 'g', -1, 64)
+}
+
+// panelNumberControl is the "− N +" stepper (the established
+// pattern): range/step from the schema, 0 displays as "Default".
+func (a *App) panelNumberControl(row settingsRow, scope string, overridden bool) {
+	key := row.Key()
+	f := row.Field
+	raw := decodeNumRaw(a.panelScopeRaw(key, scope))
+	base := raw
+	if raw == 0 {
+		base = panelNumberDefault(key, f)
+	}
+	step := f.Step
+	if step == 0 {
+		step = 1
+	}
+	apply := func(delta int) {
+		if overridden {
+			return
 		}
 		if n > 16 {
 			n = 16
 		}
-		a.setUiFontSizeSetting(n)
+		if f.Max != 0 && n > f.Max {
+			n = f.Max
+		}
+		var rawJSON json.RawMessage
+		if step >= 1 {
+			rawJSON = json.RawMessage(strconv.Itoa(int(math.Round(n))))
+		} else {
+			rawJSON = json.RawMessage(strconv.FormatFloat(n, 'g', -1, 64))
+		}
+		_ = a.panelWriteScoped(key, rawJSON, scope)
 	}
 	label := "Default"
-	if n := a.settings.UiFontSize; n > 0 {
-		label = fmt.Sprintf("%d", n)
+	if raw != 0 {
+		label = formatNumberValue(raw, f)
 	}
-	return ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-		ui.Button("-").Style(styleBoxButton, s.Width(28), s.Padding(0)).
-			Tooltip("Smaller window font").OnClick(func() { step(-1) })
+	ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+		dec := ui.Button("-").Style(styleBoxButton, s.Width(28), s.Padding(0)).
+			Label(row.Title + " decrease").
+			Tooltip("Decrease").OnClick(func() { apply(-1) })
 		ui.Text(label).
 			Style(s.FontSize(13), s.TextColor(colChromeText), s.Width(52), s.TextAlign(s.Center))
-		ui.Button("+").Style(styleBoxButton, s.Width(28), s.Padding(0)).
-			Tooltip("Larger window font").OnClick(func() { step(1) })
+		inc := ui.Button("+").Style(styleBoxButton, s.Width(28), s.Padding(0)).
+			Label(row.Title + " increase").
+			Tooltip("Increase").OnClick(func() { apply(1) })
+		if overridden {
+			dec.Disabled(true)
+			inc.Disabled(true)
+		}
 	})
 }
 
-func (a *App) effectiveUiFontDisplay() int {
-	if n := a.effectiveUiFontSize(); n > 0 {
-		return n
+// panelZoomControl is the manual Window: Zoom stepper over the
+// existing zoom levels (zoom.go); the level text is live-bound.
+func (a *App) panelZoomControl() {
+	ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+		ui.Button("-").Style(styleBoxButton, s.Width(28), s.Padding(0)).
+			Label("Window: Zoom decrease").Tooltip("Zoom out").
+			OnClick(func() { a.zoomBy(-1); a.panelBump() })
+		ui.Text(func() string { return zoomPercent(ui.Current().Zoom()) }).
+			Style(s.FontSize(13), s.TextColor(colChromeText), s.Width(52), s.TextAlign(s.Center))
+		ui.Button("+").Style(styleBoxButton, s.Width(28), s.Padding(0)).
+			Label("Window: Zoom increase").Tooltip("Zoom in").
+			OnClick(func() { a.zoomBy(1); a.panelBump() })
+	})
+}
+
+// panelTextControl is a text field committed on Enter or focus
+// leave (never per keystroke); saveSettingsSoon inside setUserPref
+// debounces the write.
+func (a *App) panelTextControl(row settingsRow, scope string, overridden bool) {
+	key := row.Key()
+	st := a.panelState()
+	id := panelSignalID(scope, key)
+	sig := st.textSig(id, decodeStringRaw(a.panelScopeRaw(key, scope)))
+	commit := func() {
+		if overridden || st.editing != id && sig.Peek() == decodeStringRaw(a.panelScopeRaw(key, scope)) {
+			return
+		}
+		v := sig.Peek()
+		if scope == panelScopeFolder && v == "" {
+			if err := a.clearFolderPref(key); err != nil {
+				a.toastError(fmt.Sprintf("Settings: %s: %v", key, err))
+				return
+			}
+			a.panelBump()
+			return
+		}
+		_ = a.panelWriteScoped(key, jsonStringRaw(v), scope)
 	}
-	return 13 // framework default when unset
-}
-
-// --- setting writers (user-level fields only; never the folder file) ---
-
-func (a *App) cycleThemeSetting() {
-	next := "dark"
-	switch a.themeMode.Peek() {
-	case "dark":
-		next = "light"
-	case "light":
-		next = "system"
+	input := ui.TextInput(sig)
+	input.Placeholder("Value").Label(row.Title + " value")
+	input.OnSubmit(commit)
+	input.OnFocus(func(on bool) {
+		if on {
+			st.editing = id
+		} else if st.editing == id {
+			st.editing = ""
+		}
+	})
+	el := input.Style(s.Width(190), s.Height(28), s.Radius(radiusControl),
+		s.BorderWidth(0), s.Background(colInputBG))
+	el.OnFocusLeave(commit)
+	if overridden {
+		el.Disabled(true).Tooltip("Overridden by this folder's .vsgo/settings.json")
 	}
-	a.setThemeSetting(next)
 }
 
-func (a *App) setThemeSetting(mode string) {
-	a.themeMode.Set(mode)
-	a.settings.ThemeMode = mode
-	a.saveSettingsSoon()
+// panelListControl edits an int list as one text line ("80, 100"):
+// invalid tokens are ignored, empty commits an explicit [].
+func (a *App) panelListControl(row settingsRow, scope string, overridden bool) {
+	key := row.Key()
+	st := a.panelState()
+	id := panelSignalID(scope, key)
+	sig := st.textSig(id, formatGuidesText(decodeListRaw(a.panelScopeRaw(key, scope))))
+	commit := func() {
+		if overridden {
+			return
+		}
+		guides := parseGuidesText(sig.Peek())
+		cur := decodeListRaw(a.panelScopeRaw(key, scope))
+		if slices.Equal(guides, cur) {
+			return
+		}
+		b, _ := json.Marshal(guides)
+		_ = a.panelWriteScoped(key, b, scope)
+	}
+	input := ui.TextInput(sig)
+	input.Placeholder("80, 100").Label(row.Title + " value")
+	input.OnSubmit(commit)
+	input.OnFocus(func(on bool) {
+		if on {
+			st.editing = id
+		} else if st.editing == id {
+			st.editing = ""
+		}
+	})
+	el := input.Style(s.Width(150), s.Height(28), s.Radius(radiusControl),
+		s.BorderWidth(0), s.Background(colInputBG))
+	el.OnFocusLeave(commit)
+	if overridden {
+		el.Disabled(true).Tooltip("Overridden by this folder's .vsgo/settings.json")
+	}
 }
 
-func (a *App) resetWordWrapSetting() {
-	a.settings.EditorSoftWrap = nil
-	a.applyEditorPrefs()
-	a.saveSettingsSoon()
-}
+// panelFontFamilyControl is the editorFontFamily specialization:
+// a ui.Select over the framework's font families (monospaced
+// first), the current custom value pinned on top when it is not a
+// listed family, the generic-default entry last — plus a compact
+// text field beside it as the custom-value fallback (comma lists
+// included). The Default entry maps to the stored empty string.
+func (a *App) panelFontFamilyControl(row settingsRow, scope string, overridden bool) {
+	key := row.Key()
+	st := a.panelState()
+	id := panelSignalID(scope, key)
+	cur := decodeStringRaw(a.panelScopeRaw(key, scope))
+	display := cur
+	if display == "" {
+		display = fontDefaultLabel
+	}
+	sig := st.enumSig(id, display)
+	textSig := st.textSig(id, cur)
+	options := []string{}
+	if cur != "" {
+		options = append(options, cur)
+	}
+	for _, fam := range ui.FontFamilies() {
+		if fam.Monospaced && !slices.Contains(options, fam.Name) {
+			options = append(options, fam.Name)
+		}
+	}
+	options = append(options, fontDefaultLabel)
 
-func (a *App) resetTabSizeSetting() {
-	a.settings.EditorTabSize = 0
-	a.applyEditorPrefs()
-	a.saveSettingsSoon()
-}
+	first := true
+	ui.Watch(func() string { return sig.Get() }, func(v, _ string) {
+		if first {
+			first = false
+			return
+		}
+		if overridden {
+			return
+		}
+		stored := v
+		if v == fontDefaultLabel {
+			stored = ""
+		}
+		if stored == decodeStringRaw(a.panelScopeRaw(key, scope)) {
+			return
+		}
+		_ = a.panelWriteScoped(key, jsonStringRaw(stored), scope)
+	})
+	commitText := func() {
+		if overridden {
+			return
+		}
+		v := textSig.Peek()
+		if v == decodeStringRaw(a.panelScopeRaw(key, scope)) {
+			return
+		}
+		_ = a.panelWriteScoped(key, jsonStringRaw(v), scope)
+	}
 
-func (a *App) setEditorFontSizeSetting(n int) {
-	a.settings.EditorFontSize = n
-	a.applyEditorPrefs()
-	a.saveSettingsSoon()
-}
-
-func (a *App) resetEditorFontSizeSetting() {
-	a.setEditorFontSizeSetting(0)
-}
-
-func (a *App) toggleSidebarSetting() {
-	a.setSidebarVisible(!a.sidebarVisible.Peek())
-}
-
-func (a *App) setUiFontSizeSetting(n int) {
-	a.settings.UiFontSize = n
-	a.saveSettingsSoon()
-	// Re-applying the theme rebuilds themed surfaces; the settings
-	// panel itself is keyed only on settingsOpen/settingsQuery, both
-	// untouched here, so it stays open with its query intact (the
-	// theme toggle precedent).
-	a.applyThemeNow()
-}
-
-func (a *App) resetUiFontSizeSetting() {
-	a.setUiFontSizeSetting(0)
-}
-
-func (a *App) setSidebarVisible(visible bool) {
-	a.noteManualSidebar()
-	a.sidebarVisible.Set(visible)
-	a.settings.SidebarHidden = !visible
-	a.saveSettingsSoon()
+	ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+		sel := ui.Select(sig, options).Label(row.Title + " select")
+		if overridden {
+			sel.Disabled(true).Tooltip("Overridden by this folder's .vsgo/settings.json")
+		}
+		sel.Style(s.Width(200), s.Height(28))
+		input := ui.TextInput(textSig)
+		input.Placeholder("Custom…").Label(row.Title + " custom value")
+		input.OnSubmit(commitText)
+		input.OnFocus(func(on bool) {
+			if on {
+				st.editing = id
+			} else if st.editing == id {
+				st.editing = ""
+			}
+		})
+		el := input.Style(s.Width(130), s.Height(28), s.Radius(radiusControl),
+			s.BorderWidth(0), s.Background(colInputBG))
+		el.OnFocusLeave(commitText)
+		if overridden {
+			el.Disabled(true)
+		}
+	})
 }
 
 // --- labels ---
