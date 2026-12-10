@@ -521,10 +521,12 @@ func isBoundary(prev, c rune) bool {
 // an overlay in the framework's absolute layer, so opening it does
 // not take layout space or squeeze the editor down (user complaint).
 // Top 36 = the tab bar's height; the wrapper's top padding then
-// places the card 14px below it.
+// places the card below the breadcrumb strip (36 tab + 4 pane
+// margin + 22 breadcrumb = 62; padding 36 puts the card top at
+// 72, 10px clear of the path row — user request 2026-12-10).
 func (a *App) pickerPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(36), s.Left(0), s.Right(0), s.ZIndex(50),
-		s.Padding(14, 24, 0), s.Justify(s.Center)).Children(func() {
+		s.Padding(36, 24, 0), s.Justify(s.Center)).Children(func() {
 		// Global Esc (T-0032②): the framework's overlay shortcut
 		// takes Esc wherever the focus is, after the focused
 		// Filter's own OnKey (arrows/Enter/Esc there are unchanged)
