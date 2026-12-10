@@ -241,6 +241,12 @@ type App struct {
 	// the panel (sshpanel.go): refreshed every time the panel opens,
 	// never persisted.
 	sshImportedHosts *ui.Signal[[]transport.SSHConfigHostEntry]
+	// sshPanelForm selects the two panel states (T-0052): true =
+	// manual form, false = saved-hosts list (Recent hosts + OpenSSH
+	// config). Reset on every panel open in refreshSSHImportedHosts:
+	// list when saved hosts exist, form otherwise. Defaults to form
+	// so a panel opened without the watch firing still lands usable.
+	sshPanelForm *ui.Signal[bool]
 	// Host-key trust prompt state (sshpanel.go): at most one is set.
 	sshTrustUnknown  *ui.Signal[*transport.UnknownHostKeyError]
 	sshTrustMismatch *ui.Signal[*transport.HostKeyMismatchError]
@@ -502,6 +508,7 @@ func New() *App {
 	a.sshTrustUnknown = ui.NewSignal[*transport.UnknownHostKeyError](nil)
 	a.sshTrustMismatch = ui.NewSignal[*transport.HostKeyMismatchError](nil)
 	a.sshConnecting = ui.NewSignal(false)
+	a.sshPanelForm = ui.NewSignal(true) // T-0052: form until the open-time reset proves saved hosts exist
 	a.sshBrowseOpen = ui.NewSignal(false)
 	a.sshBrowsePath = ui.NewSignal(".")
 	a.sshBrowseEntries = ui.NewSignalFunc([]transport.DirEntry(nil), func(x, y []transport.DirEntry) bool { return slices.Equal(x, y) })

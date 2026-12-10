@@ -62,6 +62,9 @@ func TestSSHRecentHostsFillForm(t *testing.T) {
 	if got := a.sshRoot.Peek(); got != "/home/wuren/proj" {
 		t.Errorf("root after fill = %q, want /home/wuren/proj", got)
 	}
+	if _, ok := tt.Find("Identity file"); !ok {
+		t.Errorf("recent pick did not land in form state; texts=%q", tt.Texts())
+	}
 	if a.sshConnecting.Peek() || a.remoteState.Peek() != "" {
 		t.Errorf("fill started a dial: connecting=%v state=%q", a.sshConnecting.Peek(), a.remoteState.Peek())
 	}

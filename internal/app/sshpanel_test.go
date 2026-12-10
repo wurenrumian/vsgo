@@ -119,6 +119,12 @@ func TestSSHPanelAliasFillsEmptyFields(t *testing.T) {
 		a.sshOpen.Set(true)
 		tt := ui.NewTester(a.View, 1280, 800)
 		tt.Advance(150 * time.Millisecond)
+		// T-0052: the config entry opens the panel in list state;
+		// Custom… enters the manual form where the alias is typed.
+		if err := tt.Click("Custom…"); err != nil {
+			t.Fatalf("Custom… click: %v; texts=%q", err, tt.Texts())
+		}
+		tt.Advance(50 * time.Millisecond)
 		if err := tt.Click("Connect"); err != nil {
 			t.Fatalf("Connect click: %v", err)
 		}
