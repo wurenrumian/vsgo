@@ -146,7 +146,7 @@ func (a *App) projectCapsulesRow(width int) {
 	// No bundlesVer read here: mygo vet bans untracked signal reads
 	// in a view body. Re-rendering on bundle changes is driven by
 	// the parent Show predicate in titleBar, which reads bundlesVer.
-	ui.Row().Style(s.Gap(2), s.Align(s.Center), s.MaxWidth(float32(width*45/100))).Children(func() {
+	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MaxWidth(float32(width*45/100))).Children(func() {
 		for _, b := range a.bundles {
 			a.projectCapsule(b, width < 1050)
 		}
@@ -243,6 +243,54 @@ func (a *App) projectsPanel() {
 	})
 }
 
+// logoCellWidth is the title-bar logo cell width (T-0068): the
+// cell starts where the row's Dynamic left padding puts it
+// (max(b.Left, 8), the same source the row padding reads) and
+// ends at the activity card's right edge (activityCardInset +
+// activityCardWidth = 56 absolute), so on Windows/Linux
+// (inset 8) the cell is the activity card's 48px span and the
+// centered logo shares the activity buttons' center x (32 —
+// the 48px card itself sits at x 8..56 inside the frame air,
+// so its center is 32, not 24). When the inset is large —
+// macOS, where b.Left reserves the traffic-light cluster — the
+// span collapses and the width clamps to the logo's own content
+// width: the pre-T-0068 layout, with the logo still clear of
+// the system controls by the row padding.
+func logoCellWidth(rowLeftInset, contentWidth float32) float32 {
+	w := float32(activityCardInset+activityCardWidth) - rowLeftInset
+	if w < contentWidth {
+		return contentWidth
+	}
+	return w
+}
+
+// openLocalIconButton is the icon-only "back to local" button
+// (T-0068): the rail theme toggle's 40px-wide icon face (32px
+// tall to fit the title bar's 32px band — a 40px-tall face
+// overflows the bar, measured Y=-4 in the tester), iconMonitor
+// (the local machine) at 24px. The Label keeps the old text
+// button's a11y/tester name and the tooltip keeps its full
+// wording. It lives OUTSIDE the titleActionsVisible fold (see
+// titleBar): while a remote session is active this is the only
+// visible way back to the local host, so it must never fold
+// away at narrow widths.
+func (a *App) openLocalIconButton() {
+	el := ui.Button("").Style(
+		s.Width(40), s.Height(32), s.Radius(10), s.BorderWidth(0), s.Padding(0), s.Cursor(s.CursorPointer),
+		s.Justify(s.Center), s.Align(s.Center),
+		s.Background(s.Transparent),
+		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.08))),
+		s.Pressed(s.Background(s.RGBA(255, 255, 255, 0.18))),
+	)
+	el.Children(func() {
+		ui.Icon(iconMonitor).Style(s.Width(24), s.Height(24), s.TextColor(colChromeText))
+	})
+	el.Label("Open Local Folder…").Tooltip("Open Local Folder (leaves this remote session)").OnClick(func() {
+		a.closeRemoteFolderBrowser()
+		a.openLocalFolder()
+	})
+}
+
 func (a *App) titleBar(c *ui.Context) {
 	// The window's system title bar is hidden (TitleBarHidden in
 	// main.go); this bar replaces it. It stays clear of the native
@@ -267,12 +315,25 @@ func (a *App) titleBar(c *ui.Context) {
 		b := bar.Get()
 		return s.Of(s.Height(max(b.Height, 32)), s.Padding(0, max(b.Right, 8), 0, max(b.Left, 8)))
 	}), s.Width(s.Fill), s.Gap(2), s.Align(s.Center), s.Background(colTitleBG)).Children(func() {
-		if src := appIconSource(); src != nil {
-			img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
-			img.Label("vsgo").Style(s.Width(18), s.Height(18), s.Padding(0, 6, 0, 2))
-		} else {
-			ui.Text("vsgo").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(0, 6, 0, 2))
-		}
+		// Logo cell (T-0068): spans the activity card's column
+		// (see logoCellWidth) so the centered logo aligns with
+		// the activity icons below; the width reads the same
+		// bar.Get() Left source as the row's Dynamic padding.
+		ui.Row().Style(s.Dynamic(func() s.Attr {
+			b := bar.Get()
+			content := float32(18)
+			if appIconSource() == nil {
+				content = 36
+			}
+			return s.Of(s.Width(logoCellWidth(max(b.Left, 8), content)))
+		}), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			if src := appIconSource(); src != nil {
+				img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
+				img.Label("vsgo").Style(s.Width(18), s.Height(18))
+			} else {
+				ui.Text("vsgo").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
+			}
+		})
 		// Single-project form (unchanged pre-bundle bar): dynamic
 		// Open Folder label (remote session opens the remote
 		// browser, both reach openFolder()) plus Connect SSH…
@@ -303,15 +364,6 @@ func (a *App) titleBar(c *ui.Context) {
 				a.projectCapsulesRow(int(size.Peek().Width))
 			})
 		})
-		// Return to the local host: visible exactly while a
-		// remote session is active (the command exists too,
-		// but a hidden command is no way back).
-		ui.Show(func() bool { return a.remoteHost.Get() != "" }, func() {
-			titleBarButton(iconMonitor, func() string { return "Open Local Folder…" }, "Open a local folder (leaves this remote session)", func() {
-				a.closeRemoteFolderBrowser()
-				a.openLocalFolder()
-			})
-		})
 		// Centered classic title ("deep.go - myproj - vsgo"), truncated
 		// with an ellipsis instead of pushing the bar wider.
 		ui.Text(func() string {
@@ -330,20 +382,32 @@ func (a *App) titleBar(c *ui.Context) {
 			}
 			return ""
 		}).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextAlign(s.Center), s.FontSize(13), s.TextColor(colChromeMuted)).TooltipTruncated()
-		// Right-side high-frequency actions (T-0046), folded
-		// away below the 900px narrow threshold so the centered
-		// title never collides with them: the command palette
-		// (the one entry to every command), Settings, and the
-		// theme cycle — same cycleThemeSetting the rail toggle
-		// calls, mirrored here where the eye already is. Still
-		// no Save/Diff buttons (classic VS Code has none):
-		// saving is Ctrl+S / the editor's right-click menu,
-		// diffing is a click in Source Control.
-		ui.Show(func() bool { return titleActionsVisible(int(size.Get().Width)) }, func() {
-			ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
-				titleBarButton(iconTerminal, func() string { return "Commands" }, fmt.Sprintf("Command Palette (%s)", a.commandKeyText("workbench.action.showCommands")), func() { a.openCommandsPicker() })
-				titleBarButton(iconSliders, func() string { return "Settings" }, fmt.Sprintf("Settings (%s)", a.commandKeyText("workbench.action.openSettings")), func() { a.openSettings() })
-				a.titleThemeButton()
+		// Right-side group (T-0046 actions, T-0068 Open Local):
+		// the return-to-local icon button leads it while a
+		// remote session is active (the command exists too,
+		// but a hidden command is no way back). It is EXEMPT
+		// from the <900 fold: only Commands/Settings/Theme
+		// fold, so the way back stays visible at any width —
+		// the centered title (Grow + MinWidth(0) + truncation)
+		// yields instead. Commands/Settings/Theme fold below
+		// 900 so the title never collides with them: the
+		// command palette (the one entry to every command),
+		// Settings, and the theme cycle — same
+		// cycleThemeSetting the rail toggle calls, mirrored
+		// here where the eye already is. Still no Save/Diff
+		// buttons (classic VS Code has none): saving is
+		// Ctrl+S / the editor's right-click menu, diffing is
+		// a click in Source Control.
+		ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+			ui.Show(func() bool { return a.remoteHost.Get() != "" }, func() {
+				a.openLocalIconButton()
+			})
+			ui.Show(func() bool { return titleActionsVisible(int(size.Get().Width)) }, func() {
+				ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+					titleBarButton(iconTerminal, func() string { return "Commands" }, fmt.Sprintf("Command Palette (%s)", a.commandKeyText("workbench.action.showCommands")), func() { a.openCommandsPicker() })
+					titleBarButton(iconSliders, func() string { return "Settings" }, fmt.Sprintf("Settings (%s)", a.commandKeyText("workbench.action.openSettings")), func() { a.openSettings() })
+					a.titleThemeButton()
+				})
 			})
 		})
 	})
