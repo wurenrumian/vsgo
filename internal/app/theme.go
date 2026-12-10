@@ -19,6 +19,7 @@ var (
 	// one step lighter in dark, so each card separates by bg alone.
 	colFrameBG       = s.LightDark(s.Hex("#e2e2e2"), s.Hex("#2b2b2e"))
 	colActivityBG    = s.Hex("#333333")
+	colTitleBG       = s.LightDark(s.Hex("#dddddd"), s.Hex("#3c3c3c"))
 	colInputBG       = s.LightDark(s.Hex("#ffffff"), s.Hex("#3c3c3c"))
 	colOverlayBG     = s.LightDark(s.Hex("#f3f3f3"), s.Hex("#252526"))
 	colChromeText    = s.LightDark(s.Hex("#333333"), s.Hex("#cccccc"))
