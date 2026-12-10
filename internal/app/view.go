@@ -15,6 +15,7 @@ import (
 
 	"vsgo/internal/buffers"
 	"vsgo/internal/gitsvc"
+	"vsgo/internal/lsp"
 	"vsgo/internal/workspace"
 )
 
@@ -2085,6 +2086,46 @@ func (a *App) remoteChip() {
 		OnClick(func() { a.sshOpen.Set(true) })
 }
 
+// openLinePicker opens the picker in ":" line mode (the same mode a
+// leading ":" in the files picker switches to): typing a number and
+// Enter on the row lands the caret there via choosePick. No active
+// document, no picker.
+func (a *App) openLinePicker() {
+	if a.activeDoc() == nil {
+		return
+	}
+	a.pickerMode.Set("line")
+	a.pickerQuery.Set("")
+	a.pickerOpen.Set(true)
+	a.resetPickerSelection()
+	a.focusPickerInput()
+}
+
+// lspStatus reports the active document's language-server state from
+// the manager-fed lspStates (the OnServerState transitions wired in
+// openProject): the first spec in the language's preference chain
+// with a recorded transition wins. ok=false when there is no active
+// document, its language has no server spec, or no transition has
+// arrived yet — unknown is never dressed up as a status. The manager
+// exposes no status query or restart API, so the click target is a
+// real panel, never a guessed restart.
+func (a *App) lspStatus() (text string, failed, ok bool) {
+	d := a.activeDocPeek()
+	if d == nil {
+		return "", false, false
+	}
+	states := a.lspStates.Get()
+	for _, spec := range lsp.SpecsForLanguage(d.LanguageID()) {
+		switch states[spec.Name] {
+		case "running":
+			return spec.Name + " running", false, true
+		case "failed":
+			return spec.Name + " failed", true, true
+		}
+	}
+	return "", false, false
+}
+
 // statusBar is the bottom bar as a floating card matching the
 // editor pane and sidebar card: inset 8px on both sides and at the
 // bottom, rounded corners, separated by color alone (no rule). It
@@ -2098,27 +2139,39 @@ func (a *App) statusBar() {
 	ui.Row().Style(bg, s.Width(s.Fill), s.Height(24), s.Padding(0, 12), s.Gap(16), s.Align(s.Center),
 		s.Radius(radiusTab), s.Overflow(s.Clip), s.Cursor(s.CursorDefault)).Children(func() {
 		ui.Row().Style(s.Grow(1), s.Gap(16), s.Align(s.Center)).Children(func() {
-			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-				ui.Icon(iconBranch).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Accent))
-				ui.Text(func() string {
-					st := a.gitStatus.Get()
-					if st == nil || st.NotRepo {
-						return "no git"
-					}
-					text := st.Branch
-					if st.Ahead > 0 {
-						text += fmt.Sprintf(" ↑%d", st.Ahead)
-					}
-					if st.Behind > 0 {
-						text += fmt.Sprintf(" ↓%d", st.Behind)
-					}
-					n := gitChangeCount(st)
-					if n > 0 {
-						text += fmt.Sprintf(" · %d changed", n)
-					}
-					return text
-				}).Style(fg, small)
-			})
+			// Branch: click switches to the Source Control view
+			// (Ctrl+Shift+G), like VS Code's status-bar branch item.
+			branchText := func() string {
+				st := a.gitStatus.Get()
+				if st == nil || st.NotRepo {
+					return "no git"
+				}
+				text := st.Branch
+				if st.Ahead > 0 {
+					text += fmt.Sprintf(" ↑%d", st.Ahead)
+				}
+				if st.Behind > 0 {
+					text += fmt.Sprintf(" ↓%d", st.Behind)
+				}
+				n := gitChangeCount(st)
+				if n > 0 {
+					text += fmt.Sprintf(" · %d changed", n)
+				}
+				return text
+			}
+			ui.Button("").
+				Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+					s.FontSize(12), s.TextColor(colChromeText)).
+				Children(func() {
+					ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+						ui.Icon(iconBranch).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Accent))
+						ui.Text(branchText).Style(fg, small)
+					})
+				}).
+				Label(branchText).
+				Tooltip("Source Control (Ctrl+Shift+G)").
+				OnClick(func() { a.setActivity("git") })
 			ui.Button(func() string {
 				if n := a.diagCount.Get(); n > 0 {
 					return fmt.Sprintf("✗ %d", n)
@@ -2159,14 +2212,21 @@ func (a *App) statusBar() {
 					Tooltip("Reset Zoom (Ctrl+0)").
 					OnClick(func() { a.resetZoom() })
 			})
-			ui.Text(func() string {
-				d := a.activeDocPeek()
-				if d == nil {
-					return ""
-				}
-				p := d.State.CursorPos()
-				return fmt.Sprintf("Ln %d, Col %d", p.Line+1, p.Col+1)
-			}).Style(fg, small)
+			// Ln/Col: click opens the picker's ":" line mode.
+			ui.Show(func() bool { return a.activeDocPeek() != nil }, func() {
+				ui.Button(func() string {
+					d := a.activeDocPeek()
+					if d == nil {
+						return ""
+					}
+					p := d.State.CursorPos()
+					return fmt.Sprintf("Ln %d, Col %d", p.Line+1, p.Col+1)
+				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+					s.FontSize(12), s.TextColor(colChromeText)).
+					Tooltip("Go to Line/Column").
+					OnClick(func() { a.openLinePicker() })
+			})
 			ui.Text("UTF-8").Style(fg, small)
 			ui.Text(func() string {
 				d := a.activeDocPeek()
@@ -2178,7 +2238,38 @@ func (a *App) statusBar() {
 				}
 				return "plaintext"
 			}).Style(fg, small)
-			ui.Text(a.serverText).Style(fg, small)
+			// Language-server state for the active document's
+			// language, from the manager's own transitions only
+			// (lspStatus); hidden while unknown. Click opens the
+			// panel that explains it: Errors after a failure (the
+			// failure was recorded there), Problems while running.
+			ui.Show(func() bool { _, _, ok := a.lspStatus(); return ok }, func() {
+				ui.Button(func() string {
+					text, _, _ := a.lspStatus()
+					return text
+				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+					s.FontSize(12), s.TextColor(func() s.Color {
+						if _, failed, _ := a.lspStatus(); failed {
+							return colError
+						}
+						return colChromeText
+					})).
+					Tooltip(func() string {
+						text, failed, _ := a.lspStatus()
+						if failed {
+							return text + ". Click to show the Errors panel."
+						}
+						return text + ". Click to show the Problems panel."
+					}).
+					OnClick(func() {
+						if _, failed, _ := a.lspStatus(); failed {
+							a.toggleErrors()
+						} else {
+							a.toggleProblems()
+						}
+					})
+			})
 		})
 	})
 }
