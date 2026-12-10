@@ -533,6 +533,9 @@ func searchErrorDetail(err error) string {
 		return ""
 	}
 	msg := err.Error()
+	if strings.Contains(msg, "executable file not found") || strings.Contains(msg, "command not found") {
+		return "ripgrep (rg) not found on this machine; install rg to use Search"
+	}
 	if i := strings.LastIndex(msg, ":"); i >= 0 {
 		if d := strings.TrimSpace(msg[i+1:]); d != "" {
 			return msg

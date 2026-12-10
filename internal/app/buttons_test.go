@@ -110,6 +110,16 @@ func skipIfShort(t *testing.T) {
 	}
 }
 
+// skipIfNoRg skips tests that execute a real rg search on
+// the host: ripgrep is a search prerequisite (like git for
+// the git tests), and not every environment has it.
+func skipIfNoRg(t *testing.T) {
+	t.Helper()
+	if _, err := exec.LookPath("rg"); err != nil {
+		t.Skip("skipping: ripgrep (rg) not found in PATH")
+	}
+}
+
 // pollUntil advances the tester clock until cond holds (real goroutines
 // for git/LSP complete in wall-clock time between advances).
 func pollUntil(tt *ui.Tester, cond func() bool) bool {
