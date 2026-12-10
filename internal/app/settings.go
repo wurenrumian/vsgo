@@ -29,11 +29,14 @@ func runningUnderTest() bool {
 	return strings.HasSuffix(base, ".test") || strings.HasSuffix(base, ".test.exe")
 }
 
-// settingsSchemaVersion is the current on-disk schema (T-0018):
-// 1 = a historical file with no schemaVersion field, 2 = this build.
+// settingsSchemaVersion is the current on-disk schema:
+// 1 = a historical file with no schemaVersion field,
+// 2 = Prefs and State together in the single settings.json,
+// 3 = the split: settings.json carries Prefs + schemaVersion,
+// state.json (same directory) carries the State group.
 // Loading treats a missing/zero value as v1 and normalizes it in
-// memory; saving always writes the current version.
-const settingsSchemaVersion = 2
+// memory; saving always writes the current version, to both files.
+const settingsSchemaVersion = 3
 
 // folderSettingsRel is a project folder's settings file, read through
 // the project's Transport (a remote project's file lives on the remote
@@ -42,18 +45,22 @@ const settingsSchemaVersion = 2
 const folderSettingsRel = ".vsgo/settings.json"
 
 // Settings is the persisted app state, VS Code style. The fields are
-// grouped by intent (a step toward the T-0018 Prefs/State split):
+// grouped by intent, and since schema v3 the groups live in separate
+// files (the in-memory struct and every a.settings.* call site are
+// unchanged, so the split touches only load/save):
 //
 //	Prefs (user preferences): ThemeMode, EditorSoftWrap, EditorTabSize,
-//	  EditorFontSize, UiFontSize, SidebarHidden. These could move to prefs.json untouched.
+//	  EditorFontSize, UiFontSize, SidebarHidden — the settingsSchema
+//	  rows — written to settings.json with schemaVersion.
 //	State (window/session bookkeeping): SidebarWidth, Zoom, Recent,
 //	  Last, Sessions, ServerOverrides. These describe the window and
-//	  the projects it has seen.
-//	Version: SchemaVersion, written on every save.
+//	  the projects it has seen, and are written to state.json beside
+//	  settings.json.
+//	Version: SchemaVersion, written on every save (settings.json).
 //
-// The full Prefs/State split into separate files is deferred (it would
-// touch every direct a.settings read in app.go); this grouping is the
-// no-risk first step.
+// A pre-v3 single file still loads: State keys come from state.json
+// when present, else from the old settings.json body as a fallback;
+// the first save after load completes the split.
 type Settings struct {
 	SchemaVersion int `json:"schemaVersion"` // 0 in old files = v1; always CURRENT on save
 
@@ -83,6 +90,21 @@ type Session struct {
 	Active    string   `json:"active,omitempty"`
 	Expanded  []string `json:"expanded,omitempty"`
 	Activity  string   `json:"activity,omitempty"`
+	// Cursors is each open file's caret, keyed by rel path.
+	Cursors map[string]FileCursor `json:"cursors,omitempty"`
+	// Scrolls is each open file's first visible line (0-based, the
+	// first value of editor.State.VisibleLines), keyed by rel path.
+	Scrolls map[string]int `json:"scrolls,omitempty"`
+}
+
+// FileCursor is a caret position in editor.Pos units (the same
+// 0-based convention pendingGoto uses): Line counts from 0, Col is a
+// byte offset from the start of the line. Captured from
+// editor.State.CursorPos and restored through editor.State.GoTo, so
+// the two stay in the framework's units by construction.
+type FileCursor struct {
+	Line int `json:"line"`
+	Col  int `json:"col"`
 }
 
 // RecentProject is one reopenable project: a local directory, or an
@@ -150,59 +172,119 @@ func defaultSettings() Settings {
 	return Settings{SidebarWidth: 264}
 }
 
+// statePathFor derives the State file paired with a settings.json
+// path: always the literal sibling "state.json" in the same
+// directory, whatever the settings file itself is named (tests point
+// VSGO_SETTINGS at a temp settings.json).
+func statePathFor(path string) string {
+	return filepath.Join(filepath.Dir(path), "state.json")
+}
+
+// readJSONObject reads a JSON object file as raw key/value pairs,
+// preserving each value verbatim for the merge in loadSettings. A
+// missing, unreadable or malformed file yields nil (the caller then
+// falls back per partition, never failing the whole load).
+func readJSONObject(path string) map[string]json.RawMessage {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return nil
+	}
+	return obj
+}
+
+// loadSettings reads the Prefs file at path and the State file beside
+// it (statePathFor), merging them at the raw-key level: Prefs keys
+// (the settingsSchema set) come from path, State keys come from
+// state.json when present and readable, otherwise from path itself —
+// the pre-v3 single-file layout, so a v2 file loads intact and the
+// first save completes the split. Either file missing or corrupt
+// degrades only its own partition to defaults; unknown keys are
+// dropped by the final struct decode. Normalization below is exactly
+// the historical single-file behavior.
 func loadSettings(path string) Settings {
 	s := defaultSettings()
 	if path == "" {
 		return s
 	}
-	data, err := os.ReadFile(path)
+	prefsObj := readJSONObject(path)
+	stateObj := readJSONObject(statePathFor(path))
+	if prefsObj == nil && stateObj == nil {
+		return s
+	}
+	prefs := prefsKeySet()
+	merged := make(map[string]json.RawMessage)
+	for k, v := range prefsObj {
+		if prefs[k] || k == "schemaVersion" {
+			merged[k] = v
+		}
+	}
+	for _, k := range stateSettingKeys() {
+		if stateObj != nil {
+			if v, ok := stateObj[k]; ok {
+				merged[k] = v
+				continue
+			}
+		}
+		if v, ok := prefsObj[k]; ok {
+			merged[k] = v
+		}
+	}
+	data, err := json.Marshal(merged)
 	if err != nil {
 		return s
 	}
 	var loaded Settings
-	if err := json.Unmarshal(data, &loaded); err == nil {
-		loaded.SidebarWidth = func() float32 {
-			if loaded.SidebarWidth <= 0 {
-				return 264
-			}
-			return loaded.SidebarWidth
-		}()
-		if loaded.Zoom < 0.25 || loaded.Zoom > 5 {
-			loaded.Zoom = 0
-		}
-		if loaded.EditorTabSize < 0 || loaded.EditorTabSize > 32 {
-			loaded.EditorTabSize = 0
-		}
-		if loaded.EditorFontSize != 0 && (loaded.EditorFontSize < 9 || loaded.EditorFontSize > 24) {
-			loaded.EditorFontSize = 0
-		}
-		if loaded.UiFontSize != 0 && (loaded.UiFontSize < 11 || loaded.UiFontSize > 16) {
-			loaded.UiFontSize = 0
-		}
-		switch loaded.ThemeMode {
-		case "", "dark", "light", "system":
-		default:
-			loaded.ThemeMode = "system"
-		}
-		// T-0018 versioning: a missing field is a v1 file, and a
-		// version newer than this build is loaded tolerantly — known
-		// fields keep the normalization above, unknown fields are
-		// dropped. Either way the in-memory value is CURRENT, and
-		// saveSettingsFile writes it back: once this build saves a
-		// newer file it has downgraded that file. That forward
-		// incompatibility is accepted for now (there is no newer
-		// writer in the wild); the alternative — refusing to load —
-		// would strand users on a settings file they cannot edit.
-		loaded.SchemaVersion = settingsSchemaVersion
-		return loaded
+	if err := json.Unmarshal(data, &loaded); err != nil {
+		return s
 	}
-	return s
+	loaded.SidebarWidth = func() float32 {
+		if loaded.SidebarWidth <= 0 {
+			return 264
+		}
+		return loaded.SidebarWidth
+	}()
+	if loaded.Zoom < 0.25 || loaded.Zoom > 5 {
+		loaded.Zoom = 0
+	}
+	if loaded.EditorTabSize < 0 || loaded.EditorTabSize > 32 {
+		loaded.EditorTabSize = 0
+	}
+	if loaded.EditorFontSize != 0 && (loaded.EditorFontSize < 9 || loaded.EditorFontSize > 24) {
+		loaded.EditorFontSize = 0
+	}
+	if loaded.UiFontSize != 0 && (loaded.UiFontSize < 11 || loaded.UiFontSize > 16) {
+		loaded.UiFontSize = 0
+	}
+	switch loaded.ThemeMode {
+	case "", "dark", "light", "system":
+	default:
+		loaded.ThemeMode = "system"
+	}
+	// Versioning: a missing field is a v1 file, v2 is the old single
+	// file, and a version newer than this build (3) is loaded
+	// tolerantly — known fields keep the normalization above, unknown
+	// fields are dropped. Either way the in-memory value is CURRENT,
+	// and saveSettingsFile writes it back split across both files:
+	// once this build saves a newer file it has downgraded that file.
+	// That forward incompatibility is accepted for now (there is no
+	// newer writer in the wild); the alternative — refusing to load —
+	// would strand users on a settings file they cannot edit.
+	loaded.SchemaVersion = settingsSchemaVersion
+	return loaded
 }
 
-// saveSettingsFile writes s atomically (temp file + rename in the same
+// saveSettingsFile writes s split across the Prefs file at path
+// (Prefs keys + schemaVersion) and the State file beside it
+// (stateSettingKeys), each atomically (temp file + rename in the same
 // directory), creating the config directory when needed. The schema
 // version is stamped here, so every save carries it regardless of the
-// caller's in-memory value.
+// caller's in-memory value. The partition is data-driven: marshal
+// once, then pick keys by the schema — a new field needs only its
+// struct tag (State) or struct tag + one schema row (Prefs).
 func saveSettingsFile(path string, s Settings) error {
 	if path == "" {
 		return nil
@@ -212,11 +294,45 @@ func saveSettingsFile(path string, s Settings) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(s, "", "  ")
+	full, err := json.Marshal(s)
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, "settings-*.tmp")
+	var all map[string]json.RawMessage
+	if err := json.Unmarshal(full, &all); err != nil {
+		return err
+	}
+	prefsObj := map[string]json.RawMessage{"schemaVersion": all["schemaVersion"]}
+	for _, k := range prefsKeys() {
+		if v, ok := all[k]; ok {
+			prefsObj[k] = v
+		}
+	}
+	stateObj := make(map[string]json.RawMessage)
+	for _, k := range stateSettingKeys() {
+		if v, ok := all[k]; ok {
+			stateObj[k] = v
+		}
+	}
+	prefsData, err := json.MarshalIndent(prefsObj, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := writeFileAtomic(path, prefsData, "settings-*.tmp"); err != nil {
+		return err
+	}
+	stateData, err := json.MarshalIndent(stateObj, "", "  ")
+	if err != nil {
+		return err
+	}
+	return writeFileAtomic(statePathFor(path), stateData, "state-*.tmp")
+}
+
+// writeFileAtomic writes data to path via a temp file + rename in the
+// same directory, so a crash mid-write never leaves a torn file.
+func writeFileAtomic(path string, data []byte, pattern string) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, pattern)
 	if err != nil {
 		return err
 	}
@@ -269,9 +385,11 @@ func (a *App) saveSettingsSoon() {
 	a.saveTimer = time.AfterFunc(400*time.Millisecond, func() { a.saveSettings() })
 }
 
-// settingsFileModTime is the settings file's mtime, zero when it does
-// not exist. The settings panel uses it to notice an external edit and
-// reload (the MVP stand-in for fsnotify, T-0018 deferred).
+// settingsFileModTime is the settings (Prefs) file's mtime, zero when
+// it does not exist. The settings panel uses it to notice an external
+// edit and reload (the MVP stand-in for fsnotify, T-0018 deferred).
+// It deliberately tracks only the Prefs file: external State edits
+// are not a panel concern, and our own saves update both files.
 func settingsFileModTime(path string) time.Time {
 	if path == "" {
 		return time.Time{}
@@ -319,8 +437,10 @@ func loadFolderPrefs(t transport.Transport) folderPrefs {
 // parseFolderPrefs decodes a folder settings file into folderPrefs.
 // It unmarshals the same Settings struct the user file uses (so field
 // names stay identical), and reads the raw keys separately to record
-// which subset fields were actually present. Invalid values drop the
-// field rather than overriding with garbage.
+// which subset fields were actually present. Only keys the schema
+// marks Folder (folderKeys: themeMode, editorSoftWrap,
+// editorTabSize) are honored; invalid values drop the field rather
+// than overriding with garbage.
 func parseFolderPrefs(data []byte) (folderPrefs, error) {
 	var present map[string]json.RawMessage
 	if err := json.Unmarshal(data, &present); err != nil {
@@ -331,18 +451,18 @@ func parseFolderPrefs(data []byte) (folderPrefs, error) {
 		return folderPrefs{}, err
 	}
 	var fp folderPrefs
-	if _, ok := present["themeMode"]; ok {
+	if _, ok := present["themeMode"]; ok && isFolderKey("themeMode") {
 		switch s.ThemeMode {
 		case "system", "dark", "light":
 			fp.hasTheme = true
 			fp.ThemeMode = s.ThemeMode
 		}
 	}
-	if _, ok := present["editorSoftWrap"]; ok && s.EditorSoftWrap != nil {
+	if _, ok := present["editorSoftWrap"]; ok && isFolderKey("editorSoftWrap") && s.EditorSoftWrap != nil {
 		fp.hasSoftWrap = true
 		fp.SoftWrap = *s.EditorSoftWrap
 	}
-	if _, ok := present["editorTabSize"]; ok && s.EditorTabSize >= 0 && s.EditorTabSize <= 32 {
+	if _, ok := present["editorTabSize"]; ok && isFolderKey("editorTabSize") && s.EditorTabSize >= 0 && s.EditorTabSize <= 32 {
 		fp.hasTabSize = true
 		fp.TabSize = s.EditorTabSize
 	}

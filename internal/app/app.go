@@ -167,12 +167,13 @@ type App struct {
 	sidebarW      *ui.Signal[float32]
 	diffRel       *ui.Signal[string]
 
-	wired       map[string]bool
-	pendingGoto map[string]editor.Pos
-	diffState   *editor.DiffState
-	backStack   []jumpEntry
-	fwdStack    []jumpEntry
-	gitTimer    *time.Timer
+	wired         map[string]bool
+	pendingGoto   map[string]editor.Pos
+	pendingScroll map[string]int // first visible line (0-based) pending editor mount, restored with pendingGoto
+	diffState     *editor.DiffState
+	backStack     []jumpEntry
+	fwdStack      []jumpEntry
+	gitTimer      *time.Timer
 
 	// VS Code-style activity bar view: "explorer" | "search" | "git".
 	activity *ui.Signal[string]
@@ -430,6 +431,7 @@ func New() *App {
 		diffRel:         ui.NewSignal(""),
 		wired:           map[string]bool{},
 		pendingGoto:     map[string]editor.Pos{},
+		pendingScroll:   map[string]int{},
 		activity:        ui.NewSignal("explorer"),
 		sshOpen:         ui.NewSignal(false),
 		sshHost:         ui.NewSignal(""),
@@ -790,6 +792,7 @@ func (a *App) openProject(t transport.Transport) {
 	a.backStack, a.fwdStack = nil, nil
 	a.wired = map[string]bool{}
 	a.pendingGoto = map[string]editor.Pos{}
+	a.pendingScroll = map[string]int{}
 	a.rootsVersion.Update(func(v int) int { return v + 1 })
 	a.restoreSession()
 	a.syncWatches() // root (+ session-expanded dirs) under watch now
@@ -943,6 +946,7 @@ func (a *App) clearRemoteProject() {
 	a.backStack, a.fwdStack = nil, nil
 	a.wired = map[string]bool{}
 	a.pendingGoto = map[string]editor.Pos{}
+	a.pendingScroll = map[string]int{}
 	a.previewRel = ""
 	a.diagCount.Set(0)
 	a.problemsVer.Update(func(v int) int { return v + 1 })
@@ -1241,7 +1245,11 @@ func (a *App) restoreLastProject() {
 }
 
 // restoreSession gives a reopened project its files back: expanded
-// folders, the sidebar view, and the tabs that were open.
+// folders, the sidebar view, and the tabs that were open. Saved
+// carets and first-visible lines ride the same pending path as a
+// jump: pendingGoto/pendingScroll are consumed when the editor View
+// for the file first mounts (see view.go), so restoration lands even
+// though the editor does not exist yet here.
 func (a *App) restoreSession() {
 	ses, ok := a.settings.Sessions[a.projectKey]
 	if !ok || a.bufs == nil {
@@ -1259,8 +1267,25 @@ func (a *App) restoreSession() {
 		if _, err := a.proj.T.Stat(rel); err != nil {
 			continue // deleted since: skip quietly
 		}
-		if a.openRel(rel, nil, false) != nil {
-			lastOpened = rel
+		d := a.openRel(rel, nil, false)
+		if d == nil {
+			continue
+		}
+		lastOpened = rel
+		if d.IsImage {
+			continue // no editor State: nothing to restore into
+		}
+		if cur, ok := ses.Cursors[rel]; ok {
+			if a.pendingGoto == nil {
+				a.pendingGoto = map[string]editor.Pos{}
+			}
+			a.pendingGoto[rel] = editor.Pos{Line: cur.Line, Col: cur.Col}
+		}
+		if line, ok := ses.Scrolls[rel]; ok {
+			if a.pendingScroll == nil {
+				a.pendingScroll = map[string]int{}
+			}
+			a.pendingScroll[rel] = line
 		}
 	}
 	active := ses.Active
@@ -1280,17 +1305,33 @@ func (a *App) restoreSession() {
 }
 
 // saveSessionSoon snapshots the current session (open files, active,
-// expanded folders, sidebar view) into the settings for the next open.
+// expanded folders, sidebar view, and each wired editor's caret and
+// first visible line) into the settings for the next open. Docs
+// without an editor State (images, binaries, never-wired previews)
+// contribute no cursor/scroll entry.
 func (a *App) saveSessionSoon() {
 	if a.projectKey == "" || a.bufs == nil {
 		return
 	}
 	var files, transient []string
+	var cursors map[string]FileCursor
+	var scrolls map[string]int
 	for _, d := range a.bufs.Docs() {
 		files = append(files, d.Rel)
 		if d.Transient {
 			transient = append(transient, d.Rel)
 		}
+		if d.State == nil {
+			continue
+		}
+		if cursors == nil {
+			cursors = map[string]FileCursor{}
+			scrolls = map[string]int{}
+		}
+		pos := d.State.CursorPos()
+		cursors[d.Rel] = FileCursor{Line: pos.Line, Col: pos.Col}
+		first, _ := d.State.VisibleLines()
+		scrolls[d.Rel] = first
 	}
 	if a.settings.Sessions == nil {
 		a.settings.Sessions = map[string]Session{}
@@ -1301,6 +1342,8 @@ func (a *App) saveSessionSoon() {
 		Active:    a.activeRel.Peek(),
 		Expanded:  a.treeOpen.PeekKeys(),
 		Activity:  a.activity.Peek(),
+		Cursors:   cursors,
+		Scrolls:   scrolls,
 	}
 	a.saveSettingsSoon()
 }
