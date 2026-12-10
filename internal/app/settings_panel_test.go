@@ -1,0 +1,289 @@
+package app
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"vsgo/internal/transport"
+)
+
+// openPanelProjectApp opens a tree project with a temporary user
+// settings file (and an optional folder settings body) and returns
+// the app, tester, user settings path and project dir.
+func openPanelProjectApp(t *testing.T, folderBody string) (*App, *ui.Tester, string, string) {
+	t.Helper()
+	return openPanelProjectAppUser(t, folderBody, nil)
+}
+
+// openPanelProjectAppUser is openPanelProjectApp with preset user
+// settings written before New (direct setUserPref calls from a test
+// goroutine would trip ui.Current in theme bindings).
+func openPanelProjectAppUser(t *testing.T, folderBody string, user *Settings) (*App, *ui.Tester, string, string) {
+	t.Helper()
+	p := tempSettingsFile(t)
+	if user != nil {
+		if err := saveSettingsFile(p, *user); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dir := writeTreeFixture(t)
+	if folderBody != "" {
+		writeFolderSettings(t, dir, folderBody)
+	}
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.OpenProjectSoon(lt)
+	tt := ui.NewTester(a.View, 1200, 800)
+	tt.Advance(200 * time.Millisecond)
+	return a, tt, p, dir
+}
+
+func panelOpen(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	tt.Key(ui.Cmd, ui.KeyComma)
+	tt.Advance(200 * time.Millisecond)
+}
+
+func panelClick(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	if err := tt.Click(label); err != nil {
+		t.Fatalf("click %q: %v; texts=%q", label, err, tt.Texts())
+	}
+	tt.Advance(120 * time.Millisecond)
+}
+
+// readFolderFileJSON parses the project's .vsgo/settings.json.
+func readFolderFileJSON(t *testing.T, dir string) map[string]json.RawMessage {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, ".vsgo", "settings.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatalf("folder settings malformed: %v (%s)", err, data)
+	}
+	return m
+}
+
+// Folder scope: editing columnGuides writes the folder file through
+// the project Transport; the user file is untouched for that key.
+func TestSettingsPanelFolderScopeEditsColumnGuides(t *testing.T) {
+	_, tt, p, dir := openPanelProjectApp(t, "")
+	panelOpen(t, tt)
+	panelClick(t, tt, "Folder")
+	panelClick(t, tt, "Editor category")
+	if !tt.HasText("Column Guides") || !tt.HasText("columnGuides") {
+		t.Fatalf("columnGuides row missing in folder scope; texts=%q", tt.Texts())
+	}
+	if err := tt.Focus("Column Guides value"); err != nil {
+		t.Fatalf("focus columnGuides field: %v", err)
+	}
+	tt.Type("80, 100")
+	tt.Key(0, ui.KeyEnter)
+	tt.Advance(200 * time.Millisecond)
+
+	m := readFolderFileJSON(t, dir)
+	var guides []int
+	if raw, ok := m["columnGuides"]; !ok {
+		t.Fatalf("folder file lacks columnGuides: %v", m)
+	} else if err := json.Unmarshal(raw, &guides); err != nil {
+		t.Fatal(err)
+	}
+	if len(guides) != 2 || guides[0] != 80 || guides[1] != 100 {
+		t.Fatalf("folder columnGuides = %v, want [80 100]", guides)
+	}
+	if got := loadSettings(p).ColumnGuides; len(got) != 0 {
+		t.Fatalf("user columnGuides = %v, want untouched (empty)", got)
+	}
+}
+
+// Folder scope shows only schema Folder=true keys: the Editor
+// category loses Editor Font Size, the Window category (and Zoom)
+// disappear from the rail entirely.
+func TestSettingsPanelFolderScopeOnlyFolderKeys(t *testing.T) {
+	_, tt, _, _ := openPanelProjectApp(t, "")
+	panelOpen(t, tt)
+	panelClick(t, tt, "Folder")
+	panelClick(t, tt, "Editor category")
+	for _, want := range []string{"Word Wrap", "Tab Size", "Column Guides"} {
+		if !tt.HasText(want) {
+			t.Fatalf("%q missing in folder scope; texts=%q", want, tt.Texts())
+		}
+	}
+	for _, absent := range []string{"Editor Font Size", "editorFontSize", "Window category", "Window: Zoom"} {
+		if tt.HasText(absent) {
+			t.Fatalf("%q must not show in folder scope; texts=%q", absent, tt.Texts())
+		}
+	}
+}
+
+// Inherit removes the folder key (the row falls back to the user
+// value) and the Inherit button disappears with it.
+func TestSettingsPanelFolderInheritDeletesKey(t *testing.T) {
+	_, tt, _, dir := openPanelProjectApp(t, `{"columnGuides":[80]}`)
+	panelOpen(t, tt)
+	panelClick(t, tt, "Folder")
+	panelClick(t, tt, "Editor category")
+	if !tt.HasText("Column Guides inherit") {
+		t.Fatalf("Inherit button missing for folder-set key; texts=%q", tt.Texts())
+	}
+	panelClick(t, tt, "Column Guides inherit")
+	m := readFolderFileJSON(t, dir)
+	if _, ok := m["columnGuides"]; ok {
+		t.Fatalf("columnGuides still in folder file after Inherit: %v", m)
+	}
+	if tt.HasText("Column Guides inherit") {
+		t.Fatalf("Inherit button still shown after inheriting; texts=%q", tt.Texts())
+	}
+}
+
+// Reset appears only for a modified user key, restores the default
+// (null) and disappears again; an Undo toast is offered.
+func TestSettingsPanelResetOnlyWhenModified(t *testing.T) {
+	_, tt, p, _ := openPanelProjectApp(t, "")
+	panelOpen(t, tt)
+	panelClick(t, tt, "Editor category")
+	if tt.HasText("Tab Size reset") {
+		t.Fatalf("reset shown for unmodified Tab Size; texts=%q", tt.Texts())
+	}
+	panelClick(t, tt, "Tab Size increase")
+	if !pollUntil(tt, func() bool { return loadSettings(p).EditorTabSize == 5 }) {
+		t.Fatalf("tab size after increase = %d, want 5", loadSettings(p).EditorTabSize)
+	}
+	if !tt.HasText("Tab Size reset") {
+		t.Fatalf("reset missing after modifying Tab Size; texts=%q", tt.Texts())
+	}
+	panelClick(t, tt, "Tab Size reset")
+	if !pollUntil(tt, func() bool { return loadSettings(p).EditorTabSize == 0 }) {
+		t.Fatalf("tab size after reset = %d, want 0 (default)", loadSettings(p).EditorTabSize)
+	}
+	if tt.HasText("Tab Size reset") {
+		t.Fatalf("reset still shown after restoring default; texts=%q", tt.Texts())
+	}
+	if !tt.HasText("Reset Tab Size (editorTabSize)") {
+		t.Fatalf("undo toast missing after reset; texts=%q", tt.Texts())
+	}
+}
+
+// Search matches hint words (multi-word AND), the json key, and the
+// category name; results group cross-category under headers.
+func TestSettingsPanelSearchMatchesHintKeyCategory(t *testing.T) {
+	_, tt, _, _ := openPanelProjectApp(t, "")
+
+	search := func(q string) {
+		t.Helper()
+		// Close any open panel first so panelOpen reopens with a
+		// reset query and the search field focused; the caller
+		// asserts while the panel is still open.
+		tt.Key(0, ui.KeyEscape)
+		tt.Advance(80 * time.Millisecond)
+		panelOpen(t, tt)
+		tt.Type(q)
+		tt.Advance(150 * time.Millisecond)
+	}
+
+	search("long lines") // hint words of editorSoftWrap, both must hit
+	if !tt.HasText("Word Wrap") {
+		t.Fatalf("hint search missed Word Wrap")
+	}
+	search("editorTabSize") // json key
+	if !tt.HasText("Tab Size") {
+		t.Fatalf("key search missed Tab Size")
+	}
+	search("window") // category name (UI Font Size matches only via category)
+	if !tt.HasText("UI Font Size") || !tt.HasText("Window: Zoom") {
+		t.Fatalf("category search missed window rows; texts=%q", tt.Texts())
+	}
+	search("font size") // multi-word AND across both font-size rows
+	if !tt.HasText("Editor Font Size") || !tt.HasText("UI Font Size") {
+		t.Fatalf("multi-word search missed font size rows; texts=%q", tt.Texts())
+	}
+	if tt.HasText("Tab Size") {
+		t.Fatalf("multi-word search leaked Tab Size; texts=%q", tt.Texts())
+	}
+}
+
+// The manual Zoom row steps through the zoom levels and resets to
+// 100%; its title stays "Window: Zoom".
+func TestSettingsPanelZoomStepper(t *testing.T) {
+	_, tt, _, _ := openPanelProjectApp(t, "")
+	panelOpen(t, tt)
+	panelClick(t, tt, "Window category")
+	if !tt.HasText("Window: Zoom") || !tt.HasText("100%") {
+		t.Fatalf("zoom row missing at 100%%; texts=%q", tt.Texts())
+	}
+	panelClick(t, tt, "Window: Zoom increase")
+	if !tt.HasText("110%") {
+		t.Fatalf("zoom did not step to 110%%; texts=%q", tt.Texts())
+	}
+	panelClick(t, tt, "Window: Zoom reset")
+	if !tt.HasText("100%") {
+		t.Fatalf("zoom did not reset to 100%%; texts=%q", tt.Texts())
+	}
+}
+
+// The fonts category carries the editorFontFamily select (the
+// specialized text control with dropdown).
+func TestSettingsPanelFontFamilySelect(t *testing.T) {
+	_, tt, _, _ := openPanelProjectApp(t, "")
+	panelOpen(t, tt)
+	panelClick(t, tt, "Fonts category")
+	if !tt.HasText("Editor Font Family") || !tt.HasText("editorFontFamily") {
+		t.Fatalf("font family row missing; texts=%q", tt.Texts())
+	}
+	if !tt.HasText("Default (monospace generic)") {
+		t.Fatalf("font family default entry missing; texts=%q", tt.Texts())
+	}
+}
+
+// Bypass consistency: with the folder overriding wrap=true, the
+// shared writer flips the FOLDER value to false and leaves the
+// user preference untouched; Alt+Z (view wiring) flips it back.
+func TestToggleWordWrapSettingFolderOverrides(t *testing.T) {
+	a, tt, p, dir := openPanelProjectApp(t, `{"editorSoftWrap":true}`)
+	if !a.folderHas("editorSoftWrap") {
+		t.Fatal("folder override not loaded")
+	}
+	a.toggleWordWrapSetting()
+	m := readFolderFileJSON(t, dir)
+	if got := string(m["editorSoftWrap"]); got != "false" {
+		t.Fatalf("folder editorSoftWrap after toggle = %s, want false (%v)", got, m)
+	}
+	if got := loadSettings(p).EditorSoftWrap; got != nil {
+		t.Fatalf("user editorSoftWrap = %v, want untouched (nil)", *got)
+	}
+	if a.effectiveSoftWrapOn() {
+		t.Fatal("effective wrap still on after folder toggle")
+	}
+
+	tt.Key(ui.Alt, ui.KeyZ)
+	tt.Advance(150 * time.Millisecond)
+	m = readFolderFileJSON(t, dir)
+	if got := string(m["editorSoftWrap"]); got != "true" {
+		t.Fatalf("folder editorSoftWrap after Alt+Z = %s, want true", got)
+	}
+}
+
+// Bypass consistency for theme: folder-overridden, cycling writes
+// the next step from the EFFECTIVE mode into the folder file and
+// leaves the user mode alone.
+func TestCycleThemeSettingFolderOverrides(t *testing.T) {
+	a, _, p, dir := openPanelProjectAppUser(t, `{"themeMode":"dark"}`, &Settings{ThemeMode: "system", SidebarWidth: 264})
+	a.cycleThemeSetting()
+	m := readFolderFileJSON(t, dir)
+	if got := string(m["themeMode"]); got != `"light"` {
+		t.Fatalf("folder themeMode after cycle = %s, want light (next from effective dark)", got)
+	}
+	if got := loadSettings(p).ThemeMode; got != "system" {
+		t.Fatalf("user themeMode = %q, want untouched system", got)
+	}
+}

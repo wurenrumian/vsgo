@@ -220,16 +220,16 @@ func TestEditorFontSizeSetting(t *testing.T) {
 	// Panel stepper: "+" from 17 persists 18 and applies live.
 	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Advance(200 * time.Millisecond)
-	if !tt.HasText("Editor: Font Size") {
+	if err := tt.Click("Editor category"); err != nil {
+		t.Fatalf("click Editor category: %v", err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	if !tt.HasText("Editor Font Size") {
 		t.Fatalf("font size row missing; texts=%q", tt.Texts())
 	}
-	// Click the font row's "+" (right of its unique "17" value; the
-	// tab-size row's "+" is not uniquely clickable by label).
-	vr, ok := tt.Find("17")
-	if !ok {
-		t.Fatalf("font value 17 not found; texts=%q", tt.Texts())
+	if err := tt.Click("Editor Font Size increase"); err != nil {
+		t.Fatalf("click editor font increase: %v", err)
 	}
-	tt.ClickAt(ui.Point{X: vr.X + vr.W + 4 + 14, Y: vr.Y + vr.H/2})
 	if !pollUntil(tt, func() bool { return loadSettings(p).EditorFontSize == 18 }) {
 		t.Fatalf("persisted font size = %d, want 18", loadSettings(p).EditorFontSize)
 	}
