@@ -1588,11 +1588,15 @@ func (a *App) closeDocNow(rel string) {
 }
 
 // openProjectLocal opens a local directory (used by the folder dialog and
-// the VSGO_PROJECT env var for smoke runs).
+// the VSGO_PROJECT env var for smoke runs). Settles the outgoing project
+// first: a refused discard confirm aborts the switch untouched (T-0059).
 func (a *App) openProjectLocal(dir string) {
 	lt, err := transport.NewLocal(dir)
 	if err != nil {
 		a.toastError(err.Error())
+		return
+	}
+	if !a.settleBeforeProjectSwitch() {
 		return
 	}
 	a.openProject(lt)

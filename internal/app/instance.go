@@ -18,8 +18,12 @@ import (
 // Once running, it opens immediately through the existing channels:
 // the project via openProject (a different local root replaces the
 // current project, remote session included, exactly like opening a
-// folder from the UI — no confirm flow of its own), then each file
+// folder from the UI — settleBeforeProjectSwitch runs first, so a
+// refused discard confirm aborts the switch and the handed-off files
+// are not opened into the old project either), then each file
 // that lands inside the resulting project root via openRel.
+// A same-root launch never reaches openProject (atLocalRoot): it keeps
+// the current tabs/dirty buffers and only opens the handed-off files.
 //
 // Files outside the project root are skipped: the editor is
 // single-root, so a launch file can only open in-project (this
@@ -36,6 +40,9 @@ func (a *App) OpenLaunchPaths(projectDir string, files []string) {
 	}
 	if projectDir != "" && !a.atLocalRoot(projectDir) {
 		if lt, err := transport.NewLocal(projectDir); err == nil {
+			if !a.settleBeforeProjectSwitch() {
+				return
+			}
 			a.openProject(lt)
 		}
 	}

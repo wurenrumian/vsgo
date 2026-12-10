@@ -806,6 +806,19 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 				a.handlePanelDialError(cfg, originalHost, err)
 				return
 			}
+			// Dial succeeded; settle the outgoing project before
+			// destroying it (T-0059). A refused discard confirm
+			// closes the new transport and returns to the panel
+			// with the pre-dial remote state restored — the old
+			// project (if any) is untouched.
+			if !a.settleBeforeProjectSwitch() {
+				_ = t.Close()
+				a.remoteState.Set(prevState)
+				a.serverText.Set("")
+				a.clearTrustPrompt()
+				a.sshOpen.Set(true)
+				return
+			}
 			a.sshOpen.Set(false)
 			a.clearTrustPrompt()
 			a.openProject(t)
@@ -961,9 +974,19 @@ func (a *App) openRecentSSH(r RecentProject) {
 		KnownHostsPath: a.sshKnownHostsPath,
 	}
 	cfg = a.applySSHConfigAlias(cfg)
+	prevState := a.remoteState.Peek()
 	a.serverText.Set("connecting to " + r.Host + "…")
 	a.remoteState.Set(remoteStateConnecting)
 	a.dialSSHHandled(cfg, func(t transport.Transport) {
+		// Settle the outgoing project before destroying it
+		// (T-0059); a refusal closes the new transport and
+		// restores the pre-dial remote state/project untouched.
+		if !a.settleBeforeProjectSwitch() {
+			_ = t.Close()
+			a.remoteState.Set(prevState)
+			a.serverText.Set("")
+			return
+		}
 		a.openProject(t)
 		a.recordRecent(r)
 		a.markRemoteConnected(cfg, r.Host, t)
