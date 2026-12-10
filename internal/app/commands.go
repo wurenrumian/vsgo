@@ -14,21 +14,74 @@ import (
 
 // Command is one entry of the command registry (T-0016): a stable
 // VS Code-style ID, a palette title, an optional category for fuzzy
-// search, the default keybinding as a display string, and the action.
-// Menus, shortcuts, the command palette and tests all reach the same
-// methods through here; the default ui.Shortcut registrations in
-// View keep their own closures for now and call the same handlers.
+// search, the default keybinding as structured modifiers+key, and
+// the action. This registry is the single source for defaults:
+// View registers ui.Shortcut from these fields (see View), the
+// palette/menus render hints via KeybindingText, and
+// keybindings.json rows dispatch through Run. DefaultKey == 0
+// means no default chord. EditorHandled marks a chord the
+// framework editor already binds natively (see revealDefinition):
+// the fields still record the real key for display and for B2's
+// occupancy table, but the View registration loop skips it so the
+// editor's own handling is never double-registered or preempted.
 type Command struct {
-	ID         string
-	Title      string
-	Category   string
-	Keybinding string // display string, e.g. "Ctrl+Shift+F"; "" if none
-	Run        func()
+	ID       string
+	Title    string
+	Category string
+	// DefaultMods/DefaultKey are the default chord (ui.Cmd is Ctrl
+	// off macOS); DefaultKey == 0 means no default chord.
+	DefaultMods ui.Modifiers
+	DefaultKey  ui.Key
+	// EditorHandled: the framework editor binds this chord
+	// natively; display-only in the registry, never loop-registered.
+	EditorHandled bool
+	Run           func()
+}
+
+// KeybindingText renders the default chord as menus/palette show
+// it, via the framework generator (ui.ShortcutText: "Ctrl+Shift+P"
+// off macOS, symbol form on macOS). "" when there is no default.
+func (c Command) KeybindingText() string {
+	if c.DefaultKey == 0 {
+		return ""
+	}
+	return ui.ShortcutText(c.DefaultMods, c.DefaultKey)
+}
+
+// commandKeyText is KeybindingText by registry ID ("" if unknown):
+// the one way tooltip/menu hints in the chrome get a chord, so no
+// hand-written keybinding string can drift from the registry.
+func (a *App) commandKeyText(id string) string {
+	c, ok := a.commandByID(id)
+	if !ok {
+		return ""
+	}
+	return c.KeybindingText()
 }
 
 // commandList is the registry: every user action that already has a
-// handler, under its VS Code command ID. Keybinding strings mirror
-// the ui.Shortcut registrations in View (ui.Cmd is Ctrl off macOS).
+// handler, under its VS Code command ID. DefaultMods/DefaultKey are
+// the single source for the ui.Shortcut registrations View loops
+// over below (ui.Cmd is Ctrl off macOS); entries without a default
+// chord leave DefaultKey zero. Audit notes (B1, 2026-12-10):
+//   - findInFiles and view.search run the identical action
+//     (setActivity "search"); only view.search owns the
+//     Cmd+Shift+F default so the registration loop stays unique.
+//     Both IDs stay for keybindings.json compatibility (a user row
+//     can still bind either ID to its own chord).
+//   - revealDefinition's F12 is bound natively by the framework
+//     editor (DefaultBindings: F12 -> GoToDefinition, routed to
+//     gotoDefinition via wireEditor's OnDefinition), so it is
+//     EditorHandled: recorded for display/B2, never registered here.
+//   - navigateBack/Forward (Alt+Left/Right) share their chords with
+//     the editor's word/subword motion; the focused editor takes
+//     those keys first (engine key chain runs before shortcuts), so
+//     the window-level registration only fires outside the editor —
+//     exactly the pre-registry View behavior, preserved.
+//   - openSettings' chord action is toggleSettings (the old View
+//     registration), so Run toggles: with the panel closed (the
+//     palette's normal case) identical to openSettings, and the
+//     chord still closes an open panel instead of re-opening it.
 func (a *App) commandList() []Command {
 	revealDef := func() {
 		if d := a.activeDoc(); d != nil {
@@ -41,11 +94,13 @@ func (a *App) commandList() []Command {
 		}
 	}
 	return []Command{
-		{ID: "workbench.action.quickOpen", Title: "Quick Open File…", Category: "File", Keybinding: "Ctrl+P",
+		{ID: "workbench.action.quickOpen", Title: "Quick Open File…", Category: "File", DefaultMods: ui.Cmd, DefaultKey: ui.KeyP,
 			Run: func() { a.openFilesPicker() }},
-		{ID: "workbench.action.showCommands", Title: "Show Command Palette", Category: "Workbench", Keybinding: "Ctrl+Shift+P",
+		{ID: "workbench.action.showCommands", Title: "Show Command Palette", Category: "Workbench", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyP,
 			Run: func() { a.openCommandsPicker() }},
-		{ID: "workbench.action.findInFiles", Title: "Find in Files", Category: "Search", Keybinding: "Ctrl+Shift+F",
+		// No default chord: view.search owns Cmd+Shift+F (both run
+		// setActivity "search"); see the audit note above.
+		{ID: "workbench.action.findInFiles", Title: "Find in Files", Category: "Search",
 			Run: func() { a.setActivity("search") }},
 		{ID: "workbench.action.files.openFolder", Title: "Open Folder…", Category: "File",
 			Run: func() { a.openFolder() }},
@@ -65,11 +120,11 @@ func (a *App) commandList() []Command {
 			Run: func() { a.remoteReconnect() }},
 		{ID: "workbench.action.remote.closeRemote", Title: "Remote: Close Remote Window", Category: "Remote",
 			Run: func() { a.clearRemoteProject() }},
-		{ID: "workbench.view.explorer", Title: "View: Show Explorer", Category: "View", Keybinding: "Ctrl+Shift+E",
+		{ID: "workbench.view.explorer", Title: "View: Show Explorer", Category: "View", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyE,
 			Run: func() { a.setActivity("explorer") }},
-		{ID: "workbench.view.search", Title: "View: Show Search", Category: "View", Keybinding: "Ctrl+Shift+F",
+		{ID: "workbench.view.search", Title: "View: Show Search", Category: "View", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyF,
 			Run: func() { a.setActivity("search") }},
-		{ID: "workbench.view.scm", Title: "View: Show Source Control", Category: "View", Keybinding: "Ctrl+Shift+G",
+		{ID: "workbench.view.scm", Title: "View: Show Source Control", Category: "View", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyG,
 			Run: func() { a.setActivity("git") }},
 		{ID: "git.fetch", Title: "Git: Fetch From All Remotes", Category: "Git",
 			Run: func() { a.gitFetch() }},
@@ -86,23 +141,28 @@ func (a *App) commandList() []Command {
 			}},
 		{ID: "git.blame", Title: "Git: Blame Current File", Category: "Git",
 			Run: func() { a.blameCurrentFile() }},
-		{ID: "editor.action.revealDefinition", Title: "Go to Definition", Category: "Editor", Keybinding: "F12",
+		// EditorHandled: the framework editor binds F12 natively
+		// (DefaultBindings GoToDefinition -> wireEditor
+		// OnDefinition -> gotoDefinition); registering a window
+		// Shortcut too would be dead in the editor and newly fire
+		// outside it. See EditorHandled on Command.
+		{ID: "editor.action.revealDefinition", Title: "Go to Definition", Category: "Editor", DefaultKey: ui.KeyF12, EditorHandled: true,
 			Run: revealDef},
-		{ID: "editor.action.referenceSearch", Title: "Find All References", Category: "Editor", Keybinding: "Shift+F12",
+		{ID: "editor.action.referenceSearch", Title: "Find All References", Category: "Editor", DefaultMods: ui.Shift, DefaultKey: ui.KeyF12,
 			Run: findRefs},
-		{ID: "workbench.action.showDocumentSymbols", Title: "Go to Symbol in File…", Category: "Editor", Keybinding: "Ctrl+Shift+O",
+		{ID: "workbench.action.showDocumentSymbols", Title: "Go to Symbol in File…", Category: "Editor", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyO,
 			Run: func() { a.OpenOutline() }},
-		{ID: "editor.action.rename", Title: "Rename Symbol", Category: "Editor", Keybinding: "F2",
+		{ID: "editor.action.rename", Title: "Rename Symbol", Category: "Editor", DefaultKey: ui.KeyF2,
 			Run: func() { a.BeginRename() }},
-		{ID: "editor.action.formatDocument", Title: "Format Document", Category: "Editor", Keybinding: "Shift+Alt+F",
+		{ID: "editor.action.formatDocument", Title: "Format Document", Category: "Editor", DefaultMods: ui.Shift | ui.Alt, DefaultKey: ui.KeyF,
 			Run: func() { a.FormatActive() }},
 		{ID: "editor.action.markdownPreview", Title: "Markdown: Preview", Category: "Editor",
 			Run: func() { a.toggleMarkdownPreview() }},
 		{ID: "workbench.action.revealInExplorer", Title: "File: Reveal in Explorer", Category: "File",
 			Run: func() { a.revealInExplorer() }},
-		{ID: "editor.action.toggleWordWrap", Title: "View: Toggle Word Wrap", Category: "Editor", Keybinding: "Alt+Z",
+		{ID: "editor.action.toggleWordWrap", Title: "View: Toggle Word Wrap", Category: "Editor", DefaultMods: ui.Alt, DefaultKey: ui.KeyZ,
 			Run: func() { a.toggleWordWrap() }},
-		{ID: "workbench.action.files.save", Title: "Save File", Category: "File", Keybinding: "Ctrl+S",
+		{ID: "workbench.action.files.save", Title: "Save File", Category: "File", DefaultMods: ui.Cmd, DefaultKey: ui.KeyS,
 			Run: func() { a.SaveActive() }},
 		{ID: "workbench.action.closeActiveEditor", Title: "Close Active Editor", Category: "File",
 			Run: func() {
@@ -112,22 +172,34 @@ func (a *App) commandList() []Command {
 			}},
 		{ID: "workbench.action.toggleTheme", Title: "Preferences: Toggle Theme", Category: "View",
 			Run: func() { a.toggleTheme() }},
-		{ID: "workbench.action.openSettings", Title: "Preferences: Open Settings", Category: "Preferences", Keybinding: "Ctrl+,",
-			Run: func() { a.openSettings() }},
+		// Run toggles (see audit note): the chord's old View action
+		// was toggleSettings; openSettings alone would stop the
+		// chord closing an open panel.
+		{ID: "workbench.action.openSettings", Title: "Preferences: Open Settings", Category: "Preferences", DefaultMods: ui.Cmd, DefaultKey: ui.KeyComma,
+			Run: func() { a.toggleSettings() }},
 		{ID: "workbench.action.openFolderSettings", Title: "Open Folder Settings (.vsgo/settings.json)", Category: "Preferences",
 			Run: func() { a.openFolderSettings() }},
 		{ID: "workbench.action.openUserSettings", Title: "Open User Settings (settings.json)", Category: "Preferences",
 			Run: func() { a.openUserSettingsFile() }},
 		{ID: "workbench.action.openKeybindings", Title: "Open Keyboard Shortcuts (keybindings.json)", Category: "Preferences",
 			Run: func() { a.openKeybindingsFile() }},
-		{ID: "workbench.action.zoomIn", Title: "Zoom In", Category: "View", Keybinding: "Ctrl+=",
+		{ID: "workbench.action.zoomIn", Title: "Zoom In", Category: "View", DefaultMods: ui.Cmd, DefaultKey: ui.KeyEqual,
 			Run: func() { a.zoomBy(1) }},
-		{ID: "workbench.action.zoomOut", Title: "Zoom Out", Category: "View", Keybinding: "Ctrl+-",
+		{ID: "workbench.action.zoomOut", Title: "Zoom Out", Category: "View", DefaultMods: ui.Cmd, DefaultKey: ui.KeyMinus,
 			Run: func() { a.zoomBy(-1) }},
-		{ID: "workbench.action.zoomReset", Title: "Reset Zoom", Category: "View", Keybinding: "Ctrl+0",
+		{ID: "workbench.action.zoomReset", Title: "Reset Zoom", Category: "View", DefaultMods: ui.Cmd, DefaultKey: ui.Key0,
 			Run: func() { a.resetZoom() }},
 		{ID: "workbench.action.showErrors", Title: "View: Show Errors", Category: "View",
 			Run: func() { a.toggleErrors() }},
+		// B1 gap-fill: these chords were registered in View without
+		// a registry entry; now named commands (palette + user
+		// keybindings.json rows can reach them too).
+		{ID: "workbench.action.navigateBack", Title: "Go Back", Category: "Editor", DefaultMods: ui.Alt, DefaultKey: ui.KeyLeft,
+			Run: func() { a.jumpBy(-1) }},
+		{ID: "workbench.action.navigateForward", Title: "Go Forward", Category: "Editor", DefaultMods: ui.Alt, DefaultKey: ui.KeyRight,
+			Run: func() { a.jumpBy(1) }},
+		{ID: "workbench.action.toggleProblemsPanel", Title: "View: Show Problems", Category: "View", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyM,
+			Run: func() { a.toggleProblems() }},
 	}
 }
 
@@ -160,12 +232,45 @@ func pickItemsFromCommands(cmds []Command) []pickItem {
 		items = append(items, pickItem{
 			ID:         "cmd:" + c.ID,
 			Title:      c.Title,
-			Keybinding: c.Keybinding,
+			Keybinding: c.KeybindingText(),
 			CmdID:      c.ID,
 			Search:     c.Category + " " + c.Title + " " + c.ID,
 		})
 	}
 	return items
+}
+
+// escShortcut is one component-level Escape binding: an owner name
+// plus the chord and action View registers for it. These stay out
+// of the command registry (component semantics, not commands) but
+// are listed here so registration and B2's occupancy/conflict
+// table share one data source and cannot drift.
+type escShortcut struct {
+	Owner string
+	Mods  ui.Modifiers
+	Key   ui.Key
+	Run   func()
+}
+
+// escShortcutOccupancy lists the global Escape registrations, in
+// registration order (later registration wins a shared chord in
+// the framework, so order is part of the behavior): the settings
+// panel first — a focused button consumes Escape before the card's
+// OverlayShortcut, so the panel needs this global binding as the
+// reliable path — then the markdown preview close.
+func (a *App) escShortcutOccupancy() []escShortcut {
+	return []escShortcut{
+		{Owner: "settingsPanel", Mods: 0, Key: ui.KeyEscape, Run: func() {
+			if a.settingsOpen.Peek() {
+				a.closeSettings()
+			}
+		}},
+		{Owner: "markdownPreview", Mods: 0, Key: ui.KeyEscape, Run: func() {
+			if a.mdPreview.Peek() {
+				a.mdPreview.Set(false)
+			}
+		}},
+	}
 }
 
 // --- keybindings.json (VS Code format, T-0016) ---

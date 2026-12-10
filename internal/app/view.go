@@ -167,47 +167,25 @@ func (a *App) View() {
 		a.openLaunchFiles(files)
 	}
 
-	// VS Code keybindings.
-	ui.Shortcut(ui.Cmd, ui.KeyS, func() { a.SaveActive() })
-	ui.Shortcut(ui.Cmd, ui.KeyP, func() { a.openFilesPicker() })
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyP, func() { a.openCommandsPicker() })
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyO, func() { a.OpenOutline() })
-	ui.Shortcut(ui.Shift|ui.Alt, ui.KeyF, func() { a.FormatActive() })
-	ui.Shortcut(ui.Shift, ui.KeyF12, func() {
-		if d := a.activeDoc(); d != nil {
-			a.findReferences(d, d.State.Cursor())
+	// VS Code keybindings: the command registry is the single
+	// source for default chords (B1). Every entry with a default
+	// key registers here through its Run, except EditorHandled
+	// entries (framework-editor-native chords such as F12, see
+	// commands.go). The two component-level Escape bindings stay
+	// hand-driven from escShortcutOccupancy (settings panel,
+	// markdown preview — component semantics, not commands), in
+	// table order so the later-registered markdown close still
+	// wins a shared Escape exactly as before.
+	for _, c := range a.commandList() {
+		if c.DefaultKey == 0 || c.EditorHandled {
+			continue
 		}
-	})
-	ui.Shortcut(0, ui.KeyF2, func() { a.BeginRename() })
-	ui.Shortcut(ui.Alt, ui.KeyLeft, func() { a.jumpBy(-1) })
-	ui.Shortcut(ui.Alt, ui.KeyRight, func() { a.jumpBy(1) })
-	// Activity views: Ctrl+Shift+E/F/G, search pops up focused.
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyE, func() { a.setActivity("explorer") })
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyF, func() { a.setActivity("search") })
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyG, func() { a.setActivity("git") })
-	// Problems panel: Ctrl+Shift+M (distinct from the editor's
-	// Ctrl+M bracket jump — the Shift makes them different chords).
-	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyM, func() { a.toggleProblems() })
-	// Settings panel: Esc closes it wherever focus is — a focused
-	// button consumes Escape before the card's OverlayShortcut, so
-	// the panel needs this global binding as the reliable path.
-	ui.Shortcut(0, ui.KeyEscape, func() {
-		if a.settingsOpen.Peek() {
-			a.closeSettings()
-		}
-	})
-	// Window zoom: Ctrl+= / Ctrl+- / Ctrl+0 (VS Code), persisted.
-	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { a.zoomBy(1) })
-	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { a.zoomBy(-1) })
-	ui.Shortcut(ui.Cmd, ui.Key0, func() { a.resetZoom() })
-	ui.Shortcut(ui.Alt, ui.KeyZ, func() { a.toggleWordWrapSetting() })
-	ui.Shortcut(0, ui.KeyEscape, func() {
-		if a.mdPreview.Peek() {
-			a.mdPreview.Set(false)
-		}
-	})
-	// Settings panel: Ctrl+, (VS Code), an overlay over the editor.
-	ui.Shortcut(ui.Cmd, ui.KeyComma, func() { a.toggleSettings() })
+		cmd := c
+		ui.Shortcut(cmd.DefaultMods, cmd.DefaultKey, func() { cmd.Run() })
+	}
+	for _, e := range a.escShortcutOccupancy() {
+		ui.Shortcut(e.Mods, e.Key, e.Run)
+	}
 	// keybindings.json (VS Code format) on top of the defaults:
 	// registered last, so its rows win a shared chord (commands.go).
 	a.registerKeybindings()
@@ -551,8 +529,8 @@ func (a *App) titleBar(c *ui.Context) {
 		// diffing is a click in Source Control.
 		ui.Show(func() bool { return titleActionsVisible(int(size.Get().Width)) }, func() {
 			ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
-				titleBarButton(iconTerminal, func() string { return "Commands" }, "Command Palette (Ctrl+Shift+P)", func() { a.openCommandsPicker() })
-				titleBarButton(iconSliders, func() string { return "Settings" }, "Settings (Ctrl+,)", func() { a.openSettings() })
+				titleBarButton(iconTerminal, func() string { return "Commands" }, fmt.Sprintf("Command Palette (%s)", a.commandKeyText("workbench.action.showCommands")), func() { a.openCommandsPicker() })
+				titleBarButton(iconSliders, func() string { return "Settings" }, fmt.Sprintf("Settings (%s)", a.commandKeyText("workbench.action.openSettings")), func() { a.openSettings() })
 				a.titleThemeButton()
 			})
 		})
@@ -1680,7 +1658,7 @@ func (a *App) mainArea() {
 							ui.PrimaryButton("Open Folder…").Style(s.Height(30), s.Padding(0, 14), s.Radius(radiusControl), s.Cursor(s.CursorPointer)).OnClick(func() { a.openFolder() })
 							ui.Button("Connect SSH…").Style(styleBoxButton, s.Height(30)).OnClick(func() { a.sshOpen.Set(true) })
 						})
-						ui.Text("Ctrl+P Quick Open  ·  Ctrl+Shift+P Command Palette  ·  Ctrl+, Settings").Style(s.FontSize(12), s.TextColor(colChromeMuted))
+						ui.Text(fmt.Sprintf("%s Quick Open  ·  %s Command Palette  ·  %s Settings", a.commandKeyText("workbench.action.quickOpen"), a.commandKeyText("workbench.action.showCommands"), a.commandKeyText("workbench.action.openSettings"))).Style(s.FontSize(12), s.TextColor(colChromeMuted))
 						if len(a.settings.Recent) > 0 {
 							ui.Text("Recent").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
 							for _, r := range a.settings.Recent {
@@ -2192,7 +2170,8 @@ func (a *App) tab(d *buffers.Doc) {
 		m.Item("Close Others").OnClick(func() { a.closeOthers(d.Rel) })
 		m.Item("Close All").OnClick(func() { a.closeAllDocs() })
 		m.Separator()
-		m.Item("Save").Shortcut(ui.Cmd, ui.KeyS).OnClick(func() { a.saveDoc(d) })
+		saveCmd, _ := a.commandByID("workbench.action.files.save")
+		m.Item("Save").Shortcut(saveCmd.DefaultMods, saveCmd.DefaultKey).OnClick(func() { a.saveDoc(d) })
 	}).Children(func() {
 		a.fileIcon(d.Name())
 		// A real Button (not clickable text): its press handling is the
@@ -2396,7 +2375,7 @@ func (a *App) statusBar() {
 					})
 				}).
 				Label(branchText).
-				Tooltip("Source Control (Ctrl+Shift+G)").
+				Tooltip(fmt.Sprintf("Source Control (%s)", a.commandKeyText("workbench.view.scm"))).
 				OnClick(func() { a.setActivity("git") })
 			ui.Button(func() string {
 				if n := a.diagCount.Get(); n > 0 {
@@ -2410,7 +2389,7 @@ func (a *App) statusBar() {
 						return colError
 					}
 					return colChromeMuted
-				})).Tooltip("Problems (Ctrl+Shift+M)").
+				})).Tooltip(fmt.Sprintf("Problems (%s)", a.commandKeyText("workbench.action.toggleProblemsPanel"))).
 				OnClick(func() { a.toggleProblems() })
 			ui.Show(func() bool { return len(a.errorEntries.Get()) > 0 }, func() {
 				ui.Button(func() string {
@@ -2435,7 +2414,7 @@ func (a *App) statusBar() {
 					Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 						s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 						s.FontSize(12), s.TextColor(colChromeText)).
-					Tooltip("Reset Zoom (Ctrl+0)").
+					Tooltip(fmt.Sprintf("Reset Zoom (%s)", a.commandKeyText("workbench.action.zoomReset"))).
 					OnClick(func() { a.resetZoom() })
 			})
 			// Ln/Col: click opens the picker's ":" line mode.

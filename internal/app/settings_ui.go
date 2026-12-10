@@ -42,7 +42,14 @@ const (
 // zoomRowKey is the synthetic (State, non-schema) row's match key.
 const zoomRowKey = "zoom"
 
-const zoomRowHint = "Window zoom level; Ctrl+= / Ctrl+- step, Ctrl+0 resets."
+// zoomRowHint renders the manual Zoom row's hint from the zoom
+// commands' registered chords (no hand-written keybinding text).
+func (a *App) zoomRowHint() string {
+	return fmt.Sprintf("Window zoom level; %s / %s step, %s resets.",
+		a.commandKeyText("workbench.action.zoomIn"),
+		a.commandKeyText("workbench.action.zoomOut"),
+		a.commandKeyText("workbench.action.zoomReset"))
+}
 
 // fontDefaultLabel is the editorFontFamily dropdown entry standing
 // for the stored empty value (framework monospace generic).
@@ -255,7 +262,7 @@ func (a *App) allSettingsRows() []settingsRow {
 	rows = append(rows, settingsRow{
 		Field: settingsField{
 			Key: zoomRowKey, Category: settingsCategoryWindow,
-			Kind: settingsKindNumber, Hint: zoomRowHint,
+			Kind: settingsKindNumber, Hint: a.zoomRowHint(),
 		},
 		Title:      settingsRowTitle(zoomRowKey),
 		ManualZoom: true,
@@ -822,7 +829,7 @@ func (a *App) settingsCard() {
 				ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Grow(1))
 				ui.Text(fmt.Sprintf("%d settings", len(filtered))).
 					Style(s.FontSize(12), s.TextColor(colChromeMuted))
-				ui.Text("Ctrl+,").Style(s.FontSize(12), s.TextColor(colChromeMuted))
+				ui.Text(a.commandKeyText("workbench.action.openSettings")).Style(s.FontSize(12), s.TextColor(colChromeMuted))
 				ui.Button("×").Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(radiusControl),
 					s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
 					s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).

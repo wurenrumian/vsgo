@@ -167,7 +167,7 @@ func (a *App) problemsPanel() {
 			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).
-				Tooltip("Close Problems (Ctrl+Shift+M)").
+				Tooltip(fmt.Sprintf("Close Problems (%s)", a.commandKeyText("workbench.action.toggleProblemsPanel"))).
 				OnClick(func() { a.showProblems.Set(false) })
 		})
 		ui.Show(func() bool {
