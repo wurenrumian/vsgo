@@ -157,6 +157,7 @@ func TestProjectRowToggle(t *testing.T) {
 // SCM row actions: the + button on a Changes row stages exactly
 // that file (and does not open its diff).
 func TestSCMRowStageAction(t *testing.T) {
+	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	dir := a.proj.T.RootAbs()
 	if err := writeFile(filepath.Join(dir, "main.go"), "package main\n\n// row action\n"); err != nil {

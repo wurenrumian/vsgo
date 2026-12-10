@@ -44,6 +44,7 @@
 go tool mygo build          # 正式构建（产物见上）
 go tool mygo dev            # 开发构建热重载
 go test ./... -count=1
+go test ./... -short -count=1   # 快速模式：跳过最慢的夹具重测试（CI 仍跑全量）
 go vet ./... ; go tool mygo vet . ; go tool staticcheck ./...
 gofmt -l .                  # 必须为空
 ```

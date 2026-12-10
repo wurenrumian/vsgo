@@ -263,6 +263,7 @@ func TestSearchHighlightAndKeyboardOpen(t *testing.T) {
 // Include/exclude inputs re-run the search live and filter the
 // results (rg -g globs).
 func TestSearchIncludeExcludeUI(t *testing.T) {
+	skipIfShort(t)
 	a, tt := openTreeApp(t)
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyF)
 	tt.Advance(100 * time.Millisecond)
@@ -290,6 +291,7 @@ func TestSearchIncludeExcludeUI(t *testing.T) {
 // memory: the group is marked, and typing a token that exists only in
 // the buffer still finds it.
 func TestSearchUnsavedBuffer(t *testing.T) {
+	skipIfShort(t)
 	a, tt := openTreeApp(t)
 	d := a.openRel("src/top.go", nil, false)
 	if d == nil {
