@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -430,6 +431,17 @@ func (a *App) SaveActive() {
 	a.saveDoc(d)
 }
 
+// saveStepTimeout bounds one save-chain step (forced sync +
+// request + apply handoff).
+const saveStepTimeout = 5 * time.Second
+
+// saveChainStep is one save-chain action: a display name for
+// failure toasts and the code-action kind ("" means format).
+type saveChainStep struct {
+	name string
+	kind string
+}
+
 func (a *App) saveDoc(d *buffers.Doc) {
 	if d.External() {
 		a.toastMsg("This file is outside the project and read-only")
@@ -439,6 +451,128 @@ func (a *App) saveDoc(d *buffers.Doc) {
 		a.toastMsg("binary file, read-only preview")
 		return
 	}
+	var steps []saveChainStep
+	if a.effectiveOrganizeImportsOnSave() {
+		steps = append(steps, saveChainStep{"Organize Imports", "source.organizeImports"})
+	}
+	if a.effectiveFixAllOnSave() {
+		steps = append(steps, saveChainStep{"Fix All", "source.fixAll"})
+	}
+	if a.effectiveFormatOnSave() {
+		steps = append(steps, saveChainStep{"Format Document", ""})
+	}
+	// All switches off, no manager, or no language server serves
+	// this language: the historical synchronous path, verbatim.
+	if len(steps) == 0 || a.lspm == nil || len(lsp.SpecsForLanguage(d.LanguageID())) == 0 {
+		a.saveDocPlain(d)
+		return
+	}
+	// A chain is already running for this doc: merge this save
+	// into it. The chain's final plain save snapshots the buffer
+	// as it then stands, so edits made since are still written.
+	if a.saveChainInFlight[d] {
+		return
+	}
+	if a.saveChainInFlight == nil {
+		a.saveChainInFlight = map[*buffers.Doc]bool{}
+	}
+	a.saveChainInFlight[d] = true
+	bundle := a.activeBundle
+	mgr := a.lspm
+	ctx := a.gitCtx()
+	uri := d.URI()
+	tabSize := docTabSize(d)
+	bg.Go(func() {
+		// finish lands the save exactly once on every exit path:
+		// a rate-limited toast naming the failed step (if any),
+		// then the plain save of the current buffer — against the
+		// active bundle normally, or against the captured bundle
+		// when the user has since switched projects (the active
+		// bundle's UI state must not be touched for a doc that no
+		// longer belongs to it).
+		finish := func(stepName string, stepErr error) {
+			a.postRun(func() {
+				delete(a.saveChainInFlight, d)
+				if stepErr != nil {
+					a.toastRateLimited("Save: " + stepName + " failed, saved without it: " + stepErr.Error())
+				}
+				if a.bundleIsActive(bundle) {
+					a.saveDocPlain(d)
+				} else {
+					a.saveDocBundlePlain(bundle, d)
+				}
+			})
+		}
+		for _, step := range steps {
+			if err := ctx.Err(); err != nil {
+				finish(step.name, err)
+				return
+			}
+			snap := d.Snapshot()
+			ver := snap.Version()
+			rng := wholeDocRange(d)
+			stepCtx, cancel := context.WithTimeout(ctx, saveStepTimeout)
+			mgr.RequestSync(uri)
+			if !mgr.WaitSynced(stepCtx, uri, ver) {
+				err := stepCtx.Err()
+				cancel()
+				if err == nil {
+					err = context.DeadlineExceeded
+				}
+				finish(step.name, err)
+				return
+			}
+			var edits []lsp.Edit
+			var err error
+			if step.kind == "" {
+				edits, err = mgr.Format(stepCtx, uri, tabSize, true)
+			} else {
+				var actions []lsp.CodeAction
+				actions, err = mgr.CodeActions(stepCtx, uri, rng, []string{step.kind})
+				edits = firstActionEdits(actions)
+			}
+			cancel()
+			if err != nil {
+				finish(step.name, err)
+				return
+			}
+			if len(edits) == 0 {
+				continue
+			}
+			// Apply on the UI thread and wait for it before the
+			// next step (done-channel form of the postRun chain):
+			// the next step force-syncs, so it must see the
+			// applied text. Rejection paths (project switched,
+			// buffer edited meanwhile) abort to the plain save,
+			// which still writes the current buffer.
+			done := make(chan bool, 1)
+			a.postRun(func() {
+				if !a.bundleIsActive(bundle) || d.Buffer.Version() != ver {
+					done <- false
+					return
+				}
+				a.applyEdits(edits)
+				done <- true
+			})
+			select {
+			case ok := <-done:
+				if !ok {
+					finish("", nil)
+					return
+				}
+			case <-time.After(saveStepTimeout):
+				finish(step.name, context.DeadlineExceeded)
+				return
+			}
+		}
+		finish("", nil)
+	})
+}
+
+// saveDocPlain is the historical synchronous save: write the
+// buffer, tell the server, refresh symbols/git/search. Must run
+// on the UI thread against the active bundle.
+func (a *App) saveDocPlain(d *buffers.Doc) {
 	if err := a.bufs.Save(d); err != nil {
 		a.toastError("save: " + err.Error())
 		return
@@ -449,5 +583,24 @@ func (a *App) saveDoc(d *buffers.Doc) {
 	a.refreshGitSoon()
 	if a.searchRan.Peek() {
 		a.scheduleSearch()
+	}
+}
+
+// saveDocBundlePlain is the inactive-bundle fallback: write the
+// doc through its own bundle's buffers/transport and notify its
+// own bundle's language server. The active bundle's symbol/git/
+// search state is deliberately untouched (it belongs to another
+// project now). A destroyed bundle has no live transport left —
+// its dirty docs were settled (confirmed or discarded) before
+// destruction, so there is nothing to write.
+func (a *App) saveDocBundlePlain(b *projectBundle, d *buffers.Doc) {
+	if b == nil || b.destroyed || b.bufs == nil {
+		return
+	}
+	if err := b.bufs.Save(d); err != nil {
+		return
+	}
+	if b.lspm != nil {
+		b.lspm.DidSave(d.URI())
 	}
 }

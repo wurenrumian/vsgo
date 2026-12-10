@@ -28,6 +28,7 @@ func TestCommandDefaultChordsGolden(t *testing.T) {
 		"workbench.action.showDocumentSymbols":     {ui.Cmd | ui.Shift, ui.KeyO, false},
 		"editor.action.rename":                     {0, ui.KeyF2, false},
 		"editor.action.formatDocument":             {ui.Shift | ui.Alt, ui.KeyF, false},
+		"editor.action.organizeImports":            {ui.Shift | ui.Alt, ui.KeyO, false},
 		"workbench.action.zoomReset":               {ui.Cmd, ui.Key0, false},
 		"workbench.action.files.save":              {ui.Cmd, ui.KeyS, false},
 		"workbench.action.openSettings":            {ui.Cmd, ui.KeyComma, false},
