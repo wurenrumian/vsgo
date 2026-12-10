@@ -1711,7 +1711,7 @@ func (a *App) findReferences(d *buffers.Doc, offset int) {
 				a.jumpToLocation(locs[0])
 				return
 			}
-			a.openLocationsPicker(locs)
+			a.openReferencesPicker(locs)
 		})
 	}()
 }

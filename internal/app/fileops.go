@@ -26,6 +26,7 @@ func (a *App) fileContextMenu(m *ui.Menu, n workspace.Node) {
 		m.Item("Open").OnClick(func() { a.openRel(n.Rel, nil, false) })
 		m.Item("Copy Path").OnClick(func() { a.copyText(a.proj.T.RelToAbs(n.Rel)) })
 		m.Item("Copy Relative Path").OnClick(func() { a.copyText(n.Rel) })
+		m.Item("Reveal in Explorer").OnClick(func() { a.revealRel(n.Rel) })
 		m.Separator()
 	}
 	dir := n.Rel

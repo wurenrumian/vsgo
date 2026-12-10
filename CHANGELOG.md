@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### 新增
+
+- **定义/引用落点标签（T-0032①）**：落点行改为 `basename:行[:列]` + 目录副标签（项目内相对目录、项目外绝对目录）双色两段渲染，并按 (path,行,列) 去重，同行多落点与引用结果带列号。
+- **浮层全局 Esc（T-0032②）**：picker 与设置面板挂框架 `OverlayShortcut(0, KeyEscape)`，焦点离开 Filter/搜索框（如在编辑器、文件树）时按 Esc 也能关闭并回编辑器焦点。
+- **Explorer 工具条改版（T-0033）**：删除整排文字按钮，改为项目名行右侧 hover 图标钮（新建文件、新建文件夹、刷新、折叠全部，带完整文案 tooltip）；Reveal 不再占标题行，仍可经命令面板「File: Reveal in Explorer」使用。
+
 ## [0.2.0] - 2026-12-09
 
 首个公开版本：本地 + SSH 远程工作区、LSP、Git 与完整基础体验（批次 1-3 与 OpenSSH 配置导入），其后批次 4（watcher/blame/窄窗/产品化）与 Open Folder 上下文感知、OpenSSH 导入、应用图标 A3 亦在本版。

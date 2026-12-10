@@ -489,19 +489,14 @@ func (a *App) sidebar() {
 }
 
 func (a *App) explorerView() {
-	ui.Column().Style(fill).Children(func() {
+	// The whole Explorer column is the hover group (T-0033, the
+	// Mayoi sidebar shape): its actions show while the pointer is
+	// anywhere over the Explorer or the tree holds the focus, on
+	// the project row inside it (GroupHover/GroupFocusWithin
+	// opacity below — the framework's row-actions pattern, no
+	// binding runs on hover).
+	ui.Column().Group().Style(fill).Children(func() {
 		ui.Text("EXPLORER").Style(sectionHead)
-		// Explorer toolbar (classic VS Code's New/Refresh/Collapse
-		// actions, always visible instead of hover-only): flat text
-		// buttons with tooltips, so the row stays quiet.
-		ui.Row().Style(s.Padding(0, 10, 2), s.Gap(2), s.Align(s.Center)).Children(func() {
-			a.explorerAction("New File", "New File in the selected folder", func() { a.promptNewFile(a.treeTargetDir()) })
-			a.explorerAction("New Folder", "New Folder in the selected folder", func() { a.promptNewFolder(a.treeTargetDir()) })
-			ui.Box().Style(s.Grow(1))
-			a.explorerAction("Reveal", "Reveal the active file in Explorer", func() { a.revealInExplorer() })
-			a.explorerAction("Refresh", "Refresh Explorer (re-read the tree and git status)", a.refreshExplorer)
-			a.explorerAction("Collapse", "Collapse All Folders", a.collapseTree)
-		})
 		ui.Row().Style(s.Padding(2, 12, 6), s.Gap(4), s.Align(s.Center)).Children(func() {
 			// The chevron collapses/expands the whole project subtree
 			// (it used to be decorative); the tree has no "." root row
@@ -529,19 +524,46 @@ func (a *App) explorerView() {
 					return filepath.Base(p)
 				}
 				return ""
-			}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.MinWidth(0))
+			}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+			// Hover icon bar (T-0033): New File / New Folder /
+			// Refresh / Collapse All on the project row, shown
+			// while the Explorer group is hovered or holds the
+			// focus (the tree included). The bar keeps its room
+			// while invisible (opacity, the framework pattern),
+			// and never shrinks: at narrow widths the project
+			// name above truncates instead. Reveal is not here:
+			// it stays on its command (workbench.action.
+			// revealInExplorer, commands.go), reached from the
+			// command palette. Backgrounds alone separate the
+			// buttons from the row — no borders, as everywhere.
+			ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true),
+				s.Opacity(0),
+				s.GroupHover(s.Opacity(1)),
+				s.GroupFocusWithin(s.Opacity(1))).Children(func() {
+				a.explorerIconAction(iconFilePlus, "New File in the selected folder", func() { a.promptNewFile(a.treeTargetDir()) })
+				a.explorerIconAction(iconFolderPlus, "New Folder in the selected folder", func() { a.promptNewFolder(a.treeTargetDir()) })
+				a.explorerIconAction(iconRefresh, "Refresh Explorer (re-read the tree and git status)", a.refreshExplorer)
+				a.explorerIconAction(iconCollapseAll, "Collapse All Folders", a.collapseTree)
+			})
 		})
 		a.fileTree()
 	})
 }
 
-// explorerAction is one flat Explorer toolbar button (11px text).
-func (a *App) explorerAction(label, tip string, onClick func()) {
-	ui.Button(label).Style(
-		s.Height(22), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0),
+// explorerIconAction is one flat icon-only Explorer header button
+// (T-0033): 22px, no border, hover background only, the full
+// sentence as label and tooltip so assistive tech and tests find
+// it by words, not by glyph.
+func (a *App) explorerIconAction(icon *ui.SVG, tip string, onClick func()) {
+	el := ui.Button("").Style(
+		s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0),
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-		s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer),
-	).Tooltip(tip).OnClick(onClick)
+		s.Cursor(s.CursorPointer), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true),
+	)
+	el.Children(func() {
+		ui.Icon(icon).Style(s.Width(16), s.Height(16), s.TextColor(colChromeMuted))
+	})
+	el.Label(tip).Tooltip(tip).OnClick(onClick)
 }
 
 func (a *App) fileTree() {
@@ -1679,6 +1701,15 @@ func (a *App) revealInExplorer() {
 	rel := a.activeRel.Peek()
 	if rel == "" || a.proj == nil {
 		a.toastMsg("No active file to reveal.")
+		return
+	}
+	a.revealRel(rel)
+}
+
+// revealRel is revealInExplorer for an explicit tree path (the tree
+// right-click menu): same expand/select/scroll, no active-file check.
+func (a *App) revealRel(rel string) {
+	if rel == "" || a.proj == nil {
 		return
 	}
 	a.noteManualSidebar()
