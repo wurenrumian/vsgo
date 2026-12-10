@@ -1663,7 +1663,7 @@ func (a *App) mainArea() {
 		// the file list below it already showed. Dismissed with ×
 		// or Esc; not a tab, not a vanishing toast. Padded 36
 		// like the picker so it clears the breadcrumb path row.
-		ui.Show(func() bool { return a.commitStat.Get() != "" }, func() {
+		ui.Show(func() bool { return a.commitStatVisible() }, func() {
 			ui.Row().Style(s.Position(s.Absolute), s.Top(36), s.Left(0), s.Right(0), s.ZIndex(40),
 				s.Padding(36, 24, 0), s.Justify(s.Center)).Children(func() {
 				card := ui.Column().Style(s.Width(680), s.Padding(14, 16), s.Gap(8),
