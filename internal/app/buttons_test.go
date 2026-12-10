@@ -50,6 +50,13 @@ func buildGitFixtureTemplate() (string, error) {
 		{"config", "user.email", "t@example.com"},
 		{"config", "user.name", "Test"},
 		{"config", "core.autocrlf", "false"},
+		// No detached auto-maintenance: `git commit` otherwise
+		// spawns `git maintenance run --auto`, whose transient
+		// .git/objects/maintenance.lock vanishes mid-CopyFS and
+		// fails the copy with ENOENT (macOS CI flake). The config
+		// persists into every copy via .git/config.
+		{"config", "gc.auto", "0"},
+		{"config", "maintenance.auto", "false"},
 		{"add", "."},
 		{"commit", "-qm", "init"},
 	} {

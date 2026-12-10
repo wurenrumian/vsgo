@@ -92,9 +92,16 @@ func TestBreadcrumbSymbolSegments(t *testing.T) {
 	tt.Advance(100 * time.Millisecond)
 
 	// Caret inside InnerSym: both names, outer first. (Poll: the
-	// strip re-renders on caret/cache signals over settle steps.)
-	d.State.GoTo(editor.Pos{Line: 3, Col: 0})
-	if !pollUntil(tt, func() bool { return indexOfText(tt.Texts(), "InnerSym") >= 0 }) {
+	// strip re-renders on caret/cache signals over settle steps.
+	// GoTo is re-applied until it sticks: a one-shot GoTo can be
+	// swallowed by the doc's pendingGoto restore on a slow runner —
+	// the caret then stays at line 0 and InnerSym never renders.)
+	if !pollUntil(tt, func() bool {
+		if d.State.CursorPos().Line != 3 {
+			d.State.GoTo(editor.Pos{Line: 3, Col: 0})
+		}
+		return indexOfText(tt.Texts(), "InnerSym") >= 0
+	}) {
 		t.Fatalf("InnerSym segment never rendered: texts=%q", tt.Texts())
 	}
 	texts := tt.Texts()
@@ -108,9 +115,12 @@ func TestBreadcrumbSymbolSegments(t *testing.T) {
 
 	// Clicking the inner segment lands on its first line. Move to
 	// InnerSym's second line first so the click proves the landing,
-	// not the starting point.
-	d.State.GoTo(editor.Pos{Line: 4, Col: 0})
+	// not the starting point. (GoTo re-applied until it sticks, as
+	// above.)
 	if !pollUntil(tt, func() bool {
+		if d.State.CursorPos().Line != 4 {
+			d.State.GoTo(editor.Pos{Line: 4, Col: 0})
+		}
 		return indexOfText(tt.Texts(), "InnerSym") >= 0 && d.State.CursorPos().Line == 4
 	}) {
 		t.Fatalf("caret never settled on line 4: texts=%q", tt.Texts())
@@ -132,8 +142,10 @@ func TestBreadcrumbSymbolSegments(t *testing.T) {
 	}
 
 	// Caret below every symbol: path segments only.
-	d.State.GoTo(editor.Pos{Line: 8, Col: 0})
 	if !pollUntil(tt, func() bool {
+		if d.State.CursorPos().Line != 8 {
+			d.State.GoTo(editor.Pos{Line: 8, Col: 0})
+		}
 		ts := tt.Texts()
 		return indexOfText(ts, "OuterSym") < 0 && indexOfText(ts, "InnerSym") < 0
 	}) {
