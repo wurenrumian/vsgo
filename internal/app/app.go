@@ -234,9 +234,14 @@ type App struct {
 	// confirmDialog, when set, replaces confirmAction's native
 	// message dialog (tests drive Close Remote's dirty confirm).
 	confirmDialog func(message, okLabel string) bool
-	quitWired     bool // window OnClose quit-confirm registration done (View)
-	sidebarW      *ui.Signal[float32]
-	bottomPanelH  *ui.Signal[float32]
+	// saveConflictDialog, when set, replaces the save-time
+	// external-change confirm (A3/T-0080, tests); it receives the
+	// message and returns a saveConflict* button index
+	// (saveConflictCancel for anything else).
+	saveConflictDialog func(message string) int
+	quitWired          bool // window OnClose quit-confirm registration done (View)
+	sidebarW           *ui.Signal[float32]
+	bottomPanelH       *ui.Signal[float32]
 	// Bottom-panel grip pill drag state (view.go): on the
 	// App so it survives re-renders mid-drag.
 	gripDragOn     bool

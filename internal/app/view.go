@@ -1794,6 +1794,38 @@ func confirmClose(a *App, d *buffers.Doc) (int, error) {
 	return res.Button, nil
 }
 
+// Save-conflict dialog button indexes (A3/T-0080): the production
+// layout is Cancel / Overwrite / Reload / Save As, with Cancel as
+// both the default (Enter) and escape button — Esc aborts the save.
+const (
+	saveConflictCancel    = 0
+	saveConflictOverwrite = 1
+	saveConflictReload    = 2
+	saveConflictSaveAs    = 3
+)
+
+// askSaveConflict confirms a save whose on-disk file changed (or
+// vanished) since the doc's snapshot. Native message dialog in
+// production (mygo.Dialog.Message, the confirmClose pattern);
+// saveConflictDialog seam in tests. Returns a saveConflict* index.
+func (a *App) askSaveConflict(message string) int {
+	if a.saveConflictDialog != nil {
+		return a.saveConflictDialog(message)
+	}
+	res, err := mygo.Dialog.Message(mygo.MessageOptions{
+		Type:               mygo.MessageWarning,
+		Message:            message,
+		Buttons:            []string{"Cancel", "Overwrite", "Reload", "Save As"},
+		DefaultButton:      saveConflictCancel,
+		CancelButton:       saveConflictCancel,
+		DestructiveButtons: []int{saveConflictOverwrite},
+	})
+	if err != nil {
+		return saveConflictCancel
+	}
+	return res.Button
+}
+
 // quitNeedsExtraConfirm is the pure quit-confirm decision: an extra
 // total confirmation is due only when the setting asks for it and
 // there are no dirty documents (dirty docs always run the existing
