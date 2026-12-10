@@ -1697,8 +1697,11 @@ func (a *App) closeDocNow(rel string) {
 }
 
 // openProjectLocal opens a local directory (used by the folder dialog and
-// the VSGO_PROJECT env var for smoke runs). Settles the outgoing project
-// first: a refused discard confirm aborts the switch untouched (T-0059).
+// the VSGO_PROJECT env var for smoke runs). Switching only parks the
+// outgoing bundle (T-0061): no discard confirm — the outgoing
+// session snapshot is park's (and openProject's forced snapshot's)
+// job. Confirmations live only on the paths that destroy documents
+// (closeBundle, LRU eviction, Close Remote, remote root switch).
 func (a *App) openProjectLocal(dir string) {
 	// Re-selecting the current folder is a no-op (T-0060): do not
 	// destroy the project or ask the dirty-discard confirm. In a
@@ -1710,9 +1713,6 @@ func (a *App) openProjectLocal(dir string) {
 	lt, err := transport.NewLocal(dir)
 	if err != nil {
 		a.toastError(err.Error())
-		return
-	}
-	if !a.settleBeforeProjectSwitch() {
 		return
 	}
 	a.openProject(lt)

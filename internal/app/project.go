@@ -114,20 +114,19 @@ func (a *App) hasDirtyDocs() bool {
 	return false
 }
 
-// settleBeforeProjectSwitch is the pre-switch settlement every
-// project-switch entry point runs before openProject destroys the
-// outgoing project (T-0059): snapshot its session, then ask the
-// per-document discard confirm (confirmDiscardDoc, the same flow as
-// CloseDoc and window quit) for each modified buffer. Any refusal
-// returns false and the caller must abort the switch untouched —
-// SSH callers also close the already-dialed transport. With no
-// project open it is a pass-through (saveSessionSoon no-ops).
-//
-// Deliberately NOT inside openProject: remoteReconnect carries dirty
-// text across its rebuild in memory (captureRemoteDocs) and must not
-// be asked to discard it, and the SSH callers have tails after
-// openProject (recordRecent/markRemoteConnected) that must not run
-// on a refused switch. openProject itself only force-snapshots.
+// settleBeforeProjectSwitch is the settlement for the one switch
+// path that DESTROYS the outgoing project (T-0061 ruling): snapshot
+// its session, then ask the per-document discard confirm
+// (confirmDiscardDoc, the same flow as CloseDoc and window quit)
+// for each modified buffer. Any refusal returns false and the
+// caller must abort untouched. Its sole caller is redialRemote's
+// preserveDirty=false landing (switchRemoteFolder adopting a new
+// root destroys the old bundle). Ordinary switches — openProjectLocal,
+// launch paths, panel/recent SSH dials, capsule clicks — only park
+// the outgoing bundle and deliberately do NOT settle here: the
+// park snapshot (plus openProject's forced snapshot) preserves
+// everything, and asking "Close without saving" for a switch that
+// closes nothing was the T-0059-era contradiction this ruling ends.
 func (a *App) settleBeforeProjectSwitch() bool {
 	a.saveSessionSoon()
 	return a.settleDocs(a.bufs)
