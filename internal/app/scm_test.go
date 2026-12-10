@@ -81,8 +81,14 @@ func TestSCMGroupsCountsAndBasename(t *testing.T) {
 	if !pollUntil(tt, func() bool { return strings.Contains(a.commitStat.Peek(), "init") }) {
 		t.Fatalf("commit click did not show stats: %q", a.commitStat.Peek())
 	}
-	if !tt.HasText("Author:") {
-		t.Errorf("commit card missing author line; texts=%q", tt.Texts())
+	// The card renders the parsed header (subject + hash·author·
+	// date meta + totals + labelled file list), not the raw
+	// `git show --stat` dump.
+	if !tt.HasText("Files (2)") {
+		t.Errorf("commit card missing files list; texts=%q", tt.Texts())
+	}
+	if tt.HasText("Author:") {
+		t.Errorf("commit card still renders the raw stat dump; texts=%q", tt.Texts())
 	}
 }
 

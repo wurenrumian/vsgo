@@ -32,7 +32,40 @@ const MaxOpenSize = 16 << 20 // 16 MiB
 // app decodes them from bytes read through the project Transport,
 // never a local path, so a remote project's pictures still come from
 // the remote machine.
-var ImageExts = []string{".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp"}
+var ImageExts = []string{
+	".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp",
+	".ico", ".tif", ".tiff", ".avif", ".heic", ".heif", ".jfif", ".jxl", ".qoi",
+}
+
+// BinaryExts are common non-image binary formats. They open as
+// read-only placeholder previews (bytes on the Doc, empty buffer)
+// instead of failing the open with "looks like a binary file": the
+// user can see the file exists, its size, and that it is intact —
+// and the editor can never corrupt it by treating it as text. The
+// NUL sniff in Open still rejects unrecognized binaries without a
+// known extension. Image formats take precedence: an extension in
+// both lists (none today) previews as an image.
+var BinaryExts = []string{
+	".pdf", ".epub",
+	".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".zst", ".7z", ".rar",
+	".exe", ".dll", ".so", ".dylib", ".bin", ".deb", ".rpm", ".msi",
+	".dmg", ".pkg", ".iso", ".img", ".apk", ".jar", ".class", ".pyc", ".wasm",
+	".mp3", ".wav", ".ogg", ".flac", ".m4a", ".aac",
+	".mp4", ".mov", ".mkv", ".webm", ".avi",
+	".ttf", ".otf", ".woff", ".woff2", ".eot",
+}
+
+// IsBinaryPath reports whether rel names a known non-image binary
+// format that opens as a read-only placeholder preview.
+func IsBinaryPath(rel string) bool {
+	ext := strings.ToLower(path.Ext(rel))
+	for _, e := range BinaryExts {
+		if ext == e {
+			return true
+		}
+	}
+	return false
+}
 
 // IsImagePath reports whether rel names an image preview file.
 func IsImagePath(rel string) bool {
@@ -59,6 +92,7 @@ type Doc struct {
 	// bytes as read through the Transport, and Buffer stays empty
 	// (never modified, never saved).
 	IsImage   bool
+	IsBinary  bool // read-only non-image binary preview; bytes in ImageData
 	ImageData []byte
 
 	uri string
@@ -142,18 +176,20 @@ func (m *Manager) Open(rel string) (*Doc, error) {
 		return nil, err
 	}
 	isImg := IsImagePath(rel)
-	if !isImg && bytes.Contains(data[:min(len(data), 8192)], []byte{0}) {
+	isBin := !isImg && IsBinaryPath(rel)
+	if !isImg && !isBin && bytes.Contains(data[:min(len(data), 8192)], []byte{0}) {
 		return nil, fmt.Errorf("%s looks like a binary file", rel)
 	}
-	// Picture previews keep an empty buffer: the bytes live on the
-	// Doc for the app to decode; the editor never sees them as text.
+	// Picture/binary previews keep an empty buffer: the bytes live on
+	// the Doc for the app to decode or placeholder-show; the editor
+	// never sees them as text (and can never corrupt them on save).
 	text := ""
-	if !isImg {
+	if !isImg && !isBin {
 		text = string(data)
 	}
-	var imageBytes []byte
-	if isImg {
-		imageBytes = data
+	var previewBytes []byte
+	if isImg || isBin {
+		previewBytes = data
 	}
 	buf := editor.NewBuffer(text)
 	buf.SetLanguage(editor.LanguageFor(rel))
@@ -165,7 +201,8 @@ func (m *Manager) Open(rel string) (*Doc, error) {
 		DiskSize:  info.Size,
 		DiskMod:   info.ModTime,
 		IsImage:   isImg,
-		ImageData: imageBytes,
+		IsBinary:  isBin,
+		ImageData: previewBytes,
 	}
 	m.docs[rel] = d
 	m.order = append(m.order, rel)
@@ -213,7 +250,7 @@ func (m *Manager) Close(rel string) {
 // Save writes the doc's snapshot back through the transport and marks it
 // saved. On failure the doc stays modified.
 func (m *Manager) Save(d *Doc) error {
-	if d.IsImage {
+	if d.IsImage || d.IsBinary {
 		return ErrImageReadOnly
 	}
 	snap := d.Buffer.Snapshot()
@@ -292,7 +329,7 @@ func (m *Manager) FetchExternal(d *Doc) (ExternalSnapshot, bool) {
 // (Buffer.Reset is a main-thread edit).
 func (m *Manager) ApplyExternal(d *Doc, snap ExternalSnapshot) ReloadResult {
 	info, data := snap.Info, snap.Data
-	if d.IsImage {
+	if d.IsImage || d.IsBinary {
 		if bytes.Equal(data, d.ImageData) {
 			d.DiskSize = info.Size
 			d.DiskMod = info.ModTime
