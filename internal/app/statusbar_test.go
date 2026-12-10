@@ -17,9 +17,15 @@ import (
 // the Source Control view (setActivity("git")), it is not a label.
 func TestStatusBarBranchClickOpensSCM(t *testing.T) {
 	a, tt := openViewsApp(t, writeViewsFixture(t))
+	// The opening refreshGit lands asynchronously; if it completes
+	// after the injection below it overwrites gitStatus with the
+	// fixture's not-a-repo result (macOS CI race). Wait for that
+	// first landing, then inject.
+	if !pollUntil(tt, func() bool { return a.gitStatus.Peek() != nil }) {
+		t.Fatalf("initial git refresh never landed; texts=%q", tt.Texts())
+	}
 	a.gitStatus.Set(&gitsvc.Status{Branch: "feature-x", Files: map[string]gitsvc.FileStatus{}})
-	tt.Advance(200 * time.Millisecond)
-	if !tt.HasText("feature-x") {
+	if !pollUntil(tt, func() bool { return tt.HasText("feature-x") }) {
 		t.Fatalf("branch text missing; texts=%q", tt.Texts())
 	}
 	if err := tt.Click("feature-x"); err != nil {
