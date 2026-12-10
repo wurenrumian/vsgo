@@ -101,3 +101,56 @@ func TestCommitCardClearedOnProjectSwitch(t *testing.T) {
 		t.Fatalf("commit card still rendered after project switch; texts=%q", tt.Texts())
 	}
 }
+
+// T-0069: a click outside the commit card closes it (the
+// picker-pattern transparent scrim, which consumes the click:
+// the card closes and nothing underneath activates), Esc
+// still closes it, and a click on a file row inside the card
+// still opens that file's diff.
+func TestCommitCardClickOutsideCloses(t *testing.T) {
+	skipIfShort(t)
+	t.Setenv("VSGO_SETTINGS", filepath.Join(t.TempDir(), "settings.json"))
+	a, tt := openGitFixture(t)
+	openCommitCard(t, a, tt)
+
+	// Inside click: the first file row opens its diff (and the
+	// diff path closes the card, as before the scrim).
+	files := a.commitFiles.Peek()
+	if len(files) == 0 {
+		t.Fatalf("commit card has no files to click; stat=%q", a.commitStat.Peek())
+	}
+	if err := tt.Click(files[0].Path); err != nil {
+		t.Fatal(err)
+	}
+	if !pollUntil(tt, func() bool { return a.commitDiff.Peek() == files[0].Path }) {
+		t.Fatalf("file-row click inside the card did not open its diff; commitDiff=%q texts=%q", a.commitDiff.Peek(), tt.Texts())
+	}
+	if a.commitStat.Peek() != "" {
+		t.Fatalf("card still open after diff opened; stat=%q", a.commitStat.Peek())
+	}
+
+	// Reopen, then Esc closes it.
+	openCommitCard(t, a, tt)
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(150 * time.Millisecond)
+	if a.commitStat.Peek() != "" || tt.HasText("Files (2)") {
+		t.Fatalf("Esc did not close the commit card; stat=%q texts=%q", a.commitStat.Peek(), tt.Texts())
+	}
+
+	// Reopen, then a click well below/right of the card (in
+	// the editor area the scrim covers) closes it without
+	// activating anything underneath.
+	openCommitCard(t, a, tt)
+	anchor, ok := tt.Find("Files (2)")
+	if !ok {
+		t.Fatalf("Files anchor not found; texts=%q", tt.Texts())
+	}
+	tt.ClickAt(ui.Point{X: anchor.X + 590, Y: anchor.Y + 250})
+	tt.Advance(150 * time.Millisecond)
+	if a.commitStat.Peek() != "" || tt.HasText("Files (2)") {
+		t.Fatalf("click outside the card did not close it; stat=%q texts=%q", a.commitStat.Peek(), tt.Texts())
+	}
+	if a.commitSel.Peek() != "" {
+		t.Fatalf("outside click leaked selection state; commitSel=%q", a.commitSel.Peek())
+	}
+}

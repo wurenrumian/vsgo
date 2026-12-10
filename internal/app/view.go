@@ -1091,12 +1091,25 @@ func (a *App) mainArea() {
 		// COMMITS list): subject, hash·author·date meta, the
 		// totals line, then clickable files with status chips —
 		// not the raw stat text dump, which duplicated every path
-		// the file list below it already showed. Dismissed with ×
-		// or Esc; not a tab, not a vanishing toast. Padded 36
-		// like the picker so it clears the breadcrumb path row.
+		// the file list below it already showed. Dismissed with ×,
+		// Esc, leaving Source Control, or a click outside the
+		// card (T-0069); not a tab, not a vanishing toast.
+		// path row: the wrapper now spans the whole mainArea
+		// (Top/Bottom 0), so its top padding is the old
+		// Top(36)+Padding(36) combined — card position unchanged.
 		ui.Show(func() bool { return a.commitStatVisible() }, func() {
-			ui.Row().Style(s.Position(s.Absolute), s.Top(36), s.Left(0), s.Right(0), s.ZIndex(40),
-				s.Padding(36, 24, 0), s.Justify(s.Center)).Children(func() {
+			ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(40),
+				s.Padding(72, 24, 0), s.Justify(s.Center)).Children(func() {
+				// Click-outside scrim (T-0069, the picker's
+				// T-0055 pattern): a transparent full-area layer
+				// under the card. Like the picker/settings
+				// scrims it CONSUMES the outside click — the
+				// card closes and the click does not penetrate
+				// to the editor/tab bar underneath. The card
+				// hit-tests above it, so clicks inside (file
+				// rows into diffs) are unchanged.
+				ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
+					s.Background(s.Transparent)).OnClick(func() { a.closeCommitStat() })
 				card := ui.Column().Style(s.Width(680), s.Padding(14, 16), s.Gap(8),
 					s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
 					s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}),
