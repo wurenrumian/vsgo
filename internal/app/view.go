@@ -1487,7 +1487,11 @@ func (a *App) tab(d *buffers.Doc) {
 			s.Justify(s.Center), s.Align(s.Center),
 			s.Background(s.Transparent), s.Hover(s.Background(s.Transparent)),
 			s.Pressed(s.Background(s.Transparent)),
-			// Preview (transient) tabs are italic until edited.
+			// Preview tabs are italic. The !Modified guard is not
+			// the pin mechanism (pinEditedPreview pins live edits
+			// instantly, T-0071 rule 4); it only covers a restored
+			// dirty transient (session/remote restore), which
+			// legitimately stays transient until edited again.
 			s.Italic(func() bool {
 				_ = a.activeRel.Get()
 				_ = d.State.Version()

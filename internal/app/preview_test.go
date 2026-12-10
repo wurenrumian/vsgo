@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"vsgo/internal/lsp"
 	"vsgo/internal/transport"
 )
 
@@ -83,6 +84,279 @@ func TestTreeClickPreviewsEnterPins(t *testing.T) {
 	tt.Advance(100 * time.Millisecond)
 	if d.Transient {
 		t.Error("Enter should pin the preview tab")
+	}
+}
+
+// T-0071 rule 1: consecutive single-click (preview) opens reuse the
+// one floating slot — the last file wins, earlier previews close.
+func TestPreviewReuseThreeSingles(t *testing.T) {
+	a, _ := openTreeApp(t)
+	a.openPreviewRel("src/top.go", nil)
+	a.openPreviewRel("README.md", nil)
+	d := a.openPreviewRel("src/sub/deep.go", nil)
+	if d == nil || !d.Transient {
+		t.Fatalf("deep.go not transient: %+v", d)
+	}
+	if a.previewRel != "src/sub/deep.go" {
+		t.Errorf("previewRel = %q, want src/sub/deep.go", a.previewRel)
+	}
+	for _, rel := range []string{"src/top.go", "README.md"} {
+		if _, ok := a.bufs.Get(rel); ok {
+			t.Errorf("%s should have been replaced by the next preview", rel)
+		}
+	}
+	if n := len(a.bufs.Docs()); n != 1 {
+		t.Errorf("open docs = %d, want exactly the one floating tab", n)
+	}
+}
+
+// T-0071 rule 4: typing into a floating preview pins it instantly
+// (Transient clears, slot frees); the next single-click opens a new
+// preview beside it instead of replacing it.
+func TestPreviewEditPinsViaTyping(t *testing.T) {
+	a, tt := openTreeApp(t)
+	d := a.openPreviewRel("src/top.go", nil)
+	if d == nil || !d.Transient {
+		t.Fatalf("top.go not transient: %+v", d)
+	}
+	tt.Advance(200 * time.Millisecond)
+	// Click into the editor text (a preview does not steal keyboard
+	// focus on open), then type a real character through input.
+	eb := a.editorEl.Bounds()
+	if eb.H == 0 {
+		t.Fatal("editor bounds empty")
+	}
+	tt.ClickAt(ui.Point{X: eb.X + 90, Y: eb.Y + 10})
+	tt.Advance(50 * time.Millisecond)
+	tt.Type("x")
+	if !pollUntil(tt, func() bool { return !d.Transient }) {
+		t.Fatal("typing into a preview did not pin it (T-0071 rule 4)")
+	}
+	if a.previewRel != "" {
+		t.Errorf("previewRel = %q after edit-pin, want empty", a.previewRel)
+	}
+	a.openPreviewRel("README.md", nil)
+	tt.Advance(50 * time.Millisecond)
+	if _, ok := a.bufs.Get("src/top.go"); !ok {
+		t.Error("edited-then-pinned top.go was replaced by the next preview")
+	}
+	if got := a.previewRel; got != "README.md" {
+		t.Errorf("previewRel = %q, want new floating README.md", got)
+	}
+	if n := len(a.bufs.Docs()); n != 2 {
+		t.Errorf("open docs = %d, want pinned top.go + floating README.md", n)
+	}
+}
+
+// T-0071 rule 2: double-clicking the floating file's tree row pins
+// it; double-clicking an already-pinned file leaves it pinned.
+func TestTreeDoubleClickPinsPreview(t *testing.T) {
+	a, tt := openTreeApp(t)
+	if err := tt.Click("src"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(50 * time.Millisecond)
+	tt.Key(0, ui.KeyRight)
+	tt.Advance(50 * time.Millisecond)
+	if err := tt.Click("sub"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyRight)
+	tt.Advance(50 * time.Millisecond)
+	rect, ok := tt.Find("deep.go")
+	if !ok {
+		t.Fatalf("deep.go tree row not found; texts=%q", tt.Texts())
+	}
+	center := ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
+	d := a.openPreviewRel("src/sub/deep.go", nil)
+	if d == nil || !d.Transient {
+		t.Fatalf("deep.go not transient before double-click: %+v", d)
+	}
+	tt.Advance(100 * time.Millisecond)
+	// Physical double-click: first press, then a second press the
+	// platform counts as click 2 (the framework list's own test
+	// shape); OnActivate fires on the second.
+	tt.PressButton(center, 0, 1)
+	tt.ReleaseButton(center, 0)
+	tt.PressButton(center, 0, 2)
+	tt.ReleaseButton(center, 0)
+	tt.Advance(150 * time.Millisecond)
+	if d.Transient {
+		t.Error("double-click should pin the preview tab (T-0071 rule 2)")
+	}
+	if a.previewRel != "" {
+		t.Errorf("previewRel = %q after double-click pin, want empty", a.previewRel)
+	}
+	// Already pinned: another double-click changes nothing.
+	tt.PressButton(center, 0, 1)
+	tt.ReleaseButton(center, 0)
+	tt.PressButton(center, 0, 2)
+	tt.ReleaseButton(center, 0)
+	tt.Advance(100 * time.Millisecond)
+	if d.Transient {
+		t.Error("double-click on a pinned tab demoted it")
+	}
+}
+
+// T-0071 rule 3: clicking a tab only activates it — floating stays
+// floating, pinned stays pinned. (secret.txt/top.go labels exist
+// only on their tabs here: the tree stays collapsed.)
+func TestTabClickKeepsTransientState(t *testing.T) {
+	a, tt := openTreeApp(t)
+	pinned := a.openRel(".hidden/secret.txt", nil, false)
+	preview := a.openPreviewRel("src/top.go", nil)
+	if pinned == nil || preview == nil {
+		t.Fatalf("setup opens failed: pinned=%v preview=%v", pinned, preview)
+	}
+	tt.Advance(150 * time.Millisecond)
+	if err := tt.Click("secret.txt"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	if got := a.activeRel.Peek(); got != ".hidden/secret.txt" {
+		t.Fatalf("activeRel = %q after pinned tab click", got)
+	}
+	if pinned.Transient {
+		t.Error("clicking the pinned tab pinned-unpinned it (should stay pinned)")
+	}
+	if err := tt.Click("top.go"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	if got := a.activeRel.Peek(); got != "src/top.go" {
+		t.Fatalf("activeRel = %q after preview tab click", got)
+	}
+	if !preview.Transient {
+		t.Error("clicking the preview tab pinned it (should stay floating)")
+	}
+	if a.previewRel != "src/top.go" {
+		t.Errorf("previewRel = %q after tab clicks, want src/top.go", a.previewRel)
+	}
+}
+
+// T-0071 rule 5: Ctrl+P + Enter opens floating and reuses the slot;
+// the picker's mouse double-click (list OnActivate) pins instead.
+func TestPickerEnterFloatsDoubleClickPins(t *testing.T) {
+	a, tt := openTreeApp(t)
+	pickViaEnter := func(query string) {
+		t.Helper()
+		a.openFilesPicker()
+		if !pollUntil(tt, func() bool { return a.fileCandsVer.Peek() > 0 }) {
+			t.Fatal("picker candidates never arrived")
+		}
+		tt.Advance(100 * time.Millisecond)
+		tt.Type(query)
+		tt.Advance(100 * time.Millisecond)
+		tt.Key(0, ui.KeyEnter)
+		tt.Advance(150 * time.Millisecond)
+	}
+	pickViaEnter("README")
+	d, ok := a.bufs.Get("README.md")
+	if !ok || !d.Transient {
+		t.Fatalf("picker Enter should float README.md: ok=%v doc=%+v", ok, d)
+	}
+	if a.previewRel != "README.md" {
+		t.Errorf("previewRel = %q, want README.md", a.previewRel)
+	}
+	pickViaEnter("deep")
+	if _, ok := a.bufs.Get("README.md"); ok {
+		t.Error("second picker Enter should have replaced the clean preview")
+	}
+	deep, ok := a.bufs.Get("src/sub/deep.go")
+	if !ok || !deep.Transient {
+		t.Fatalf("second picker Enter should float deep.go: ok=%v doc=%+v", ok, deep)
+	}
+	// Double-click path: the framework's list OnActivate (physical
+	// double-click) routes to choosePickMode(pin=true).
+	a.choosePickMode(pickItem{Rel: "src/top.go"}, true)
+	td, ok := a.bufs.Get("src/top.go")
+	if !ok || td.Transient {
+		t.Fatalf("picker double-click should pin top.go: ok=%v doc=%+v", ok, td)
+	}
+	if a.previewRel != "src/sub/deep.go" {
+		t.Errorf("previewRel = %q after pinning top.go, want untouched deep.go slot", a.previewRel)
+	}
+}
+
+// T-0071 rule 5: every jump family lands in jumpToLocation, which now
+// floats and reuses the slot; a pinned target is activated, never
+// demoted to a preview.
+func TestJumpToLocationFloatsAndReuses(t *testing.T) {
+	a, tt := openTreeApp(t)
+	a.jumpToLocation(lsp.Location{URI: a.proj.T.RelURI("src/top.go"), Line: 0, Character: 0})
+	tt.Advance(100 * time.Millisecond)
+	d1, ok := a.bufs.Get("src/top.go")
+	if !ok || !d1.Transient {
+		t.Fatalf("jump should float top.go: ok=%v doc=%+v", ok, d1)
+	}
+	a.jumpToLocation(lsp.Location{URI: a.proj.T.RelURI("src/sub/deep.go"), Line: 0, Character: 0})
+	tt.Advance(100 * time.Millisecond)
+	if _, ok := a.bufs.Get("src/top.go"); ok {
+		t.Error("second jump should have replaced the clean floating top.go")
+	}
+	deep, ok := a.bufs.Get("src/sub/deep.go")
+	if !ok || !deep.Transient || a.previewRel != "src/sub/deep.go" {
+		t.Fatalf("jump should float deep.go in the slot: ok=%v doc=%+v previewRel=%q", ok, deep, a.previewRel)
+	}
+	// Pinned target (the same-doc symbol-jump shape): no demotion,
+	// and the floating slot elsewhere is untouched.
+	pinned := a.openRel("README.md", nil, false)
+	a.jumpToLocation(lsp.Location{URI: a.proj.T.RelURI("README.md"), Line: 0, Character: 0})
+	tt.Advance(100 * time.Millisecond)
+	if pinned.Transient {
+		t.Error("jump to a pinned doc demoted it to a preview")
+	}
+	if a.previewRel != "src/sub/deep.go" {
+		t.Errorf("previewRel = %q after pinned jump, want untouched deep.go", a.previewRel)
+	}
+}
+
+// T-0071 rule 4 (programmatic): applyEdits (format/rename/organize
+// imports path) pins the edited preview.
+func TestApplyEditsPinsPreview(t *testing.T) {
+	a, _ := openTreeApp(t)
+	d := a.openPreviewRel("src/top.go", nil)
+	if d == nil || !d.Transient {
+		t.Fatalf("top.go not transient: %+v", d)
+	}
+	a.applyEdits([]lsp.Edit{{
+		URI: d.URI(), StartLine: 0, StartChar: 0, EndLine: 0, EndChar: 1,
+		Encoding: "utf-8", NewText: "X",
+	}})
+	if d.Transient {
+		t.Error("programmatic applyEdits should pin the preview (T-0071 rule 4)")
+	}
+	if a.previewRel != "" {
+		t.Errorf("previewRel = %q after applyEdits pin, want empty", a.previewRel)
+	}
+}
+
+// T-0071 rule 7: saveAs lands pinned — Transient clears and the
+// preview slot is cleared (not transferred to the new rel).
+func TestSaveAsPinsPreview(t *testing.T) {
+	a, _ := openTreeApp(t)
+	d := a.openPreviewRel("src/top.go", nil)
+	if d == nil || !d.Transient {
+		t.Fatalf("top.go not transient: %+v", d)
+	}
+	root := a.proj.T.RootAbs()
+	a.saveAsDialog = func(string) (string, bool) {
+		return filepath.Join(root, "saved.go"), true
+	}
+	if !a.runCommandByID("workbench.action.files.saveAs") {
+		t.Fatal("saveAs command not registered")
+	}
+	if d.Transient {
+		t.Error("saveAs landing should be pinned (T-0071 rule 7)")
+	}
+	if a.previewRel != "" {
+		t.Errorf("previewRel = %q after saveAs, want cleared (not transferred)", a.previewRel)
+	}
+	if got := a.activeRel.Peek(); got != "saved.go" {
+		t.Fatalf("activeRel = %q after saveAs, want saved.go", got)
+	}
+	if _, err := os.Stat(filepath.Join(root, "saved.go")); err != nil {
+		t.Fatalf("saved.go not written: %v", err)
 	}
 }
 

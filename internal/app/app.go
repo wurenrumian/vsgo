@@ -1870,6 +1870,12 @@ func (a *App) closeDocNow(rel string) {
 	a.lspm.Untrack(a.bufsPathURI(rel))
 	a.bufs.Close(rel)
 	delete(a.wired, rel)
+	// Closing-path audit (T-0071): closing the preview tab frees
+	// the slot here, so no dangling previewRel survives
+	// CloseDoc/closeOthers/closeAll (all funnel through here).
+	if a.previewRel == rel {
+		a.previewRel = ""
+	}
 	docs := a.bufs.Docs()
 	a.tabs.Set(docs)
 	if a.activeRel.Peek() == rel {
