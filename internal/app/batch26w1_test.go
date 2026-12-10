@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -197,6 +198,26 @@ func TestProblemReclickJumpsAgain(t *testing.T) {
 	})
 	a.showProblems.Set(true)
 	tt.Advance(150 * time.Millisecond)
+	// The fixture's real gopls can retract the injected diagnostic
+	// at any moment (its publish replaces ours wholesale); under
+	// full-suite load that lands between the two clicks and empties
+	// the panel. Re-inject the same diagnostic if the row vanished
+	// so the click target exists; asserted end state is unchanged.
+	ensureDiagRow := func() {
+		if pollUntil(tt, func() bool { return slices.Contains(tt.Texts(), "undefined: Deep") }) {
+			return
+		}
+		injectDiag(t, a, "src/sub/deep.go", editor.Diagnostic{
+			Start: off, End: off + 4,
+			Severity: editor.SeverityError,
+			Message:  "undefined: Deep",
+			Source:   "testls",
+		})
+		if !pollUntil(tt, func() bool { return slices.Contains(tt.Texts(), "undefined: Deep") }) {
+			t.Fatalf("problem row missing even after re-inject; texts=%q", tt.Texts())
+		}
+	}
+	ensureDiagRow()
 	if err := tt.Click("undefined: Deep"); err != nil {
 		t.Fatalf("first click on problem row: %v; texts=%q", err, tt.Texts())
 	}
@@ -210,6 +231,7 @@ func TestProblemReclickJumpsAgain(t *testing.T) {
 	}
 	cur.State.GoTo(editor.Pos{Line: 0, Col: 0})
 	tt.Advance(100 * time.Millisecond)
+	ensureDiagRow()
 	if err := tt.Click("undefined: Deep"); err != nil {
 		t.Fatalf("re-click on problem row: %v; texts=%q", err, tt.Texts())
 	}

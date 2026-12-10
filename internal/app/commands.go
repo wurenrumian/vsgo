@@ -356,7 +356,14 @@ func (a *App) saveAllDocs() {
 		if d.IsImage || d.External() || !d.Buffer.Modified() {
 			continue
 		}
-		a.saveDoc(d)
+		// saveDoc runs the save-time external-change guard per
+		// doc, sequentially (never concurrent dialogs). A cancel
+		// — or a Reload that cannot read, a Save As resolution, or
+		// a failed write — aborts the rest of the batch; docs
+		// already saved stay saved (no rollback).
+		if !a.saveDoc(d) {
+			return
+		}
 	}
 }
 
