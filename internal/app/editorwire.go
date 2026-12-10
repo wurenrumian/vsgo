@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -276,6 +278,99 @@ func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
 			}
 			if len(locs) == 0 {
 				a.toastMsg("no definition")
+				return
+			}
+			if len(locs) > 1 {
+				a.openLocationsPicker(locs)
+				return
+			}
+			a.jumpToLocation(locs[0])
+		})
+	})
+}
+
+// navigationKind selects one of the T-0036 navigation requests;
+// dispatch, guards and result handling are shared with
+// gotoDefinition's shape (bg.Go + postRun, locations picker).
+type navigationKind int
+
+const (
+	navTypeDefinition navigationKind = iota
+	navImplementation
+	navSourceDefinition
+)
+
+func (a *App) gotoTypeDefinition(d *buffers.Doc, offset int) {
+	a.gotoNavigation(d, offset, navTypeDefinition)
+}
+
+func (a *App) gotoImplementation(d *buffers.Doc, offset int) {
+	a.gotoNavigation(d, offset, navImplementation)
+}
+
+func (a *App) gotoSourceDefinition(d *buffers.Doc, offset int) {
+	a.gotoNavigation(d, offset, navSourceDefinition)
+}
+
+// gotoNavigation resolves a type/implementation/source definition
+// at offset and jumps to it, exactly like gotoDefinition. Guards
+// (codeActionActive's pattern): bundle still active and the buffer
+// version unchanged when the answer lands. A doc no server can
+// serve (no Spec for its language, e.g. .md) is a silent no-op;
+// an unadvertised provider (ErrUnsupportedNavigation) or a server
+// method-not-found reply toasts the matching "does not support".
+func (a *App) gotoNavigation(d *buffers.Doc, offset int, kind navigationKind) {
+	mgr := a.lspm
+	if d == nil || mgr == nil || d.External() || d.IsImage {
+		return
+	}
+	if len(lsp.SpecsForLanguage(d.LanguageID())) == 0 {
+		return
+	}
+	var emptyMsg, unsupportedMsg, errPrefix string
+	switch kind {
+	case navTypeDefinition:
+		emptyMsg, unsupportedMsg, errPrefix = "no type definition", "This server does not support type definitions", "type definition: "
+	case navImplementation:
+		emptyMsg, unsupportedMsg, errPrefix = "no implementation", "This server does not support implementations", "implementation: "
+	case navSourceDefinition:
+		emptyMsg, unsupportedMsg, errPrefix = "no source definition", "This server does not support source definitions", "source definition: "
+	}
+	ctx := a.lspCtx
+	uri := d.URI()
+	bundle := a.activeBundle
+	ver := d.Snapshot().Version()
+	bg.Go(func() {
+		var locs []lsp.Location
+		var err error
+		switch kind {
+		case navTypeDefinition:
+			locs, err = mgr.TypeDefinition(ctx, uri, offset)
+		case navImplementation:
+			locs, err = mgr.Implementation(ctx, uri, offset)
+		case navSourceDefinition:
+			locs, err = mgr.SourceDefinition(ctx, uri, offset)
+		}
+		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
+			if err != nil {
+				lower := strings.ToLower(err.Error())
+				if errors.Is(err, lsp.ErrUnsupportedNavigation) ||
+					strings.Contains(lower, "method not found") ||
+					strings.Contains(lower, "-32601") {
+					a.toastRateLimited(unsupportedMsg)
+					return
+				}
+				a.toastError(errPrefix + err.Error())
+				return
+			}
+			if d.Buffer.Version() != ver {
+				return
+			}
+			if len(locs) == 0 {
+				a.toastMsg(emptyMsg)
 				return
 			}
 			if len(locs) > 1 {

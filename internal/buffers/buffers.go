@@ -144,6 +144,11 @@ type Doc struct {
 	Transient bool
 
 	lastDiagnostics []editor.Diagnostic
+	// DiagnosticCodes is parallel to Diagnostics() (same order and
+	// length after SetDiagnostics/SetDiagnosticCodes alignment;
+	// "" when the server sent no code). Exported because the
+	// framework editor.Diagnostic has no Code field (T-0036).
+	DiagnosticCodes []string
 }
 
 // URI implements lsp.DocSource (uri stored at open time).
@@ -181,8 +186,22 @@ func (d *Doc) Snapshot() editor.Snapshot { return d.Buffer.Snapshot() }
 // Diagnostics returns the last diagnostics delivered for this doc.
 func (d *Doc) Diagnostics() []editor.Diagnostic { return d.lastDiagnostics }
 
-// SetDiagnostics replaces the doc's diagnostics (called on the UI thread).
-func (d *Doc) SetDiagnostics(diags []editor.Diagnostic) { d.lastDiagnostics = diags }
+// SetDiagnostics replaces the doc's diagnostics (called on the UI
+// thread) and defensively re-aligns DiagnosticCodes to the new
+// length (pad "" / truncate).
+func (d *Doc) SetDiagnostics(diags []editor.Diagnostic) {
+	d.lastDiagnostics = diags
+	d.SetDiagnosticCodes(d.DiagnosticCodes)
+}
+
+// SetDiagnosticCodes stores codes parallel to Diagnostics(),
+// defensively aligned: short input is padded with "", long input
+// truncated, nil clears to empty strings. UI thread only.
+func (d *Doc) SetDiagnosticCodes(codes []string) {
+	out := make([]string, len(d.lastDiagnostics))
+	copy(out, codes)
+	d.DiagnosticCodes = out
+}
 
 // Name is the tab label. External docs name by their absolute
 // path's base, across both separators (a Windows Abs uses '\',

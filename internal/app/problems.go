@@ -22,6 +22,7 @@ type problemItem struct {
 	Rel  string
 	Pos  editor.Pos // 0-based line/byte-column of diag.Start
 	Diag editor.Diagnostic
+	Code string // LSP diagnostic code, "" when the server sent none
 }
 
 // problemGroup is one file's diagnostics, in document order.
@@ -61,19 +62,32 @@ func (a *App) problemGroups() []problemGroup {
 		if len(diags) == 0 {
 			continue
 		}
-		slices.SortStableFunc(diags, func(x, y editor.Diagnostic) int {
+		codes := d.DiagnosticCodes
+		type codedDiag struct {
+			diag editor.Diagnostic
+			code string
+		}
+		pairs := make([]codedDiag, len(diags))
+		for i, dg := range diags {
+			code := ""
+			if i < len(codes) {
+				code = codes[i]
+			}
+			pairs[i] = codedDiag{diag: dg, code: code}
+		}
+		slices.SortStableFunc(pairs, func(x, y codedDiag) int {
 			switch {
-			case x.Start < y.Start:
+			case x.diag.Start < y.diag.Start:
 				return -1
-			case x.Start > y.Start:
+			case x.diag.Start > y.diag.Start:
 				return 1
 			}
 			return 0
 		})
 		snap := d.Snapshot()
 		g := problemGroup{Rel: d.Rel}
-		for _, dg := range diags {
-			g.Items = append(g.Items, problemItem{Rel: d.Rel, Pos: snap.Pos(dg.Start), Diag: dg})
+		for _, p := range pairs {
+			g.Items = append(g.Items, problemItem{Rel: d.Rel, Pos: snap.Pos(p.diag.Start), Diag: p.diag, Code: p.code})
 		}
 		groups = append(groups, g)
 	}
@@ -96,9 +110,13 @@ func buildProblemRows(groups []problemGroup) []problemRow {
 	return rows
 }
 
-// problemText is the one-line form: "Ln 3, Col 6  message (source)".
+// problemText is the one-line form:
+// "Ln 3, Col 6  message [code] (source)" — code only when present.
 func problemText(it problemItem) string {
 	text := fmt.Sprintf("Ln %d, Col %d  %s", it.Pos.Line+1, it.Pos.Col+1, it.Diag.Message)
+	if it.Code != "" {
+		text += fmt.Sprintf(" [%s]", it.Code)
+	}
 	if it.Diag.Source != "" {
 		text += fmt.Sprintf(" (%s)", it.Diag.Source)
 	}

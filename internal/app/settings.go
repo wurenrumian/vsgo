@@ -414,6 +414,17 @@ func (a *App) saveSettings() {
 		return
 	}
 	a.saveSettingsMerged()
+	// T-0036: after the write lands, tell the active bundle's
+	// servers to re-pull workspace/configuration (settings: nil in
+	// lsp.NotifyDidChangeConfiguration). The notify only writes to
+	// the RPC client; it never calls back into a save (no re-entry).
+	mgr := a.lspm
+	if a.activeBundle != nil && a.activeBundle.lspm != nil {
+		mgr = a.activeBundle.lspm
+	}
+	if mgr != nil {
+		mgr.NotifyDidChangeConfiguration()
+	}
 }
 
 // saveSettingsSoon debounces settings writes (sidebar drags fire many

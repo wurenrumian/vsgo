@@ -311,7 +311,7 @@ func TestSSHRemoteLSPDiagnostics(t *testing.T) {
 	mgr := lsp.NewManager(st)
 	defer mgr.Close()
 	diagCh := make(chan []editor.Diagnostic, 4)
-	mgr.OnDiagnostics = func(u string, diags []editor.Diagnostic) {
+	mgr.OnDiagnostics = func(u string, diags []editor.Diagnostic, codes []string) {
 		select {
 		case diagCh <- diags:
 		default:

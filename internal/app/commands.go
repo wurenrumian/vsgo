@@ -165,6 +165,30 @@ func (a *App) commandList() []Command {
 			Run: revealDef},
 		{ID: "editor.action.referenceSearch", Title: "Find All References", Category: "Editor", DefaultMods: ui.Shift, DefaultKey: ui.KeyF12,
 			Run: findRefs},
+		// T-0036: Cmd+F12 audit — the framework editor's
+		// DefaultBindings bind only bare F12 (mac and pc tables,
+		// GoToDefinition), and no registry entry owns Cmd+F12, so
+		// Go to Implementation takes it as a plain (not
+		// EditorHandled) window chord. Type/source definition
+		// have no default chord (VS Code parity).
+		{ID: "editor.action.goToTypeDefinition", Title: "Go to Type Definition", Category: "Editor",
+			Run: func() {
+				if d := a.activeDoc(); d != nil {
+					a.gotoTypeDefinition(d, d.State.Cursor())
+				}
+			}},
+		{ID: "editor.action.goToImplementation", Title: "Go to Implementation", Category: "Editor", DefaultMods: ui.Cmd, DefaultKey: ui.KeyF12,
+			Run: func() {
+				if d := a.activeDoc(); d != nil {
+					a.gotoImplementation(d, d.State.Cursor())
+				}
+			}},
+		{ID: "editor.action.goToSourceDefinition", Title: "Go to Source Definition", Category: "Editor",
+			Run: func() {
+				if d := a.activeDoc(); d != nil {
+					a.gotoSourceDefinition(d, d.State.Cursor())
+				}
+			}},
 		{ID: "workbench.action.showDocumentSymbols", Title: "Go to Symbol in File…", Category: "Editor", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyO,
 			Run: func() { a.OpenOutline() }},
 		{ID: "editor.action.rename", Title: "Rename Symbol", Category: "Editor", DefaultKey: ui.KeyF2,
