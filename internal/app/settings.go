@@ -71,6 +71,12 @@ type Settings struct {
 	EditorFontSize int    `json:"editorFontSize,omitempty"` // 0 = framework default (13)
 	UiFontSize     int    `json:"uiFontSize,omitempty"`     // window UI font size, 0 = framework default (13); window-level like Zoom, no folder override
 	SidebarHidden  bool   `json:"sidebarHidden,omitempty"`  // activity-bar sidebar folded away
+	// PLACEHOLDER (batch7-W6, delete on W4 merge): W4 owns the real
+	// fields + schema rows + persistence; json:"-" keeps the schema
+	// coverage tests green standalone. Consumers read these names only.
+	PreviewMermaid    *bool `json:"-"` // nil = preview mermaid rendering on
+	ConfirmBeforeQuit bool  `json:"-"`
+	ScmAllBranches    bool  `json:"-"`
 
 	// State: window/session bookkeeping.
 	SidebarWidth    float32            `json:"sidebarWidth,omitempty"`

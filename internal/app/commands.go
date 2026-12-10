@@ -2,11 +2,14 @@ package app
 
 import (
 	"encoding/json"
+	"github.com/egoist/mygo/ui"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
-	"github.com/egoist/mygo/ui"
+	"vsgo/internal/procutil"
 )
 
 // Command is one entry of the command registry (T-0016): a stable
@@ -111,6 +114,12 @@ func (a *App) commandList() []Command {
 			Run: func() { a.toggleTheme() }},
 		{ID: "workbench.action.openSettings", Title: "Preferences: Open Settings", Category: "Preferences", Keybinding: "Ctrl+,",
 			Run: func() { a.openSettings() }},
+		{ID: "workbench.action.openFolderSettings", Title: "Open Folder Settings (.vsgo/settings.json)", Category: "Preferences",
+			Run: func() { a.openFolderSettings() }},
+		{ID: "workbench.action.openUserSettings", Title: "Open User Settings (settings.json)", Category: "Preferences",
+			Run: func() { a.openUserSettingsFile() }},
+		{ID: "workbench.action.openKeybindings", Title: "Open Keyboard Shortcuts (keybindings.json)", Category: "Preferences",
+			Run: func() { a.openKeybindingsFile() }},
 		{ID: "workbench.action.zoomIn", Title: "Zoom In", Category: "View", Keybinding: "Ctrl+=",
 			Run: func() { a.zoomBy(1) }},
 		{ID: "workbench.action.zoomOut", Title: "Zoom Out", Category: "View", Keybinding: "Ctrl+-",
@@ -348,5 +357,99 @@ func (a *App) registerKeybindings() {
 			continue
 		}
 		ui.Shortcut(e.Mods, e.Key, func() { a.runCommandByID(e.CommandID) })
+	}
+}
+
+// --- open-settings commands (batch7-W6) ---
+//
+// Folder settings live inside the project, so they open through the
+// normal project-relative buffer channel (a remote project's file is
+// a remote file). User settings / keybindings are absolute local
+// paths outside the project: buffers only models project-relative
+// documents (external documents are T-0032③), so those two reveal
+// the file in the OS file manager for an external editor; the
+// settings watcher reloads on external change, and keybindings are
+// re-read at startup. The full path always toasts for manual opening.
+
+// openFolderSettings ensures .vsgo/settings.json exists through the
+// project Transport (creating .vsgo/ and a "{}" file when missing),
+// then opens it as an editable document, focusing the existing tab
+// when already open (openRel semantics).
+func (a *App) openFolderSettings() {
+	if a.proj == nil || a.bufs == nil {
+		a.toastError("Open a folder first to edit its .vsgo/settings.json.")
+		return
+	}
+	t := a.proj.T
+	if _, err := t.Stat(folderSettingsRel); err != nil {
+		if merr := t.MkdirAll(".vsgo"); merr != nil {
+			a.toastError(folderSettingsRel + ": " + merr.Error())
+			return
+		}
+		if werr := t.Write(folderSettingsRel, []byte("{}")); werr != nil {
+			a.toastError(folderSettingsRel + ": " + werr.Error())
+			return
+		}
+		a.invalidateTree()
+	}
+	a.openRel(folderSettingsRel, nil, false)
+}
+
+// startRevealCmd launches the OS file-manager reveal; a test seam
+// like recycleBin (fileops.go) so tests never spawn a real explorer.
+var startRevealCmd = func(name string, args ...string) error {
+	return procutil.NoWindow(exec.Command(name, args...)).Start()
+}
+
+// revealCommandFor builds the platform reveal command for path:
+// Windows explorer /select, macOS open -R, everything else
+// xdg-open of the containing directory. Pure; tested per goos.
+func revealCommandFor(goos, path string) (string, []string) {
+	switch goos {
+	case "windows":
+		return "explorer", []string{"/select," + path}
+	case "darwin":
+		return "open", []string{"-R", path}
+	default:
+		return "xdg-open", []string{filepath.Dir(path)}
+	}
+}
+
+func (a *App) openUserSettingsFile() {
+	a.revealLocalConfigFile(a.settingsFile, "{}")
+}
+
+func (a *App) openKeybindingsFile() {
+	a.revealLocalConfigFile(keybindingsPath(), "[]")
+}
+
+// revealLocalConfigFile ensures the local config file exists
+// (creating its directory and a minimal empty document when absent:
+// "{}" for settings.json, "[]" for keybindings.json — plain JSON,
+// loadKeybindings has no comment support), toasts the full path, and
+// reveals it via the OS file manager. Failures toast, never crash.
+func (a *App) revealLocalConfigFile(path, emptyContent string) {
+	if path == "" {
+		a.toastError("No settings file path is configured.")
+		return
+	}
+	if _, err := os.Stat(path); err != nil {
+		if !os.IsNotExist(err) {
+			a.toastError(path + ": " + err.Error())
+			return
+		}
+		if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
+			a.toastError(path + ": " + merr.Error())
+			return
+		}
+		if werr := os.WriteFile(path, []byte(emptyContent), 0o644); werr != nil {
+			a.toastError(path + ": " + werr.Error())
+			return
+		}
+	}
+	name, args := revealCommandFor(runtime.GOOS, path)
+	a.toastMsg(path)
+	if err := startRevealCmd(name, args...); err != nil {
+		a.toastError("reveal " + path + ": " + err.Error())
 	}
 }
