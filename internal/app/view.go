@@ -302,6 +302,12 @@ func (a *App) View() {
 		ui.Column().Style(s.Padding(0, 8, 8, 8)).Children(func() {
 			a.statusBar()
 		})
+		// Settings (Ctrl+,) is mounted at the root so its absolute
+		// overlay centers on the whole window, not just the editor
+		// pane it used to overlay from inside mainArea.
+		ui.Show(func() bool { return a.settingsOpen.Get() }, func() {
+			a.settingsPanel()
+		})
 	})
 }
 
@@ -1726,10 +1732,8 @@ func (a *App) mainArea() {
 		ui.Show(func() bool { return a.pickerOpen.Get() }, func() {
 			a.pickerPanel()
 		})
-		// Settings (Ctrl+,) draws above the picker: an overlay card.
-		ui.Show(func() bool { return a.settingsOpen.Get() }, func() {
-			a.settingsPanel()
-		})
+		// Settings panel: mounted at the View root (see View) so it
+		// centers on the whole window.
 	})
 }
 
