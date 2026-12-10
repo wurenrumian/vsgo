@@ -30,6 +30,9 @@ func closeAppOnCleanup(t *testing.T, a *App) {
 		if a.saveTimer != nil {
 			a.saveTimer.Stop()
 		}
+		if a.settingsWatchStop != nil {
+			a.settingsWatchStop()
+		}
 	})
 }
 

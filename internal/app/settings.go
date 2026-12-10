@@ -257,6 +257,7 @@ func (s *Settings) recordRecent(r RecentProject) {
 func (a *App) saveSettings() {
 	if err := saveSettingsFile(a.settingsFile, a.settings); err == nil {
 		a.settingsMod = settingsFileModTime(a.settingsFile)
+		a.noteSettingsWritten() // watcher ignores this echo (settings_watch.go)
 	}
 }
 

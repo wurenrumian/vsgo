@@ -91,6 +91,9 @@ func openGitFixture(t *testing.T) (*App, *ui.Tester) {
 		if a.lspm != nil {
 			a.lspm.Close()
 		}
+		if a.settingsWatchStop != nil {
+			a.settingsWatchStop()
+		}
 	})
 	a.OpenProjectSoon(lt)
 	tt := ui.NewTester(a.View, 1200, 800)
