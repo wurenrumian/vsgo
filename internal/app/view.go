@@ -48,6 +48,9 @@ func (a *App) View() {
 	a.post = c.Post
 	a.toast = c.Toast
 	a.viewCtx = c
+	// Startup icon (T-0031): push the persisted candidate to the
+	// live window/Dock icons (no-op under ui.Tester).
+	a.applyAppIcon()
 	a.wireQuitConfirm()
 
 	// Classic VS Code light/dark themes: follow the system unless the
@@ -1263,8 +1266,8 @@ func (a *App) paneView(pane int) {
 // welcomeView is the no-doc left pane (pre-split behavior).
 func (a *App) welcomeView() {
 	ui.Column().Style(editorPane, s.Align(s.Center), s.Justify(s.Center), s.Gap(16)).Children(func() {
-		if src := appIconSource(); src != nil {
-			img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
+		if src := a.appIconSourcePeek(); src != nil {
+			img := ui.Image(func() ui.ImageSource { return a.appIconSource() }).Fit(ui.Contain)
 			img.Label("vsgo").Style(s.Width(96), s.Height(96))
 		} else {
 			ui.Text("vsgo").Style(s.FontSize(28), s.FontWeight(s.Bold), s.TextColor(colChromeMuted))

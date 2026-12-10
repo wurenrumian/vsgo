@@ -58,7 +58,7 @@ const folderSettingsRel = ".vsgo/settings.json"
 //	Prefs (user preferences): ThemeMode, EditorSoftWrap, EditorTabSize,
 //	  EditorFontSize, EditorFontFamily, EditorFontWeight, EditorLineHeight,
 //	  EditorFontFeatures, ColumnGuides, PreviewMermaid, UiFontSize,
-//	  SidebarHidden, ConfirmBeforeQuit, RestoreLastProject,
+//	  AppIcon, SidebarHidden, ConfirmBeforeQuit, RestoreLastProject,
 //	  ScmAllBranches — the settingsSchema rows — written to
 //	  settings.json with schemaVersion.
 //	State (window/session bookkeeping): SidebarWidth, BottomPanelHeight,
@@ -91,6 +91,7 @@ type Settings struct {
 	RestoreLastProject    *bool   `json:"restoreLastProject,omitempty"` // nil = restore last project on startup
 	ScmAllBranches        bool    `json:"scmAllBranches,omitempty"`
 	UiFontSize            int     `json:"uiFontSize,omitempty"`    // window UI font size, 0 = framework default (13); window-level like Zoom, no folder override
+	AppIcon               string  `json:"appIcon,omitempty"`       // candidate ID (appicon.go); ""/unknown = default a3; user-level only, no folder override
 	SidebarHidden         bool    `json:"sidebarHidden,omitempty"` // activity-bar sidebar folded away
 
 	// State: window/session bookkeeping.
@@ -208,7 +209,7 @@ func CrashLogDir() string {
 }
 
 func defaultSettings() Settings {
-	return Settings{SidebarWidth: sidebarDefaultWidth, BottomPanelHeight: bottomPanelDefaultHeight}
+	return Settings{SidebarWidth: sidebarDefaultWidth, BottomPanelHeight: bottomPanelDefaultHeight, AppIcon: defaultAppIconID}
 }
 
 // normalizeEditorFontWeight maps an out-of-range weight to the 0
@@ -333,6 +334,7 @@ func loadSettings(path string) Settings {
 	loaded.EditorFontWeight = normalizeEditorFontWeight(loaded.EditorFontWeight)
 	loaded.EditorLineHeight = normalizeEditorLineHeight(loaded.EditorLineHeight)
 	loaded.ColumnGuides = normalizeColumnGuides(loaded.ColumnGuides)
+	loaded.AppIcon = normalizeAppIcon(loaded.AppIcon)
 	switch loaded.ThemeMode {
 	case "", "dark", "light", "system":
 	default:
@@ -834,6 +836,8 @@ func (a *App) normalizeUserPref(key string) {
 		if v := a.settings.UiFontSize; v != 0 && (v < 11 || v > 16) {
 			a.settings.UiFontSize = 0
 		}
+	case "appIcon":
+		a.settings.AppIcon = normalizeAppIcon(a.settings.AppIcon)
 	case "editorFontWeight":
 		a.settings.EditorFontWeight = normalizeEditorFontWeight(a.settings.EditorFontWeight)
 	case "editorLineHeight":
@@ -879,6 +883,12 @@ func (a *App) setUserPref(key string, raw json.RawMessage) error {
 			return err
 		}
 		a.settings.UiFontSize = v
+	case "appIcon":
+		v, err := decodePrefJSON[string](raw)
+		if err != nil {
+			return err
+		}
+		a.settings.AppIcon = v
 	case "sidebarHidden":
 		v, err := decodePrefJSON[bool](raw)
 		if err != nil {
@@ -982,6 +992,8 @@ func (a *App) applySettingsKey(key string) {
 		a.applyEditorPrefs()
 	case "uiFontSize":
 		a.applyThemeNow()
+	case "appIcon":
+		a.applyAppIcon()
 	case "sidebarHidden":
 		if a.sidebarVisible != nil {
 			a.sidebarVisible.Set(!a.settings.SidebarHidden)

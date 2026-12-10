@@ -195,6 +195,7 @@ func (a *App) reloadSettingsIfChanged() {
 	a.themeMode.Set(st.ThemeMode)
 	a.applyEditorPrefs()
 	a.applyThemeNow()
+	a.applyAppIcon()
 	a.panelBump()
 }
 
@@ -220,6 +221,7 @@ func (r settingsRow) Category() string { return r.Field.Category }
 // whose display title is established UI copy.
 var settingsRowTitles = map[string]string{
 	"themeMode":             "Theme",
+	"appIcon":               "App Icon",
 	"editorSoftWrap":        "Word Wrap",
 	"editorTabSize":         "Tab Size",
 	"editorFontSize":        "Editor Font Size",
@@ -408,6 +410,8 @@ func (a *App) panelEffectiveRaw(key string) json.RawMessage {
 		return json.RawMessage(strconv.Itoa(a.effectiveTabSize()))
 	case "uiFontSize":
 		return json.RawMessage(strconv.Itoa(a.effectiveUiFontSize()))
+	case "appIcon":
+		return jsonStringRaw(a.effectiveAppIcon())
 	case "columnGuides":
 		b, _ := json.Marshal(a.effectiveColumnGuides())
 		return b
