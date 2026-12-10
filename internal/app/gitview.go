@@ -306,7 +306,10 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 				a.loadFileHunks(rel)
 				a.openDiff(rel)
 			})
-			row := ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
+			// Height(22) matches RowHeight below: without it the
+			// row content is top-aligned in its 22px slot and the
+			// texts sit (22-textH)/2 above center (T-0076).
+			row := ui.Row().Style(s.Width(s.Fill), s.Height(22), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.Tooltip(rel)
 			row.Children(func() {
 				ui.Text(func() string {
@@ -352,7 +355,13 @@ func (a *App) gitCommitList() {
 		func(c gitsvc.LogCommit) string { return c.Hash },
 		func(c gitsvc.LogCommit, r ui.ListRow) {
 			armRowReclick(r.Element(), func() bool { return a.commitSel.Peek() == c.Hash }, func() { a.showCommitStat(c.Hash) })
-			row := ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
+			// Height(24) matches RowHeight below: without it the
+			// row content is top-aligned in its 24px slot and the
+			// hash/subject sit (24-textH)/2 above center (T-0076,
+			// user screenshot). Align(Center) already centers the
+			// texts inside the row; the explicit height makes the
+			// row itself fill the slot.
+			row := ui.Row().Style(s.Width(s.Fill), s.Height(24), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.Tooltip(c.Short + " · " + c.Author + " · " + c.Date + " · " + c.Subject)
 			row.Children(func() {
 				ui.Text(c.Short).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))

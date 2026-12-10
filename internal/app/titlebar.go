@@ -10,8 +10,9 @@ import (
 )
 
 // themeToggleButton cycles the theme mode system -> dark/light
-// forced: a monitor in follow-system mode, sun in forced dark,
-// moon in forced light; the tooltip names the current mode.
+// forced. Its icon shows the appearance currently on screen
+// (moon while dark, sun while light — T-0077) in every mode, and
+// the tooltip names the mode plus the current appearance.
 func (a *App) themeToggleButton() {
 	el := ui.Button("").Style(
 		s.Width(40), s.Height(40), s.Radius(10), s.BorderWidth(0), s.Padding(0), s.Cursor(s.CursorPointer),
@@ -22,21 +23,11 @@ func (a *App) themeToggleButton() {
 	)
 	el.Children(func() {
 		ui.Icon(func() *ui.SVG {
-			switch a.effectiveThemeModeBound() {
-			case "dark":
-				return iconSun
-			case "light":
-				return iconMoon
-			default:
-				return iconMonitor
-			}
+			return themeStateIcon(a.effectiveDarkBound())
 		}).Style(s.Width(24), s.Height(24), s.TextColor(s.Hex("#a8a8a8")))
 	})
 	el.Label("Toggle Theme").Tooltip(func() string {
-		if a.folder.hasTheme {
-			return themeModeTip(a.folder.ThemeMode, a.effectiveDark()) + " (folder override; Toggle writes the folder setting)"
-		}
-		return themeModeTip(a.themeMode.Get(), a.effectiveDark())
+		return themeButtonTip(a.effectiveThemeModeBound(), a.effectiveDarkBound(), a.folder.hasTheme)
 	}).OnClick(func() { a.cycleThemeSetting() })
 }
 
@@ -414,7 +405,7 @@ func (a *App) titleBar(c *ui.Context) {
 }
 
 // titleThemeButton is the title-bar twin of the rail's theme toggle:
-// same dynamic sun/moon/monitor icon by effective mode, same
+// same state icon by effective appearance (T-0077), same
 // cycleThemeSetting handler, same tooltip — in the title bar's
 // flat-button size with a visible "Theme" label so the two never share a tester
 // or assistive-tech name ("Toggle Theme" stays the rail's alone).
@@ -423,23 +414,13 @@ func (a *App) titleThemeButton() {
 	el.Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Icon(func() *ui.SVG {
-				switch a.effectiveThemeModeBound() {
-				case "dark":
-					return iconSun
-				case "light":
-					return iconMoon
-				default:
-					return iconMonitor
-				}
+				return themeStateIcon(a.effectiveDarkBound())
 			}).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
 			ui.Text("Theme").Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
 		})
 	})
 	el.Label("Theme").Tooltip(func() string {
-		if a.folder.hasTheme {
-			return themeModeTip(a.folder.ThemeMode, a.effectiveDark()) + " (folder override; Toggle writes the folder setting)"
-		}
-		return themeModeTip(a.themeMode.Get(), a.effectiveDark())
+		return themeButtonTip(a.effectiveThemeModeBound(), a.effectiveDarkBound(), a.folder.hasTheme)
 	}).OnClick(func() { a.cycleThemeSetting() })
 }
 
