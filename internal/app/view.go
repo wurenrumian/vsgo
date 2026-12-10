@@ -161,6 +161,11 @@ func (a *App) View() {
 		a.pendingRoot = nil
 		a.openProject(t)
 	}
+	if len(a.pendingFiles) > 0 {
+		files := a.pendingFiles
+		a.pendingFiles = nil
+		a.openLaunchFiles(files)
+	}
 
 	// VS Code keybindings.
 	ui.Shortcut(ui.Cmd, ui.KeyS, func() { a.SaveActive() })

@@ -61,6 +61,7 @@ go tool mygo dev     # 开发构建（热重载）
 |---|---|
 | `VSGO_PROJECT` | 启动时自动打开的项目目录（本地路径），如 `VSGO_PROJECT=D:\Project\foo`。 |
 | `VSGO_THEME` | 强制主题：`dark` / `light` / `system`，覆盖设置文件中的主题模式。 |
+| `VSGO_NEW_INSTANCE` | 设为 `1` 时允许启动第二个 VSGO 实例（跳过单实例锁）；未设置时再次启动会把路径参数转交已运行实例、打开项目/文件并聚焦其窗口。 |
 
 开发调试变量（`VSGO_SETTINGS` 设置文件重定向、`VSGO_SHOT` / `VSGO_GALLERY` 截图）见下方「开发」。
 

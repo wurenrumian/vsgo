@@ -103,6 +103,11 @@ type App struct {
 	// (when ui.Current() is available for posting).
 	pendingRoot transport.Transport
 
+	// pendingFiles are absolute local file paths handed to
+	// OpenLaunchPaths before the first View; consumed right after
+	// pendingRoot there (instance.go). Nil once consumed.
+	pendingFiles []string
+
 	// pendingCrashLog is a crash-log path main found at startup
 	// (main.go scans app.CrashLogDir before New); restoreLastProject
 	// toasts it once on the first View and renames it ".seen".
@@ -1269,6 +1274,14 @@ func (a *App) restoreLastProject() {
 	}
 	a.restoredLast = true
 	a.consumeCrashNotice()
+	// An explicit startup hand-off (-project/VSGO_PROJECT or
+	// positional paths via OpenLaunchPaths, T-0057/A1) wins over
+	// the last session — otherwise a local restore would silently
+	// overwrite pendingRoot (and an SSH restore would land later
+	// and replace the handed-off project).
+	if a.pendingRoot != nil || len(a.pendingFiles) > 0 {
+		return
+	}
 	if !a.restoreLastEnabled() {
 		return // welcome page only; Close Remote's nil-ing of Last is unchanged
 	}
