@@ -67,11 +67,20 @@ func TestStashPushApplyPopDrop(t *testing.T) {
 		t.Fatalf("StashList after apply = %+v, want still 1 entry", es)
 	}
 
-	// Push again, then pop: changes return and the entry is gone.
-	if err := svc.StashPush(ctx); err != nil {
-		t.Fatalf("StashPush #2: %v", err)
+	// Discard the applied changes, then pop the original entry:
+	// changes return and the entry is gone. (Pushing again here
+	// would create a second entry and pop would only drop the
+	// newest, leaving the first behind — real git semantics,
+	// CLI-verified; the apply→push→pop expectation was wrong and
+	// flaky under apply's stat-cache refresh making the second
+	// push sometimes a no-op.)
+	if err := svc.Discard(ctx, "main.go"); err != nil {
+		t.Fatalf("Discard: %v", err)
 	}
-	if err := svc.StashPop(ctx, "stash@{0}"); err != nil {
+	if got := read(); got != orig {
+		t.Fatalf("main.go after discard = %q, want committed %q", got, orig)
+	}
+	if err := svc.StashPop(ctx, es[0].Ref); err != nil {
 		t.Fatalf("StashPop: %v", err)
 	}
 	if got := read(); got != dirty {
