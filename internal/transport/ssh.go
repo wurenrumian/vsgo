@@ -344,16 +344,44 @@ func (s *SSH) AbsURI(abs string) string {
 
 func (s *SSH) RelURI(rel string) string { return s.AbsURI(s.RelToAbs(rel)) }
 
-func (s *SSH) URIToRel(uri string) (string, bool) {
+// sshURIPathParts parses a file URI the way URIToRel always has: the
+// path part, with the Windows-form-root leading-slash trim. It also
+// returns the host segment so AbsFromURI can judge ownership;
+// URIToRel ignores the host, exactly as before.
+func (s *SSH) sshURIPathParts(uri string) (p, host string, ok bool) {
 	u, err := url.Parse(uri)
 	if err != nil || u.Scheme != "file" {
-		return "", false
+		return "", "", false
 	}
-	p := u.Path
+	p = u.Path
 	// A Windows-form root ("E:/...") yields URIs "file:///E:/..." whose
 	// parsed path gains a leading slash; drop it when the root has none.
 	if !strings.HasPrefix(s.root, "/") {
 		p = strings.TrimPrefix(p, "/")
+	}
+	return p, u.Host, true
+}
+
+// AbsFromURI: our own AbsURI never emits a host segment (it is always
+// "file:///..."), so a URI carrying one names some other machine —
+// unless it is this connection's dial host or "localhost". Both
+// spellings are accepted for the dial host (cfg.Host is stored
+// resolved by the caller layer).
+func (s *SSH) AbsFromURI(uri string) (string, bool) {
+	p, host, ok := s.sshURIPathParts(uri)
+	if !ok || p == "" {
+		return "", false
+	}
+	if host != "" && host != "localhost" && !strings.EqualFold(host, s.cfg.Host) {
+		return "", false
+	}
+	return p, true
+}
+
+func (s *SSH) URIToRel(uri string) (string, bool) {
+	p, _, ok := s.sshURIPathParts(uri)
+	if !ok {
+		return "", false
 	}
 	if rel, err := relBetween(s.root, p); err == nil {
 		cleaned, cerr := CleanRel(rel)
@@ -396,13 +424,19 @@ func (s *SSH) Stat(rel string) (Info, error) {
 	return Info{IsDir: fi.IsDir(), Size: fi.Size(), ModTime: fi.ModTime()}, nil
 }
 
-func (s *SSH) Read(rel string) ([]byte, error) {
-	f, err := s.sftp.Open(s.RelToAbs(rel))
+// ReadAbs reads abs (a remote absolute POSIX path, possibly outside
+// the project root) over SFTP.
+func (s *SSH) ReadAbs(abs string) ([]byte, error) {
+	f, err := s.sftp.Open(abs)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
 	return io.ReadAll(f)
+}
+
+func (s *SSH) Read(rel string) ([]byte, error) {
+	return s.ReadAbs(s.RelToAbs(rel))
 }
 
 func (s *SSH) Write(rel string, data []byte) error {

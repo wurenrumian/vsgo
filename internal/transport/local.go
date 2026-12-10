@@ -62,7 +62,11 @@ func (l *Local) AbsURI(abs string) string {
 
 func (l *Local) RelURI(rel string) string { return l.AbsURI(l.RelToAbs(rel)) }
 
-func (l *Local) URIToRel(uri string) (string, bool) {
+// uriToAbsPath is the file-URI parsing shared by URIToRel and
+// AbsFromURI: scheme check, %XX decoding via url.Parse, the host-only
+// form ("file://C:/x" parses with an empty path), and the Windows
+// leading-slash trim ("/C:/x" -> "C:/x"). No root judgment here.
+func uriToAbsPath(uri string) (string, bool) {
 	u, err := url.Parse(uri)
 	if err != nil || u.Scheme != "file" {
 		return "", false
@@ -74,7 +78,22 @@ func (l *Local) URIToRel(uri string) (string, bool) {
 	if filepath.Separator == '\\' {
 		p = strings.TrimPrefix(p, "/") // "/C:/x" -> "C:/x" (also "/D:/" UNC-ish input)
 	}
-	abs := filepath.FromSlash(p)
+	return filepath.FromSlash(p), true
+}
+
+func (l *Local) AbsFromURI(uri string) (string, bool) {
+	abs, ok := uriToAbsPath(uri)
+	if !ok || abs == "" || !filepath.IsAbs(abs) {
+		return "", false
+	}
+	return filepath.Clean(abs), true
+}
+
+func (l *Local) URIToRel(uri string) (string, bool) {
+	abs, ok := uriToAbsPath(uri)
+	if !ok {
+		return "", false
+	}
 	rel, err := filepath.Rel(l.root, abs)
 	if err != nil {
 		return "", false
@@ -88,6 +107,11 @@ func (l *Local) URIToRel(uri string) (string, bool) {
 		return "", false
 	}
 	return cleaned, true
+}
+
+// ReadAbs reads abs (an OS absolute path, possibly outside the root).
+func (l *Local) ReadAbs(abs string) ([]byte, error) {
+	return os.ReadFile(abs)
 }
 
 func escapePathPreservingSlashes(p string) string {
