@@ -281,7 +281,7 @@ func (m *Manager) Save(d *Doc) error {
 	}
 	// 保码回写 (T-0038): the snapshot is internal UTF-8/LF; encode it
 	// back in the coding the file was read with (charset, BOM, EOL).
-	if err := m.t.Write(d.Rel, encodeText(string(buf.Bytes()), d.encoding)); err != nil {
+	if err := m.t.Write(d.Rel, encodeText(buf.String(), d.encoding)); err != nil {
 		return err
 	}
 	d.Buffer.MarkSaved()
