@@ -92,11 +92,11 @@ type Settings struct {
 	// State: window/session bookkeeping.
 	SidebarWidth      float32            `json:"sidebarWidth,omitempty"`
 	BottomPanelHeight float32            `json:"bottomPanelHeight,omitempty"` // bottom panel area height, 0 = default (180)
-	Zoom            float32            `json:"zoom,omitempty"` // window zoom, 0 = 100%
-	Recent          []RecentProject    `json:"recent,omitempty"`
-	Last            *RecentProject     `json:"last,omitempty"`
-	Sessions        map[string]Session `json:"sessions,omitempty"`
-	ServerOverrides map[string]string  `json:"serverOverrides,omitempty"`
+	Zoom              float32            `json:"zoom,omitempty"`              // window zoom, 0 = 100%
+	Recent            []RecentProject    `json:"recent,omitempty"`
+	Last              *RecentProject     `json:"last,omitempty"`
+	Sessions          map[string]Session `json:"sessions,omitempty"`
+	ServerOverrides   map[string]string  `json:"serverOverrides,omitempty"`
 }
 
 // Session is what reopening a project gives back (Mayoi-style
