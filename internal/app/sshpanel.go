@@ -146,14 +146,13 @@ func (a *App) sshPanel() {
 				// Manual/detail configuration entry: filled box-button
 				// face so it reads as the way into the detail form,
 				// distinct from the saved-host rows above.
-				custom := ui.Button("").Style(styleBoxButton, s.Width(s.Fill), s.Height(32), s.Justify(s.Start))
-				custom.Children(func() {
-					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Icon(iconSliders).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
-						ui.Text("Custom…").Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
-					})
-				})
-				custom.Label("Custom…").Tooltip("Type host, user, port and password manually").FocusRing(false).OnClick(func() { a.showSSHForm() })
+				// Manual/detail configuration entry: the same transparent
+				// host-row face as the saved entries (user feedback: the
+				// filled gray bar read as a second Cancel and stole the
+				// eye). The sliders icon + trailing chevron + position
+				// after the saved hosts still mark it as the way into
+				// the detail form.
+				hostRow(iconSliders, "Custom…", "Type host, user, port and password manually", func() { a.showSSHForm() })
 				ui.Row().Style(s.Gap(8)).Children(func() {
 					ui.Button("Cancel").Style(styleBoxButton, s.Height(28)).OnClick(func() { a.closeSSHPanel() })
 				})
