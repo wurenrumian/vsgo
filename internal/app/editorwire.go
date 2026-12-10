@@ -104,17 +104,23 @@ func (a *App) wireEditor(d *buffers.Doc) {
 	// the editor applies the event, so record the buffer version
 	// and clear on the UI queue if it moved (covers typing,
 	// backspace, undo, paste — every input path). The panel note
-	// flips to its dirty form alongside (blameDirty).
+	// flips to its dirty form alongside (blameDirty). The same
+	// version-move observation pins an edited preview (T-0071).
 	blameBundle := a.activeBundle
 	d.State.OnInput = func(ev editor.InputEvent) bool {
-		if a.blameInlayRel == d.Rel && a.blameInlays != nil {
+		if (a.blameInlayRel == d.Rel && a.blameInlays != nil) || d.Transient {
 			v := d.Buffer.Version()
 			a.postRun(func() {
 				if a.bundleIsActive(blameBundle) && d.Buffer.Version() != v {
-					a.clearBlameInlays()
-					if a.blameRel.Peek() == d.Rel {
-						a.blameDirty.Set(true)
+					if a.blameInlayRel == d.Rel && a.blameInlays != nil {
+						a.clearBlameInlays()
+						if a.blameRel.Peek() == d.Rel {
+							a.blameDirty.Set(true)
+						}
 					}
+					// T-0071 rule 4: editing a preview tab pins it
+					// the moment the buffer version moves.
+					a.pinEditedPreview(d)
 				}
 			})
 		}
@@ -222,18 +228,48 @@ func (a *App) openRel(rel string, pos *editor.Pos, pushJump bool) *buffers.Doc {
 	return d
 }
 
-// openPreviewRel opens rel as the transient preview tab: the previous
-// preview is closed (replaced) unless it was edited, in which case it
-// is pinned permanently. Single clicks in the tree and search results
-// preview; Enter/double-click, editing, the picker and jumps pin.
+// pinEditedPreview pins a preview tab whose content was just edited
+// (T-0071 rule 4): Transient clears, and the preview slot frees so
+// the next single-click opens a new preview instead of replacing
+// this now-permanent tab. Programmatic edits that bypass editor
+// input (applyEdits, search Replace All) call this explicitly;
+// applyEdits already lands here via openRel's pin, Replace All does
+// not open the doc and needs the call.
+func (a *App) pinEditedPreview(d *buffers.Doc) {
+	if d == nil || !d.Transient {
+		return
+	}
+	d.Transient = false
+	if a.previewRel == d.Rel {
+		a.previewRel = ""
+	}
+	a.saveSessionSoon()
+}
+
+// openPreviewRel opens rel in the floating preview tab (T-0071
+// rule 1): an existing clean preview is closed and its slot reused;
+// a dirty preview is pinned and kept instead (rule 6 below). A
+// target that is already open pinned stays pinned — a preview entry
+// only activates it, never demotes it or duplicates it. Single
+// clicks (tree/search), the picker on Enter, and every jump through
+// jumpToLocation land here; double-click/Enter tree activation,
+// editing, and saveAs pin through openRel/pinEditedPreview.
 func (a *App) openPreviewRel(rel string, pos *editor.Pos) *buffers.Doc {
 	if a.bufs == nil {
 		return nil
 	}
+	if d, ok := a.bufs.Get(rel); ok && !d.Transient {
+		return a.openRel(rel, pos, false)
+	}
 	if a.previewRel != "" && a.previewRel != rel {
 		if pd, ok := a.bufs.Get(a.previewRel); ok {
 			if pd.Buffer.Modified() {
-				pd.Transient = false // edited previews stick
+				// T-0071 rule 6: a dirty preview is pinned and
+				// kept, never replaced. With edit-pins-it
+				// (rule 4) a live dirty preview is normally
+				// already pinned; this guard covers restored
+				// dirty transients and direct buffer edits.
+				pd.Transient = false
 			} else {
 				a.closeDocNow(pd.Rel)
 			}
@@ -382,14 +418,34 @@ func (a *App) gotoNavigation(d *buffers.Doc, offset int, kind navigationKind) {
 	})
 }
 
-// jumpToLocation opens the target of an LSP location, converting its
-// UTF-16 character column through the target file's line text.
-// Three-way (T-0032③): inside the project → openRel as before;
-// outside but on this machine/connection → read-only external doc;
-// neither → the historical refusal toast (kept verbatim).
-func (a *App) jumpToLocation(loc lsp.Location) {
+// jumpToLocation is the single landing for every LSP jump family
+// (definition/type/implementation/source, references, document and
+// breadcrumb symbols, picker location rows): T-0071 rule 5 sends
+// them all through the floating preview reuse instead of pinning.
+// jumpToLocationPinned is the picker's double-click variant.
+func (a *App) jumpToLocation(loc lsp.Location) { a.jumpToLocationMode(loc, false) }
+
+func (a *App) jumpToLocationPinned(loc lsp.Location) { a.jumpToLocationMode(loc, true) }
+
+// jumpToLocationMode opens the target of an LSP location, converting
+// its UTF-16 character column through the target file's line text.
+// Three-way (T-0032③): inside the project → preview reuse (pin only
+// on the picker's double-click path); outside but on this
+// machine/connection → read-only external doc (unchanged either
+// mode: external docs carry no Transient semantics — see
+// openExternalAbs); neither → the historical refusal toast (kept
+// verbatim).
+func (a *App) jumpToLocationMode(loc lsp.Location, pin bool) {
 	if rel, ok := a.proj.T.URIToRel(loc.URI); ok {
-		d := a.openRel(rel, nil, true)
+		var d *buffers.Doc
+		if pin {
+			d = a.openRel(rel, nil, true)
+		} else {
+			// pushCurrent is openRel(pushJump=true)'s half;
+			// openPreviewRel has no pushJump parameter.
+			a.pushCurrent()
+			d = a.openPreviewRel(rel, nil)
+		}
 		if d == nil {
 			return
 		}
@@ -438,6 +494,9 @@ func (a *App) gotoLocation(d *buffers.Doc, loc lsp.Location) {
 // openRel's tab/activation bookkeeping minus everything project-
 // bound: no LSP track, no git base, no MRU (noteRecentFile and
 // saveSessionSoon skip external keys themselves).
+// External docs have no Transient semantics (T-0071 audit): they
+// are read-only, never edited (so rule 4 can never fire) and never
+// preview-replaced, so Transient stays false in both jump modes.
 func (a *App) openExternalAbs(abs string) *buffers.Doc {
 	if a.bufs == nil || a.proj == nil || a.proj.T == nil {
 		return nil

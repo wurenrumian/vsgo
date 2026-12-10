@@ -515,7 +515,14 @@ func (a *App) closePicker() {
 	}
 }
 
-func (a *App) choosePick(it pickItem) {
+// choosePick is the keyboard path (Enter in the picker field):
+// file/line/location choices land in the floating preview
+// (T-0071 rules 1+5). choosePickMode with pin=true is the mouse
+// double-click path (the list's OnActivate — framework double-click,
+// or Enter if the list itself is focused): those choices pin.
+func (a *App) choosePick(it pickItem) { a.choosePickMode(it, false) }
+
+func (a *App) choosePickMode(it pickItem, pin bool) {
 	if it.Line > 0 && it.Rel != "" {
 		a.pickerOpen.Set(false)
 		line := it.Line
@@ -527,7 +534,14 @@ func (a *App) choosePick(it pickItem) {
 			line = max(1, min(line, total))
 		}
 		pos := editor.Pos{Line: line - 1, Col: 0}
-		if d := a.openRel(it.Rel, &pos, true); d != nil {
+		var d *buffers.Doc
+		if pin {
+			d = a.openRel(it.Rel, &pos, true)
+		} else {
+			a.pushCurrent()
+			d = a.openPreviewRel(it.Rel, &pos)
+		}
+		if d != nil {
 			// The document may already be active (no rebuild to apply
 			// pendingGoto): move its caret directly too.
 			d.State.GoTo(pos)
@@ -584,11 +598,19 @@ func (a *App) choosePick(it pickItem) {
 		return
 	}
 	if it.Loc != nil {
-		a.jumpToLocation(*it.Loc)
+		if pin {
+			a.jumpToLocationPinned(*it.Loc)
+		} else {
+			a.jumpToLocation(*it.Loc)
+		}
 		return
 	}
 	if it.Rel != "" {
-		a.openRel(it.Rel, nil, false)
+		if pin {
+			a.openRel(it.Rel, nil, false)
+		} else {
+			a.openPreviewRel(it.Rel, nil)
+		}
 	}
 }
 
@@ -814,7 +836,10 @@ func (a *App) pickerPanel() {
 				SelectionColor(colSelection).
 				RowHeight(24).
 				RowLabel(func(it pickItem) string { return it.Title }).
-				OnActivate(func(it pickItem) { a.choosePick(it) })
+				// ^ Double-click pins (T-0071 rule 2 via the
+				// framework's OnActivate); the field's Enter
+				// above floats.
+				OnActivate(func(it pickItem) { a.choosePickMode(it, true) })
 			list.KeepFocus()
 			ui.Show(func() bool { return len(a.pickerItems.Get()) == 0 }, func() {
 				ui.Text(func() string {
