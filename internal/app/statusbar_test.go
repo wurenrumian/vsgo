@@ -81,6 +81,18 @@ func TestStatusBarLnColClickOpensLinePicker(t *testing.T) {
 func TestStatusBarLSPClickFailedErrorsRunningProblems(t *testing.T) {
 	a, tt := openViewsApp(t, writeViewsFixture(t))
 	a.openRel("main.go", nil, false) // go -> gopls spec
+	// Make "unknown" deterministic instead of depending on launch
+	// latency — or on gopls existing at all (CI runners have none,
+	// so Track never calls back there, while locally gopls may
+	// settle during openRel's synchronous git show). Close waits
+	// out any in-flight start; drain its queued state callback,
+	// then reset to unknown. The assertions below drive lspStates
+	// directly and test rendering + click routing, not launches.
+	if a.lspm != nil {
+		a.lspm.Close()
+	}
+	tt.Advance(300 * time.Millisecond)
+	a.lspStates.Set(nil)
 	tt.Advance(200 * time.Millisecond)
 	if tt.HasText("gopls running") || tt.HasText("gopls failed") {
 		t.Fatalf("LSP status shown while unknown; texts=%q", tt.Texts())
