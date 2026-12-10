@@ -173,6 +173,7 @@ type App struct {
 	confirmDialog func(message, okLabel string) bool
 	quitWired     bool // window OnClose quit-confirm registration done (View)
 	sidebarW      *ui.Signal[float32]
+	bottomPanelH  *ui.Signal[float32]
 	diffRel       *ui.Signal[string]
 
 	wired         map[string]bool
@@ -442,7 +443,8 @@ func New() *App {
 		lspStates:       ui.NewSignalFunc[map[string]string](nil, maps.Equal),
 		remoteHost:      ui.NewSignal(""),
 		remoteState:     ui.NewSignal(""),
-		sidebarW:        ui.NewSignal[float32](264),
+		sidebarW:        ui.NewSignal[float32](sidebarDefaultWidth),
+		bottomPanelH:    ui.NewSignal[float32](bottomPanelDefaultHeight),
 		diffRel:         ui.NewSignal(""),
 		wired:           map[string]bool{},
 		pendingGoto:     map[string]editor.Pos{},
@@ -510,9 +512,8 @@ func New() *App {
 	a.commits = ui.NewSignalFunc([]gitsvc.LogCommit(nil), func(x, y []gitsvc.LogCommit) bool { return slices.Equal(x, y) })
 	a.commitFiles = ui.NewSignalFunc([]gitsvc.CommitFile(nil), func(x, y []gitsvc.CommitFile) bool { return slices.Equal(x, y) })
 	a.fileHunks = ui.NewSignalFunc([]gitsvc.Hunk(nil), func(x, y []gitsvc.Hunk) bool { return slices.Equal(x, y) })
-	if st.SidebarWidth > 0 {
-		a.sidebarW.Set(st.SidebarWidth)
-	}
+	a.setSidebarWidth(st.SidebarWidth)
+	a.setBottomPanelHeight(st.BottomPanelHeight)
 	a.searchRowsMemo = ui.NewMemoFunc(func() []searchRow {
 		_ = a.searchFoldVer.Get()
 		return buildSearchRows(a.searchResults.Get(), a.searchCollapsed)
