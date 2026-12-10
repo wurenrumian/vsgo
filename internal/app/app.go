@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -13,6 +14,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -363,6 +365,12 @@ type App struct {
 	settingsFile string
 	settingsMod  time.Time // mtime recorded at load/save (external-change check)
 	saveTimer    *time.Timer
+	// settingsMergeMu serializes merge saves (settings_merge.go)
+	// against snapshot updates; it is held across the whole
+	// read-splice-write cycle of one save.
+	settingsMergeMu   sync.Mutex
+	settingsSnapPrefs map[string]json.RawMessage
+	settingsSnapState map[string]json.RawMessage
 	// settingsWatchStop stops the fsnotify watcher on the user
 	// settings file (settings_watch.go); nil when not watching.
 	settingsWatchStop func()
@@ -514,6 +522,7 @@ func New() *App {
 		pickerLoading:   ui.NewSignal(false),
 	}
 	a.settingsMod = settingsFileModTime(settingsFile)
+	a.captureSyncSnapshot(st) // merge-layer sync point 1: initial load (settings_merge.go)
 	a.startSettingsWatch()
 	// Host-key trust prompt signals (assigned here, not in the literal
 	// above, to keep its alignment group untouched): nil until a
