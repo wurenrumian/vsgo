@@ -164,6 +164,14 @@ func (a *App) View() {
 	// Problems panel: Ctrl+Shift+M (distinct from the editor's
 	// Ctrl+M bracket jump — the Shift makes them different chords).
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyM, func() { a.toggleProblems() })
+	// Settings panel: Esc closes it wherever focus is — a focused
+	// button consumes Escape before the card's OverlayShortcut, so
+	// the panel needs this global binding as the reliable path.
+	ui.Shortcut(0, ui.KeyEscape, func() {
+		if a.settingsOpen.Peek() {
+			a.closeSettings()
+		}
+	})
 	// Window zoom: Ctrl+= / Ctrl+- / Ctrl+0 (VS Code), persisted.
 	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { a.zoomBy(1) })
 	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { a.zoomBy(-1) })
@@ -301,6 +309,12 @@ func (a *App) View() {
 		// as the editor pane did (pixel-measured at the right edge).
 		ui.Column().Style(s.Padding(0, 8, 8, 8)).Children(func() {
 			a.statusBar()
+		})
+		// Settings (Ctrl+,) is mounted at the root so its absolute
+		// overlay centers on the whole window, not just the editor
+		// pane it used to overlay from inside mainArea.
+		ui.Show(func() bool { return a.settingsOpen.Get() }, func() {
+			a.settingsPanel()
 		})
 	})
 }
@@ -1726,10 +1740,8 @@ func (a *App) mainArea() {
 		ui.Show(func() bool { return a.pickerOpen.Get() }, func() {
 			a.pickerPanel()
 		})
-		// Settings (Ctrl+,) draws above the picker: an overlay card.
-		ui.Show(func() bool { return a.settingsOpen.Get() }, func() {
-			a.settingsPanel()
-		})
+		// Settings panel: mounted at the View root (see View) so it
+		// centers on the whole window.
 	})
 }
 

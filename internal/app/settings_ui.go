@@ -712,8 +712,14 @@ func (a *App) panelFilteredRows(scope string) []settingsRow {
 // --- panel rendering ---
 
 func (a *App) settingsPanel() {
-	ui.Row().Style(s.Position(s.Absolute), s.Top(36), s.Left(0), s.Right(0), s.ZIndex(60),
-		s.Padding(14, 24, 0), s.Justify(s.Center)).Children(func() {
+	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(60),
+		s.Justify(s.Center), s.Align(s.Center)).Children(func() {
+		// Modal scrim behind the card: a click outside the card
+		// closes the panel. Absolute so it stays out of the
+		// centering row's flow; the card paints (and hit-tests)
+		// above it.
+		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
+			s.Background(s.RGBA(0, 0, 0, 0.22))).OnClick(func() { a.closeSettings() })
 		ui.Dynamic(func() { a.settingsCard() })
 	})
 }
@@ -730,38 +736,43 @@ func (a *App) settingsCard() {
 	a.panelSyncSignals()
 	query := strings.TrimSpace(a.settingsQuery.Get())
 	filtered := a.panelFilteredRows(scope)
+	headerCat := cat
+	if query == "" {
+		rows := a.rowsForScope(scope)
+		if headerCat == "" || !slices.ContainsFunc(rows, func(r settingsRow) bool { return r.Category() == headerCat }) {
+			headerCat = a.panelFirstCategory(scope)
+		}
+	}
 
-	ui.Column().Style(s.Width(720), s.Height(520), s.Padding(12), s.Gap(8),
+	card := ui.Row().Style(s.Width(880), s.Height(600), s.Padding(10), s.Gap(10),
 		s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
-		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).
-		OverlayShortcut(0, ui.KeyEscape, func() { a.closeSettings() }).Children(func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("Settings").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Grow(1))
-			ui.Text(fmt.Sprintf("%d settings", len(filtered))).
-				Style(s.FontSize(12), s.TextColor(colChromeMuted))
-			ui.Text("Ctrl+,").Style(s.FontSize(12), s.TextColor(colChromeMuted))
-			ui.Button("×").Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(radiusControl),
-				s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
-				s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).
-				FocusRing(false).OnClick(func() { a.closeSettings() })
-		})
-		field := ui.SearchField(a.settingsQuery)
-		field.Placeholder("Search settings")
-		field.Ref(&a.settingsInputEl)
-		search := field.Style(s.Width(s.Fill), s.Height(28), s.Radius(radiusControl),
-			s.BorderWidth(0), s.Background(colInputBG))
-		// Focus every build (the picker does the same): the field
-		// keeps the keyboard while rows re-render after an edit.
-		search.Focus()
-		search.OnKey(func(k ui.KeyEvent) bool {
-			if k.Key == ui.KeyEscape {
-				a.closeSettings()
-				return true
-			}
-			return false
-		})
-		// Scope switch: User always; Folder only with a project.
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}))
+	card.OverlayShortcut(0, ui.KeyEscape, func() { a.closeSettings() })
+	card.Children(func() {
+		// Sidebar: title, search, category navigation, scope switch.
+		// It is its own rounded pane on the card background — the
+		// two panes separate by background color alone (no lines).
+		ui.Column().Style(s.Width(232), s.Height(s.Fill), s.Padding(12), s.Gap(8),
+			s.Background(colEditorBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault)).Children(func() {
+			ui.Text("Settings").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+			field := ui.SearchField(a.settingsQuery)
+			field.Placeholder("Search settings")
+			field.Ref(&a.settingsInputEl)
+			search := field.Style(s.Width(s.Fill), s.Height(28), s.Radius(radiusControl),
+				s.BorderWidth(0), s.Background(colInputBG))
+			// Focus every build (the picker does the same): the field
+			// keeps the keyboard while rows re-render after an edit.
+			search.Focus()
+			search.OnKey(func(k ui.KeyEvent) bool {
+				if k.Key == ui.KeyEscape {
+					a.closeSettings()
+					return true
+				}
+				return false
+			})
+			a.panelNavEl(scope, cat, query != "")
+			ui.Column().Style(s.Grow(1))
+			// Scope switch: User always; Folder only with a project.
 			if a.proj != nil {
 				ui.Segmented(st.scope, "User", "Folder").Label("Settings scope").
 					Tooltip("User: your settings.json. Folder: this project's .vsgo/settings.json")
@@ -774,12 +785,25 @@ func (a *App) settingsCard() {
 					return "Folder scope: .vsgo/settings.json in this project"
 				}
 				return "User scope: your settings.json"
-			}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Grow(1))
+			}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
 		})
-		// Category rail + main list.
-		ui.Row().Style(s.Grow(1), s.MinHeight(0), s.Gap(10)).Children(func() {
-			a.panelNavEl(scope, cat, query != "")
-			ui.ScrollView().Style(s.Grow(1), s.MinWidth(0)).Children(func() {
+		// Main pane: current category (or search results) + rows.
+		ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Padding(6, 6, 6, 2), s.Gap(8)).Children(func() {
+			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+				title := "Search Results"
+				if query == "" {
+					title = panelCategoryLabel(headerCat)
+				}
+				ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Grow(1))
+				ui.Text(fmt.Sprintf("%d settings", len(filtered))).
+					Style(s.FontSize(12), s.TextColor(colChromeMuted))
+				ui.Text("Ctrl+,").Style(s.FontSize(12), s.TextColor(colChromeMuted))
+				ui.Button("×").Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(radiusControl),
+					s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
+					s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).
+					FocusRing(false).OnClick(func() { a.closeSettings() })
+			})
+			ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 					if query != "" {
 						a.panelSearchResultsEl(filtered)
@@ -791,24 +815,24 @@ func (a *App) settingsCard() {
 					}
 				})
 			})
+			ui.Text(func() string {
+				if scope == panelScopeFolder {
+					return "Changes save to this project's .vsgo/settings.json via its Transport (a remote project's file stays on the remote machine)."
+				}
+				return "Changes save to your user settings.json; a folder's .vsgo/settings.json can override Folder-enabled keys."
+			}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
 		})
-		ui.Text(func() string {
-			if scope == panelScopeFolder {
-				return "Changes save to this project's .vsgo/settings.json via its Transport (a remote project's file stays on the remote machine)."
-			}
-			return "Changes save to your user settings.json; a folder's .vsgo/settings.json can override Folder-enabled keys."
-		}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
 	})
 }
 
 // panelNavEl is the left category rail with modified-count badges.
 func (a *App) panelNavEl(scope, cat string, searching bool) {
 	st := a.panelState()
-	ui.Column().Style(s.Width(150), s.Gap(2)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 		for _, c := range a.categoriesForScope(scope) {
 			catName, n := c, a.changedCount(c, scope)
 			selected := catName == cat && !searching
-			btn := ui.Button("").Style(s.Width(s.Fill), s.Height(28), s.Padding(0, 10), s.Radius(radiusControl),
+			btn := ui.Button("").Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 10), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Justify(s.Start), s.Align(s.Center),
 				s.Background(func() s.Color {
 					if selected {
@@ -1054,6 +1078,17 @@ func formatNumberValue(v float64, f settingsField) string {
 
 // panelNumberControl is the "− N +" stepper (the established
 // pattern): range/step from the schema, 0 displays as "Default".
+// styleStepperButton is the transparent inner button of the joined
+// pill stepper (panelNumberControl/panelZoomControl): the pill
+// container carries the input background, the −/+ buttons only
+// show hover/pressed washes, so the control reads as one field
+// instead of two small squares.
+var styleStepperButton = s.Of(
+	s.Height(22), s.Padding(0), s.Radius(11), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+	s.Background(s.Transparent), s.FontSize(15), s.TextColor(colChromeText),
+	s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
+)
+
 func (a *App) panelNumberControl(row settingsRow, scope string, overridden bool) {
 	key := row.Key()
 	f := row.Field
@@ -1089,13 +1124,14 @@ func (a *App) panelNumberControl(row settingsRow, scope string, overridden bool)
 	if raw != 0 {
 		label = formatNumberValue(raw, f)
 	}
-	ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-		dec := ui.Button("-").Style(styleBoxButton, s.Width(28), s.Padding(0)).
+	ui.Row().Style(s.Height(30), s.Padding(0, 4), s.Gap(2), s.Align(s.Center),
+		s.Background(colInputBG), s.Radius(15)).Children(func() {
+		dec := ui.Button("-").Style(styleStepperButton, s.Width(30)).
 			Label(row.Title + " decrease").
 			Tooltip("Decrease").OnClick(func() { apply(-1) })
 		ui.Text(label).
-			Style(s.FontSize(13), s.TextColor(colChromeText), s.Width(52), s.TextAlign(s.Center))
-		inc := ui.Button("+").Style(styleBoxButton, s.Width(28), s.Padding(0)).
+			Style(s.FontSize(13), s.TextColor(colChromeText), s.Width(54), s.TextAlign(s.Center))
+		inc := ui.Button("+").Style(styleStepperButton, s.Width(30)).
 			Label(row.Title + " increase").
 			Tooltip("Increase").OnClick(func() { apply(1) })
 		if overridden {
@@ -1108,13 +1144,14 @@ func (a *App) panelNumberControl(row settingsRow, scope string, overridden bool)
 // panelZoomControl is the manual Window: Zoom stepper over the
 // existing zoom levels (zoom.go); the level text is live-bound.
 func (a *App) panelZoomControl() {
-	ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-		ui.Button("-").Style(styleBoxButton, s.Width(28), s.Padding(0)).
+	ui.Row().Style(s.Height(30), s.Padding(0, 4), s.Gap(2), s.Align(s.Center),
+		s.Background(colInputBG), s.Radius(15)).Children(func() {
+		ui.Button("-").Style(styleStepperButton, s.Width(30)).
 			Label("Window: Zoom decrease").Tooltip("Zoom out").
 			OnClick(func() { a.zoomBy(-1); a.panelBump() })
 		ui.Text(func() string { return zoomPercent(ui.Current().Zoom()) }).
-			Style(s.FontSize(13), s.TextColor(colChromeText), s.Width(52), s.TextAlign(s.Center))
-		ui.Button("+").Style(styleBoxButton, s.Width(28), s.Padding(0)).
+			Style(s.FontSize(13), s.TextColor(colChromeText), s.Width(54), s.TextAlign(s.Center))
+		ui.Button("+").Style(styleStepperButton, s.Width(30)).
 			Label("Window: Zoom increase").Tooltip("Zoom in").
 			OnClick(func() { a.zoomBy(1); a.panelBump() })
 	})
