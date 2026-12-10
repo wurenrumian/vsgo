@@ -18,7 +18,8 @@ import (
 )
 
 func (a *App) openProject(t transport.Transport) {
-	a.closeWatcher() // previous project's watcher dies with its ctx below
+	a.saveSessionSoon() // forced snapshot of the outgoing project before teardown (T-0059): entry points settle+confirm first (settleBeforeProjectSwitch); this keeps any missed entry from losing the session layer (tabs/cursor/expansion). Pure snapshot: no-op with no project open.
+	a.closeWatcher()    // previous project's watcher dies with its ctx below
 	if a.lspCancel != nil {
 		a.lspCancel()
 	}
@@ -99,6 +100,38 @@ func (a *App) openProject(t transport.Transport) {
 	// The commit card belongs to the previous project; it must not
 	// survive a project switch (T-0042).
 	a.closeCommitStat()
+	// Residual per-project state the session does not restore: clear
+	// it all here, BEFORE restoreSession below repopulates the new
+	// project's session (previewRel in particular is re-set there for
+	// a restored transient tab). Mirrors clearRemoteProject's teardown
+	// list (T-0059); refreshGit/refreshCommits below refill git state.
+	a.treeSel.Set("")
+	a.previewRel = ""
+	a.diffState = nil
+	a.commitDiff.Set("") // closeCommitStat clears the card, not the standalone commit diff; the main view gates on commitDiff!="" && diffState!=nil, so a leftover pair flashes the old project's diff
+	a.diagCount.Set(0)   // recountDiagnostics after restoreSession recomputes from the new project's docs
+	a.problemSel.Set("")
+	a.searchQuery.Set("")
+	a.searchResults.Set(nil)
+	a.searchSel.Set("")
+	a.searchGen++ // invalidate any in-flight search from the old project (the query watch's scheduleSearch may bump it again; either way stale results lose)
+	a.searchCapped.Set(false)
+	a.searchRan.Set(false)
+	a.searchRunning.Set(false)
+	a.gitStatus.Set(gitsvcEmpty())
+	a.gitSel.Set("")
+	a.gitBusy.Set("")
+	a.branches.Set(nil)
+	a.branchPanel.Set(false)
+	a.branchSel.Set("")
+	a.commits.Set(nil)
+	a.fileHunks.Set(nil)
+	a.blameRel.Set("")
+	a.blameLines.Set(nil)
+	a.blameErr.Set("")
+	a.blameDirty.Set(false)
+	a.blameSel.Set("")
+	a.showBlame.Set(false)
 	a.activeRel.Set("")
 	a.diffRel.Set("")
 	a.serverText.Set("") // stale LSP/SSH status never survives a project switch
@@ -109,8 +142,8 @@ func (a *App) openProject(t transport.Transport) {
 	// below repopulates from THIS project's saved session. Left
 	// over from the previous project they made syncWatches try to
 	// watch nonexistent dirs under the new root (toast spam).
-	// The outgoing project's expansion was already snapshotted
-	// by saveSessionSoon at the switch call sites.
+	// The outgoing project's snapshot was taken at the top of this
+	// function (and by settleBeforeProjectSwitch at the entry points).
 	a.treeOpen.Clear()
 	a.mruVer.Update(func(v int) int { return v + 1 })
 	a.backStack, a.fwdStack = nil, nil
@@ -119,7 +152,8 @@ func (a *App) openProject(t transport.Transport) {
 	a.pendingScroll = map[string]int{}
 	a.rootsVersion.Update(func(v int) int { return v + 1 })
 	a.restoreSession()
-	a.syncWatches() // root (+ session-expanded dirs) under watch now
+	a.recountDiagnostics() // diagCount was zeroed above; recompute from the restored docs (usually 0 until the new LSP reports)
+	a.syncWatches()        // root (+ session-expanded dirs) under watch now
 	// treeOpen is final for this open: prefetch root + expanded
 	// listings off the UI thread so first paint/expand is a cache hit.
 	a.prefetchTree(ctx, a.proj)
@@ -202,6 +236,33 @@ func (a *App) hasDirtyDocs() bool {
 		}
 	}
 	return false
+}
+
+// settleBeforeProjectSwitch is the pre-switch settlement every
+// project-switch entry point runs before openProject destroys the
+// outgoing project (T-0059): snapshot its session, then ask the
+// per-document discard confirm (confirmDiscardDoc, the same flow as
+// CloseDoc and window quit) for each modified buffer. Any refusal
+// returns false and the caller must abort the switch untouched —
+// SSH callers also close the already-dialed transport. With no
+// project open it is a pass-through (saveSessionSoon no-ops).
+//
+// Deliberately NOT inside openProject: remoteReconnect carries dirty
+// text across its rebuild in memory (captureRemoteDocs) and must not
+// be asked to discard it, and the SSH callers have tails after
+// openProject (recordRecent/markRemoteConnected) that must not run
+// on a refused switch. openProject itself only force-snapshots.
+func (a *App) settleBeforeProjectSwitch() bool {
+	a.saveSessionSoon()
+	if a.bufs == nil {
+		return true
+	}
+	for _, d := range a.bufs.Docs() {
+		if d.Buffer.Modified() && !a.confirmDiscardDoc(d) {
+			return false
+		}
+	}
+	return true
 }
 
 // confirmCloseRemote asks the destructive-action question (native
@@ -389,9 +450,20 @@ func (a *App) openFolder() {
 // text — the shared tail of remoteReconnect and
 // switchRemoteFolder. On failure the panel opens prefilled with
 // cfg (its Root already names the intended folder).
-func (a *App) redialRemote(cfg transport.SSHConfig, label string, docs []remoteDocSnapshot, active string, successToast func(host string) string, errPrefix string) {
+//
+// preserveDirty separates the two callers: remoteReconnect carries
+// dirty text across in memory (docs non-nil), so no discard confirm
+// may run; switchRemoteFolder discards the old root's documents, so
+// it settles here — after the dial, before openProject — and a
+// refusal closes the new transport and leaves the old project live.
+func (a *App) redialRemote(cfg transport.SSHConfig, label string, docs []remoteDocSnapshot, active string, preserveDirty bool, successToast func(host string) string, errPrefix string) {
 	a.remoteState.Set(remoteStateReconnecting)
 	a.dialSSHHandled(cfg, func(t transport.Transport) {
+		if !preserveDirty && !a.settleBeforeProjectSwitch() {
+			_ = t.Close()
+			a.remoteState.Set(remoteStateConnected) // old session never went away
+			return
+		}
 		a.openProject(t)
 		a.restoreRemoteDocs(docs, active)
 		a.markRemoteConnected(cfg, label, t)
@@ -479,8 +551,8 @@ func (a *App) switchRemoteFolder(selected string) {
 		a.toastMsg("open remote folder: this session used a password that is not saved; enter it in the SSH panel to open " + target + ".")
 		return
 	}
-	a.saveSessionSoon() // snapshot the OLD root's session before openProject switches keys
-	a.redialRemote(cfg, label, nil, "", func(host string) string {
+	a.saveSessionSoon() // snapshot the OLD root's session early (also covers a failed dial); the discard confirm runs at landing in redialRemote (settleBeforeProjectSwitch)
+	a.redialRemote(cfg, label, nil, "", false, func(host string) string {
 		return "Opened " + target + " on " + host
 	}, "open remote folder: ")
 }
@@ -510,7 +582,7 @@ func (a *App) remoteReconnect() {
 	a.saveSessionSoon() // snapshot tabs before openProject rebuilds the stack
 	docs := a.captureRemoteDocs()
 	active := a.activeRel.Peek()
-	a.redialRemote(cfg, label, docs, active, func(host string) string {
+	a.redialRemote(cfg, label, docs, active, true, func(host string) string {
 		return "Reconnected to " + host
 	}, "reconnect: ")
 }
