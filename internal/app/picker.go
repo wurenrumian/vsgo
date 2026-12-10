@@ -790,6 +790,12 @@ func (a *App) pickerPanel() {
 			list := ui.List(a.pickerItems,
 				func(it pickItem) string { return it.ID },
 				func(it pickItem, r ui.ListRow) {
+					// Single click enters (T-0073): the press chooses
+					// the row; this release runs the field's Enter
+					// path (choosePick — floating for files). The
+					// list's OnActivate below still pins on a
+					// physical double-click / list-focused Enter.
+					r.Element().OnClick(func() { a.choosePick(it) })
 					ui.Row().Style(s.Gap(8), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
 						if it.File {
 							// Icon, then the file name and its directory in

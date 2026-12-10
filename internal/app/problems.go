@@ -196,6 +196,11 @@ func (a *App) problemsPanel() {
 		list := ui.List(a.problemRowsMemo,
 			func(row problemRow) string { return row.ID },
 			func(row problemRow, r ui.ListRow) {
+				armRowReclick(r.Element(), func() bool { return a.problemSel.Peek() == row.ID }, func() {
+					if !row.Header {
+						a.jumpToProblem(row.Item)
+					}
+				})
 				if row.Header {
 					ui.Row().Style(s.Gap(6), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
 						ui.Text(row.Rel).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
@@ -218,6 +223,11 @@ func (a *App) problemsPanel() {
 			Select(a.problemSel).
 			SelectionColor(colSelection).
 			RowHeight(22).
-			RowLabel(func(row problemRow) string { return problemRowLabel(row) })
+			RowLabel(func(row problemRow) string { return problemRowLabel(row) }).
+			OnActivate(func(row problemRow) {
+				if !row.Header {
+					a.jumpToProblem(row.Item)
+				}
+			})
 	})
 }
