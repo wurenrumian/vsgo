@@ -200,7 +200,9 @@ func (a *App) commandList() []Command {
 			Run: func() { a.openFolderSettings() }},
 		{ID: "workbench.action.openUserSettings", Title: "Open User Settings (settings.json)", Category: "Preferences",
 			Run: func() { a.openUserSettingsFile() }},
-		{ID: "workbench.action.openKeybindings", Title: "Open Keyboard Shortcuts (keybindings.json)", Category: "Preferences",
+		{ID: "workbench.action.openKeybindings", Title: "Preferences: Open Keyboard Shortcuts", Category: "Preferences",
+			Run: func() { a.openKeybindingsPage() }},
+		{ID: "workbench.action.openKeybindingsFile", Title: "Preferences: Open Keyboard Shortcuts (JSON)", Category: "Preferences",
 			Run: func() { a.openKeybindingsFile() }},
 		{ID: "workbench.action.zoomIn", Title: "Zoom In", Category: "View", DefaultMods: ui.Cmd, DefaultKey: ui.KeyEqual,
 			Run: func() { a.zoomBy(1) }},
@@ -302,12 +304,20 @@ type escShortcut struct {
 // the framework, so order is part of the behavior): the settings
 // panel first — a focused button consumes Escape before the card's
 // OverlayShortcut, so the panel needs this global binding as the
-// reliable path — then the markdown preview close.
+// reliable path — then the Keyboard Shortcuts page (B3, same
+// layered-before-markdown position; the page and the settings
+// panel are mutually exclusive, so the pairing never stacks in
+// practice), then the markdown preview close.
 func (a *App) escShortcutOccupancy() []escShortcut {
 	return []escShortcut{
 		{Owner: "settingsPanel", Mods: 0, Key: ui.KeyEscape, Run: func() {
 			if a.settingsOpen.Peek() {
 				a.closeSettings()
+			}
+		}},
+		{Owner: "keybindingsPage", Mods: 0, Key: ui.KeyEscape, Run: func() {
+			if a.kbPageOpen.Peek() {
+				a.closeKeybindingsPage()
 			}
 		}},
 		{Owner: "markdownPreview", Mods: 0, Key: ui.KeyEscape, Run: func() {

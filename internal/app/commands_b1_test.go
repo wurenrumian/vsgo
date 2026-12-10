@@ -86,17 +86,17 @@ func TestCommandDefaultChordsGolden(t *testing.T) {
 	}
 }
 
-// The two component-level Escape bindings: owner order matters
+// The three component-level Escape bindings: owner order matters
 // (later registration wins the shared chord), and the table must
-// stay exactly the settings-panel / markdown-preview pair View
-// registers from.
+// stay exactly the settings-panel / keybindings-page /
+// markdown-preview triple View registers from.
 func TestEscShortcutOccupancy(t *testing.T) {
 	a := New()
 	esc := a.escShortcutOccupancy()
-	if len(esc) != 2 {
-		t.Fatalf("escShortcutOccupancy() has %d entries, want 2", len(esc))
+	if len(esc) != 3 {
+		t.Fatalf("escShortcutOccupancy() has %d entries, want 3", len(esc))
 	}
-	wantOwners := []string{"settingsPanel", "markdownPreview"}
+	wantOwners := []string{"settingsPanel", "keybindingsPage", "markdownPreview"}
 	for i, e := range esc {
 		if e.Owner != wantOwners[i] {
 			t.Errorf("esc[%d].Owner = %q, want %q", i, e.Owner, wantOwners[i])
