@@ -19,7 +19,7 @@ func (a *App) gitView() {
 	// Group predicates. Ignored paths never reach st.Files (gitsvc
 	// keeps them in st.Ignored), so they cannot appear here.
 	stagedOf := func() []string {
-		st := a.gitStatus.Get()
+		st := a.gitState.status.Get()
 		if st == nil || st.NotRepo {
 			return nil
 		}
@@ -33,7 +33,7 @@ func (a *App) gitView() {
 		return out
 	}
 	conflictsOf := func() []string {
-		st := a.gitStatus.Get()
+		st := a.gitState.status.Get()
 		if st == nil || st.NotRepo {
 			return nil
 		}
@@ -47,7 +47,7 @@ func (a *App) gitView() {
 		return out
 	}
 	changesOf := func() []string {
-		st := a.gitStatus.Get()
+		st := a.gitState.status.Get()
 		if st == nil || st.NotRepo {
 			return nil
 		}
@@ -64,7 +64,7 @@ func (a *App) gitView() {
 		return out
 	}
 	untrackedOf := func() []string {
-		st := a.gitStatus.Get()
+		st := a.gitState.status.Get()
 		if st == nil || st.NotRepo {
 			return nil
 		}
@@ -86,7 +86,7 @@ func (a *App) gitView() {
 		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
 			ui.Icon(iconBranch).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
 			ui.Button(func() string {
-				st := a.gitStatus.Get()
+				st := a.gitState.status.Get()
 				if st == nil || st.NotRepo {
 					return "Not a git repository"
 				}
@@ -97,10 +97,10 @@ func (a *App) gitView() {
 				s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText),
 				s.Justify(s.Start), s.SingleLine(true), s.Cursor(s.CursorPointer),
 			).Tooltip("Switch branch…").
-				Disabled(func() bool { return a.gitBusy.Get() != "" }).
+				Disabled(func() bool { return a.gitState.busy.Get() != "" }).
 				OnClick(func() { a.toggleBranchPanel() })
 			ui.Text(func() string {
-				st := a.gitStatus.Get()
+				st := a.gitState.status.Get()
 				if st == nil || st.NotRepo || (st.Ahead == 0 && st.Behind == 0) {
 					return ""
 				}
@@ -119,7 +119,7 @@ func (a *App) gitView() {
 		})
 		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
 			ui.Text(func() string {
-				if b := a.gitBusy.Get(); b != "" {
+				if b := a.gitState.busy.Get(); b != "" {
 					return b + "…"
 				}
 				return ""
@@ -128,10 +128,10 @@ func (a *App) gitView() {
 			a.scmAction("Pull", "Pull (fast-forward only) from the upstream", a.gitPull)
 			a.scmAction("Push", "Push the current branch to its upstream", a.gitPush)
 		})
-		ui.Show(func() bool { return a.branchPanel.Get() }, func() { a.branchList() })
+		ui.Show(func() bool { return a.gitState.branchPanel.Get() }, func() { a.branchList() })
 		// Commit box (classic position, under the branch).
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			msg := ui.TextInput(a.commitMsg)
+			msg := ui.TextInput(a.gitState.msg)
 			msg.Placeholder("Message for staged changes")
 			msg.Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 			msg.OnSubmit(func() { a.gitCommitMessage() })
@@ -165,7 +165,7 @@ func (a *App) gitView() {
 					a.gitChangeList(untrackedOf, "untracked", 132)
 				})
 				ui.Show(func() bool {
-					st := a.gitStatus.Get()
+					st := a.gitState.status.Get()
 					return st != nil && !st.NotRepo && len(st.Files) == 0
 				}, func() {
 					ui.Text("No changes detected.").Style(mutedText, s.Padding(0, 4))
@@ -180,24 +180,24 @@ func (a *App) gitView() {
 		// on); Blame stays here next to the selection label.
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
-				if rel := a.gitSel.Get(); rel != "" {
+				if rel := a.gitState.sel.Get(); rel != "" {
 					return rel
 				}
 				return "No file selected"
 			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 			ui.Button("Blame").Style(styleBoxButton, s.Height(24)).
-				Tooltip("Blame the selected file (committed version)").Disabled(func() bool { return a.gitSel.Get() == "" }).
-				OnClick(func() { a.blameFile(a.gitSel.Peek()) })
+				Tooltip("Blame the selected file (committed version)").Disabled(func() bool { return a.gitState.sel.Get() == "" }).
+				OnClick(func() { a.blameFile(a.gitState.sel.Peek()) })
 		})
 		// Hunks of the selected file (unstaged only; untracked and
 		// conflicted files never reach here — see loadFileHunks).
-		ui.Show(func() bool { return len(a.fileHunks.Get()) > 0 }, func() {
+		ui.Show(func() bool { return len(a.gitState.hunks.Get()) > 0 }, func() {
 			ui.Column().Style(s.Gap(2), s.Padding(0, 4)).Children(func() {
 				ui.Text(func() string {
-					return fmt.Sprintf("Hunks (%d)", len(a.fileHunks.Get()))
+					return fmt.Sprintf("Hunks (%d)", len(a.gitState.hunks.Get()))
 				}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText), s.Padding(2, 0, 0))
 				ui.Dynamic(func() {
-					for _, h := range a.fileHunks.Get() {
+					for _, h := range a.gitState.hunks.Get() {
 						h := h
 						ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 							ui.Text(fmt.Sprintf("%s  -%d,%d → +%d,%d", truncRunes(h.Header, 26), h.OldStart, h.OldLines, h.NewStart, h.NewLines)).
@@ -222,7 +222,7 @@ func (a *App) blamePanel() {
 		s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {
 		ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("BLAME").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
-			ui.Text(func() string { return a.blameRel.Get() }).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
+			ui.Text(func() string { return a.gitState.blameRel.Get() }).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
 			ui.Box().Style(s.Grow(1))
 			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
@@ -230,21 +230,21 @@ func (a *App) blamePanel() {
 				Tooltip("Close Blame").
 				OnClick(func() { a.closeBlamePanel() })
 		})
-		ui.Show(func() bool { return a.blameDirty.Get() }, func() {
+		ui.Show(func() bool { return a.gitState.blameDirty.Get() }, func() {
 			ui.Text("Blame based on committed version").Style(mutedText, s.Padding(6, 12, 0))
 		})
-		ui.Show(func() bool { return a.blameErr.Get() != "" }, func() {
-			ui.Text(func() string { return a.blameErr.Get() }).Style(s.FontSize(12), s.TextColor(colError), s.SingleLine(true), s.Padding(6, 12))
+		ui.Show(func() bool { return a.gitState.blameErr.Get() != "" }, func() {
+			ui.Text(func() string { return a.gitState.blameErr.Get() }).Style(s.FontSize(12), s.TextColor(colError), s.SingleLine(true), s.Padding(6, 12))
 		})
 		ui.Show(func() bool {
-			return a.blameErr.Get() == "" && len(a.blameLines.Get()) == 0
+			return a.gitState.blameErr.Get() == "" && len(a.gitState.blameLines.Get()) == 0
 		}, func() {
 			ui.Text("No blame information").Style(mutedText, s.Padding(6, 12))
 		})
-		list := ui.List(a.blameLines,
+		list := ui.List(a.gitState.blameLines,
 			blameRowID,
 			func(bl gitsvc.BlameLine, r ui.ListRow) {
-				armRowReclick(r.Element(), func() bool { return a.blameSel.Peek() == blameRowID(bl) }, func() { a.jumpToBlame(bl) })
+				armRowReclick(r.Element(), func() bool { return a.gitState.blameSel.Peek() == blameRowID(bl) }, func() { a.jumpToBlame(bl) })
 				ui.Row().Style(s.Gap(8), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
 					ui.Text(fmt.Sprintf("Ln %d", bl.Line)).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
 					ui.Text(bl.Author).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
@@ -253,7 +253,7 @@ func (a *App) blamePanel() {
 				})
 			})
 		list.Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer)).
-			Select(a.blameSel).
+			Select(a.gitState.blameSel).
 			SelectionColor(colSelection).
 			RowHeight(22).
 			RowLabel(func(bl gitsvc.BlameLine) string {
@@ -270,7 +270,7 @@ func (a *App) scmAction(label, tip string, onClick func()) {
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 		s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer),
 	).Tooltip(tip).
-		Disabled(func() bool { return a.gitBusy.Get() != "" }).
+		Disabled(func() bool { return a.gitState.busy.Get() != "" }).
 		OnClick(onClick)
 }
 
@@ -285,7 +285,7 @@ func (a *App) scmRowAction(glyph, tip string, onClick func()) {
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 		s.FontSize(12), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), s.NoShrink(true),
 	).Label(tip).Tooltip(tip).FocusRing(false).
-		Disabled(func() bool { return a.gitBusy.Get() != "" }).
+		Disabled(func() bool { return a.gitState.busy.Get() != "" }).
 		OnClick(onClick)
 }
 
@@ -302,7 +302,7 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 	list := ui.List(items,
 		func(rel string) string { return rel },
 		func(rel string, r ui.ListRow) {
-			armRowReclick(r.Element(), func() bool { return a.gitSel.Peek() == rel }, func() {
+			armRowReclick(r.Element(), func() bool { return a.gitState.sel.Peek() == rel }, func() {
 				a.loadFileHunks(rel)
 				a.openDiff(rel)
 			})
@@ -342,7 +342,7 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 		})
 	list.Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
 		s.Height(func() float32 { return listHeight(len(items()), 22, cap) })).
-		Select(a.gitSel).
+		Select(a.gitState.sel).
 		SelectionColor(colSelection).
 		RowHeight(22).
 		RowLabel(func(rel string) string { return rel }).
@@ -351,10 +351,10 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 
 // gitCommitList is the COMMITS section: short hash, subject, date.
 func (a *App) gitCommitList() {
-	ui.List(func() []gitsvc.LogCommit { return a.commits.Get() },
+	ui.List(func() []gitsvc.LogCommit { return a.gitState.commits.Get() },
 		func(c gitsvc.LogCommit) string { return c.Hash },
 		func(c gitsvc.LogCommit, r ui.ListRow) {
-			armRowReclick(r.Element(), func() bool { return a.commitSel.Peek() == c.Hash }, func() { a.showCommitStat(c.Hash) })
+			armRowReclick(r.Element(), func() bool { return a.gitState.commitSel.Peek() == c.Hash }, func() { a.showCommitStat(c.Hash) })
 			// Height(24) matches RowHeight below: without it the
 			// row content is top-aligned in its 24px slot and the
 			// hash/subject sit (24-textH)/2 above center (T-0076,
@@ -373,8 +373,8 @@ func (a *App) gitCommitList() {
 		}).Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
 		// All 20 history rows are listed; the panel's scroll view
 		// moves them (only the change groups cap their own height).
-		s.Height(func() float32 { return listHeight(len(a.commits.Get()), 24, 600) })).
-		Select(a.commitSel).
+		s.Height(func() float32 { return listHeight(len(a.gitState.commits.Get()), 24, 600) })).
+		Select(a.gitState.commitSel).
 		SelectionColor(colSelection).
 		RowHeight(24).
 		RowLabel(func(c gitsvc.LogCommit) string { return c.Short + " " + c.Subject }).
@@ -387,10 +387,10 @@ func (a *App) gitCommitList() {
 func (a *App) branchList() {
 	ui.Column().Style(s.Width(s.Fill), s.Padding(4), s.Gap(1),
 		s.Background(colInputBG), s.Radius(radiusControl)).Children(func() {
-		ui.List(func() []gitsvc.Branch { return a.branches.Get() },
+		ui.List(func() []gitsvc.Branch { return a.gitState.branches.Get() },
 			func(b gitsvc.Branch) string { return b.Name },
 			func(b gitsvc.Branch, r ui.ListRow) {
-				armRowReclick(r.Element(), func() bool { return a.branchSel.Peek() == b.Name }, func() { a.selectBranch(b) })
+				armRowReclick(r.Element(), func() bool { return a.gitState.branchSel.Peek() == b.Name }, func() { a.selectBranch(b) })
 				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
 					ui.Text(b.Name).Style(s.FontSize(12), s.SingleLine(true), s.Grow(1), s.MinWidth(0),
 						s.TextColor(func() s.Color {
@@ -406,12 +406,12 @@ func (a *App) branchList() {
 					}
 				})
 			}).Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
-			s.Height(func() float32 { return listHeight(len(a.branches.Get()), 22, 176) })).
-			Select(a.branchSel).
+			s.Height(func() float32 { return listHeight(len(a.gitState.branches.Get()), 22, 176) })).
+			Select(a.gitState.branchSel).
 			RowHeight(22).
 			RowLabel(func(b gitsvc.Branch) string { return b.Name }).
 			OnActivate(func(b gitsvc.Branch) { a.selectBranch(b) })
-		ui.Show(func() bool { return len(a.branches.Get()) == 0 }, func() {
+		ui.Show(func() bool { return len(a.gitState.branches.Get()) == 0 }, func() {
 			ui.Text("No branches (not a git repository?)").Style(s.FontSize(12), s.TextColor(colChromeMuted), s.Padding(0, 4))
 		})
 	})
@@ -423,7 +423,7 @@ func (a *App) branchList() {
 // in this list means).
 func (a *App) selectBranch(b gitsvc.Branch) {
 	if b.Current {
-		a.branchPanel.Set(false)
+		a.gitState.branchPanel.Set(false)
 		return
 	}
 	if !b.Remote {
@@ -434,7 +434,7 @@ func (a *App) selectBranch(b gitsvc.Branch) {
 	if i := strings.IndexByte(local, '/'); i >= 0 {
 		local = local[i+1:]
 	}
-	for _, lb := range a.branches.Peek() {
+	for _, lb := range a.gitState.branches.Peek() {
 		if !lb.Remote && lb.Name == local {
 			a.gitCheckout(local)
 			return
@@ -468,7 +468,7 @@ func truncRunes(s string, n int) string {
 // fileStatus reads a path's SCM status (reactive when called inside a
 // binding).
 func (a *App) fileStatus(rel string) gitsvc.FileStatus {
-	st := a.gitStatus.Get()
+	st := a.gitState.status.Get()
 	if st == nil || st.NotRepo {
 		return gitsvc.FileStatus{}
 	}
@@ -530,7 +530,7 @@ func (a *App) gitFileBadgeColor(rel string) s.Color {
 
 // dirDirty reports whether any changed file lives beneath rel.
 func (a *App) dirDirty(rel string) bool {
-	st := a.gitStatus.Get()
+	st := a.gitState.status.Get()
 	if st == nil || st.NotRepo {
 		return false
 	}
@@ -547,7 +547,7 @@ func (a *App) dirDirty(rel string) bool {
 // directory (gitsvc lists whole ignored directories without the
 // trailing slash).
 func (a *App) ignoredAt(rel string) bool {
-	st := a.gitStatus.Get()
+	st := a.gitState.status.Get()
 	if st == nil || len(st.Ignored) == 0 {
 		return false
 	}
@@ -590,7 +590,7 @@ func badgeCount(n int) string {
 
 // gitColor maps a rel path's git status to a label color.
 func (a *App) gitColor(rel string) s.Color {
-	st := a.gitStatus.Get()
+	st := a.gitState.status.Get()
 	if st == nil || st.NotRepo {
 		return s.Palette.Text
 	}

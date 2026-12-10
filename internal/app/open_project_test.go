@@ -228,8 +228,8 @@ func TestScreenshotUI(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Advance(100 * time.Millisecond)
-			a.searchQuery.Set("func")
-			for i := 0; i < 100 && len(a.searchResults.Peek()) == 0; i++ {
+			a.search.query.Set("func")
+			for i := 0; i < 100 && len(a.search.results.Peek()) == 0; i++ {
 				time.Sleep(30 * time.Millisecond)
 				tt.Advance(100 * time.Millisecond)
 			}

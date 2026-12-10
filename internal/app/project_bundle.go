@@ -117,32 +117,32 @@ type projectBundle struct {
 // poured back into the same signal objects at hot activation.
 // diagCount is deliberately absent: activate recounts it.
 type bundleSnapshot struct {
-	gitStatus   *gitsvc.Status
+	status      *gitsvc.Status
 	branches    []gitsvc.Branch
 	branchPanel bool
 	branchSel   string
 	commits     []gitsvc.LogCommit
-	gitSel      string
-	fileHunks   []gitsvc.Hunk
+	sel         string
+	hunks       []gitsvc.Hunk
 
-	searchQuery     string
-	searchResults   []searchHit
-	searchSel       string
-	searchCapped    bool
-	searchRan       bool
-	searchMatchCase bool
-	searchWord      bool
-	searchRegex     bool
-	searchInclude   string
-	searchExclude   string
-	replaceQuery    string
+	query     string
+	results   []searchHit
+	searchSel string
+	capped    bool
+	ran       bool
+	matchCase bool
+	word      bool
+	regex     bool
+	include   string
+	exclude   string
+	replace   string
 
 	blameRel   string
 	blameLines []gitsvc.BlameLine
 	blameErr   string
 	blameDirty bool
 	blameSel   string
-	showBlame  bool
+	blameOpen  bool
 
 	showProblems bool
 	showErrors   bool
@@ -150,7 +150,7 @@ type bundleSnapshot struct {
 
 	diffRel         string
 	commitDiff      string
-	commitMsg       string
+	msg             string
 	treeSel         string
 	treeOpenList    []string
 	treeRootOpen    bool
@@ -522,36 +522,36 @@ func (a *App) rebuildBundleTransport(b *projectBundle, t transport.Transport) {
 // captureSnapshot copies the live per-project signal values.
 func (a *App) captureSnapshot() *bundleSnapshot {
 	return &bundleSnapshot{
-		gitStatus:       a.gitStatus.Peek(),
-		branches:        a.branches.Peek(),
-		branchPanel:     a.branchPanel.Peek(),
-		branchSel:       a.branchSel.Peek(),
-		commits:         a.commits.Peek(),
-		gitSel:          a.gitSel.Peek(),
-		fileHunks:       a.fileHunks.Peek(),
-		searchQuery:     a.searchQuery.Peek(),
-		searchResults:   a.searchResults.Peek(),
-		searchSel:       a.searchSel.Peek(),
-		searchCapped:    a.searchCapped.Peek(),
-		searchRan:       a.searchRan.Peek(),
-		searchMatchCase: a.searchMatchCase.Peek(),
-		searchWord:      a.searchWord.Peek(),
-		searchRegex:     a.searchRegex.Peek(),
-		searchInclude:   a.searchInclude.Peek(),
-		searchExclude:   a.searchExclude.Peek(),
-		replaceQuery:    a.replaceQuery.Peek(),
-		blameRel:        a.blameRel.Peek(),
-		blameLines:      a.blameLines.Peek(),
-		blameErr:        a.blameErr.Peek(),
-		blameDirty:      a.blameDirty.Peek(),
-		blameSel:        a.blameSel.Peek(),
-		showBlame:       a.showBlame.Peek(),
+		status:          a.gitState.status.Peek(),
+		branches:        a.gitState.branches.Peek(),
+		branchPanel:     a.gitState.branchPanel.Peek(),
+		branchSel:       a.gitState.branchSel.Peek(),
+		commits:         a.gitState.commits.Peek(),
+		sel:             a.gitState.sel.Peek(),
+		hunks:           a.gitState.hunks.Peek(),
+		query:           a.search.query.Peek(),
+		results:         a.search.results.Peek(),
+		searchSel:       a.search.sel.Peek(),
+		capped:          a.search.capped.Peek(),
+		ran:             a.search.ran.Peek(),
+		matchCase:       a.search.matchCase.Peek(),
+		word:            a.search.word.Peek(),
+		regex:           a.search.regex.Peek(),
+		include:         a.search.include.Peek(),
+		exclude:         a.search.exclude.Peek(),
+		replace:         a.search.replace.Peek(),
+		blameRel:        a.gitState.blameRel.Peek(),
+		blameLines:      a.gitState.blameLines.Peek(),
+		blameErr:        a.gitState.blameErr.Peek(),
+		blameDirty:      a.gitState.blameDirty.Peek(),
+		blameSel:        a.gitState.blameSel.Peek(),
+		blameOpen:       a.gitState.blameOpen.Peek(),
 		showProblems:    a.showProblems.Peek(),
 		showErrors:      a.showErrors.Peek(),
 		problemSel:      a.problemSel.Peek(),
-		diffRel:         a.diffRel.Peek(),
-		commitDiff:      a.commitDiff.Peek(),
-		commitMsg:       a.commitMsg.Peek(),
+		diffRel:         a.gitState.diffRel.Peek(),
+		commitDiff:      a.gitState.commitDiff.Peek(),
+		msg:             a.gitState.msg.Peek(),
 		treeSel:         a.treeSel.Peek(),
 		treeOpenList:    a.treeOpen.PeekKeys(),
 		treeRootOpen:    a.treeRootOpen.Peek(),
@@ -577,36 +577,36 @@ func (a *App) applySnapshot(b *projectBundle) {
 	if s == nil {
 		return
 	}
-	a.gitStatus.Set(s.gitStatus)
-	a.branches.Set(s.branches)
-	a.branchPanel.Set(s.branchPanel)
-	a.branchSel.Set(s.branchSel)
-	a.commits.Set(s.commits)
-	a.gitSel.Set(s.gitSel)
-	a.fileHunks.Set(s.fileHunks)
-	a.searchQuery.Set(s.searchQuery)
-	a.searchResults.Set(s.searchResults)
-	a.searchSel.Set(s.searchSel)
-	a.searchCapped.Set(s.searchCapped)
-	a.searchRan.Set(s.searchRan)
-	a.searchMatchCase.Set(s.searchMatchCase)
-	a.searchWord.Set(s.searchWord)
-	a.searchRegex.Set(s.searchRegex)
-	a.searchInclude.Set(s.searchInclude)
-	a.searchExclude.Set(s.searchExclude)
-	a.replaceQuery.Set(s.replaceQuery)
-	a.blameRel.Set(s.blameRel)
-	a.blameLines.Set(s.blameLines)
-	a.blameErr.Set(s.blameErr)
-	a.blameDirty.Set(s.blameDirty)
-	a.blameSel.Set(s.blameSel)
-	a.showBlame.Set(s.showBlame)
+	a.gitState.status.Set(s.status)
+	a.gitState.branches.Set(s.branches)
+	a.gitState.branchPanel.Set(s.branchPanel)
+	a.gitState.branchSel.Set(s.branchSel)
+	a.gitState.commits.Set(s.commits)
+	a.gitState.sel.Set(s.sel)
+	a.gitState.hunks.Set(s.hunks)
+	a.search.query.Set(s.query)
+	a.search.results.Set(s.results)
+	a.search.sel.Set(s.searchSel)
+	a.search.capped.Set(s.capped)
+	a.search.ran.Set(s.ran)
+	a.search.matchCase.Set(s.matchCase)
+	a.search.word.Set(s.word)
+	a.search.regex.Set(s.regex)
+	a.search.include.Set(s.include)
+	a.search.exclude.Set(s.exclude)
+	a.search.replace.Set(s.replace)
+	a.gitState.blameRel.Set(s.blameRel)
+	a.gitState.blameLines.Set(s.blameLines)
+	a.gitState.blameErr.Set(s.blameErr)
+	a.gitState.blameDirty.Set(s.blameDirty)
+	a.gitState.blameSel.Set(s.blameSel)
+	a.gitState.blameOpen.Set(s.blameOpen)
 	a.showProblems.Set(s.showProblems)
 	a.showErrors.Set(s.showErrors)
 	a.problemSel.Set(s.problemSel)
-	a.diffRel.Set(s.diffRel)
-	a.commitDiff.Set(s.commitDiff)
-	a.commitMsg.Set(s.commitMsg)
+	a.gitState.diffRel.Set(s.diffRel)
+	a.gitState.commitDiff.Set(s.commitDiff)
+	a.gitState.msg.Set(s.msg)
 	a.treeSel.Set(s.treeSel)
 	a.treeRootOpen.Set(s.treeRootOpen)
 	a.activeRel.Set(s.activeRel)
@@ -621,8 +621,8 @@ func (a *App) applySnapshot(b *projectBundle) {
 	a.remoteState.Set(s.remoteState)
 	a.serverText.Set(s.serverText)
 	a.lspStates.Set(maps.Clone(s.lspStates))
-	a.searchRunning.Set(false)
-	a.gitBusy.Set("")
+	a.search.running.Set(false)
+	a.gitState.busy.Set("")
 	// treeOpen: ui.Set exports its keys (PeekKeys, the session
 	// snapshot's own path) — clear and refill from the list.
 	a.treeOpen.Clear()
@@ -642,7 +642,7 @@ func (a *App) plainToBundle(b *projectBundle) {
 	b.diffState = a.diffState
 	b.mru = a.mru
 	b.warnedLarge = a.warnedLarge
-	b.searchCollapsed = a.searchCollapsed
+	b.searchCollapsed = a.search.collapsed
 	b.docSyms = a.docSyms
 	b.docSymsRequested = a.docSymsRequested
 	b.langOverrides = a.langOverrides
@@ -674,7 +674,7 @@ func (a *App) plainFromBundle(b *projectBundle) {
 	if b.searchCollapsed == nil {
 		b.searchCollapsed = map[string]bool{}
 	}
-	a.searchCollapsed = b.searchCollapsed
+	a.search.collapsed = b.searchCollapsed
 	if b.docSymsRequested == nil {
 		b.docSymsRequested = map[string]bool{}
 	}
@@ -735,17 +735,17 @@ func (a *App) parkBundle(b *projectBundle) {
 	if sshT, ok := b.t.(*transport.SSH); ok {
 		sshT.PauseKeepAlive()
 	}
-	if a.gitTimer != nil {
-		a.gitTimer.Stop()
-		a.gitTimer = nil
+	if a.gitState.timer != nil {
+		a.gitState.timer.Stop()
+		a.gitState.timer = nil
 	}
-	if a.searchTimer != nil {
-		a.searchTimer.Stop()
-		a.searchTimer = nil
+	if a.search.timer != nil {
+		a.search.timer.Stop()
+		a.search.timer = nil
 	}
-	a.searchGen++
-	a.searchRunning.Set(false)
-	a.gitBusy.Set("")
+	a.search.gen++
+	a.search.running.Set(false)
+	a.gitState.busy.Set("")
 	a.pickerOpen.Set(false)
 	// Switching bundles clears the reopen stack with the picker
 	// teardown (T-0040: the stack follows the App, not a bundle).
@@ -771,31 +771,31 @@ func (a *App) coldActivate(b *projectBundle) {
 	a.treeSel.Set("")
 	a.previewRel = ""
 	a.diffState = nil
-	a.commitDiff.Set("")
+	a.gitState.commitDiff.Set("")
 	a.diagCount.Set(0)
 	a.problemSel.Set("")
-	a.searchQuery.Set("")
-	a.searchResults.Set(nil)
-	a.searchSel.Set("")
-	a.searchGen++
-	a.searchCapped.Set(false)
-	a.searchRan.Set(false)
-	a.searchRunning.Set(false)
-	a.searchCollapsed = map[string]bool{}
-	a.gitStatus.Set(gitsvcEmpty())
-	a.gitSel.Set("")
-	a.gitBusy.Set("")
-	a.branches.Set(nil)
-	a.branchPanel.Set(false)
-	a.branchSel.Set("")
-	a.commits.Set(nil)
-	a.fileHunks.Set(nil)
-	a.blameRel.Set("")
-	a.blameLines.Set(nil)
-	a.blameErr.Set("")
-	a.blameDirty.Set(false)
-	a.blameSel.Set("")
-	a.showBlame.Set(false)
+	a.search.query.Set("")
+	a.search.results.Set(nil)
+	a.search.sel.Set("")
+	a.search.gen++
+	a.search.capped.Set(false)
+	a.search.ran.Set(false)
+	a.search.running.Set(false)
+	a.search.collapsed = map[string]bool{}
+	a.gitState.status.Set(gitsvcEmpty())
+	a.gitState.sel.Set("")
+	a.gitState.busy.Set("")
+	a.gitState.branches.Set(nil)
+	a.gitState.branchPanel.Set(false)
+	a.gitState.branchSel.Set("")
+	a.gitState.commits.Set(nil)
+	a.gitState.hunks.Set(nil)
+	a.gitState.blameRel.Set("")
+	a.gitState.blameLines.Set(nil)
+	a.gitState.blameErr.Set("")
+	a.gitState.blameDirty.Set(false)
+	a.gitState.blameSel.Set("")
+	a.gitState.blameOpen.Set(false)
 	a.clearBlameInlays()
 	a.activeRel.Set("")
 	a.pane2Rel.Set("")
@@ -805,7 +805,7 @@ func (a *App) coldActivate(b *projectBundle) {
 	a.leftPreviewRel.Set("")
 	a.rightPreviewRel.Set("")
 	a.mdPreviewTabs.Set(nil)
-	a.diffRel.Set("")
+	a.gitState.diffRel.Set("")
 	a.serverText.Set("")
 	a.lspStates.Set(nil)
 	a.mru = nil
@@ -1200,11 +1200,11 @@ func (a *App) enforceBundleLimit() {
 // bundle. It does not destroy any bundle; the caller destroys the
 // (now inactive) outgoing bundle right after.
 func (a *App) resetToWelcome() {
-	if a.gitTimer != nil {
-		a.gitTimer.Stop()
-		a.gitTimer = nil
+	if a.gitState.timer != nil {
+		a.gitState.timer.Stop()
+		a.gitState.timer = nil
 	}
-	a.searchGen++
+	a.search.gen++
 	if a.lspCancel != nil {
 		a.lspCancel()
 		a.lspCancel = nil
@@ -1232,7 +1232,7 @@ func (a *App) resetToWelcome() {
 	a.leftPreviewRel.Set("")
 	a.rightPreviewRel.Set("")
 	a.mdPreviewTabs.Set(nil)
-	a.diffRel.Set("")
+	a.gitState.diffRel.Set("")
 	a.diffState = nil
 	a.serverText.Set("")
 	a.lspStates.Set(nil)
@@ -1246,14 +1246,14 @@ func (a *App) resetToWelcome() {
 	a.diagCount.Set(0)
 	a.problemsVer.Update(func(v int) int { return v + 1 })
 	a.problemSel.Set("")
-	a.gitStatus.Set(gitsvcEmpty())
-	a.gitSel.Set("")
-	a.gitBusy.Set("")
-	a.branches.Set(nil)
-	a.branchPanel.Set(false)
-	a.branchSel.Set("")
-	a.commits.Set(nil)
-	a.fileHunks.Set(nil)
+	a.gitState.status.Set(gitsvcEmpty())
+	a.gitState.sel.Set("")
+	a.gitState.busy.Set("")
+	a.gitState.branches.Set(nil)
+	a.gitState.branchPanel.Set(false)
+	a.gitState.branchSel.Set("")
+	a.gitState.commits.Set(nil)
+	a.gitState.hunks.Set(nil)
 	a.closeCommitStat()
 	a.activeBundle = nil
 	a.resetRemoteSession()

@@ -75,9 +75,9 @@ func waitRemoteBrowse(t *testing.T, tt *ui.Tester, a *App, wantPath, wantEntry s
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
 		tt.Advance(50 * time.Millisecond)
-		if a.remoteBrowseOpen.Peek() && a.remoteBrowsePath.Peek() == wantPath &&
-			!a.remoteBrowseLoading.Peek() && a.remoteBrowseErr.Peek() == "" {
-			for _, e := range a.remoteBrowseEntries.Peek() {
+		if a.remoteBrowse.open.Peek() && a.remoteBrowse.path.Peek() == wantPath &&
+			!a.remoteBrowse.loading.Peek() && a.remoteBrowse.err.Peek() == "" {
+			for _, e := range a.remoteBrowse.entries.Peek() {
 				if e.Name == wantEntry {
 					return
 				}
@@ -86,8 +86,8 @@ func waitRemoteBrowse(t *testing.T, tt *ui.Tester, a *App, wantPath, wantEntry s
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("remote browser never reached %q with %q: open=%v path=%q entries=%v err=%q texts=%q",
-		wantPath, wantEntry, a.remoteBrowseOpen.Peek(), a.remoteBrowsePath.Peek(),
-		a.remoteBrowseEntries.Peek(), a.remoteBrowseErr.Peek(), tt.Texts())
+		wantPath, wantEntry, a.remoteBrowse.open.Peek(), a.remoteBrowse.path.Peek(),
+		a.remoteBrowse.entries.Peek(), a.remoteBrowse.err.Peek(), tt.Texts())
 }
 
 func waitForRemoteOpen(t *testing.T, tt *ui.Tester, what string, cond func() bool) {
@@ -124,7 +124,7 @@ func TestOpenFolderDispatchRemote(t *testing.T) {
 
 	a.openFolder()
 	tt.Advance(100 * time.Millisecond)
-	if !a.remoteBrowseOpen.Peek() {
+	if !a.remoteBrowse.open.Peek() {
 		t.Fatalf("remote browser did not open; texts=%q", tt.Texts())
 	}
 	if !tt.HasText("Folder: . (current project root)") {
@@ -141,7 +141,7 @@ func TestOpenFolderDispatchRemote(t *testing.T) {
 	if !tt2.HasText("Open Folder…") {
 		t.Fatalf("plain Open Folder title missing; texts=%q", tt2.Texts())
 	}
-	if a2.remoteBrowseOpen.Peek() {
+	if a2.remoteBrowse.open.Peek() {
 		t.Fatal("remote browser open without a remote session")
 	}
 }
@@ -156,7 +156,7 @@ func TestRemoteFolderBrowserNavigation(t *testing.T) {
 
 	a.openFolder()
 	waitRemoteBrowse(t, tt, a, ".", "sub")
-	for _, e := range a.remoteBrowseEntries.Peek() {
+	for _, e := range a.remoteBrowse.entries.Peek() {
 		if e.Name == "root.txt" {
 			t.Fatal("browser listed a file, want directories only")
 		}
@@ -207,7 +207,7 @@ func TestRemoteFolderSwitchRelative(t *testing.T) {
 	if got := a.remoteHost.Peek(); got != "wuren@rumian" {
 		t.Fatalf("remoteHost after switch = %q, want wuren@rumian", got)
 	}
-	if a.remoteBrowseOpen.Peek() {
+	if a.remoteBrowse.open.Peek() {
 		t.Fatal("browser still open after switch")
 	}
 }
@@ -266,7 +266,7 @@ func TestRemoteFolderSwitchPasswordSession(t *testing.T) {
 	if got := h.dials.Load(); got != 1 {
 		t.Fatalf("password switch dialed (dials=%d), want no dial", got)
 	}
-	if a.remoteBrowseOpen.Peek() {
+	if a.remoteBrowse.open.Peek() {
 		t.Fatal("browser still open after password switch")
 	}
 	if !a.sshOpen.Peek() {
@@ -299,12 +299,12 @@ func TestOpenFolderDisconnectedReconnects(t *testing.T) {
 	}
 
 	a.openFolder()
-	if a.remoteBrowseOpen.Peek() {
+	if a.remoteBrowse.open.Peek() {
 		t.Fatal("browser opened over a disconnected session")
 	}
 	waitForRemoteOpen(t, tt, "reconnect dial", func() bool { return h.dials.Load() == 2 })
 	waitRemoteState(t, tt, a, remoteStateConnected)
-	if a.remoteBrowseOpen.Peek() {
+	if a.remoteBrowse.open.Peek() {
 		t.Fatal("browser auto-opened after reconnect, want two-step (user clicks again)")
 	}
 	if got := a.remoteHost.Peek(); got != "wuren@rumian" {
@@ -336,7 +336,7 @@ func TestRemoteFolderBrowserBoundedAndSorted(t *testing.T) {
 	a.openFolder()
 	waitRemoteBrowse(t, tt, a, ".", "sub")
 
-	entries := a.remoteBrowseEntries.Peek()
+	entries := a.remoteBrowse.entries.Peek()
 	if len(entries) < 30 {
 		t.Fatalf("entries = %d, want 30+", len(entries))
 	}
@@ -355,7 +355,7 @@ func TestRemoteFolderBrowserBoundedAndSorted(t *testing.T) {
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(150 * time.Millisecond)
-	if a.remoteBrowseOpen.Peek() {
+	if a.remoteBrowse.open.Peek() {
 		t.Fatal("Esc did not close the remote browser")
 	}
 }

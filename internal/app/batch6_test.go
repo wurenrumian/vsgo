@@ -165,11 +165,11 @@ func TestSCMRowStageAction(t *testing.T) {
 	}
 	a.refreshGit()
 	if !pollUntil(tt, func() bool {
-		st := a.gitStatus.Peek()
+		st := a.gitState.status.Peek()
 		f, ok := st.Files["main.go"]
 		return ok && f.Worktree == 'M'
 	}) {
-		t.Fatalf("main.go never became worktree-modified: %+v", a.gitStatus.Peek().Files)
+		t.Fatalf("main.go never became worktree-modified: %+v", a.gitState.status.Peek().Files)
 	}
 	if err := tt.Click("Source Control"); err != nil {
 		t.Fatal(err)
@@ -179,14 +179,14 @@ func TestSCMRowStageAction(t *testing.T) {
 		t.Fatalf("row stage button: %v (texts=%q)", err, tt.Texts())
 	}
 	if !pollUntil(tt, func() bool {
-		st := a.gitStatus.Peek()
+		st := a.gitState.status.Peek()
 		f, ok := st.Files["main.go"]
 		return ok && f.Staged == 'M'
 	}) {
-		t.Fatalf("row Stage did not stage main.go: %+v", a.gitStatus.Peek().Files)
+		t.Fatalf("row Stage did not stage main.go: %+v", a.gitState.status.Peek().Files)
 	}
 	tt.Advance(100 * time.Millisecond)
-	if got := a.diffRel.Peek(); got != "" {
+	if got := a.gitState.diffRel.Peek(); got != "" {
 		t.Fatalf("row button also opened the diff (%q), want no activation", got)
 	}
 }

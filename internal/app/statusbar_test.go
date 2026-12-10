@@ -21,10 +21,10 @@ func TestStatusBarBranchClickOpensSCM(t *testing.T) {
 	// after the injection below it overwrites gitStatus with the
 	// fixture's not-a-repo result (macOS CI race). Wait for that
 	// first landing, then inject.
-	if !pollUntil(tt, func() bool { return a.gitStatus.Peek() != nil }) {
+	if !pollUntil(tt, func() bool { return a.gitState.status.Peek() != nil }) {
 		t.Fatalf("initial git refresh never landed; texts=%q", tt.Texts())
 	}
-	a.gitStatus.Set(&gitsvc.Status{Branch: "feature-x", Files: map[string]gitsvc.FileStatus{}})
+	a.gitState.status.Set(&gitsvc.Status{Branch: "feature-x", Files: map[string]gitsvc.FileStatus{}})
 	if !pollUntil(tt, func() bool { return tt.HasText("feature-x") }) {
 		t.Fatalf("branch text missing; texts=%q", tt.Texts())
 	}

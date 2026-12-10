@@ -82,6 +82,97 @@ const (
 	sshKeepAliveSeconds = 30
 )
 
+// searchState is the Search view's state (T-0064①): query/options,
+// results and its selection, the request generation that drops
+// stale results, the debounce timer, and the results-list fold
+// state. Constructed once in New alongside the signal literals it
+// replaced on App.
+type searchState struct {
+	query     *ui.Signal[string]
+	results   *ui.Signal[[]searchHit]
+	sel       *ui.Signal[string]
+	ran       *ui.Signal[bool]
+	running   *ui.Signal[bool]
+	matchCase *ui.Signal[bool]
+	word      *ui.Signal[bool]
+	regex     *ui.Signal[bool]
+	replace   *ui.Signal[string]
+	// gen bumps on every scheduled/new search; a result whose
+	// generation is no longer current is dropped.
+	gen int
+	// include/exclude glob filters (comma-separated, rg -g semantics).
+	include *ui.Signal[string]
+	exclude *ui.Signal[string]
+	capped  *ui.Signal[bool]
+	timer   *bg.Timer
+	focus   bool // plain: consume on next searchView build
+	inputEl ui.Element
+	// listEl is the results list, focused by Down from the query.
+	listEl    ui.Element
+	collapsed map[string]bool
+	foldVer   *ui.Signal[int]
+	rowsMemo  *ui.Memo[[]searchRow]
+}
+
+// gitState is the Source Control (git view) state (T-0064①): repo
+// status, change/branch/commit selections, the commit summary card
+// and standalone commit diff, per-file hunks, the commit-message
+// input, the HEAD-diff view rel, the Blame panel (including its
+// trailing-inlay mirror), and the stash picker's rows/action. The
+// gitsvc.Service itself stays App.git; this holds only UI state.
+// Conflict groups are not stored: gitview.go derives them from
+// status on every render.
+type gitState struct {
+	status      *ui.Signal[*gitsvc.Status]
+	sel         *ui.Signal[string]
+	busy        *ui.Signal[string]
+	branches    *ui.Signal[[]gitsvc.Branch]
+	branchPanel *ui.Signal[bool]
+	branchSel   *ui.Signal[string]
+	commits     *ui.Signal[[]gitsvc.LogCommit]
+	commitSel   *ui.Signal[string]
+	commitStat  *ui.Signal[string]
+	// commitStatProject is the projectKey the open commitStat card
+	// belongs to ("" = none); commitStatGen invalidates an in-flight
+	// showCommitStat fetch when the card is closed, the activity
+	// view leaves git, or the project switches. UI-thread only.
+	commitStatProject string
+	commitStatGen     int
+	commitFiles       *ui.Signal[[]gitsvc.CommitFile]
+	commitDiff        *ui.Signal[string]
+	// hunks is the selected SCM file's unstaged hunks (nil/empty
+	// hides the Hunks section).
+	hunks *ui.Signal[[]gitsvc.Hunk]
+	// msg is the Source Control commit-message input.
+	msg *ui.Signal[string]
+	// timer is the periodic git-status refresh heartbeat.
+	timer *bg.Timer
+	// diffRel is the rel shown in the HEAD DiffView ("" = closed).
+	diffRel *ui.Signal[string]
+	// Blame panel: visibility, the file whose committed lines are
+	// shown, its blame rows (nil while loading or on error), the
+	// fetch error text ("" = none), whether the file had unsaved
+	// changes when blame ran, and the list selection.
+	blameOpen  *ui.Signal[bool]
+	blameRel   *ui.Signal[string]
+	blameLines *ui.Signal[[]gitsvc.BlameLine]
+	blameErr   *ui.Signal[string]
+	blameDirty *ui.Signal[bool]
+	blameSel   *ui.Signal[string]
+	// Blame trailing inlays (T-0063): the rel they were set on and a
+	// mirror of the last SetInlays argument. The framework's State
+	// exposes no inlay getter, so lifecycle decisions (edit-clear,
+	// panel-close clear) and tests read this mirror; the State copy
+	// itself rides the Doc, so it survives a bundle park.
+	blameInlayRel string
+	blameInlays   []editor.Inlay
+	// Stash picker ("stash" mode): rows and entries in
+	// `git stash list` order, plus the action the chosen entry runs.
+	stashItems   []pickItem
+	stashEntries []gitsvc.StashEntry
+	stashPick    func(gitsvc.StashEntry)
+}
+
 // App is the whole editor model. All fields that the view shows are
 // signals; plain fields below are main-thread-only bookkeeping.
 type App struct {
@@ -149,7 +240,6 @@ type App struct {
 	rightPreviewRel *ui.Signal[string]
 	mdPreviewTabs   *ui.Signal[[]string]
 	winSize         ui.Reader[ui.Size]
-	gitStatus       *ui.Signal[*gitsvc.Status]
 	diagCount       *ui.Signal[int]
 	// Problems panel (problems.go): visibility, a version bumped on
 	// every diagnostics recount (so the panel re-reads buffer docs),
@@ -158,23 +248,6 @@ type App struct {
 	problemsVer     *ui.Signal[int]
 	problemSel      *ui.Signal[string]
 	problemRowsMemo *ui.Memo[[]problemRow]
-	// Blame panel: visibility, the file whose committed lines are
-	// shown, its blame rows (nil while loading or on error), the
-	// fetch error text ("" = none), whether the file had unsaved
-	// changes when blame ran, and the list selection.
-	showBlame  *ui.Signal[bool]
-	blameRel   *ui.Signal[string]
-	blameLines *ui.Signal[[]gitsvc.BlameLine]
-	blameErr   *ui.Signal[string]
-	blameDirty *ui.Signal[bool]
-	blameSel   *ui.Signal[string]
-	// Blame trailing inlays (T-0063): the rel they were set on and a
-	// mirror of the last SetInlays argument. The framework's State
-	// exposes no inlay getter, so lifecycle decisions (edit-clear,
-	// panel-close clear) and tests read this mirror; the State copy
-	// itself rides the Doc, so it survives a bundle park.
-	blameInlayRel string
-	blameInlays   []editor.Inlay
 	// Document-symbol cache for the breadcrumb symbol segments
 	// (T-0063): rel -> flattened outline (Depth carries the nesting),
 	// fetched once per doc activation via bg and mirrored per bundle
@@ -250,7 +323,6 @@ type App struct {
 	gripSideOn     bool
 	gripSideStartX float32
 	gripSideStartW float32
-	diffRel        *ui.Signal[string]
 
 	wired         map[string]bool
 	pendingGoto   map[string]editor.Pos
@@ -263,7 +335,6 @@ type App struct {
 	// bundle mirror, not persisted). CloseDoc pushes user-closed
 	// rels; openProject/parkBundle clear it on switch.
 	closedStack []string
-	gitTimer    *bg.Timer
 
 	// VS Code-style activity bar view: "explorer" | "search" | "git".
 	activity *ui.Signal[string]
@@ -273,38 +344,10 @@ type App struct {
 	// seeds it; the activity-bar button cycles it.
 	themeMode *ui.Signal[string]
 
-	// Search view state.
-	searchQuery   *ui.Signal[string]
-	searchResults *ui.Signal[[]searchHit]
-	searchSel     *ui.Signal[string]
+	// Search and Source Control view state (T-0064①, types above).
+	search   *searchState
+	gitState *gitState
 
-	// Source Control selection (single click opens the diff).
-	gitSel *ui.Signal[string]
-	// Git operation state for the SCM panel: gitBusy names the running
-	// operation ("Fetching"…) and disables the branch buttons; the
-	// branch panel lists Branches; COMMITS is Log(20); commitStat is
-	// the `git show --stat` summary card ("" = hidden).
-	gitBusy     *ui.Signal[string]
-	branches    *ui.Signal[[]gitsvc.Branch]
-	branchPanel *ui.Signal[bool]
-	branchSel   *ui.Signal[string]
-	commits     *ui.Signal[[]gitsvc.LogCommit]
-	commitSel   *ui.Signal[string]
-	commitStat  *ui.Signal[string]
-	// commitStatProject is the projectKey the open commitStat card
-	// belongs to ("" = none); commitStatGen invalidates an in-flight
-	// showCommitStat fetch when the card is closed, the activity
-	// view leaves git, or the project switches. UI-thread only.
-	commitStatProject string
-	commitStatGen     int
-	// commitFiles is the clicked commit's file list (clickable rows
-	// in the stat card); commitDiff holds the rel of an open
-	// standalone commit diff in DiffView ("" = closed).
-	commitFiles *ui.Signal[[]gitsvc.CommitFile]
-	commitDiff  *ui.Signal[string]
-	// fileHunks is the selected SCM file's unstaged hunks (nil/empty
-	// hides the Hunks section).
-	fileHunks *ui.Signal[[]gitsvc.Hunk]
 	// treeRootOpen folds the Explorer's whole project subtree (the
 	// chevron beside the project name).
 	treeRootOpen *ui.Signal[bool]
@@ -354,28 +397,20 @@ type App struct {
 	dialSeq          int
 	dialInflight     map[string]*sshDialCall
 	remoteBaseBudget time.Duration // 0 = defaultRemoteBaseSyncBudget; test seam
-	// Remote-folder browser (sshpanel.go): a temporary transport
-	// kept only while browsing, closed on panel close / formal
-	// connect / re-browse.
-	sshBrowseOpen      *ui.Signal[bool]
-	sshBrowsePath      *ui.Signal[string]
-	sshBrowseEntries   *ui.Signal[[]transport.DirEntry]
-	sshBrowseErr       *ui.Signal[string]
-	sshBrowseLoading   *ui.Signal[bool]
+	// Remote-folder browser (sshpanel.go): sshBrowse is the shared
+	// browser state (dirBrowserState, remote_open.go); the transport
+	// is host-specific — a temporary dial kept only while browsing,
+	// closed on panel close / formal connect / re-browse.
+	sshBrowse          *dirBrowserState
 	sshBrowseTransport transport.Transport
-	sshBrowseGen       int
-	// Remote folder browser (remote_open.go): lists subdirectories
-	// of the CURRENT remote project root over the live transport
-	// (no temporary connection, unlike sshBrowse* above). Selecting
-	// a folder switches the single window to that root by redialing.
-	// remoteBrowseAbs is the optional absolute-path override input.
-	remoteBrowseOpen    *ui.Signal[bool]
-	remoteBrowsePath    *ui.Signal[string]
-	remoteBrowseEntries *ui.Signal[[]transport.DirEntry]
-	remoteBrowseErr     *ui.Signal[string]
-	remoteBrowseLoading *ui.Signal[bool]
-	remoteBrowseAbs     *ui.Signal[string]
-	remoteBrowseGen     int
+	// Remote folder browser (remote_open.go): remoteBrowse is the
+	// same shared browser state over the LIVE project transport (no
+	// temporary connection, unlike sshBrowse above). Selecting a
+	// folder switches the single window to that root by redialing.
+	// remoteBrowseAbs is the optional absolute-path override input,
+	// remote-only, so it stays on App.
+	remoteBrowse    *dirBrowserState
+	remoteBrowseAbs *ui.Signal[string]
 	// Test seams: empty means the real ~/.ssh paths.
 	sshConfigPath     string
 	sshKnownHostsPath string
@@ -413,12 +448,6 @@ type App struct {
 	fileCands                   []string
 	fileCandsVer                *ui.Signal[int]
 	locItems                    []pickItem
-	// Stash picker ("stash" mode): rows and entries in
-	// `git stash list` order, plus the action the chosen entry
-	// runs (bundle-guarded at open time; cleared on choose).
-	stashItems   []pickItem
-	stashEntries []gitsvc.StashEntry
-	stashPick    func(gitsvc.StashEntry)
 	// File MRU (most recently opened first), in memory for this
 	// session: the files picker lists them before the rest.
 	mru    []string
@@ -499,33 +528,6 @@ type App struct {
 	// override the theme mode).
 	viewCtx *ui.Context
 
-	// Search polish state.
-	searchRan       *ui.Signal[bool]
-	searchRunning   *ui.Signal[bool]
-	searchMatchCase *ui.Signal[bool]
-	searchWord      *ui.Signal[bool]
-	searchRegex     *ui.Signal[bool]
-	replaceQuery    *ui.Signal[string]
-	// Search request generation: every scheduled/new search bumps it,
-	// and a result whose generation is no longer current is dropped
-	// (a slow, old search must not overwrite a newer one).
-	searchGen int
-	// include/exclude glob filters (comma-separated, rg -g semantics).
-	searchInclude *ui.Signal[string]
-	searchExclude *ui.Signal[string]
-	searchCapped  *ui.Signal[bool]
-	searchTimer   *bg.Timer
-	searchFocus   bool // plain: consume on next searchView build
-	searchInputEl ui.Element
-	// searchListEl is the results list, focused by Down from the query
-	// (the picker's field-keeps-focus shape is not used here: the
-	// search list is a normal focusable list).
-	searchListEl    ui.Element
-	searchCollapsed map[string]bool
-	searchFoldVer   *ui.Signal[int]
-	searchRowsMemo  *ui.Memo[[]searchRow]
-	commitMsg       *ui.Signal[string]
-
 	// Editor views (T-0022/T-0017): Markdown preview toggle, the
 	// decoded-image cache (keyed by rel+size+modtime), a version bump
 	// when an image reloads externally, the live tree element (for
@@ -551,18 +553,6 @@ func New() *App {
 		settings:        st,
 		settingsFile:    settingsFile,
 		themeMode:       ui.NewSignal(themeMode),
-		searchRan:       ui.NewSignal(false),
-		searchRunning:   ui.NewSignal(false),
-		searchMatchCase: ui.NewSignal(false),
-		searchWord:      ui.NewSignal(false),
-		searchRegex:     ui.NewSignal(false),
-		replaceQuery:    ui.NewSignal(""),
-		searchInclude:   ui.NewSignal(""),
-		searchExclude:   ui.NewSignal(""),
-		searchCapped:    ui.NewSignal(false),
-		commitMsg:       ui.NewSignal(""),
-		searchCollapsed: map[string]bool{},
-		searchFoldVer:   ui.NewSignal(0),
 		hasProject:      ui.NewSignal(false),
 		treeSel:         ui.NewSignal(""),
 		treeOpen:        ui.NewSet[string](),
@@ -577,18 +567,11 @@ func New() *App {
 		leftPreviewRel:  ui.NewSignal(""),
 		rightPreviewRel: ui.NewSignal(""),
 		mdPreviewTabs:   ui.NewSignalFunc([]string(nil), func(a, b []string) bool { return slices.Equal(a, b) }),
-		gitStatus:       ui.NewSignal(gitsvcEmpty()),
 		diagCount:       ui.NewSignal(0),
 		showProblems:    ui.NewSignal(false),
 		problemsVer:     ui.NewSignal(0),
 		problemSel:      ui.NewSignal(""),
 		showErrors:      ui.NewSignal(false),
-		showBlame:       ui.NewSignal(false),
-		blameRel:        ui.NewSignal(""),
-		blameLines:      ui.NewSignalFunc([]gitsvc.BlameLine(nil), func(x, y []gitsvc.BlameLine) bool { return slices.Equal(x, y) }),
-		blameErr:        ui.NewSignal(""),
-		blameDirty:      ui.NewSignal(false),
-		blameSel:        ui.NewSignal(""),
 		errorEntries:    ui.NewSignalFunc([]errorEntry(nil), func(x, y []errorEntry) bool { return slices.Equal(x, y) }),
 		serverText:      ui.NewSignal(""),
 		lspStates:       ui.NewSignalFunc[map[string]string](nil, maps.Equal),
@@ -596,7 +579,6 @@ func New() *App {
 		remoteState:     ui.NewSignal(""),
 		sidebarW:        ui.NewSignal[float32](sidebarDefaultWidth),
 		bottomPanelH:    ui.NewSignal[float32](bottomPanelDefaultHeight),
-		diffRel:         ui.NewSignal(""),
 		wired:           map[string]bool{},
 		pendingGoto:     map[string]editor.Pos{},
 		pendingScroll:   map[string]int{},
@@ -608,16 +590,6 @@ func New() *App {
 		sshKey:          ui.NewSignal(""),
 		sshPass:         ui.NewSignal(""),
 		sshRoot:         ui.NewSignal("."),
-		searchQuery:     ui.NewSignal(""),
-		searchResults:   ui.NewSignalFunc([]searchHit(nil), func(a, b []searchHit) bool { return slices.Equal(a, b) }),
-		searchSel:       ui.NewSignal(""),
-		gitSel:          ui.NewSignal(""),
-		gitBusy:         ui.NewSignal(""),
-		branchPanel:     ui.NewSignal(false),
-		branchSel:       ui.NewSignal(""),
-		commitStat:      ui.NewSignal(""),
-		commitDiff:      ui.NewSignal(""),
-		commitSel:       ui.NewSignal(""),
 		treeRootOpen:    ui.NewSignal(true),
 		promptOpen:      ui.NewSignal(false),
 		promptTitle:     ui.NewSignal(""),
@@ -647,6 +619,43 @@ func New() *App {
 		imageCache:      map[string]imageCacheEntry{},
 		pickerLoading:   ui.NewSignal(false),
 	}
+	// Search/SCM sub-state (T-0064①): constructed here, with the
+	// other post-literal signals, from the same constructors the
+	// App literal carried before the move.
+	a.search = &searchState{
+		query:     ui.NewSignal(""),
+		results:   ui.NewSignalFunc([]searchHit(nil), func(a, b []searchHit) bool { return slices.Equal(a, b) }),
+		sel:       ui.NewSignal(""),
+		ran:       ui.NewSignal(false),
+		running:   ui.NewSignal(false),
+		matchCase: ui.NewSignal(false),
+		word:      ui.NewSignal(false),
+		regex:     ui.NewSignal(false),
+		replace:   ui.NewSignal(""),
+		include:   ui.NewSignal(""),
+		exclude:   ui.NewSignal(""),
+		capped:    ui.NewSignal(false),
+		collapsed: map[string]bool{},
+		foldVer:   ui.NewSignal(0),
+	}
+	a.gitState = &gitState{
+		status:      ui.NewSignal(gitsvcEmpty()),
+		sel:         ui.NewSignal(""),
+		busy:        ui.NewSignal(""),
+		branchPanel: ui.NewSignal(false),
+		branchSel:   ui.NewSignal(""),
+		commitStat:  ui.NewSignal(""),
+		commitDiff:  ui.NewSignal(""),
+		commitSel:   ui.NewSignal(""),
+		msg:         ui.NewSignal(""),
+		diffRel:     ui.NewSignal(""),
+		blameOpen:   ui.NewSignal(false),
+		blameRel:    ui.NewSignal(""),
+		blameLines:  ui.NewSignalFunc([]gitsvc.BlameLine(nil), func(x, y []gitsvc.BlameLine) bool { return slices.Equal(x, y) }),
+		blameErr:    ui.NewSignal(""),
+		blameDirty:  ui.NewSignal(false),
+		blameSel:    ui.NewSignal(""),
+	}
 	a.settingsMod = settingsFileModTime(settingsFile)
 	a.captureSyncSnapshot(st) // merge-layer sync point 1: initial load (settings_merge.go)
 	a.startSettingsWatch()
@@ -657,27 +666,19 @@ func New() *App {
 	a.sshTrustMismatch = ui.NewSignal[*transport.HostKeyMismatchError](nil)
 	a.sshConnecting = ui.NewSignal(false)
 	a.sshPanelForm = ui.NewSignal(true) // T-0052: form until the open-time reset proves saved hosts exist
-	a.sshBrowseOpen = ui.NewSignal(false)
-	a.sshBrowsePath = ui.NewSignal(".")
-	a.sshBrowseEntries = ui.NewSignalFunc([]transport.DirEntry(nil), func(x, y []transport.DirEntry) bool { return slices.Equal(x, y) })
-	a.sshBrowseErr = ui.NewSignal("")
-	a.sshBrowseLoading = ui.NewSignal(false)
-	a.remoteBrowseOpen = ui.NewSignal(false)
-	a.remoteBrowsePath = ui.NewSignal(".")
-	a.remoteBrowseEntries = ui.NewSignalFunc([]transport.DirEntry(nil), func(x, y []transport.DirEntry) bool { return slices.Equal(x, y) })
-	a.remoteBrowseErr = ui.NewSignal("")
-	a.remoteBrowseLoading = ui.NewSignal(false)
+	a.sshBrowse = newDirBrowserState()
+	a.remoteBrowse = newDirBrowserState()
 	a.remoteBrowseAbs = ui.NewSignal("")
 	a.sshImportedHosts = ui.NewSignalFunc([]transport.SSHConfigHostEntry(nil), func(a, b []transport.SSHConfigHostEntry) bool { return slices.Equal(a, b) })
-	a.branches = ui.NewSignalFunc([]gitsvc.Branch(nil), func(x, y []gitsvc.Branch) bool { return slices.Equal(x, y) })
-	a.commits = ui.NewSignalFunc([]gitsvc.LogCommit(nil), func(x, y []gitsvc.LogCommit) bool { return slices.Equal(x, y) })
-	a.commitFiles = ui.NewSignalFunc([]gitsvc.CommitFile(nil), func(x, y []gitsvc.CommitFile) bool { return slices.Equal(x, y) })
-	a.fileHunks = ui.NewSignalFunc([]gitsvc.Hunk(nil), func(x, y []gitsvc.Hunk) bool { return slices.Equal(x, y) })
+	a.gitState.branches = ui.NewSignalFunc([]gitsvc.Branch(nil), func(x, y []gitsvc.Branch) bool { return slices.Equal(x, y) })
+	a.gitState.commits = ui.NewSignalFunc([]gitsvc.LogCommit(nil), func(x, y []gitsvc.LogCommit) bool { return slices.Equal(x, y) })
+	a.gitState.commitFiles = ui.NewSignalFunc([]gitsvc.CommitFile(nil), func(x, y []gitsvc.CommitFile) bool { return slices.Equal(x, y) })
+	a.gitState.hunks = ui.NewSignalFunc([]gitsvc.Hunk(nil), func(x, y []gitsvc.Hunk) bool { return slices.Equal(x, y) })
 	a.setSidebarWidth(st.SidebarWidth)
 	a.setBottomPanelHeight(st.BottomPanelHeight)
-	a.searchRowsMemo = ui.NewMemoFunc(func() []searchRow {
-		_ = a.searchFoldVer.Get()
-		return buildSearchRows(a.searchResults.Get(), a.searchCollapsed)
+	a.search.rowsMemo = ui.NewMemoFunc(func() []searchRow {
+		_ = a.search.foldVer.Get()
+		return buildSearchRows(a.search.results.Get(), a.search.collapsed)
 	}, func(x, y []searchRow) bool { return slices.Equal(x, y) })
 	a.problemRowsMemo = ui.NewMemoFunc(func() []problemRow {
 		_ = a.problemsVer.Get() // diagnostics arrived/cleared: recompute
@@ -693,7 +694,7 @@ func New() *App {
 		case "locations":
 			return filterPickItems(a.locItems, query)
 		case "stash":
-			return filterPickItems(a.stashItems, query)
+			return filterPickItems(a.gitState.stashItems, query)
 		case "commands":
 			return filterPickItems(pickItemsFromCommands(a.commandList()), query)
 		case "recent":
@@ -978,12 +979,12 @@ func (a *App) gitCtx() context.Context {
 
 // refreshGit re-reads git status in the background and publishes it.
 // On a remote project a failed status whose transport probe also fails
-// is treated as a lost connection (the gitTimer path is the periodic
+// is treated as a lost connection (the gitState.timer path is the periodic
 // heartbeat the state machine listens to); the previous state must have
 // been connected so a not-a-repo folder is not mistaken for a drop.
 // refreshGit re-reads git status in the background and publishes it.
 // On a remote project a failed status whose transport probe also fails
-// is treated as a lost connection (the gitTimer path is the periodic
+// is treated as a lost connection (the gitState.timer path is the periodic
 // heartbeat the state machine listens to); the previous state must have
 // been connected so a not-a-repo folder is not mistaken for a drop.
 func (a *App) refreshGit() {
@@ -1032,8 +1033,8 @@ func (a *App) refreshGit() {
 			if !a.bundleIsActive(bundle) {
 				return
 			}
-			a.gitStatus.Set(st)
-			if sel := a.gitSel.Peek(); sel != "" {
+			a.gitState.status.Set(st)
+			if sel := a.gitState.sel.Peek(); sel != "" {
 				a.loadFileHunks(sel)
 			}
 			if lost && a.remoteHost.Peek() != "" && a.remoteState.Peek() == remoteStateConnected {
@@ -1061,11 +1062,11 @@ func (a *App) refreshGit() {
 }
 
 func (a *App) refreshGitSoon() {
-	if a.gitTimer != nil {
-		a.gitTimer.Stop()
+	if a.gitState.timer != nil {
+		a.gitState.timer.Stop()
 	}
 	bundle := a.activeBundle
-	a.gitTimer = bg.AfterFunc(300*time.Millisecond, func() {
+	a.gitState.timer = bg.AfterFunc(300*time.Millisecond, func() {
 		if !a.bundleIsActive(bundle) {
 			return
 		}
@@ -1409,8 +1410,8 @@ func (a *App) openDiff(rel string) {
 			ds := &editor.DiffState{Old: baseBuf, New: d.Buffer, Editable: true, Bindings: a.editorBindings()}
 			a.applyEditorFontToDiffState(ds)
 			a.diffState = ds
-			a.commitDiff.Set("")
-			a.diffRel.Set(d.Rel)
+			a.gitState.commitDiff.Set("")
+			a.gitState.diffRel.Set(d.Rel)
 		})
 	})
 }
@@ -1451,7 +1452,7 @@ func (a *App) gitDiscardRel(rel string) {
 		a.toastMsg("Select a file in Source Control first.")
 		return
 	}
-	st := a.gitStatus.Peek()
+	st := a.gitState.status.Peek()
 	fs, ok := st.Files[rel]
 	if ok && fs.Untracked {
 		if !confirmAction(a, fmt.Sprintf("Delete untracked file %s?", rel), "Delete") {
@@ -1469,7 +1470,7 @@ func (a *App) gitDiscardRel(rel string) {
 					a.toastError("delete: " + err.Error())
 					return
 				}
-				a.gitSel.Set("")
+				a.gitState.sel.Set("")
 				a.refreshGitSoon()
 			})
 		})
@@ -1497,7 +1498,7 @@ func (a *App) gitDiscardRel(rel string) {
 
 // gitCommitMessage commits the index with the Source Control message.
 func (a *App) gitCommitMessage() {
-	msg := strings.TrimSpace(a.commitMsg.Peek())
+	msg := strings.TrimSpace(a.gitState.msg.Peek())
 	if msg == "" {
 		a.toastMsg("Enter a commit message first.")
 		return
@@ -1517,7 +1518,7 @@ func (a *App) gitCommitMessage() {
 				a.toastError("commit: " + err.Error())
 				return
 			}
-			a.commitMsg.Set("")
+			a.gitState.msg.Set("")
 			a.refreshGit()
 			a.refreshCommits()
 			a.toastMsg("Committed")
@@ -1545,10 +1546,10 @@ func (a *App) gitOp(busy string, fn func(context.Context, *gitsvc.Service) error
 	if a.git == nil {
 		return
 	}
-	if a.gitBusy.Peek() != "" {
+	if a.gitState.busy.Peek() != "" {
 		return
 	}
-	a.gitBusy.Set(busy)
+	a.gitState.busy.Set(busy)
 	git := a.git
 	bundle := a.activeBundle
 	bg.Go(func() {
@@ -1557,14 +1558,14 @@ func (a *App) gitOp(busy string, fn func(context.Context, *gitsvc.Service) error
 			if !a.bundleIsActive(bundle) {
 				return
 			}
-			a.gitBusy.Set("")
+			a.gitState.busy.Set("")
 			if err != nil {
 				a.toastError(gitErrorText(err))
 				return
 			}
 			a.refreshGit()
 			a.refreshCommits()
-			if a.branchPanel.Peek() {
+			if a.gitState.branchPanel.Peek() {
 				a.loadBranches()
 			}
 			if done != nil {
@@ -1602,7 +1603,7 @@ func (a *App) gitCheckout(branch string) {
 	a.gitOp("Switching", func(ctx context.Context, git *gitsvc.Service) error {
 		return git.Checkout(ctx, branch)
 	}, func() {
-		a.branchPanel.Set(false)
+		a.gitState.branchPanel.Set(false)
 		a.invalidateTree()
 		a.toastMsg("Switched to " + branch)
 	})
@@ -1641,10 +1642,10 @@ func (a *App) gitStashDrop(e gitsvc.StashEntry) {
 // busy names it, success refreshes git status soon, failure is a
 // rate-limited toast carrying gitErrorText's first line.
 func (a *App) gitStashOp(busy string, fn func(context.Context, *gitsvc.Service) error) {
-	if a.git == nil || a.gitBusy.Peek() != "" {
+	if a.git == nil || a.gitState.busy.Peek() != "" {
 		return
 	}
-	a.gitBusy.Set(busy)
+	a.gitState.busy.Set(busy)
 	git := a.git
 	bundle := a.activeBundle
 	ctx := a.gitCtx()
@@ -1654,7 +1655,7 @@ func (a *App) gitStashOp(busy string, fn func(context.Context, *gitsvc.Service) 
 			if !a.bundleIsActive(bundle) {
 				return
 			}
-			a.gitBusy.Set("")
+			a.gitState.busy.Set("")
 			if err != nil {
 				msg := gitErrorText(err)
 				if i := strings.IndexByte(msg, '\n'); i >= 0 {
@@ -1714,7 +1715,7 @@ func (a *App) refreshCommits() {
 		}
 		a.postRun(func() {
 			if a.bundleIsActive(bundle) {
-				a.commits.Set(cs)
+				a.gitState.commits.Set(cs)
 			}
 		})
 	})
@@ -1723,12 +1724,12 @@ func (a *App) refreshCommits() {
 // toggleBranchPanel opens (loading the list) or closes the inline
 // branch picker under the SCM branch row.
 func (a *App) toggleBranchPanel() {
-	if a.branchPanel.Peek() {
-		a.branchPanel.Set(false)
+	if a.gitState.branchPanel.Peek() {
+		a.gitState.branchPanel.Set(false)
 		return
 	}
-	a.branchPanel.Set(true)
-	a.branchSel.Set("")
+	a.gitState.branchPanel.Set(true)
+	a.gitState.branchSel.Set("")
 	a.loadBranches()
 }
 
@@ -1748,10 +1749,10 @@ func (a *App) loadBranches() {
 			}
 			if err != nil {
 				a.toastError("branches: " + err.Error())
-				a.branchPanel.Set(false)
+				a.gitState.branchPanel.Set(false)
 				return
 			}
-			a.branches.Set(bs)
+			a.gitState.branches.Set(bs)
 		})
 	})
 }
@@ -1816,19 +1817,19 @@ func (a *App) currentProjectID() string {
 // the clear-on-switch in setActivity/openProject, T-0042): only in
 // the git view, and only for the project it was opened from.
 func (a *App) commitStatVisible() bool {
-	return a.commitStat.Get() != "" && a.activity.Get() == "git" &&
-		a.commitStatProject == a.currentProjectID()
+	return a.gitState.commitStat.Get() != "" && a.activity.Get() == "git" &&
+		a.gitState.commitStatProject == a.currentProjectID()
 }
 
 // closeCommitStat dismisses the commit summary card (× button, the
 // card's global Esc, leaving the git view, and project switches
 // alike) and invalidates any in-flight showCommitStat fetch.
 func (a *App) closeCommitStat() {
-	a.commitStatGen++
-	a.commitStatProject = ""
-	a.commitStat.Set("")
-	a.commitSel.Set("")
-	a.commitFiles.Set(nil)
+	a.gitState.commitStatGen++
+	a.gitState.commitStatProject = ""
+	a.gitState.commitStat.Set("")
+	a.gitState.commitSel.Set("")
+	a.gitState.commitFiles.Set(nil)
 }
 
 // showCommitStat fetches `git show --stat` for a history row into the
@@ -1837,10 +1838,10 @@ func (a *App) showCommitStat(hash string) {
 	if a.git == nil || hash == "" {
 		return
 	}
-	a.commitStatGen++
-	gen := a.commitStatGen
+	a.gitState.commitStatGen++
+	gen := a.gitState.commitStatGen
 	project := a.currentProjectID()
-	a.commitStatProject = project
+	a.gitState.commitStatProject = project
 	git := a.git
 	bundle := a.activeBundle
 	ctx := a.gitCtx()
@@ -1853,19 +1854,19 @@ func (a *App) showCommitStat(hash string) {
 			if !a.bundleIsActive(bundle) {
 				return
 			}
-			if a.commitStatGen != gen || a.currentProjectID() != project {
+			if a.gitState.commitStatGen != gen || a.currentProjectID() != project {
 				return
 			}
 			if err != nil {
 				a.toastError("git show: " + err.Error())
 				return
 			}
-			a.commitStat.Set(text)
-			if a.commitSel.Peek() == hash {
+			a.gitState.commitStat.Set(text)
+			if a.gitState.commitSel.Peek() == hash {
 				if ferr != nil {
-					a.commitFiles.Set(nil)
+					a.gitState.commitFiles.Set(nil)
 				} else {
-					a.commitFiles.Set(files)
+					a.gitState.commitFiles.Set(files)
 				}
 			}
 		})
@@ -1900,19 +1901,19 @@ func (a *App) blameFile(rel string) {
 		}
 	}
 	if !dirty {
-		if st := a.gitStatus.Peek(); st != nil {
+		if st := a.gitState.status.Peek(); st != nil {
 			if fs, ok := st.Files[rel]; ok && fs.Dirty() {
 				dirty = true
 			}
 		}
 	}
 	a.clearBlameInlays() // a new target supersedes the old tail
-	a.blameRel.Set(rel)
-	a.blameLines.Set(nil)
-	a.blameErr.Set("")
-	a.blameDirty.Set(dirty)
-	a.blameSel.Set("")
-	a.showBlame.Set(true)
+	a.gitState.blameRel.Set(rel)
+	a.gitState.blameLines.Set(nil)
+	a.gitState.blameErr.Set("")
+	a.gitState.blameDirty.Set(dirty)
+	a.gitState.blameSel.Set("")
+	a.gitState.blameOpen.Set(true)
 	git := a.git
 	bundle := a.activeBundle
 	ctx := a.gitCtx()
@@ -1922,14 +1923,14 @@ func (a *App) blameFile(rel string) {
 			if !a.bundleIsActive(bundle) {
 				return
 			}
-			if a.blameRel.Peek() != rel {
+			if a.gitState.blameRel.Peek() != rel {
 				return // superseded by a newer blame target
 			}
 			if err != nil {
-				a.blameErr.Set(err.Error())
+				a.gitState.blameErr.Set(err.Error())
 				return
 			}
-			a.blameLines.Set(lines)
+			a.gitState.blameLines.Set(lines)
 			a.applyBlameInlays()
 		})
 	})
@@ -1944,7 +1945,7 @@ func blameRowID(bl gitsvc.BlameLine) string {
 // on the line — the same landing jumpToProblem uses (openRel plus
 // pendingGoto, with an immediate GoTo).
 func (a *App) jumpToBlame(bl gitsvc.BlameLine) {
-	rel := a.blameRel.Peek()
+	rel := a.gitState.blameRel.Peek()
 	if rel == "" {
 		return
 	}
@@ -1989,9 +1990,9 @@ func (a *App) openCommitDiff(hash, rel string) {
 			ds := &editor.DiffState{Old: oldBuf, New: newBuf, Bindings: a.editorBindings()}
 			a.applyEditorFontToDiffState(ds)
 			a.diffState = ds
-			a.diffRel.Set("")
+			a.gitState.diffRel.Set("")
 			a.closeCommitStat()
-			a.commitDiff.Set(rel)
+			a.gitState.commitDiff.Set(rel)
 		})
 	})
 }
@@ -2002,15 +2003,15 @@ func (a *App) openCommitDiff(hash, rel string) {
 // editor, not by hunk apply.
 func (a *App) loadFileHunks(rel string) {
 	if a.git == nil || rel == "" {
-		if a.fileHunks != nil {
-			a.fileHunks.Set(nil)
+		if a.gitState.hunks != nil {
+			a.gitState.hunks.Set(nil)
 		}
 		return
 	}
-	if st := a.gitStatus.Peek(); st != nil && !st.NotRepo {
+	if st := a.gitState.status.Peek(); st != nil && !st.NotRepo {
 		fs, ok := st.Files[rel]
 		if !ok || fs.Untracked || fs.Conflict || fs.Worktree == ' ' || fs.Worktree == '.' || fs.Worktree == 0 {
-			a.fileHunks.Set(nil)
+			a.gitState.hunks.Set(nil)
 			return
 		}
 	}
@@ -2023,14 +2024,14 @@ func (a *App) loadFileHunks(rel string) {
 			if !a.bundleIsActive(bundle) {
 				return
 			}
-			if a.gitSel.Peek() != rel {
+			if a.gitState.sel.Peek() != rel {
 				return
 			}
 			if err != nil {
-				a.fileHunks.Set(nil)
+				a.gitState.hunks.Set(nil)
 				return
 			}
-			a.fileHunks.Set(hs)
+			a.gitState.hunks.Set(hs)
 		})
 	})
 }
@@ -2051,7 +2052,7 @@ func (a *App) gitRevertHunk(h gitsvc.Hunk) {
 }
 
 func (a *App) gitHunkOp(op func(context.Context, *gitsvc.Service, string) error) {
-	rel := a.gitSel.Peek()
+	rel := a.gitState.sel.Peek()
 	if rel == "" || a.git == nil {
 		a.toastMsg("Select a file in Source Control first.")
 		return
@@ -2163,8 +2164,8 @@ func (a *App) closeDocNow(rel string) {
 		a.pane2Rel.Set(fallback(left))
 		a.rightPreviewRel.Set("")
 	}
-	if a.diffRel.Peek() == rel {
-		a.diffRel.Set("")
+	if a.gitState.diffRel.Peek() == rel {
+		a.gitState.diffRel.Set("")
 	}
 	a.recountDiagnostics()
 	a.saveSessionSoon()
@@ -2222,7 +2223,7 @@ func (a *App) reopenClosedEditor() {
 // already happened at open — so nothing else is needed.
 func (a *App) activateTab(rel string) {
 	a.setFocusedPaneDoc(rel)
-	a.diffRel.Set("")
+	a.gitState.diffRel.Set("")
 	a.mdPreview.Set(false)
 }
 
