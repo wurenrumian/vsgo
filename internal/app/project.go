@@ -169,6 +169,9 @@ func (a *App) clearRemoteProject() {
 		}
 	}
 	a.cancelAutoReconnect(a.activeBundle, true)
+	// Close Remote supersedes handled dials still in flight: a
+	// late landing must not resurrect the session being closed.
+	a.dialSeq++
 	a.closeSSHBrowser()
 	if a.sshDialCancel != nil {
 		a.sshDialCancel()
@@ -344,6 +347,14 @@ func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []
 				// bundle still bound to the dead connection.
 				a.rebuildBundleTransport(b, t)
 				a.restoreRemoteDocs(docs, active)
+				// Warm DiffBase for the restored docs (the
+				// materialize prewarm used session files, which
+				// may lag the captured dirty set).
+				var rels []string
+				for _, s := range docs {
+					rels = append(rels, s.Rel)
+				}
+				a.prewarmBundleBase(b, rels)
 				a.recountDiagnostics()
 				a.prefetchTree(b.ctx, b.proj)
 				a.refreshGit()
