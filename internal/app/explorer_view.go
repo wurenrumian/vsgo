@@ -3,6 +3,7 @@ package app
 import (
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -150,6 +151,19 @@ func (a *App) explorerIconAction(icon *ui.SVG, tip string, onClick func()) {
 	el.Label(tip).Tooltip(tip).OnClick(onClick)
 }
 
+// treeRenameSelection is the initial editor selection (in runes) for
+// an inline rename: the stem for files, the whole name for folders.
+func treeRenameSelection(n workspace.Node) (int, int) {
+	end := utf8.RuneCountInString(n.Name)
+	if n.IsDir {
+		return 0, end
+	}
+	if i := strings.LastIndex(n.Name, "."); i > 0 {
+		return 0, utf8.RuneCountInString(n.Name[:i])
+	}
+	return 0, end
+}
+
 func (a *App) fileTree() {
 	roots := func() []workspace.Node {
 		a.rootsVersion.Get()
@@ -186,6 +200,9 @@ func (a *App) fileTree() {
 			if n.IsDir {
 				// the row lands on the list's row node (the
 				r.Element().OnClick(func() {
+					if a.treeRenameRel != nil && a.treeRenameRel.Peek() == n.Rel {
+						return
+					}
 					a.treeOpen.Toggle(n.Rel)
 					a.syncWatches() // watch the newly expanded dir (no-op remote)
 					a.saveSessionSoon()
@@ -193,10 +210,32 @@ func (a *App) fileTree() {
 			} else {
 				// Re-clicking the already-selected file re-previews
 				a.armRowReclick(r.Element(), func() string { return n.Rel }, func() bool { return a.treeSel.Peek() == n.Rel }, func() {
+					if a.treeRenameRel != nil && a.treeRenameRel.Peek() == n.Rel {
+						return
+					}
 					a.openPreviewRel(n.Rel, nil)
 				})
 			}
 			row.Children(func() {
+				if a.treeRenameRel != nil && a.treeRenameRel.Get() == n.Rel {
+					input := ui.TextInput(a.treeRenameInput)
+					input.Style(s.Grow(1), s.MinWidth(0), s.Height(22), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG), s.FontSize(13), s.TextColor(colChromeText))
+					wasFocused := input.Focused()
+					input.Focus()
+					if !wasFocused {
+						lo, hi := treeRenameSelection(n)
+						input.SetTextSelection(lo, hi)
+					}
+					input.OnSubmit(func() { a.commitTreeRename() })
+					input.OnKey(func(k ui.KeyEvent) bool {
+						if k.Key == ui.KeyEscape {
+							a.cancelTreeRename()
+							return true
+						}
+						return false
+					})
+					return
+				}
 				if n.IsDir {
 					a.folderIcon(n.Rel)
 				} else {
@@ -235,6 +274,26 @@ func (a *App) fileTree() {
 				a.openRel(n.Rel, nil, false)
 			}
 		})
+	tree.OnKey(func(k ui.KeyEvent) bool {
+		switch k.Key {
+		case ui.KeyF2:
+			if a.treeRenameRel != nil && a.treeRenameRel.Peek() != "" {
+				return true
+			}
+			if a.proj != nil && a.treeSel != nil {
+				if n, ok := a.proj.Find(a.treeSel.Peek()); ok {
+					a.startTreeRename(n)
+				}
+			}
+			return true
+		case ui.KeyEscape:
+			if a.treeRenameRel != nil && a.treeRenameRel.Peek() != "" {
+				a.cancelTreeRename()
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // from mainArea): 6x32, transparent until hovered, centered on the
