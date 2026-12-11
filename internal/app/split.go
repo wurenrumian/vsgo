@@ -127,6 +127,9 @@ func (a *App) focusPane(pane int) {
 	if pane == 1 && !a.splitOpen.Peek() {
 		pane = 0
 	}
+	if pane != a.focusedPanePeek() {
+		a.saveOnFocusChange(a.docForPanePeek(a.focusedPanePeek()))
+	}
 	a.paneFocus.Set(pane)
 	if a.splitOpen.Peek() {
 		el := a.editorEl

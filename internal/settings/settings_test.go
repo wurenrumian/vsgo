@@ -19,7 +19,7 @@ var (
 		"editorFontWeight", "editorLineHeight", "editorFontFeatures",
 		"columnGuides", "previewMermaid", "formatOnSave",
 		"organizeImportsOnSave", "fixAllOnSave", "confirmBeforeQuit",
-		"restoreLastProject", "scmAllBranches",
+		"restoreLastProject", "scmAllBranches", "autoSave",
 	}
 	testStateKeys = []string{
 		"sidebarWidth", "bottomPanelHeight", "zoom", "recent", "last",
@@ -168,6 +168,31 @@ func TestNormalizeHelpers(t *testing.T) {
 	got[0] = 1
 	if src[0] != 90 {
 		t.Errorf("NormalizeColumnGuides shares backing with input")
+	}
+}
+
+func TestAutoSaveNormalizeAndLoad(t *testing.T) {
+	for in, want := range map[string]string{"": "", "off": "off", "afterDelay": "afterDelay", "onFocusChange": "onFocusChange", "bogus": "", "afterdelay": ""} {
+		if got := NormalizeAutoSave(in); got != want {
+			t.Errorf("NormalizeAutoSave(%q) = %q, want %q", in, got, want)
+		}
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(path, []byte(`{"autoSave":"bogus"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load(path, testPrefsKeys, testStateKeys).AutoSave; got != "" {
+		t.Errorf("Load bogus autoSave = %q, want empty", got)
+	}
+	if err := SaveFile(path, Settings{AutoSave: "afterDelay"}, testPrefsKeys, testStateKeys); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load(path, testPrefsKeys, testStateKeys).AutoSave; got != "afterDelay" {
+		t.Errorf("Load autoSave = %q, want afterDelay", got)
+	}
+	if _, ok := readFileMap(t, StatePathFor(path))["autoSave"]; ok {
+		t.Error("autoSave leaked into state.json")
 	}
 }
 

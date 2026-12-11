@@ -83,6 +83,7 @@ func normalizeEditorLineHeight(v float32) float32 {
 }
 
 func normalizeColumnGuides(guides []int) []int { return isettings.NormalizeColumnGuides(guides) }
+func normalizeAutoSave(v string) string        { return isettings.NormalizeAutoSave(v) }
 
 func statePathFor(path string) string { return isettings.StatePathFor(path) }
 
@@ -415,6 +416,8 @@ func (a *App) normalizeUserPref(key string) {
 		a.settings.EditorLineHeight = normalizeEditorLineHeight(a.settings.EditorLineHeight)
 	case "columnGuides":
 		a.settings.ColumnGuides = normalizeColumnGuides(a.settings.ColumnGuides)
+	case "autoSave":
+		a.settings.AutoSave = normalizeAutoSave(a.settings.AutoSave)
 	}
 }
 
@@ -535,6 +538,12 @@ func (a *App) setUserPref(key string, raw json.RawMessage) error {
 			return err
 		}
 		a.settings.ScmAllBranches = v
+	case "autoSave":
+		v, err := decodePrefJSON[string](raw)
+		if err != nil {
+			return err
+		}
+		a.settings.AutoSave = v
 	default:
 		return fmt.Errorf("unknown setting key %q", key)
 	}
@@ -564,6 +573,10 @@ func (a *App) applySettingsKey(key string) {
 	case "sidebarHidden":
 		if a.sidebarVisible != nil {
 			a.sidebarVisible.Set(!a.settings.SidebarHidden)
+		}
+	case "autoSave":
+		if a.effectiveAutoSave() != "afterDelay" {
+			a.cancelAutoSaveTimer()
 		}
 	}
 }

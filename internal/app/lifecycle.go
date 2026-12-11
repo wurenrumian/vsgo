@@ -332,6 +332,7 @@ func (a *App) destroyBundleMode(b *projectBundle, persist bool) bool {
 // destroyAllBundles tears every bundle down without persisting an
 // empty OpenProjects: the test-cleanup teardown
 func (a *App) destroyAllBundles() {
+	a.cancelAutoSaveTimer()
 	if a.post == nil {
 		a.headlessMu.Lock()
 		a.headlessClosed = true
@@ -348,6 +349,7 @@ func (a *App) destroyAllBundles() {
 // disposeForClose is the window-close teardown for this App
 func (a *App) disposeForClose() {
 	a.flushSessionAndSettings()
+	a.cancelAutoSaveTimer()
 	if a.gitState != nil && a.gitState.timer != nil {
 		a.gitState.timer.Stop()
 		a.gitState.timer = nil
