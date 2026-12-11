@@ -163,8 +163,8 @@ func TestStatusBarDiagAndErrorsClicks(t *testing.T) {
 }
 
 // T-0038: the status-bar encoding item shows the active doc's real
-// on-disk coding and EOL ("GBK · LF", "UTF-16 LE BOM · CRLF"), not the
-// old hardcoded "UTF-8". Bytes are built in-test with x/text encoders.
+// on-disk coding and EOL (separate "GBK" + "LF" items), not the old
+// hardcoded "UTF-8". Bytes are built in-test with x/text encoders.
 func TestStatusBarShowsRealEncoding(t *testing.T) {
 	dir := t.TempDir()
 	gbk, err := simplifiedchinese.GBK.NewEncoder().Bytes([]byte("你好，世界\n"))
@@ -186,8 +186,8 @@ func TestStatusBarShowsRealEncoding(t *testing.T) {
 		t.Fatal("openRel gbk.txt nil")
 	}
 	tt.Advance(200 * time.Millisecond)
-	if !tt.HasText("GBK · LF") {
-		t.Fatalf("GBK status text missing; texts=%q", tt.Texts())
+	if !tt.HasText("GBK") || !tt.HasText("LF") {
+		t.Fatalf("GBK/LF status text missing; texts=%q", tt.Texts())
 	}
 	for _, txt := range tt.Texts() {
 		if txt == "UTF-8" {
@@ -199,7 +199,7 @@ func TestStatusBarShowsRealEncoding(t *testing.T) {
 		t.Fatal("openRel utf16.txt nil")
 	}
 	tt.Advance(200 * time.Millisecond)
-	if !tt.HasText("UTF-16 LE BOM · CRLF") {
-		t.Fatalf("UTF-16 status text missing; texts=%q", tt.Texts())
+	if !tt.HasText("UTF-16 LE BOM") || !tt.HasText("CRLF") {
+		t.Fatalf("UTF-16/CRLF status text missing; texts=%q", tt.Texts())
 	}
 }
