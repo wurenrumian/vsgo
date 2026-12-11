@@ -3,6 +3,7 @@ package workspace
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -329,5 +330,134 @@ func TestProjectConcurrentAccess(t *testing.T) {
 	kids = p.Children("sub")
 	if len(kids) != 1 || kids[0].Name != "b.txt" {
 		t.Fatalf("final Children(sub) = %v, want [b.txt]", names(kids))
+	}
+}
+
+// walkCtxFixture builds root -> d1 -> d2 -> d3, one file per level.
+func walkCtxFixture() *Project {
+	ft := newFakeTransport(map[string][]transport.DirEntry{
+		".":        {{Name: "d1", IsDir: true}, {Name: "root.txt"}},
+		"d1":       {{Name: "d2", IsDir: true}, {Name: "f1.txt"}},
+		"d1/d2":    {{Name: "d3", IsDir: true}, {Name: "f2.txt"}},
+		"d1/d2/d3": {{Name: "f3.txt"}},
+	})
+	return NewProject(ft)
+}
+
+func TestWalkAllCtxCancelledReturnsNothing(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	got := walkCtxFixture().WalkAllCtx(ctx, 0, 0)
+	if len(got) != 0 {
+		t.Fatalf("cancelled WalkAllCtx = %v, want empty", got)
+	}
+}
+
+// Cancelling mid-walk stops the descent: a transport whose List
+// cancels the context after the root listing yields no files from
+// deeper levels (root files listed before the cancel may appear,
+// deeper files must not).
+type cancelAfterListTransport struct {
+	*fakeTransport
+	cancel context.CancelFunc
+	calls  int
+}
+
+func (c *cancelAfterListTransport) List(rel string) ([]transport.DirEntry, error) {
+	ents, err := c.fakeTransport.List(rel)
+	c.calls++
+	if c.calls >= 1 {
+		c.cancel()
+	}
+	return ents, err
+}
+
+func TestWalkAllCtxMidWalkCancelStopsDescent(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ft := newFakeTransport(map[string][]transport.DirEntry{
+		".":   {{Name: "sub", IsDir: true}},
+		"sub": {{Name: "deep.txt"}},
+	})
+	p := NewProject(&cancelAfterListTransport{fakeTransport: ft, cancel: cancel})
+	got := p.WalkAllCtx(ctx, 0, 0)
+	for _, f := range got {
+		if f == "sub/deep.txt" {
+			t.Fatalf("walk continued past cancel: %v", got)
+		}
+	}
+}
+
+func TestWalkAllCtxMaxDepth(t *testing.T) {
+	p := walkCtxFixture()
+	cases := []struct {
+		depth int
+		want  map[string]bool
+	}{
+		{1, map[string]bool{"root.txt": true, "d1/f1.txt": true}},
+		{2, map[string]bool{"root.txt": true, "d1/f1.txt": true, "d1/d2/f2.txt": true}},
+		{0, map[string]bool{"root.txt": true, "d1/f1.txt": true, "d1/d2/f2.txt": true, "d1/d2/d3/f3.txt": true}},
+	}
+	for _, tc := range cases {
+		got := p.WalkAllCtx(context.Background(), tc.depth, 0)
+		if len(got) != len(tc.want) {
+			t.Fatalf("depth %d: WalkAllCtx = %v, want %v", tc.depth, got, tc.want)
+		}
+		for _, f := range got {
+			if !tc.want[f] {
+				t.Errorf("depth %d: unexpected %q in %v", tc.depth, f, got)
+			}
+		}
+	}
+}
+
+func TestWalkAllCtxMaxFiles(t *testing.T) {
+	p := walkCtxFixture()
+	full := p.WalkAllCtx(context.Background(), 0, 0)
+	got := p.WalkAllCtx(context.Background(), 0, 2)
+	if len(got) != 2 {
+		t.Fatalf("maxFiles=2: got %v, want exactly 2 files", got)
+	}
+	set := map[string]bool{}
+	for _, f := range full {
+		set[f] = true
+	}
+	for _, f := range got {
+		if !set[f] {
+			t.Errorf("maxFiles result %q not in full walk %v", f, full)
+		}
+	}
+	// Bounds off (0) is unlimited, and WalkAll applies its defaults.
+	if all := p.WalkAll(); len(all) != len(full) {
+		t.Fatalf("WalkAll = %v, want same as unbounded WalkAllCtx %v", all, full)
+	}
+}
+
+func TestWalkAllDefaultDepthBound(t *testing.T) {
+	listings := map[string][]transport.DirEntry{".": {{Name: "d01", IsDir: true}}}
+	rel := "."
+	for i := 1; i <= 20; i++ {
+		name := fmt.Sprintf("d%02d", i)
+		child := name
+		if rel != "." {
+			child = rel + "/" + name
+		}
+		ents := []transport.DirEntry{{Name: fmt.Sprintf("f%02d.txt", i)}}
+		if i < 20 {
+			ents = append(ents, transport.DirEntry{Name: fmt.Sprintf("d%02d", i+1), IsDir: true})
+		}
+		listings[child] = ents
+		rel = child
+	}
+	p := NewProject(newFakeTransport(listings))
+	got := p.WalkAll()
+	for _, f := range got {
+		depth := strings.Count(f, "/") // file in d01 is depth-of-dir 1
+		if depth > 16 {
+			t.Fatalf("WalkAll exceeded default depth 16: %v", got)
+		}
+	}
+	if len(got) == 0 {
+		t.Fatal("WalkAll returned nothing")
 	}
 }

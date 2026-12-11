@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	s "github.com/egoist/mygo/style"
@@ -61,6 +62,26 @@ func (a *App) errorCount() int {
 	return len(a.errorEntries.Peek())
 }
 
+// formatErrorEntry is the clipboard form: "HH:MM:SS <message>".
+func formatErrorEntry(e errorEntry) string {
+	return e.At.Format("15:04:05") + " " + e.Msg
+}
+
+func (a *App) copyErrorEntry(e errorEntry) {
+	ui.Current().Clipboard().SetText(formatErrorEntry(e))
+	a.toastMsg("Copied error to clipboard")
+}
+
+func (a *App) copyAllErrors() {
+	entries := a.errorEntries.Peek()
+	lines := make([]string, len(entries))
+	for i, e := range entries {
+		lines[i] = formatErrorEntry(e)
+	}
+	ui.Current().Clipboard().SetText(strings.Join(lines, "\n"))
+	a.toastMsg("Copied all errors to clipboard")
+}
+
 // errorsPanel is the VS Code-style bottom panel: header with a Clear
 // action over a scrolling list of "HH:MM  message" rows.
 func (a *App) errorsPanel() {
@@ -75,6 +96,11 @@ func (a *App) errorsPanel() {
 				return ""
 			}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
 			ui.Box().Style(s.Grow(1))
+			ui.Button("Copy All").Style(s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+				s.FontSize(12), s.TextColor(colChromeMuted)).
+				Tooltip("Copy all recorded errors to the clipboard").
+				OnClick(func() { a.copyAllErrors() })
 			ui.Button("Clear").Style(s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(12), s.TextColor(colChromeMuted)).
@@ -94,9 +120,14 @@ func (a *App) errorsPanel() {
 		list := ui.List(a.errorEntries,
 			func(e errorEntry) string { return fmt.Sprintf("err-%d", e.seq) },
 			func(e errorEntry, r ui.ListRow) {
-				ui.Row().Style(s.Gap(8), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Gap(8), s.Padding(0, 8), s.Align(s.Center)).Tooltip(e.Msg).Children(func() {
 					ui.Text(e.At.Format("15:04")).Style(s.FontSize(12), s.TextColor(colError), s.SingleLine(true))
 					ui.Text(e.Msg).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+					ui.Button("Copy").Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+						s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+						s.FontSize(11), s.TextColor(colChromeMuted)).
+						Tooltip("Copy this error").
+						OnClick(func() { a.copyErrorEntry(e) })
 				})
 			})
 		list.Style(s.Grow(1), s.Width(s.Fill)).

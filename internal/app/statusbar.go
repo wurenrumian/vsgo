@@ -149,7 +149,9 @@ func (a *App) statusBar() {
 				}
 				return d.EncodingStatusLabel()
 			}).Style(fg, small)
-			ui.Text(func() string {
+			// Language mode: click opens the language picker for
+			// the focused document (editor.action.changeLanguageMode).
+			ui.Button(func() string {
 				d := a.activeDocPeek()
 				if d == nil {
 					return ""
@@ -158,7 +160,11 @@ func (a *App) statusBar() {
 					return lid
 				}
 				return "plaintext"
-			}).Style(fg, small)
+			}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+				s.FontSize(12), s.TextColor(colChromeText)).
+				Tooltip("Change Language Mode").
+				OnClick(func() { a.changeLanguageMode() })
 			// Language-server state for the active document's
 			// language, from the manager's own transitions only
 			// (lspStatus); hidden while unknown. Click opens the
@@ -193,6 +199,18 @@ func (a *App) statusBar() {
 			})
 		})
 	})
+}
+
+// changeLanguageMode opens the language picker for the focused
+// document (status-bar Language click and
+// editor.action.changeLanguageMode); no active file toasts.
+func (a *App) changeLanguageMode() {
+	d := a.activeDocPeek()
+	if d == nil {
+		a.toastMsg("No active file")
+		return
+	}
+	a.openLanguagePicker(d.Rel)
 }
 
 // activeDocPeek is activeDoc for bindings: it subscribes to the
