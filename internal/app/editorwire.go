@@ -208,6 +208,39 @@ func (a *App) pinEditedPreview(d *buffers.Doc) {
 	a.saveSessionSoon()
 }
 
+// toggleTabPreview flips a tab between pinned and floating preview on a
+// tab double-press: a floating tab pins, a pinned clean tab floats. A
+// modified tab stays pinned (the edit already pinned it; floating it
+// would risk replacing unsaved text).
+func (a *App) toggleTabPreview(rel string) {
+	d, ok := a.bufs.Get(rel)
+	if !ok {
+		return
+	}
+	if d.Transient {
+		a.pinEditedPreview(d)
+		return
+	}
+	if d.Buffer.Modified() {
+		a.toastMsg("Save changes before making this tab a preview.")
+		return
+	}
+	if a.previewRel != "" && a.previewRel != rel {
+		if pd, ok := a.bufs.Get(a.previewRel); ok {
+			if pd.Buffer.Modified() {
+				pd.Transient = false
+			} else {
+				a.closeDocNow(pd.Rel)
+			}
+		}
+		a.previewRel = ""
+	}
+	d.Transient = true
+	a.previewRel = rel
+	a.notifyTabs()
+	a.saveSessionSoon()
+}
+
 // rule 1): an existing clean preview is closed and its slot reused;
 // a dirty preview is pinned and kept instead (rule 6 below). A
 func (a *App) openPreviewRel(rel string, pos *editor.Pos) *buffers.Doc {

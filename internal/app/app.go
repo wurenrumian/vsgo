@@ -274,6 +274,8 @@ type App struct {
 	previewRel        string // rel of the transient (preview) tab, "" for none
 	lastPressRel      string
 	lastPressAt       time.Time
+	lastPressPoint    ui.Point
+	lastPressButton   int
 	folder            folderPrefs
 	viewCtx           *ui.Context
 

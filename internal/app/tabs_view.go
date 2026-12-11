@@ -230,6 +230,8 @@ func (a *App) tabChip(d *buffers.Doc, previewOf string) {
 				tip += " (preview)"
 			} else if d.Transient {
 				tip += " — double-click tab to pin"
+			} else {
+				tip += " — double-click tab to make it a preview"
 			}
 			return tip
 		}
@@ -270,7 +272,7 @@ func (a *App) tabChip(d *buffers.Doc, previewOf string) {
 				closeEntry()
 			}
 			if ev.Kind == ui.PointerPress && ev.Button == 0 && !isPreview {
-				a.noteTabPress(d.Rel)
+				a.noteTabPress(d.Rel, ev)
 			}
 		})
 		if !isPreview {

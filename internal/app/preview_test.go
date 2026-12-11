@@ -87,6 +87,47 @@ func TestTreeClickPreviewsEnterPins(t *testing.T) {
 	}
 }
 
+// User report 2026-12-11: a fast single-click on another file after a
+// floating preview must replace that preview. The old press-pin gesture
+// treated any second press within its window as a double-click, so the
+// second file opened pinned while the first stayed floating.
+func TestRapidTreeClicksReplacePreviewWithoutPinning(t *testing.T) {
+	a, tt := openTreeApp(t)
+	if err := tt.Click("src"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(50 * time.Millisecond)
+	tt.Key(0, ui.KeyRight)
+	tt.Advance(50 * time.Millisecond)
+	if err := tt.Click("top.go"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(50 * time.Millisecond)
+	first, ok := a.bufs.Get("src/top.go")
+	if !ok || !first.Transient {
+		t.Fatalf("first single click should float top.go: ok=%v doc=%+v", ok, first)
+	}
+	// A different row; the pointer moved, so this is a new single click,
+	// not a double-press.
+	if err := tt.Click("README.md"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	second, ok := a.bufs.Get("README.md")
+	if !ok || !second.Transient {
+		t.Fatalf("second single click should float README.md: ok=%v doc=%+v", ok, second)
+	}
+	if _, ok := a.bufs.Get("src/top.go"); ok {
+		t.Error("the clean floating top.go should have been replaced by README.md")
+	}
+	if got := a.previewRel; got != "README.md" {
+		t.Errorf("previewRel = %q, want README.md", got)
+	}
+	if n := len(a.bufs.Docs()); n != 1 {
+		t.Errorf("open docs = %d, want exactly the one floating tab", n)
+	}
+}
+
 // T-0071 rule 1: consecutive single-click (preview) opens reuse the
 // one floating slot — the last file wins, earlier previews close.
 func TestPreviewReuseThreeSingles(t *testing.T) {
@@ -231,6 +272,78 @@ func TestTabClickKeepsTransientState(t *testing.T) {
 	}
 	if a.previewRel != "src/top.go" {
 		t.Errorf("previewRel = %q after tab clicks, want src/top.go", a.previewRel)
+	}
+}
+
+// doublePressTab is the physical tab double-click shape: press,
+// release, press again at the same point (framework Clicks may stay 1),
+// then release.
+func doublePressTab(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	rect, ok := tt.Find(label)
+	if !ok {
+		t.Fatalf("%q tab not found; texts=%q", label, tt.Texts())
+	}
+	center := ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
+	tt.PressButton(center, 0, 1)
+	tt.ReleaseButton(center, 0)
+	tt.PressButton(center, 0, 1)
+	tt.ReleaseButton(center, 0)
+	tt.Advance(100 * time.Millisecond)
+}
+
+// 2026-12-11: a pinned tab can be floated again by double-clicking it
+// (and a floating tab pins on the next double-click). Demoting closes a
+// clean floating preview so the one-preview slot stays unambiguous.
+func TestTabDoubleClickTogglesPreview(t *testing.T) {
+	a, tt := openTreeApp(t)
+	pinned := a.openRel(".hidden/secret.txt", nil, false)
+	if pinned == nil || pinned.Transient {
+		t.Fatalf("secret.txt not pinned: %+v", pinned)
+	}
+	if d := a.openPreviewRel("README.md", nil); d == nil || !d.Transient {
+		t.Fatalf("README.md not floating: %+v", d)
+	}
+	tt.Advance(150 * time.Millisecond)
+
+	doublePressTab(t, tt, "secret.txt")
+	if !pinned.Transient {
+		t.Fatal("double-clicking a pinned tab did not float it")
+	}
+	if a.previewRel != pinned.Rel {
+		t.Errorf("previewRel = %q, want %q", a.previewRel, pinned.Rel)
+	}
+	if _, ok := a.bufs.Get("README.md"); ok {
+		t.Error("old clean floating README.md should have been replaced when secret.txt floated")
+	}
+
+	tt.Advance(1100 * time.Millisecond) // outside the double-press window
+	doublePressTab(t, tt, "secret.txt")
+	if pinned.Transient {
+		t.Fatal("double-clicking a floating tab did not pin it again")
+	}
+	if a.previewRel != "" {
+		t.Errorf("previewRel = %q after pinning, want empty", a.previewRel)
+	}
+}
+
+// A modified tab stays pinned: floating it would let the one preview
+// slot replace unsaved text.
+func TestTabDoubleClickDoesNotFloatDirtyDoc(t *testing.T) {
+	a, tt := openTreeApp(t)
+	d := a.openRel(".hidden/secret.txt", nil, false)
+	if d == nil || d.Transient {
+		t.Fatalf("secret.txt not pinned: %+v", d)
+	}
+	d.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "x"})
+	tt.Advance(150 * time.Millisecond)
+
+	doublePressTab(t, tt, "secret.txt")
+	if d.Transient {
+		t.Error("a modified pinned tab was demoted to a preview")
+	}
+	if a.previewRel != "" {
+		t.Errorf("previewRel = %q after rejected demotion, want empty", a.previewRel)
 	}
 }
 
