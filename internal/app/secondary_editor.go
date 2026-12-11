@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"slices"
 
 	"github.com/egoist/mygo/ui/editor"
@@ -396,14 +397,87 @@ func (a *App) moveTabBetweenGroups(from, to *editorGroup, id string) bool {
 	return true
 }
 
+// groupRect is a leaf's rectangle in the split tree, normalized 0..1.
+type groupRect struct {
+	X, Y, W, H float64
+}
+
+func (r groupRect) centerX() float64 { return r.X + r.W/2 }
+func (r groupRect) centerY() float64 { return r.Y + r.H/2 }
+
+// groupRects lays the tree out in unit space for spatial commands.
+func groupRects(n *splitNode, x, y, w, h float64, out map[int]groupRect) {
+	if n == nil || w <= 0 || h <= 0 {
+		return
+	}
+	if n.Group != nil {
+		out[n.Group.ID] = groupRect{X: x, Y: y, W: w, H: h}
+		return
+	}
+	ratio := 0.5
+	if n.Ratio != nil {
+		ratio = float64(n.Ratio.Peek()) / 100
+	}
+	if ratio <= 0 || ratio >= 1 {
+		ratio = 0.5
+	}
+	if n.Axis == splitAxisColumn {
+		top := h * ratio
+		groupRects(n.First, x, y, w, top, out)
+		groupRects(n.Second, x, y+top, w, h-top, out)
+		return
+	}
+	left := w * ratio
+	groupRects(n.First, x, y, left, h, out)
+	groupRects(n.Second, x+left, y, w-left, h, out)
+}
+
+// spatialGroup finds the nearest group to the left (direction -1) or
+// right (+1) of from, so "Move to Left/Right Group" matches the screen
+// even in nested row/column layouts.
+func (a *App) spatialGroup(from *editorGroup, direction int) *editorGroup {
+	if from == nil {
+		return nil
+	}
+	rects := map[int]groupRect{}
+	groupRects(a.layout, 0, 0, 1, 1, rects)
+	cur, ok := rects[from.ID]
+	if !ok {
+		return nil
+	}
+	var best *editorGroup
+	bestDx, bestDy := 0.0, 0.0
+	for _, g := range a.leafGroups() {
+		if g.ID == from.ID {
+			continue
+		}
+		r, ok := rects[g.ID]
+		if !ok {
+			continue
+		}
+		dx := r.centerX() - cur.centerX()
+		if direction < 0 && dx >= 0 || direction > 0 && dx <= 0 {
+			continue
+		}
+		if math.Min(r.Y+r.H, cur.Y+cur.H)-math.Max(r.Y, cur.Y) <= 1e-6 {
+			continue // no shared rows: not a left/right neighbour
+		}
+		dy := r.centerY() - cur.centerY()
+		adx, ady := math.Abs(dx), math.Abs(dy)
+		if best == nil || adx < bestDx-1e-6 || (math.Abs(adx-bestDx) <= 1e-6 && ady < bestDy) {
+			best, bestDx, bestDy = g, adx, ady
+		}
+	}
+	return best
+}
+
 // moveActiveTabByGroup moves the focused tab by delta groups in
 // preorder (next group = +1), wrapping at the ends.
 func (a *App) moveActiveTabByGroup(delta int) bool {
 	return a.moveActiveTabByGroupMode(delta, true)
 }
 
-// moveActiveTabDirection moves left/right without wrapping: at the
-// first/last group there is nowhere to move.
+// moveActiveTabDirection moves to the spatially left/right group.
 func (a *App) moveActiveTabDirection(delta int) bool {
 	return a.moveActiveTabByGroupMode(delta, false)
 }
@@ -421,20 +495,20 @@ func (a *App) moveActiveTabByGroupMode(delta int, wrap bool) bool {
 	if len(groups) < 2 {
 		return false
 	}
-	idx := 0
-	for i, g := range groups {
-		if g.ID == from.ID {
-			idx = i
-			break
-		}
-	}
-	next := idx + delta
+	var to *editorGroup
 	if wrap {
-		next = ((next % len(groups)) + len(groups)) % len(groups)
-	} else if next < 0 || next >= len(groups) {
-		return false
+		idx := 0
+		for i, g := range groups {
+			if g.ID == from.ID {
+				idx = i
+				break
+			}
+		}
+		next := ((idx+delta)%len(groups) + len(groups)) % len(groups)
+		to = groups[next]
+	} else {
+		to = a.spatialGroup(from, delta)
 	}
-	to := groups[next]
 	if to == nil || to.ID == from.ID {
 		return false
 	}

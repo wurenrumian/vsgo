@@ -97,6 +97,10 @@ func (a *App) focusGroup(g *editorGroup) {
 func (a *App) focusGroupIndex(index int) {
 	if g := a.groupAt(index); g != nil {
 		a.focusGroup(g)
+		return
+	}
+	if index >= 0 {
+		a.toastMsg(fmt.Sprintf("Editor group %d is not open.", index+1))
 	}
 }
 

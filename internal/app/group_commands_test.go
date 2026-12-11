@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -204,8 +205,8 @@ func TestCloseEditorGroupCommandAndLastGroupGuard(t *testing.T) {
 	if a.focusedGroupPeek().ID == right.ID {
 		t.Fatal("focus stayed on the closed group")
 	}
-	if a.runCommandByID("workbench.action.closeEditorGroup") {
-		// The command exists, but must be a no-op on the last group.
+	if !a.runCommandByID("workbench.action.closeEditorGroup") {
+		t.Fatal("closeEditorGroup not registered on the last group")
 	}
 	if a.groupCount() != 1 {
 		t.Fatalf("last group closed: groups=%d", a.groupCount())
@@ -330,6 +331,136 @@ func TestMoveDirectionStopsAtEdges(t *testing.T) {
 	}
 	if _, ok := right.fileTab("main.go"); !ok {
 		t.Fatal("edge-right move removed the tab")
+	}
+}
+
+func TestSplitCopiesActivePreviewAndDiffTabs(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("note.md", nil, false)
+	a.openMarkdownPreviewTab()
+	tt.Advance(100 * time.Millisecond)
+	a.splitEditorRight()
+	tt.Advance(150 * time.Millisecond)
+	right := a.groupAt(1)
+	if at, ok := right.activeTab(); !ok || at.Kind != tabMDPreview || at.Rel != "note.md" {
+		t.Fatalf("split preview active = %+v, want md:note.md", at)
+	}
+	if right.Preview.Peek() != "note.md" {
+		t.Fatalf("right preview rel = %q", right.Preview.Peek())
+	}
+
+	a.focusGroupIndex(0)
+	left := a.groupAt(0)
+	oldRight := a.groupAt(1)
+	tab := diffGroupTab("note.md")
+	ds := &editor.DiffState{}
+	left.addTab(tab)
+	left.Diffs[tab.ID] = ds
+	a.focusGroup(left)
+	a.splitEditorRight()
+	tt.Advance(150 * time.Millisecond)
+	var diffGroup *editorGroup
+	for _, og := range a.leafGroups() {
+		if og.ID != left.ID && og.ID != oldRight.ID {
+			diffGroup = og
+		}
+	}
+	if diffGroup == nil {
+		t.Fatal("split group missing")
+	}
+	if at, ok := diffGroup.activeTab(); !ok || at.Kind != tabDiff || at.Rel != "note.md" {
+		t.Fatalf("split diff active = %+v, want diff:note.md", at)
+	}
+}
+
+func TestMoveDirectionUsesSpatialNeighbour(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	a.splitEditorDown() // top A, bottom B
+	tt.Advance(100 * time.Millisecond)
+	a.splitEditorRight() // bottom becomes row(B, right C)
+	tt.Advance(100 * time.Millisecond)
+	if a.groupCount() != 3 {
+		t.Fatalf("groups = %d, want 3", a.groupCount())
+	}
+	groups := a.leafGroups()
+	top, bottom, right := groups[0], groups[1], groups[2]
+	a.focusGroup(top)
+	if a.moveActiveTabDirection(1) {
+		t.Fatalf("top group moved right into %s; there is no group to its right", a.focusedGroupPeek().activeRel())
+	}
+	a.focusGroup(bottom)
+	if !a.moveActiveTabDirection(1) {
+		t.Fatal("bottom group did not move to the right group")
+	}
+	if got := a.focusedGroupPeek(); got.ID != right.ID {
+		t.Fatalf("moved to group %d, want spatial right %d", got.ID, right.ID)
+	}
+}
+
+func TestGroupChordsDispatchFromEditor(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	a.splitEditorRight()
+	a.splitEditorRight()
+	tt.Advance(150 * time.Millisecond)
+	if a.groupCount() != 3 {
+		t.Fatalf("groups = %d, want 3", a.groupCount())
+	}
+	a.focusActiveEditor()
+	tt.KeyPress(ui.Ctrl, ui.Key3)
+	tt.Advance(100 * time.Millisecond)
+	if a.focusedGroupPeek().ID != a.groupAt(2).ID {
+		t.Fatalf("Ctrl+3 focused %d, want third group %d", a.focusedGroupPeek().ID, a.groupAt(2).ID)
+	}
+	tt.KeyPress(ui.Ctrl, ui.Key1)
+	tt.Advance(100 * time.Millisecond)
+	if a.focusedGroupPeek().ID != a.groupAt(0).ID {
+		t.Fatalf("Ctrl+1 focused %d, want first group %d", a.focusedGroupPeek().ID, a.groupAt(0).ID)
+	}
+	tt.KeyPress(ui.Shift|ui.Alt, ui.Key0)
+	tt.Advance(100 * time.Millisecond)
+	if a.layout.Axis != splitAxisColumn {
+		t.Fatalf("Shift+Alt+0 axis = %q, want column", a.layout.Axis)
+	}
+}
+
+func TestCtrlEnterInTreeOpensToSide(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.treeSel.Set("note.md")
+	if a.treeEl == nil {
+		t.Fatal("tree not mounted")
+	}
+	a.treeEl.Focus()
+	tt.Advance(100 * time.Millisecond)
+	tt.KeyPress(ui.Ctrl, ui.KeyEnter)
+	tt.Advance(150 * time.Millisecond)
+	if a.groupCount() != 2 {
+		t.Fatalf("groups = %d, want 2", a.groupCount())
+	}
+	right := a.groupAt(1)
+	if right == nil || right.activeRel() != "note.md" {
+		t.Fatalf("right group = %+v, want note.md", right)
+	}
+}
+
+func TestCtrlEnterInEditorKeepsInsertLineBelow(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	doc := a.openRel("main.go", nil, false)
+	a.focusActiveEditor()
+	lines := doc.Snapshot().LineCount()
+	tt.KeyPress(ui.Ctrl, ui.KeyEnter)
+	tt.Advance(100 * time.Millisecond)
+	if a.groupCount() != 1 {
+		t.Fatalf("editor Ctrl+Enter split the editor: groups=%d", a.groupCount())
+	}
+	if got := doc.Snapshot().LineCount(); got != lines+1 {
+		t.Fatalf("editor Ctrl+Enter lines = %d, want %d (Insert Line Below)", got, lines+1)
 	}
 }
 

@@ -159,6 +159,24 @@ func (a *App) toggleEditorGroupLayout() {
 	a.saveSessionSoon()
 }
 
+// openSelectedToSide opens the explorer selection in a new right
+// group (Ctrl+Enter while the tree has focus).
+func (a *App) openSelectedToSide() bool {
+	if a.proj == nil || a.treeSel == nil {
+		return false
+	}
+	rel := a.treeSel.Peek()
+	if rel == "" {
+		return false
+	}
+	n, ok := a.proj.Find(rel)
+	if !ok || n.IsDir {
+		return false
+	}
+	a.openFileToSide(rel)
+	return true
+}
+
 // openActiveToSide opens the focused file in a new group on the right.
 func (a *App) openActiveToSide() {
 	if t, ok := a.focusedTab(); ok && t.Kind == tabFile {
