@@ -6,11 +6,11 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
+	"vsgo/internal/transport"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -251,14 +251,46 @@ func (a *App) runSearch(gen int) {
 	}
 	ctx, cancel := context.WithCancel(a.gitCtx())
 	a.search.cancel = cancel
+	local, isLocal := t.(*transport.Local)
 	bg.Go(func() {
 		defer cancel()
-		out, err := t.Run(ctx, ".", "rg", args...)
+		if !isLocal {
+			out, err := t.Run(ctx, ".", "rg", args...)
+			a.postRun(func() {
+				if !a.bundleIsActive(bundle) {
+					return
+				}
+				a.deliverSearch(gen, out, err, dirtyHits, dirtyRels, m)
+			})
+			return
+		}
+		procCtx, procCancel := context.WithCancel(ctx)
+		defer procCancel()
+		stdin, stdout, wait, err := local.Launch(procCtx, ".", "rg", args...)
+		if err != nil {
+			cancelled := ctx.Err() != nil
+			a.postRun(func() {
+				a.finishStreamingSearchError(gen, bundle, cancelled, err, dirtyHits, dirtyRels, m)
+			})
+			return
+		}
+		if stdin != nil {
+			_ = stdin.Close()
+		}
+		emit := func(snapshot []searchHit) {
+			cancelled := ctx.Err() != nil
+			a.postRun(func() {
+				a.publishStreamingSearch(gen, bundle, cancelled, snapshot, dirtyHits, dirtyRels, m, false)
+			})
+		}
+		rgHits, cappedStream := streamRgHits(ctx, stdout, searchMaxHits+1, searchStreamInterval, emit)
+		if cappedStream {
+			procCancel()
+		}
+		_ = wait()
+		cancelled := ctx.Err() != nil
 		a.postRun(func() {
-			if !a.bundleIsActive(bundle) {
-				return
-			}
-			a.deliverSearch(gen, out, err, dirtyHits, dirtyRels, m)
+			a.publishStreamingSearch(gen, bundle, cancelled, rgHits, dirtyHits, dirtyRels, m, true)
 		})
 	})
 }
@@ -284,35 +316,11 @@ func (a *App) deliverSearch(gen int, out []byte, err error, dirty []searchHit, d
 		}
 	}
 	// rg exits 1 with no stderr detail when nothing matched
-	var hits []searchHit
+	var rgHits []searchHit
 	if len(out) > 0 {
-		hits = parseRgOutput(string(out), searchMaxHits+1)
-		annotateHits(hits, m)
+		rgHits = parseRgOutput(string(out), searchMaxHits+1)
 	}
-	if len(dirtyRels) > 0 {
-		skip := make(map[string]bool, len(dirtyRels))
-		for _, rel := range dirtyRels {
-			skip[rel] = true
-		}
-		kept := hits[:0]
-		for _, h := range hits {
-			if !skip[h.Rel] {
-				kept = append(kept, h)
-			}
-		}
-		hits = kept
-	}
-	hits = append(hits, dirty...)
-	sort.SliceStable(hits, func(i, j int) bool {
-		if hits[i].Rel != hits[j].Rel {
-			return hits[i].Rel < hits[j].Rel
-		}
-		return hits[i].Line < hits[j].Line
-	})
-	capped := len(hits) > searchMaxHits
-	if capped {
-		hits = hits[:searchMaxHits]
-	}
+	hits, capped := buildSearchResults(rgHits, dirty, dirtyRels, m)
 	a.search.results.Set(hits)
 	a.search.capped.Set(capped)
 	return true
@@ -634,30 +642,11 @@ func parseRgOutput(out string, limit int) []searchHit {
 		return hits
 	}
 	for _, line := range strings.Split(out, "\n") {
-		idx := findLineSep(line)
-		if idx < 0 {
+		hit, ok := parseRgLine(line)
+		if !ok {
 			continue
 		}
-		parts := strings.SplitN(line, ":", 3)
-		_ = parts
-		rest := line[idx+1:]
-		colon := strings.Index(rest, ":")
-		if colon < 0 {
-			continue
-		}
-		n, err := strconv.Atoi(rest[:colon])
-		if err != nil {
-			continue
-		}
-		rel := strings.ReplaceAll(line[:idx], "\\", "/")
-		rel = strings.TrimPrefix(rel, "./")
-		text := rest[colon+1:]
-		hits = append(hits, searchHit{
-			ID:   fmt.Sprintf("%s:%d:%s", rel, n, text),
-			Rel:  rel,
-			Line: n,
-			Text: strings.TrimSpace(text),
-		})
+		hits = append(hits, hit)
 		if len(hits) >= limit {
 			break
 		}
