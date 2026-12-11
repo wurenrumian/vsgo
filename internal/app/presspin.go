@@ -132,3 +132,38 @@ func (a *App) pinRelNow(rel string) {
 	}
 	a.openRel(rel, nil, false)
 }
+
+// armRowReclick arms one ui.List/ui.Tree row for re-click activation
+// (T-0073): the framework's row press only CHOOSES the row (Select),
+// and the Select watches in View activate on a change — so a click
+// on the already-selected row changed nothing and never entered.
+// The row element's OnPointer runs BEFORE the list's own press
+// handler (framework beforePointer), so its press snapshot of
+// "already selected" is exact; the release OnClick then activates
+// only in that case, and the first click stays solely with the
+// watch's activation (exactly one activation per click).
+//
+// pinRel (may be nil for folder/header/commit/branch rows) arms the
+// batch30-W1 press gesture on the same press: a second press within
+// pressPinWindow pins pinRel()'s file synchronously at that press
+// (presspin.go), before this release's reclick activation runs —
+// the reclick entries (openPreviewRel/jump/openDiff) never demote a
+// pinned doc, so the pin survives release2 on every surface. The
+// list's OnActivate (framework Clicks==2) remains as the Enter /
+// framework-double-click path; both land pinned and idempotent.
+func (a *App) armRowReclick(el ui.Element, pinRel func() string, selected func() bool, activate func()) {
+	was := false
+	el.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 {
+			was = selected()
+			if pinRel != nil {
+				a.noteRowPress(pinRel())
+			}
+		}
+	})
+	el.OnClick(func() {
+		if was {
+			activate()
+		}
+	})
+}

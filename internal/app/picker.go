@@ -9,7 +9,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"unicode"
 
 	s "github.com/egoist/mygo/style"
@@ -95,23 +94,17 @@ func (a *App) beginPickerLoad() int {
 	return a.pickerLoadGen
 }
 
-// pickerLoadCancels holds each App's in-flight files-picker walk
-// cancel func (App has no field slot for it without touching
-// app.go; keyed by App, one entry per App).
-var pickerLoadCancels sync.Map // *App -> context.CancelFunc
-
+// setPickerFilesCancel stores the in-flight files-picker walk cancel
+// on App (superseding any previous load).
 func (a *App) setPickerFilesCancel(cancel context.CancelFunc) {
-	if v, ok := pickerLoadCancels.LoadAndDelete(a); ok {
-		v.(context.CancelFunc)()
-	}
-	if cancel != nil {
-		pickerLoadCancels.Store(a, cancel)
-	}
+	a.cancelPickerFilesLoad()
+	a.pickerFilesCancel = cancel
 }
 
 func (a *App) cancelPickerFilesLoad() {
-	if v, ok := pickerLoadCancels.LoadAndDelete(a); ok {
-		v.(context.CancelFunc)()
+	if a.pickerFilesCancel != nil {
+		a.pickerFilesCancel()
+		a.pickerFilesCancel = nil
 	}
 }
 
@@ -913,4 +906,52 @@ func (a *App) pickerPanel() {
 			})
 		})
 	})
+}
+
+// openLinePicker opens the picker in ":" line mode (the same mode a
+// leading ":" in the files picker switches to): typing a number and
+// Enter on the row lands the caret there via choosePick. No active
+// document, no picker.
+func (a *App) openLinePicker() {
+	if a.activeDoc() == nil {
+		return
+	}
+	a.pickerMode.Set("line")
+	a.pickerQuery.Set("")
+	a.pickerOpen.Set(true)
+	a.resetPickerSelection()
+	a.focusPickerInput()
+}
+
+// openFilesPickerAt opens the files picker prefilled with a directory
+// prefix (a breadcrumb segment click, T-0022). A prefix starting with
+// a picker mode sigil (>, @, :) cannot be prefilled — the picker's own
+// query watch would switch modes — so it opens unprefilled instead.
+func (a *App) openFilesPickerAt(prefix string) {
+	a.openFilesPicker()
+	if prefix == "" || strings.ContainsRune(">@:", rune(prefix[0])) {
+		return
+	}
+	a.pickerQuery.Set(prefix)
+	a.resetPickerSelection()
+}
+
+// openSymbolsPicker opens the picker's "@" symbols mode for the active
+// document (a breadcrumb file-segment click, T-0022), reusing the
+// batch-2 mode entry: mode + loadSymbols, same as typing "@".
+func (a *App) openSymbolsPicker() {
+	d := a.activeDoc()
+	if d == nil {
+		return
+	}
+	if d.IsImage {
+		a.toastMsg("binary file, read-only preview")
+		return
+	}
+	a.pickerMode.Set("symbols")
+	a.pickerQuery.Set("")
+	a.pickerOpen.Set(true)
+	a.loadSymbols()
+	a.resetPickerSelection()
+	a.focusPickerInput()
 }

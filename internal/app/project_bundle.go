@@ -1149,6 +1149,7 @@ func (a *App) disposeForClose() {
 		a.sshDialCancel()
 		a.sshDialCancel = nil
 	}
+	a.cancelPickerFilesLoad()
 	if a.sshBrowse != nil && a.sshBrowse.dialCancel != nil {
 		a.sshBrowse.dialCancel()
 		a.sshBrowse.dialCancel = nil
@@ -1425,4 +1426,32 @@ func (a *App) seedStubsFromSettings() {
 	if len(a.bundles) > 0 {
 		a.bumpBundlesVer()
 	}
+}
+
+// openProjectLocal opens a local directory (used by the folder dialog and
+// the VSGO_PROJECT env var for smoke runs). Switching only parks the
+// outgoing bundle (T-0061): no discard confirm — the outgoing
+// session snapshot is park's (and openProject's forced snapshot's)
+// job. Confirmations live only on the paths that destroy documents
+// (closeBundle, LRU eviction, Close Remote, remote root switch).
+func (a *App) openProjectLocal(dir string) {
+	// Re-selecting the current folder is a no-op (T-0060): do not
+	// destroy the project or ask the dirty-discard confirm. In a
+	// remote session proj.T is not Local, so atLocalRoot is false
+	// and the return-to-local path below is unchanged.
+	if a.atLocalRoot(dir) {
+		// An explicit re-select of the current local folder is a
+		// policy-A trusted open (T-0065): trust a restricted active
+		// project in place, tabs/dirty buffers untouched.
+		if a.activeBundle != nil && !a.activeBundle.trusted {
+			a.trustBundle(a.activeBundle)
+		}
+		return
+	}
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		a.toastError(err.Error())
+		return
+	}
+	a.openProjectIntent(lt, trustIntentExplicitLocal)
 }
