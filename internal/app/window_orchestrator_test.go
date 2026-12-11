@@ -69,10 +69,10 @@ func TestTwoAppInstancesAreIndependent(t *testing.T) {
 	}
 }
 
-// The orchestrator skeleton: the newWindow command mints a second
-// App as the active skeleton window (headless under Tester — no
-// native window), skeleton restore/session persistence stays off,
-// and closing the entry disposes it and re-activates the first.
+// The orchestrator: the newWindow command mints a second blank App
+// in slot main-2 (headless under Tester — no native window), blank
+// windows do not restore Last, and closing the entry disposes it
+// and re-activates the first.
 func TestOrchestratorNewWindowCommand(t *testing.T) {
 	tempSettingsFile(t)
 	a := New()
@@ -85,14 +85,14 @@ func TestOrchestratorNewWindowCommand(t *testing.T) {
 	}
 	o := a.Orchestrator()
 	if o.len() != 2 {
-		t.Fatalf("orchestrator entries = %d, want 2 (main + skeleton)", o.len())
+		t.Fatalf("orchestrator entries = %d, want 2 (main + blank)", o.len())
 	}
 	e2 := o.entriesSnapshot()[1]
 	if e2.app == a {
 		t.Fatal("second entry reuses the first window's App")
 	}
-	if !e2.app.skeletonWindow {
-		t.Fatal("second entry's App is not marked skeletonWindow")
+	if e2.slot != "main-2" || e2.app.slot != "main-2" || e2.app.windowID != 2 {
+		t.Fatalf("second entry slot = %q/%q id %d, want main-2/2", e2.slot, e2.app.slot, e2.app.windowID)
 	}
 	if e2.win != nil {
 		t.Fatal("headless Tester entry must not carry a native window")
@@ -104,7 +104,7 @@ func TestOrchestratorNewWindowCommand(t *testing.T) {
 	// switch (activate also focuses the native window natively;
 	// headless it only moves the mark).
 	if got := o.apps(); len(got) != 2 || got[0] != a || got[1] != e2.app {
-		t.Fatalf("apps() = %v, want [main skeleton]", got)
+		t.Fatalf("apps() = %v, want [main blank]", got)
 	}
 	if !o.activate(1) || o.active() != a {
 		t.Fatal("activate(1) did not make the main window active")
@@ -117,17 +117,17 @@ func TestOrchestratorNewWindowCommand(t *testing.T) {
 	tt2 := ui.NewTester(e2.app.View, 1200, 800)
 	tt2.Advance(200 * time.Millisecond)
 
-	// A blank skeleton window stays off until a project is opened: no
-	// Last restore and no session writes (see the promotion test).
+	// A blank window stays off until a project is opened: no Last
+	// restore and no session writes (see the promotion test).
 	e2.app.settings.Last = &RecentProject{Kind: "local", Path: t.TempDir()}
 	e2.app.restoreLastProject()
 	if e2.app.hasProject.Peek() {
-		t.Fatal("skeleton window restored a project from Last")
+		t.Fatal("blank window restored a project from Last")
 	}
 	e2.app.projectKey = "local|nowhere"
 	e2.app.saveSessionSoon()
 	if len(e2.app.settings.Sessions) != 0 {
-		t.Fatalf("skeleton window persisted a session: %v", e2.app.settings.Sessions)
+		t.Fatalf("blank window persisted a session: %v", e2.app.settings.Sessions)
 	}
 	// Framework window-state keys: main keeps "main", skeletons get
 	// unique keys.
@@ -136,7 +136,7 @@ func TestOrchestratorNewWindowCommand(t *testing.T) {
 			windowStateKey(1), windowStateKey(2), windowStateKey(3))
 	}
 
-	// Pref writes on the skeleton do not move the main App's face.
+	// Pref writes on the blank window do not move the main App's face.
 	if err := e2.app.setUserPref("editorFontSize", json.RawMessage("19")); err != nil {
 		t.Fatal(err)
 	}
@@ -152,20 +152,20 @@ func TestOrchestratorNewWindowCommand(t *testing.T) {
 		t.Fatalf("after close: entries=%d active!=main", o.len())
 	}
 	if e2.app.hub.contains(e2.app) {
-		t.Fatal("closed skeleton still registered in hub")
+		t.Fatal("closed window still registered in hub")
 	}
-	// Ids stay monotonic: the next window is id 3, never a reuse.
+	// Slots are reused: the next window takes the smallest free slot.
 	e3 := o.openWindow(a)
-	if e3.id != 3 {
-		t.Fatalf("third entry id = %d, want 3", e3.id)
+	if e3.id != 2 || e3.slot != "main-2" {
+		t.Fatalf("third entry id/slot = %d/%q, want 2/main-2 (reused)", e3.id, e3.slot)
 	}
 	closeAppOnCleanup(t, e3.app)
 	o.closeWindow(e3.id)
 }
 
-// A blank independent window promotes itself when the user opens a
-// project: sessions start writing under #wN, while the process-wide
-// OpenProjects/Recent lists remain main-window owned.
+// A blank independent window opens a project directly: sessions
+// write under the plain project key (single-window ownership), and
+// the process-wide top-level OpenProjects stays main-owned.
 func TestSecondaryWindowPromotesOnProjectOpen(t *testing.T) {
 	tempSettingsFile(t)
 	a := New()
@@ -174,8 +174,8 @@ func TestSecondaryWindowPromotesOnProjectOpen(t *testing.T) {
 	e := o.openWindow(a)
 	na := e.app
 	closeAppOnCleanup(t, na)
-	if !na.skeletonWindow || !na.secondaryWindow || na.windowID != 2 {
-		t.Fatalf("new window flags = skeleton:%v secondary:%v id:%d", na.skeletonWindow, na.secondaryWindow, na.windowID)
+	if na.slot != "main-2" || na.windowID != 2 {
+		t.Fatalf("new window slot/id = %q/%d, want main-2/2", na.slot, na.windowID)
 	}
 
 	dir := t.TempDir()
@@ -187,10 +187,7 @@ func TestSecondaryWindowPromotesOnProjectOpen(t *testing.T) {
 	if !na.hasProject.Peek() || na.projectKey == "" {
 		t.Fatalf("project did not open: hasProject=%v key=%q", na.hasProject.Peek(), na.projectKey)
 	}
-	if na.skeletonWindow {
-		t.Fatal("opening a project did not promote the skeleton window")
-	}
-	wantKey := na.projectKey + "#w2"
+	wantKey := na.projectKey
 	if na.sessionKey != wantKey {
 		t.Fatalf("sessionKey = %q, want %q", na.sessionKey, wantKey)
 	}
@@ -198,50 +195,49 @@ func TestSecondaryWindowPromotesOnProjectOpen(t *testing.T) {
 	if _, ok := na.settings.Sessions[wantKey]; !ok {
 		t.Fatalf("no session under %q: %v", wantKey, na.settings.Sessions)
 	}
-	if _, ok := na.settings.Sessions[na.projectKey]; ok {
-		t.Fatal("secondary window clobbered the main project's session key")
-	}
 	if na.bufs == nil || na.bufs == a.bufs {
 		t.Fatal("secondary window does not have an independent buffer manager")
 	}
 	o.closeWindow(e.id)
 }
 
-// The project capsule's "Open in New Window" clones the project into a
-// fresh App with its own buffers and session key; the source stays open.
-func TestOpenProjectInNewWindowClonesProject(t *testing.T) {
+// "Move Project to New Window" reopens the project from its session
+// snapshot in a fresh App; the source window no longer holds it.
+func TestMoveProjectToNewWindowReopensProject(t *testing.T) {
 	a, _ := openTreeApp(t)
 	if a.activeBundle == nil {
 		t.Fatal("precondition: no active bundle")
 	}
+	key := a.activeBundle.key
+	srcBufs := a.bufs
 	o := a.Orchestrator()
 	o.ensureRegistered(a)
 	before := o.len()
-	a.openBundleInNewWindow(a.activeBundle)
+	a.moveBundleToNewWindow(a.activeBundle)
 	if o.len() != before+1 {
 		t.Fatalf("window count = %d, want %d", o.len(), before+1)
 	}
 	na := o.active()
 	if na == a {
-		t.Fatal("active window did not move to the clone")
+		t.Fatal("active window did not move to the new window")
 	}
 	closeAppOnCleanup(t, na)
 	nt := ui.NewTester(na.View, 1200, 800)
 	nt.Advance(150 * time.Millisecond)
-	if !na.hasProject.Peek() || na.projectKey != a.projectKey {
-		t.Fatalf("clone project = %q/%v, want %q", na.projectKey, na.hasProject.Peek(), a.projectKey)
+	if !na.hasProject.Peek() || na.projectKey == "" {
+		t.Fatalf("moved project did not open: hasProject=%v key=%q", na.hasProject.Peek(), na.projectKey)
 	}
-	if na.sessionKey == a.sessionKey {
-		t.Fatalf("clone reused the source session key %q", na.sessionKey)
+	if na.sessionKey != key {
+		t.Fatalf("moved sessionKey = %q, want %q", na.sessionKey, key)
 	}
-	if na.bufs == nil || na.bufs == a.bufs {
-		t.Fatal("clone shares the source buffer manager")
+	if na.bufs == nil || na.bufs == srcBufs {
+		t.Fatal("moved window shares the source buffer manager")
 	}
-	if na.secondaryWindow != true || na.skeletonWindow {
-		t.Fatalf("clone flags = secondary:%v skeleton:%v", na.secondaryWindow, na.skeletonWindow)
+	if na.slot != "main-2" {
+		t.Fatalf("moved window slot = %q, want main-2", na.slot)
 	}
-	if !a.hasProject.Peek() {
-		t.Fatal("source window lost its project")
+	if a.bundleByKey(key) != nil {
+		t.Fatal("source window still holds the moved project")
 	}
 	o.closeWindow(o.activeID)
 }

@@ -17,16 +17,14 @@ func (a *App) openProject(t transport.Transport) {
 
 // openProjectIntent is openProject with the T-0065 open
 func (a *App) openProjectIntent(t transport.Transport, intent trustIntent) {
-	if a.skeletonWindow && a.secondaryWindow {
-		// The user opened a project in an independent window: promote
-		// it from the blank skeleton so its own session starts writing,
-		// but keep the global OpenProjects/Recent lists main-owned.
-		a.skeletonWindow = false
-		a.restoredLast = true
+	key := projectKeyFor(t)
+	if a.focusProjectOwner(key) {
+		_ = t.Close()
+		return
 	}
+	a.ensureHub().claimProject(a.slotID(), key)
 	a.saveSessionSoon()
 	a.closedStack = nil
-	key := projectKeyFor(t)
 	if existing := a.bundleByKey(key); existing != nil {
 		_ = t.Close()
 		if intent == trustIntentExplicitLocal && !existing.trusted {

@@ -56,7 +56,7 @@ func (a *App) projectCapsuleMenu(m *ui.Menu, b *projectBundle) {
 	if b != a.activeBundle {
 		m.Item("Activate").OnClick(func() { a.activateBundleByKey(b.key) })
 	}
-	m.Item("Open in New Window").OnClick(func() { a.openBundleInNewWindow(b) })
+	m.Item("Move Project to New Window").OnClick(func() { a.moveBundleToNewWindow(b) })
 	m.Separator()
 	m.Item("Close Project").OnClick(func() { a.closeBundle(b) })
 	m.Item("Close Other Projects").OnClick(func() { a.closeOtherBundles(b) })

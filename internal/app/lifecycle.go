@@ -8,25 +8,29 @@ import (
 	"vsgo/internal/transport"
 )
 
-// recordOpenProjects folds the current bundle list into the
-// persisted OpenProjects/ActiveProject pair and saves. Order is
+// recordOpenProjects folds the current bundle list into this
+// window's persisted snapshot and saves. Top-level OpenProjects is
+// the "main" slot's mirror only; other slots live in Windows[] via
+// the orchestrator capture.
 func (a *App) recordOpenProjects() {
-	if a.skeletonWindow || a.secondaryWindow {
-		// Independent windows keep their own session but never own
-		// the process-wide OpenProjects/ActiveProject list.
-		return
-	}
-	out := make([]RecentProject, 0, len(a.bundles))
-	for _, b := range a.bundles {
-		out = append(out, b.desc)
-	}
-	a.settings.OpenProjects = out
-	if a.activeBundle != nil {
-		a.settings.ActiveProject = a.activeBundle.key
-	} else {
-		a.settings.ActiveProject = ""
+	if a.slotID() == "main" {
+		out := make([]RecentProject, 0, len(a.bundles))
+		for _, b := range a.bundles {
+			out = append(out, b.desc)
+		}
+		a.settings.OpenProjects = out
+		if a.activeBundle != nil {
+			a.settings.ActiveProject = a.activeBundle.key
+		} else {
+			a.settings.ActiveProject = ""
+		}
 	}
 	a.bumpBundlesVer()
+	if a.orchestrator != nil {
+		if e := a.orchestrator.entryForApp(a); e != nil {
+			a.orchestrator.captureAllWindows()
+		}
+	}
 	a.saveSettings()
 }
 
@@ -317,6 +321,9 @@ func (a *App) destroyBundleMode(b *projectBundle, persist bool) bool {
 		}
 	}
 	a.bumpBundlesVer()
+	if h := a.ensureHub(); h != nil {
+		h.releaseProject(a.slotID(), b.key)
+	}
 	if persist {
 		a.recordOpenProjects()
 	}
