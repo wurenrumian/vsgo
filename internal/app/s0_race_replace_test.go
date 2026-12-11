@@ -352,10 +352,10 @@ func TestSaveSettingsSoonPostsToUIThread(t *testing.T) {
 		mu.Unlock()
 	}
 	a.saveSettingsSoon()
-	if a.saveTimer == nil {
+	if !a.hub.hasPendingSave(a) {
 		t.Fatal("save timer not armed")
 	}
-	a.saveTimer.Stop()
+	a.hub.cancelPendingSave(a)
 	// Timer was stopped before firing; nothing may be posted yet.
 	mu.Lock()
 	n := len(posted)

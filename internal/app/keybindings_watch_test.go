@@ -20,7 +20,7 @@ const keybindingsWatchBinding = `[{"key":"ctrl+alt+s","command":"workbench.actio
 
 func TestKeybindingsWatchExternalEditReloads(t *testing.T) {
 	a, tt, p := newWatchedApp(t)
-	if a.settingsWatchStop == nil {
+	if a.hub == nil || !a.hub.isWatching() {
 		t.Fatal("watcher not started")
 	}
 	kbPath := keybindingsPath()
@@ -44,7 +44,7 @@ func TestKeybindingsWatchOutsideSettingsDirReloads(t *testing.T) {
 	t.Setenv("VSGO_KEYBINDINGS", kbPath)
 	a := New()
 	closeAppOnCleanup(t, a)
-	if a.settingsWatchStop == nil {
+	if a.hub == nil || !a.hub.isWatching() {
 		t.Fatal("watcher not started")
 	}
 	tt := ui.NewTester(a.View, 1100, 750)
@@ -64,7 +64,7 @@ func TestKeybindingsWatchAfterStopNoReload(t *testing.T) {
 	a, tt, _ := newWatchedApp(t)
 	kbPath := keybindingsPath()
 	a.stopSettingsWatch()
-	if a.settingsWatchStop != nil {
+	if a.hub != nil && a.hub.isWatching() {
 		t.Fatal("watcher stop not cleared")
 	}
 	before := a.kbReloadVer.Peek()

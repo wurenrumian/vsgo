@@ -31,12 +31,7 @@ func closeAppOnCleanup(t *testing.T, a *App) {
 		if a.lspm != nil {
 			a.lspm.Close()
 		}
-		if a.saveTimer != nil {
-			a.saveTimer.Stop()
-		}
-		if a.settingsWatchStop != nil {
-			a.settingsWatchStop()
-		}
+		a.stopSettingsWatch()
 		// The local fsnotify watcher must die too: every test that
 		// opened a local project otherwise leaks one inotify
 		// instance for the whole binary, and Ubuntu's per-user

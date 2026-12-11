@@ -139,11 +139,14 @@ func (a *App) reloadSettingsIfChanged() {
 		return
 	}
 	st := loadSettings(a.settingsFile)
+	if hub := a.hub; hub != nil {
+		prefs, _ := partitionSettingsMaps(st)
+		hub.mu.Lock()
+		hub.snapPrefs = prefs
+		hub.mu.Unlock()
+	}
 	a.mergePrefsFromLoaded(st)
 	a.settingsMod = info.ModTime()
-	a.setSidebarWidth(a.settings.SidebarWidth)
-	a.setBottomPanelHeight(a.settings.BottomPanelHeight)
-	a.sidebarVisible.Set(!a.settings.SidebarHidden)
 	a.themeMode.Set(a.settings.ThemeMode)
 	a.applyEditorPrefs()
 	a.applyThemeNow()

@@ -53,7 +53,7 @@ func writeSettingsJSON(t *testing.T, p, content string) {
 // settings panel: a.settings and the themeMode signal both update.
 func TestSettingsWatchExternalEditApplies(t *testing.T) {
 	a, tt, p := newWatchedApp(t)
-	if a.settingsWatchStop == nil {
+	if a.hub == nil || !a.hub.isWatching() {
 		t.Fatal("watcher not started")
 	}
 	writeSettingsJSON(t, p, `{"themeMode":"dark","editorTabSize":7,"sidebarWidth":264}`)
@@ -129,20 +129,24 @@ func TestSettingsWatchSelfWriteNoEcho(t *testing.T) {
 // is a no-op, and a started watcher's stop is idempotent.
 func TestSettingsWatchEmptyPathNoop(t *testing.T) {
 	a := &App{}
-	a.startSettingsWatch() // must not panic
-	if a.settingsWatchStop != nil {
+	a.startSettingsWatch()
+	if a.hub != nil && a.hub.isWatching() {
 		t.Fatal("watcher started with empty settingsFile")
 	}
+	a.stopSettingsWatch()
 
 	p := tempSettingsFile(t)
 	b := &App{settingsFile: p}
 	b.startSettingsWatch()
-	if b.settingsWatchStop == nil {
+	if b.hub == nil || !b.hub.isWatching() {
 		t.Fatal("watcher not started for temp settings file")
 	}
-	b.startSettingsWatch() // second start: still one watcher, no panic
-	b.settingsWatchStop()
-	b.settingsWatchStop() // stop is idempotent
+	b.startSettingsWatch()
+	b.stopSettingsWatch()
+	b.stopSettingsWatch()
+	if b.hub.isWatching() {
+		t.Fatal("watcher still running after stop")
+	}
 }
 
 // The prefs-equality short-circuit compares all six Prefs fields,
@@ -227,7 +231,7 @@ func TestReloadSettingsIfChangedPreservesStateAndAdvancesPrefsSnap(t *testing.T)
 	if a.settings.SidebarWidth != 300 || len(a.settings.Sessions) != 1 {
 		t.Fatalf("State clobbered: width=%v sessions=%+v", a.settings.SidebarWidth, a.settings.Sessions)
 	}
-	prefs := canonicalRawMapForTest(a.settingsSnapPrefs)
+	prefs := canonicalRawMapForTest(a.hub.snapshotPrefs())
 	if !strings.Contains(prefs, `"light"`) {
 		t.Fatalf("Prefs snapshot not advanced: %s", prefs)
 	}

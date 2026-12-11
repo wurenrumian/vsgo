@@ -232,9 +232,7 @@ func (a *App) flushSessionAndSettings() {
 	if !a.skeletonWindow {
 		a.saveSessionSoon()
 	}
-	if a.saveTimer != nil {
-		a.saveTimer.Stop()
-		a.saveTimer = nil
+	if a.ensureHub().cancelPendingSave(a) {
 		a.saveSettings()
 	}
 }

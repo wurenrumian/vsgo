@@ -43,7 +43,7 @@ func TestWindowClosePreservesOpenProjectsAndFlushes(t *testing.T) {
 	// Pending debounced write that a bare stopSettingsWatch would drop.
 	a.settings.EditorFontSize = 20
 	a.saveSettingsSoon()
-	if a.saveTimer == nil {
+	if !a.hub.hasPendingSave(a) {
 		t.Fatal("saveSettingsSoon left no pending timer to flush")
 	}
 	if len(a.settings.OpenProjects) != 2 {
@@ -59,7 +59,7 @@ func TestWindowClosePreservesOpenProjectsAndFlushes(t *testing.T) {
 		t.Fatalf("post-close state not disposed: bundles=%d bufs=%v proj=%v lspm=%v",
 			len(a.bundles), a.bufs != nil, a.proj != nil, a.lspm != nil)
 	}
-	if a.saveTimer != nil {
+	if a.hub.hasPendingSave(a) {
 		t.Fatal("save timer not drained on close")
 	}
 

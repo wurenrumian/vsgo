@@ -305,9 +305,7 @@ func TestReadDiskPartitionsErrorsAndV2Seed(t *testing.T) {
 // watcher would also sync the instances, but the merge must not
 // depend on it.
 func stopSettingsWatchForMergeTest(a *App) {
-	if a.settingsWatchStop != nil {
-		a.settingsWatchStop()
-	}
+	a.stopSettingsWatch()
 }
 
 func newMergeTestApp(t *testing.T) *App {
@@ -474,7 +472,7 @@ func TestApplyWatchedPrefsEqualDoesNotAdvanceSnapshot(t *testing.T) {
 	if err := os.WriteFile(statePathFor(p), data, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	snapBefore := canonicalRawMapForTest(a.settingsSnapState)
+	snapBefore := canonicalRawMapForTest(a.hub.snapshotState())
 	loaded := loadSettings(p)
 	if !settingsPrefsEqual(loaded, a.settings) {
 		t.Fatalf("test setup: loaded Prefs should equal live Prefs")
@@ -487,7 +485,7 @@ func TestApplyWatchedPrefsEqualDoesNotAdvanceSnapshot(t *testing.T) {
 	if a.settings.SidebarWidth == 345 {
 		t.Errorf("State-only edit was applied despite Prefs-equal short-circuit")
 	}
-	if got := canonicalRawMapForTest(a.settingsSnapState); got != snapBefore {
+	if got := canonicalRawMapForTest(a.hub.snapshotState()); got != snapBefore {
 		t.Errorf("snapshot advanced on Prefs-equal path:\nbefore %s\nafter  %s", snapBefore, got)
 	}
 }
