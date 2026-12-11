@@ -526,6 +526,66 @@ func (a *App) gitFileBadgeColor(rel string) s.Color {
 	return ink
 }
 
+// Dirty-directory badge priorities for buildDirtyDirs: conflict
+// beats modified beats added/untracked. The byte is the tier, so a
+// plain > keeps the highest tier seen for a directory.
+const (
+	dirtyAdded    byte = 1
+	dirtyModified byte = 2
+	dirtyConflict byte = 3
+)
+
+// dirtyRank tiers one dirty file for buildDirtyDirs.
+func dirtyRank(f gitsvc.FileStatus) byte {
+	switch {
+	case f.Conflict:
+		return dirtyConflict
+	case f.Untracked:
+		return dirtyAdded
+	case f.Worktree != ' ' && f.Worktree != '.' && f.Worktree != 0:
+		return dirtyModified
+	case f.Staged == 'M' || f.Staged == 'T' || f.Staged == 'D' || f.Staged == 'R' || f.Staged == 'C':
+		return dirtyModified
+	default:
+		return dirtyAdded
+	}
+}
+
+// buildDirtyDirs indexes every ancestor directory of every dirty
+// file in st to its highest-priority tier, once per snapshot. This
+// replaces the per-row full-map scans dirDirty/gitColor used to do
+// for every Explorer folder row.
+func buildDirtyDirs(st *gitsvc.Status) map[string]byte {
+	dirs := map[string]byte{}
+	if st == nil {
+		return dirs
+	}
+	for p, f := range st.Files {
+		if !f.Dirty() {
+			continue
+		}
+		rank := dirtyRank(f)
+		for d := path.Dir(p); d != "." && d != "/" && d != ""; d = path.Dir(d) {
+			if dirs[d] < rank {
+				dirs[d] = rank
+			}
+		}
+	}
+	return dirs
+}
+
+// dirtyDirsFor returns the index for st, rebuilding it only when the
+// status snapshot pointer changes (cached on gitState).
+func (a *App) dirtyDirsFor(st *gitsvc.Status) map[string]byte {
+	if a.gitState.dirtySt == st && a.gitState.dirtyDirs != nil {
+		return a.gitState.dirtyDirs
+	}
+	dirs := buildDirtyDirs(st)
+	a.gitState.dirtySt = st
+	a.gitState.dirtyDirs = dirs
+	return dirs
+}
+
 // dirDirty reports whether any changed file lives beneath rel.
 func (a *App) dirDirty(rel string) bool {
 	st := a.gitState.status.Get()

@@ -1108,6 +1108,7 @@ func (a *App) gitCtx() context.Context {
 	}
 	return context.Background()
 }
+
 // gitNetworkCtx bounds one fetch/pull/push to 60s on top of the
 // project ctx: a hung network git otherwise holds gitsvc's cmd lock
 // forever, deadlocking every later git op. Project close cancels
@@ -1864,6 +1865,7 @@ func (a *App) gitCheckout(branch string) {
 		a.toastMsg("Switched to " + branch)
 	})
 }
+
 // gitStageAll stages every change under the project root (the SCM
 // Changes header "+" action). Trust-gated and busy-guarded by gitOp,
 // which also supplies the cancellable project ctx.

@@ -96,7 +96,7 @@ func empty(notRepo bool) *Status {
 
 // Service answers git questions for one project transport.
 type Service struct {
-	t          transport.Transport
+	t           transport.Transport
 	prefix      string // project root inside the repo, "" at repo root
 	prefixMu    sync.Mutex
 	prefixKnown bool // prefix is settled (success or genuine non-repo)
@@ -434,6 +434,7 @@ func (s *Service) Unstage(ctx context.Context, rel string) error {
 	_, err := s.t.Run(ctx, ".", "git", safeGitArgs("restore", "--staged", "--", rel)...)
 	return err
 }
+
 // StageAll stages every change under the project root
 // (`git add -A -- .`, so deletions and untracked files stage too,
 // scoped to the project when it is a repo subdirectory).
