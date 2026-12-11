@@ -381,6 +381,12 @@ func (a *App) destroyBundleMode(b *projectBundle, persist bool) bool {
 // (closeAppOnCleanup), active first by clearing the pointer. App
 // service pointers mirror nothing afterwards.
 func (a *App) destroyAllBundles() {
+	if a.post == nil {
+		a.headlessMu.Lock()
+		a.headlessClosed = true
+		a.headlessMu.Unlock()
+		a.headlessWG.Wait()
+	}
 	a.activeBundle = nil
 	for _, b := range append([]*projectBundle(nil), a.bundles...) {
 		a.destroyBundleMode(b, false)

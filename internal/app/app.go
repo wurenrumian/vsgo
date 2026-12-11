@@ -59,6 +59,13 @@ type App struct {
 	post        func(func())
 	toast       func(string)
 	toastAction func(message, label string, action func())
+	// Headless bare-test teardown gate (used ONLY when post == nil):
+	// prevents bg.Go postRun callbacks from running concurrently with
+	// destroyAllBundles during t.Cleanup without deadlocking on nested
+	// postRun calls. Production and ui.NewTester always have post != nil.
+	headlessMu     sync.Mutex
+	headlessClosed bool
+	headlessWG     sync.WaitGroup
 
 	proj      *workspace.Project
 	bufs      *buffers.Manager
@@ -783,12 +790,23 @@ func (a *App) activeDoc() *buffers.Doc {
 }
 
 // postRun runs fn on the UI thread when a post func is known.
+// In bare headless tests (post == nil), headlessMu/headlessWG gate
+// inline execution against destroyAllBundles teardown; headlessMu is
+// released before invoking fn so nested postRun calls never deadlock.
 func (a *App) postRun(fn func()) {
 	if a.post != nil {
 		a.post(fn)
-	} else {
-		fn()
+		return
 	}
+	a.headlessMu.Lock()
+	if a.headlessClosed {
+		a.headlessMu.Unlock()
+		return
+	}
+	a.headlessWG.Add(1)
+	a.headlessMu.Unlock()
+	defer a.headlessWG.Done()
+	fn()
 }
 
 // sshLogf is the transport SSH log sink: routine connection chatter

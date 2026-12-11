@@ -439,7 +439,7 @@ func pickItemsFromRecents(recents []RecentProject) []pickItem {
 			search = "local " + r.Path
 		}
 		items = append(items, pickItem{
-			ID:     fmt.Sprintf("recent-%d-%s", i, r.key()),
+			ID:     fmt.Sprintf("recent-%d-%s", i, r.IdentityKey()),
 			Title:  title,
 			Sub:    sub,
 			Recent: &r,

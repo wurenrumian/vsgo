@@ -51,137 +51,17 @@ const settingsSchemaVersion = isettings.SchemaVersion
 // folderPrefs is honored.
 const folderSettingsRel = isettings.FolderSettingsRel
 
-// Settings is the persisted app state, VS Code style. The fields are
-// grouped by intent, and since schema v3 the groups live in separate
-// files (the in-memory struct and every a.settings.* call site are
-// unchanged, so the split touches only load/save):
-//
-//	Prefs (user preferences): ThemeMode, EditorSoftWrap, EditorTabSize,
-//	  EditorFontSize, EditorFontFamily, EditorFontWeight, EditorLineHeight,
-//	  EditorFontFeatures, ColumnGuides, PreviewMermaid, UiFontSize,
-//	  AppIcon, SidebarHidden, ConfirmBeforeQuit, RestoreLastProject,
-//	  ScmAllBranches — the settingsSchema rows — written to
-//	  settings.json with schemaVersion.
-//	State (window/session bookkeeping): SidebarWidth, BottomPanelHeight,
-//	  Zoom, Recent, Last, Sessions, ServerOverrides. These describe
-//	  the window and the projects it has seen, and are written to
-//	  state.json beside settings.json.
-//	Version: SchemaVersion, written on every save (settings.json).
-//
-// A pre-v3 single file still loads: State keys come from state.json
-// when present, else from the old settings.json body as a fallback;
-// the first save after load completes the split.
-type Settings struct {
-	SchemaVersion int `json:"schemaVersion"` // 0 in old files = v1; always CURRENT on save
+// Settings, Session, FileCursor, and RecentProject are direct type
+// aliases to the standalone vsgo/internal/settings package: zero
+// duplicate definitions and zero conversion overhead at the
+// persistence boundary.
+type Settings = isettings.Settings
 
-	// Prefs: user preferences.
-	ThemeMode             string  `json:"themeMode,omitempty"`             // "system" (default) | "dark" | "light"
-	EditorSoftWrap        *bool   `json:"editorSoftWrap,omitempty"`        // nil = framework default (off)
-	EditorTabSize         int     `json:"editorTabSize,omitempty"`         // 0 = framework default
-	EditorFontSize        int     `json:"editorFontSize,omitempty"`        // 0 = framework default (13)
-	EditorFontFamily      string  `json:"editorFontFamily,omitempty"`      // stored verbatim; "" = framework default (monospace generic added at apply time)
-	EditorFontWeight      int     `json:"editorFontWeight,omitempty"`      // 0 = unset (400)
-	EditorLineHeight      float32 `json:"editorLineHeight,omitempty"`      // 0 = unset sentinel, framework default 1.5 applies
-	EditorFontFeatures    string  `json:"editorFontFeatures,omitempty"`    // comma-separated OpenType features, e.g. calt=0, liga=0
-	ColumnGuides          []int   `json:"columnGuides,omitempty"`          // column ruler positions; empty hides
-	PreviewMermaid        *bool   `json:"previewMermaid,omitempty"`        // nil = render enabled (framework behaviour)
-	FormatOnSave          *bool   `json:"formatOnSave,omitempty"`          // nil = off; save-chain format step
-	OrganizeImportsOnSave *bool   `json:"organizeImportsOnSave,omitempty"` // nil = off; save-chain organize-imports step
-	FixAllOnSave          *bool   `json:"fixAllOnSave,omitempty"`          // nil = off; save-chain fix-all step
-	ConfirmBeforeQuit     bool    `json:"confirmBeforeQuit,omitempty"`
-	RestoreLastProject    *bool   `json:"restoreLastProject,omitempty"` // nil = restore last project on startup
-	ScmAllBranches        bool    `json:"scmAllBranches,omitempty"`
-	UiFontSize            int     `json:"uiFontSize,omitempty"`    // window UI font size, 0 = framework default (13); window-level like Zoom, no folder override
-	AppIcon               string  `json:"appIcon,omitempty"`       // candidate ID (appicon.go); ""/unknown = default a3; user-level only, no folder override
-	SidebarHidden         bool    `json:"sidebarHidden,omitempty"` // activity-bar sidebar folded away
-
-	// State: window/session bookkeeping.
-	SidebarWidth      float32            `json:"sidebarWidth,omitempty"`
-	BottomPanelHeight float32            `json:"bottomPanelHeight,omitempty"` // bottom panel area height, 0 = default (180)
-	Zoom              float32            `json:"zoom,omitempty"`              // window zoom, 0 = 100%
-	Recent            []RecentProject    `json:"recent,omitempty"`
-	Last              *RecentProject     `json:"last,omitempty"`
-	Sessions          map[string]Session `json:"sessions,omitempty"`
-	ServerOverrides   map[string]string  `json:"serverOverrides,omitempty"`
-	// OpenProjects/ActiveProject (T-0061): the resident bundle list
-	// in first-open order and the active bundle's session key, so
-	// the next launch seeds one stub per project and cold-activates
-	// only the active one. Absent in old files = empty (the
-	// Last-based restore path then applies).
-	OpenProjects  []RecentProject `json:"openProjects,omitempty"`
-	ActiveProject string          `json:"activeProject,omitempty"`
-	// TrustedProjects (T-0065, trust mode policy A): project keys
-	// (projectKeyFor form) the user has trusted. Absent key = never
-	// decided. Merges per entry like Sessions.
-	TrustedProjects map[string]bool `json:"trustedProjects,omitempty"`
-}
-
-// Session and FileCursor are aliased to the standalone settings
-// package: they have no unexported fields or methods, so aliasing is
-// source-compatible. Settings/RecentProject/folderPrefs below stay
-// app-local types because unowned app files call unexported helpers
-// on them (picker.go: r.key(), session.go: a.settings.recordRecent,
-// and has* folderPrefs fields) which cannot be defined on a type
-// alias of a foreign type; the app layer converts via JSON at the
-// persistence boundary (toPkgSettings/fromPkgSettings).
 type Session = isettings.Session
 
 type FileCursor = isettings.FileCursor
 
-// RecentProject is one reopenable project: a local directory, or an
-// SSH target sufficient to reconnect (agent/default keys; the password
-// is never stored).
-type RecentProject struct {
-	Kind       string `json:"kind"` // "local" | "ssh"
-	Path       string `json:"path,omitempty"`
-	Host       string `json:"host,omitempty"`
-	User       string `json:"user,omitempty"`
-	Port       int    `json:"port,omitempty"`
-	Key        string `json:"key,omitempty"`
-	Root       string `json:"root,omitempty"`
-	LastOpened int64  `json:"lastOpened,omitempty"`
-}
-
-func (r RecentProject) key() string {
-	if r.Kind == "ssh" {
-		return fmt.Sprintf("ssh|%s|%d|%s|%s", r.Host, r.Port, r.User, r.Root)
-	}
-	return "local|" + r.Path
-}
-// IdentityKey is key() under the settings package's exported name.
-func (r RecentProject) IdentityKey() string { return r.key() }
-
-// toPkgSettings converts the app-local Settings to the standalone
-// package's type. The JSON tags are identical, so a round trip is
-// lossless (and settings files are tiny; this runs only at the
-// persistence boundary).
-func toPkgSettings(s Settings) isettings.Settings {
-	data, err := json.Marshal(s)
-	if err != nil {
-		return isettings.Settings{}
-	}
-	var out isettings.Settings
-	_ = json.Unmarshal(data, &out)
-	return out
-}
-
-func fromPkgSettings(s isettings.Settings) Settings {
-	data, err := json.Marshal(s)
-	if err != nil {
-		return Settings{}
-	}
-	var out Settings
-	_ = json.Unmarshal(data, &out)
-	return out
-}
-
-// Label is the one-line display name for recent-project rows.
-func (r RecentProject) Label() string {
-	if r.Kind == "ssh" {
-		return fmt.Sprintf("%s@%s:%s", r.User, r.Host, r.Root)
-	}
-	return r.Path
-}
+type RecentProject = isettings.RecentProject
 
 // settingsPath resolves the settings file: $VSGO_SETTINGS when set
 // (tests point it at a temp file), disabled under `go test` otherwise
@@ -231,38 +111,17 @@ func statePathFor(path string) string { return isettings.StatePathFor(path) }
 
 func readJSONObject(path string) map[string]json.RawMessage { return isettings.ReadJSONObject(path) }
 
-// loadSettings delegates to the standalone package (see
-// isettings.Load for the v1/v2/v3 semantics) and converts the
-// result to the app-local Settings type.
+// loadSettings delegates directly to isettings.Load (v1/v2/v3).
 func loadSettings(path string) Settings {
-	return fromPkgSettings(isettings.Load(path, prefsKeys(), stateSettingKeys()))
+	return isettings.Load(path, prefsKeys(), stateSettingKeys())
 }
 
 func saveSettingsFile(path string, s Settings) error {
-	return isettings.SaveFile(path, toPkgSettings(s), prefsKeys(), stateSettingKeys())
+	return isettings.SaveFile(path, s, prefsKeys(), stateSettingKeys())
 }
 
 func writeFileAtomic(path string, data []byte, pattern string) error {
 	return isettings.WriteFileAtomic(path, data, pattern)
-}
-
-// recordRecentLocked folds r into Recent (most-recent-first, capped)
-// and Last. Caller saves.
-func (s *Settings) recordRecent(r RecentProject) {
-	r.LastOpened = time.Now().Unix()
-	k := r.key()
-	out := []RecentProject{r}
-	for _, e := range s.Recent {
-		if e.key() != k {
-			out = append(out, e)
-		}
-	}
-	if len(out) > 8 {
-		out = out[:8]
-	}
-	s.Recent = out
-	cp := r
-	s.Last = &cp
 }
 
 // saveSettings persists the app's current settings snapshot through
@@ -570,7 +429,7 @@ func (a *App) applyEditorPrefs() {
 
 // settingsJSONMap marshals s and splits it into raw per-key values.
 func settingsJSONMap(s Settings) map[string]json.RawMessage {
-	return isettings.JSONMap(toPkgSettings(s))
+	return isettings.JSONMap(s)
 }
 
 // prefJSONValue returns the current user-level encoding of a Prefs

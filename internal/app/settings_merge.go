@@ -46,7 +46,7 @@ import (
 var errFutureSettingsVersion = isettings.ErrFutureVersion
 
 func partitionSettingsMaps(s Settings) (prefs, state map[string]json.RawMessage) {
-	return isettings.PartitionMaps(toPkgSettings(s), prefsKeys(), stateSettingKeys())
+	return isettings.PartitionMaps(s, prefsKeys(), stateSettingKeys())
 }
 
 func writeSettingsPartitions(path string, prefs, state map[string]json.RawMessage) error {
@@ -76,7 +76,6 @@ func canonicalRaw(raw json.RawMessage) string { return isettings.CanonicalRaw(ra
 func mapKeyEqual(x, y map[string]json.RawMessage, k string) bool {
 	return isettings.MapKeyEqual(x, y, k)
 }
-
 
 func mergeSettingsPartitions(diskPrefs, diskState, curPrefs, curState, snapPrefs, snapState map[string]json.RawMessage) (prefs, state map[string]json.RawMessage, err error) {
 	return isettings.MergePartitions(diskPrefs, diskState, curPrefs, curState, snapPrefs, snapState)
