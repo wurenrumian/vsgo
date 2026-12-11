@@ -7,21 +7,6 @@ import (
 )
 
 // editorCommandTitles is the B4 title table: every framework editor
-// command (ui/editor Command.String() names, excluding "none") to a
-// human-readable English title, VS Code command-surface wording
-// where one exists ("Toggle Word Wrap", "Go to Bracket", ...).
-// FoldLevel1..9 are expanded from the level family in init (the one
-// templated family); every other entry is a literal.
-//
-// Coverage is ALL named framework commands, not only those with a
-// platform default in DefaultBindings(): commands without a default
-// on this platform (e.g. uppercase, sortLines — 27 of 125 on
-// Windows) are still valid editor.* keybindings.json targets (B2
-// classification accepts any CommandNamed), so the shortcuts page
-// must list them to show/edit/reset their user rows. The drift test
-// (editor_cmds_table_test.go) pins this table bidirectionally
-// against the framework enumeration and requires every
-// DefaultBindings() command to be present.
 var editorCommandTitles = map[string]string{
 	"moveLeft":                 "Cursor Left",
 	"moveRight":                "Cursor Right",
@@ -121,25 +106,24 @@ var editorCommandTitles = map[string]string{
 	"foldRecursive":            "Fold Recursively",
 	"unfoldRecursive":          "Unfold Recursively",
 	"foldSelection":            "Fold Selection",
-	// foldLevel1..foldLevel9: expanded in init below.
-	"find":                "Find",
-	"findReplace":         "Replace",
-	"findNext":            "Find Next",
-	"findPrevious":        "Find Previous",
-	"useSelectionForFind": "Use Selection for Find",
-	"findInSelection":     "Find in Selection",
-	"goToLine":            "Go to Line/Column…",
-	"scrollCursorCenter":  "Scroll Cursor to Center",
-	"scrollLineUp":        "Scroll Line Up",
-	"scrollLineDown":      "Scroll Line Down",
-	"goToDefinition":      "Go to Definition",
-	"showCompletions":     "Show Completions",
-	"showHover":           "Show Hover",
-	"nextHunk":            "Go to Next Hunk",
-	"previousHunk":        "Go to Previous Hunk",
-	"revertHunk":          "Revert Hunk",
-	"toggleSoftWrap":      "Toggle Word Wrap",
-	"toggleLineNumbers":   "Toggle Line Numbers",
+	"find":                     "Find",
+	"findReplace":              "Replace",
+	"findNext":                 "Find Next",
+	"findPrevious":             "Find Previous",
+	"useSelectionForFind":      "Use Selection for Find",
+	"findInSelection":          "Find in Selection",
+	"goToLine":                 "Go to Line/Column…",
+	"scrollCursorCenter":       "Scroll Cursor to Center",
+	"scrollLineUp":             "Scroll Line Up",
+	"scrollLineDown":           "Scroll Line Down",
+	"goToDefinition":           "Go to Definition",
+	"showCompletions":          "Show Completions",
+	"showHover":                "Show Hover",
+	"nextHunk":                 "Go to Next Hunk",
+	"previousHunk":             "Go to Previous Hunk",
+	"revertHunk":               "Revert Hunk",
+	"toggleSoftWrap":           "Toggle Word Wrap",
+	"toggleLineNumbers":        "Toggle Line Numbers",
 }
 
 func init() {
@@ -149,9 +133,6 @@ func init() {
 }
 
 // allEditorFrameworkCommands enumerates every named framework editor
-// command except NoCommand ("none"), in Command order. The framework
-// has no exported count: String() returns "unknown" from the first
-// out-of-range value on, which terminates the sweep.
 func allEditorFrameworkCommands() []editor.Command {
 	var out []editor.Command
 	for i := editor.NoCommand + 1; ; i++ {
@@ -169,7 +150,6 @@ func allEditorFrameworkCommands() []editor.Command {
 
 // editorCommandTitle returns the table title for a framework name;
 // the (unreachable after the drift test) fallback humanizes the
-// camelCase name so a future framework command still renders.
 func editorCommandTitle(name string) string {
 	if t, ok := editorCommandTitles[name]; ok {
 		return t

@@ -23,8 +23,6 @@ import (
 )
 
 // fileContextMenu is the explorer tree's right-click menu for a node
-// (classic VS Code Explorer menu, minus the parts we have no backend
-// for): open, copy paths, create, rename, delete.
 func (a *App) fileContextMenu(m *ui.Menu, n workspace.Node) {
 	if !n.IsDir {
 		m.Item("Open").OnClick(func() { a.openRel(n.Rel, nil, false) })
@@ -71,7 +69,6 @@ func joinRel(dir, name string) (string, error) {
 
 // treeTargetDir is the directory a toolbar "New File/Folder" lands in:
 // the selected tree folder, the folder of the selected file, or the
-// project root when nothing (or a vanished node) is selected.
 func (a *App) treeTargetDir() string {
 	sel := a.treeSel.Peek()
 	if sel == "" || a.proj == nil {
@@ -108,8 +105,6 @@ func (a *App) promptNewFile(dir string) {
 			return
 		}
 		t, bundle := a.proj.T, a.activeBundle
-		// Remote transports run Stat/MkdirAll/Write off the UI
-		// thread (SSH SFTP round trips); local stays synchronous.
 		if _, isLocal := t.(*transport.Local); !isLocal {
 			bg.Go(func() {
 				msg, ok := "", true
@@ -219,10 +214,6 @@ func (a *App) promptRename(n workspace.Node) {
 			a.toastMsg(err.Error())
 			return
 		}
-		// Open documents under the old path gate the rename: only a
-		// dirty doc refuses. Clean docs (the file itself, or any
-		// inside a renamed folder) close before the rename and
-		// reopen at their new paths afterwards.
 		var reopen []string
 		wasActive := ""
 		if a.bufs != nil {
@@ -252,9 +243,6 @@ func (a *App) promptRename(n workspace.Node) {
 			}
 			return newRel + strings.TrimPrefix(old, n.Rel)
 		}
-		// Windows: fsnotify holds an open handle on every watched
-		// dir — release the subtree watch before the OS rename, or
-		// it fails with Access is denied.
 		if a.watcher != nil {
 			a.watcher.unwatchSubtree(n.Rel)
 		}
@@ -265,7 +253,6 @@ func (a *App) promptRename(n workspace.Node) {
 				a.treeOpen.Add(p)
 			}
 			a.saveSessionSoon()
-			// Reopen the formerly-active doc last so it ends active.
 			ordered := reopen
 			if wasActive != "" {
 				ordered = nil
@@ -325,8 +312,6 @@ func (a *App) deleteNode(n workspace.Node) {
 		}
 	}
 	// Capture transport + bundle on the UI thread: the delete runs
-	// in the background, and the user may switch projects before it
-	// lands — reading a.proj there would target the new project.
 	t := a.proj.T
 	bundle := a.activeBundle
 	_, isLocal := t.(*transport.Local)
@@ -345,8 +330,6 @@ func (a *App) deleteNode(n workspace.Node) {
 			}
 		}
 	}
-	// Windows: release watched-dir handles under the node before
-	// the background remove/recycle, or it fails Access is denied.
 	if bundle != nil && bundle.watcher != nil {
 		bundle.watcher.unwatchSubtree(n.Rel)
 	} else if a.watcher != nil {
@@ -357,9 +340,6 @@ func (a *App) deleteNode(n workspace.Node) {
 
 // performDelete is the direct-call seam (tests drive the
 // recycle/fallback paths without a dialog): it captures the current
-// transport/bundle and attempts the recycle path for local projects
-// (recycleBin itself reports Windows-only and the fallback toasts).
-// Production deletes go through deleteNode -> performDeleteCaptured.
 func (a *App) performDelete(rel string, isDir, isLocal bool) {
 	var t transport.Transport
 	if a.proj != nil {
@@ -372,12 +352,7 @@ func (a *App) performDelete(rel string, isDir, isLocal bool) {
 }
 
 // performDeleteCaptured is performDelete's execution half against
-// captured transport/bundle. canRecycle decides the recycle attempt:
-// false (remote, or non-Windows local) deletes permanently — the
-// confirmation already said so. postRun is bundle-guarded: after a
 // project switch it must not touch the new project's tree/git.
-// Watch handles are released on the UI thread before bg.Go spawns
-// this function, so it never reads App fields off the UI thread.
 func (a *App) performDeleteCaptured(t transport.Transport, bundle *projectBundle, rel string, isDir, isLocal, canRecycle bool) {
 	var err error
 	var note string
@@ -411,11 +386,6 @@ func (a *App) performDeleteCaptured(t transport.Transport, bundle *projectBundle
 }
 
 // recycleBin moves abs (a local absolute path) to the Windows Recycle
-// Bin via PowerShell + Microsoft.VisualBasic.FileIO. The path travels
-// in an environment variable, never in the script text, so quotes or
-// metacharacters in file names cannot inject into the shell. A test
-// seam: tests stub it to exercise the permanent-delete fallback.
-// Non-Windows returns an error and the caller falls back.
 var recycleBin = func(abs string, isDir bool) error {
 	if runtime.GOOS != "windows" {
 		return fmt.Errorf("recycle bin is Windows-only")
@@ -439,8 +409,6 @@ var recycleBin = func(abs string, isDir bool) error {
 	}
 	return nil
 }
-
-// --- generic prompt panel (new file/folder, rename) ---
 
 func (a *App) openPrompt(title, initial string, done func(string)) {
 	a.promptTitle.Set(title)
@@ -484,13 +452,8 @@ func (a *App) promptPanel() {
 	})
 }
 
-// saveAs (workbench.action.files.saveAs, T-0040) picks a target and
+// saveAs picks a target and
 // redirects the active doc to it via saveAsTo. Local projects use
-// the framework's native save dialog (mygo.Dialog.Save — it exists
-// and takes a DefaultPath); remote projects cannot: a native
-// dialog picks a path on this machine, not the hosting one, so
-// they reuse the in-app prompt panel seeded with the current rel.
-// External and image/binary docs are a no-op.
 func (a *App) saveAs() {
 	d := a.activeDoc()
 	if d == nil {
@@ -501,9 +464,6 @@ func (a *App) saveAs() {
 
 // saveAsFor is saveAs for an explicit doc (the save-conflict
 // dialog's Save As branch names its doc, which during Save All
-// need not be the active one). Local projects use the native
-// dialog; remote ones the prompt panel carrying the captured doc.
-// External and image/binary docs are a no-op.
 func (a *App) saveAsFor(d *buffers.Doc) {
 	if d == nil || d.External() || d.IsImage || d.IsBinary || a.proj == nil || a.proj.T == nil {
 		return
@@ -542,16 +502,6 @@ func (a *App) pickSaveAs(initialAbs string) (string, bool) {
 }
 
 // saveAsToDoc writes the doc's buffer to the project-relative
-// target — under the doc's existing encoding/BOM/EOL, through the
-// Transport, so local and remote behave alike — and redirects the
-// doc: buffers.SaveAs re-keys it in place (old path on disk
-// untouched), the language override dies with the old rel and the
-// syntax is re-judged from the new suffix, and LSP re-tracks under
-// the new URI (didClose old / didOpen new, the setLanguageOverride
-// sequence). Targets escaping the project root are refused;
-// destinations outside the project are deliberately unsupported
-// this wave. An existing different target needs the overwrite
-// confirm (confirmDialog seam); refusing it changes nothing.
 func (a *App) saveAsTo(target string) {
 	a.saveAsToDoc(a.activeDoc(), target)
 }
@@ -567,13 +517,7 @@ func (a *App) saveAsToDoc(d *buffers.Doc, target string) {
 		return
 	}
 	if target == d.Rel {
-		// T-0071 rule 7: Save As is an explicit action — even a
-		// same-name landing pins a preview tab.
 		a.pinEditedPreview(d)
-		// Forced: an explicit Save As onto the same name (incl.
-		// the save-conflict dialog's Save As branch landing
-		// back here) is already the user's write decision for
-		// this path — re-running the guard would re-dialog.
 		a.saveDocMode(d, true)
 		return
 	}
@@ -604,16 +548,10 @@ func (a *App) saveAsToDoc(d *buffers.Doc, target string) {
 	delete(a.wired, oldRel)
 	a.wireEditor(d)
 	a.evictDocSymbols(oldRel)
-	// T-0071 rule 7 (定版): the Save As landing is pinned. The
-	// preview slot is cleared, not transferred to the new rel — a
-	// transfer would keep the explicitly-saved doc replaceable by
-	// the next single-click, which is exactly what pinning avoids.
 	d.Transient = false
 	if a.previewRel == oldRel {
 		a.previewRel = ""
 	}
-	// The doc changed rel: its Markdown preview tab (keyed by the
-	// old rel) dies with the old name, panes fall back to editors.
 	a.closeMarkdownPreviewTab(oldRel)
 	if a.pane2Rel.Peek() == oldRel {
 		a.pane2Rel.Set(target)

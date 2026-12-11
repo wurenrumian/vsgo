@@ -10,12 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// The Errors panel (T-0030): a persistent record of the failures that
-// used to vanish with their toast. Independent of the Problems panel
-// (diagnostics): both may be open at once, stacked in the bottom slot.
-
 // errorEntry is one recorded failure. seq keeps list keys stable even
-// when several entries land in the same minute.
 type errorEntry struct {
 	At  time.Time
 	Msg string
@@ -51,9 +46,6 @@ type notice struct {
 }
 
 // notify is the one dispatch path: rate-limit suppression first
-// (suppressed repeats are neither toasted nor recorded), then error
-// recording, then ToastAction when an action is wired, else Toast.
-// Headless/bare Apps with nil toast funcs degrade to record-only.
 func (a *App) notify(n notice) {
 	if n.rateLimit {
 		now := time.Now()
@@ -81,7 +73,6 @@ func (a *App) toastMsg(msg string) { a.notify(notice{msg: msg}) }
 func (a *App) toastError(msg string) { a.notify(notice{msg: msg, recordErr: true}) }
 
 // toastRateLimited shows msg at most once per 30s and records shown
-// failures (see notify). Failure paths that can repeat (crashing LSP,
 // search while typing) must not stack toasts.
 func (a *App) toastRateLimited(msg string) {
 	a.notify(notice{msg: msg, recordErr: true, rateLimit: true})
@@ -129,7 +120,6 @@ func (a *App) copyAllErrors() {
 }
 
 // errorsPanel is the VS Code-style bottom panel: header with a Clear
-// action over a scrolling list of "HH:MM  message" rows.
 func (a *App) errorsPanel() {
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Background(colSidebarBG),
 		s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {

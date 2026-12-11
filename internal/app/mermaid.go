@@ -14,25 +14,13 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Mermaid diagrams in Markdown previews render through pele-go, a
-// pure-Go port of Obsidian's Pele (github.com/obsidianmd/pele):
-// Mermaid source in, themed SVG out, no cgo and no JS runtime.
-// The framework's Markdown view has no code-block hook, so the
-// preview splits the document at ```mermaid fences (see
-// splitMermaidChunks): text segments keep the stock renderer and
-// diagram segments render here in place.
-
 // mdChunk is one slice of a Markdown document: either Markdown
-// source (diagram=false) or one mermaid fence's body.
 type mdChunk struct {
 	text    string
 	diagram bool
 }
 
 // splitMermaidChunksFor is splitMermaidChunks with the preview
-// switch applied: when render is false a mermaid fence is copied
-// verbatim like any ordinary code fence (fence lines included), so
-// the stock Markdown renderer shows it as a code block.
 func splitMermaidChunksFor(src string, render bool) []mdChunk {
 	if render {
 		return splitMermaidChunks(src)
@@ -42,12 +30,6 @@ func splitMermaidChunksFor(src string, render bool) []mdChunk {
 
 // splitMermaidChunks splits src at mermaid fences. A fence is a
 // line whose first non-space run (<= 3 leading spaces) is at least
-// three backticks or tildes; the info string's first word decides
-// (case-insensitive "mermaid"). Fences of other languages are
-// copied verbatim, including any mermaid-looking lines inside
-// them, so code samples are never mistaken for diagrams. An
-// unterminated mermaid fence runs to EOF (the renderer then shows
-// its parse error, which is the honest preview).
 func splitMermaidChunks(src string) []mdChunk { return splitMermaidChunksGated(src, true) }
 
 func splitMermaidChunksGated(src string, renderMermaid bool) []mdChunk {
@@ -93,8 +75,6 @@ func splitMermaidChunksGated(src string, renderMermaid bool) []mdChunk {
 			word = word[:sp]
 		}
 		if !strings.EqualFold(word, "mermaid") || !renderMermaid {
-			// Ordinary code fence: copy the opening line, then
-			// lines through its close.
 			text.WriteString(lines[i] + "\n")
 			i++
 			for i < len(lines) {
@@ -131,7 +111,6 @@ type mermaidCacheEntry struct {
 }
 
 // peleThemeVars maps Pele CSS variables onto the VSGO palettes
-// (theme.go's LightDark pairs, as hex).
 func peleThemeVars(dark bool) map[string]string {
 	if dark {
 		return map[string]string{
@@ -153,12 +132,6 @@ var (
 )
 
 // substitutePeleVars resolves Pele's CSS variables to literal hex
-// for the framework's SVG decoder, which does not evaluate var():
-// known --pele-* names take the palette above, anything else
-// (series palettes, fonts, radius) keeps its own fallback, and
-// Pele's internal --_bg/--_fg/... aliases resolve to the same
-// values. Under a browser this would be exactly what the CSS
-// variables would compute.
 func substitutePeleVars(svg string, dark bool) string {
 	vars := peleThemeVars(dark)
 	aliases := map[string]string{
@@ -187,22 +160,14 @@ func substitutePeleVars(svg string, dark bool) string {
 }
 
 // mermaidCacheKey keys the render cache by theme and preview switch
-// state (plus source hash), so toggling previewMermaid cannot serve
-// an entry rendered under the other state.
 func mermaidCacheKey(dark, preview bool, srcText string) string {
 	return fmt.Sprintf("%t/%t/%x", dark, preview, sha256.Sum256([]byte(srcText)))
 }
 
 // mermaidImageSource renders one diagram (cached by source+theme+switch;
 // the cache clears wholesale past 64 diagrams rather than growing
-// without bound across a long session). The returned error is
-// Pele's parse error or a decode failure; the view falls back to
-// showing the source in that case.
 func (a *App) mermaidImageSource(srcText string) (ui.ImageSource, float64, float64, error) {
 	dark := a.effectiveDark()
-	// Width bucket: the preview column is fixed (~640px), so one
-	// bucket suffices today; keying it keeps a future resizable
-	// preview from serving a render sized for another width.
 	const widthBucket = 640
 	key := mermaidCacheKey(dark, a.effectivePreviewMermaid(), srcText) + fmt.Sprintf("/w%d", widthBucket)
 	if a.mermaidCache == nil {
@@ -228,7 +193,6 @@ func (a *App) mermaidImageSource(srcText string) (ui.ImageSource, float64, float
 		}
 	}
 	// Bounded: never exceed 64 entries — clear wholesale before
-	// inserting a 65th distinct diagram rather than drifting past.
 	if len(a.mermaidCache) >= 64 {
 		a.mermaidCache = map[string]mermaidCacheEntry{}
 	}
@@ -237,9 +201,6 @@ func (a *App) mermaidImageSource(srcText string) (ui.ImageSource, float64, float
 }
 
 // mermaidDiagramView is one rendered diagram in the Markdown
-// preview: the SVG image at its aspect (height estimated for a
-// ~640px column, clamped), or the diagram source plus Pele's
-// error when it does not parse.
 func (a *App) mermaidDiagramView(srcText string) {
 	imgSrc, w, h, err := a.mermaidImageSource(srcText)
 	if err != nil || imgSrc == nil {

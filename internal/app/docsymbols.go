@@ -8,24 +8,13 @@ import (
 	"vsgo/internal/lsp"
 )
 
-// Document-symbol cache for the breadcrumb symbol segments
-// (T-0063): fetched once per doc activation (wireEditor tail) off
-// the UI thread, then read purely by the breadcrumb strip. No
-// per-keystroke refresh; a save (or a language-override change)
-// refetches. Failures are silent and leave the cache empty, which
-// the breadcrumbs render as today's path-only strip.
-
 // fetchDocSymbols loads d's outline into the cache once; repeated
-// calls are no-ops until the rel is evicted (save, language change,
-// fetch failure). Unknown/external rels simply miss the cache,
-// which callers treat as "no symbol segment".
 func (a *App) fetchDocSymbols(d *buffers.Doc) {
 	if d == nil || d.IsImage || d.IsBinary {
 		return
 	}
 	// Capture the symbol source + manager on the UI thread: the
 	// background fetch must not read a.lspm/a.symbolSource raced
-	// against a bundle switch or teardown.
 	symSrc := a.symbolSource
 	lspm := a.lspm
 	if symSrc == nil && lspm == nil {
@@ -68,7 +57,6 @@ func (a *App) fetchDocSymbols(d *buffers.Doc) {
 }
 
 // evictDocSymbols drops d's cached outline and re-arms the fetch
-// (save completion, language-override change).
 func (a *App) evictDocSymbols(rel string) {
 	if a.docSyms != nil {
 		delete(a.docSyms, rel)
@@ -79,10 +67,6 @@ func (a *App) evictDocSymbols(rel string) {
 }
 
 // symbolChainAt returns the ancestor chain of symbols containing
-// line (0-based), outermost first, over the flattened DFS outline:
-// the deepest containing symbol wins, its stack at that moment is
-// the chain. A symbol whose EndLine fell behind its Line (point
-// ranges from flat servers) contains only its own line. Pure.
 func symbolChainAt(syms []lsp.Symbol, line int) []lsp.Symbol {
 	var stack, best []lsp.Symbol
 	for _, sy := range syms {
@@ -102,10 +86,6 @@ func symbolChainAt(syms []lsp.Symbol, line int) []lsp.Symbol {
 }
 
 // breadcrumbSymbolChain resolves the symbol segments for rel's
-// breadcrumb strip: the cached chain at the doc's current caret
-// line. Reads the caret through the editor, so a binding calling
-// this re-runs on caret moves. Unknown rels (external-doc keys,
-// unopened files) and missing caches degrade to no segments.
 func (a *App) breadcrumbSymbolChain(rel string) []lsp.Symbol {
 	if a.bufs == nil {
 		return nil
@@ -122,7 +102,6 @@ func (a *App) breadcrumbSymbolChain(rel string) []lsp.Symbol {
 }
 
 // jumpToSymbolSeg lands the caret on a breadcrumb symbol segment's
-// start, through the same location jump definitions use.
 func (a *App) jumpToSymbolSeg(d *buffers.Doc, sy lsp.Symbol) {
 	a.jumpToLocation(lsp.Location{URI: d.URI(), Line: sy.Line, Character: sy.Character, Encoding: sy.Encoding})
 }

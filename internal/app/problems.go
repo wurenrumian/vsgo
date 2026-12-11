@@ -11,12 +11,6 @@ import (
 	"vsgo/internal/buffers"
 )
 
-// The Problems panel (bottom panel, Ctrl+Shift+M): diagnostics grouped
-// by file. The data source is the one LSP already feeds — each open
-// Doc's Diagnostics() (internal/buffers), populated by the manager's
-// OnDiagnostics callback in openProject and counted by
-// recountDiagnostics. No second pipeline.
-
 // problemItem is one diagnostic with its document position resolved.
 type problemItem struct {
 	Rel  string
@@ -41,7 +35,6 @@ type problemRow struct {
 }
 
 // problemGroups collects diagnostics from every open doc, sorted by
-// relative path (groups) then by start offset (items).
 func (a *App) problemGroups() []problemGroup {
 	if a.bufs == nil {
 		return nil
@@ -111,7 +104,7 @@ func buildProblemRows(groups []problemGroup) []problemRow {
 }
 
 // problemText is the one-line form:
-// "Ln 3, Col 6  message [code] (source)" — code only when present.
+// "Ln 3, Col 6 message [code] (source)" — code only when present.
 func problemText(it problemItem) string {
 	text := fmt.Sprintf("Ln %d, Col %d  %s", it.Pos.Line+1, it.Pos.Col+1, it.Diag.Message)
 	if it.Code != "" {
@@ -165,7 +158,6 @@ const (
 
 // filterProblemGroups keeps only diagnostics matching filter (all keeps
 // everything; errors/warnings keep only that severity). Groups left
-// empty are dropped, so header counts stay accurate for the filter.
 func filterProblemGroups(groups []problemGroup, filter string) []problemGroup {
 	if filter == problemFilterAll || filter == "" {
 		return groups
@@ -196,7 +188,6 @@ func filterProblemGroups(groups []problemGroup, filter string) []problemGroup {
 
 // problemFilterState is a view over the App-owned filter signal and
 // filtered-rows memo (App.problemFilter/App.problemFilterMemo).
-// Lazily initialized so bare test literals bypassing New still work.
 type problemFilterState struct {
 	sig  *ui.Signal[string]
 	memo *ui.Memo[[]problemRow]
@@ -240,7 +231,6 @@ func (a *App) problemFilterButton(st *problemFilterState, label, value string) {
 
 // jumpToProblem permanently opens the diagnostic's file and lands the
 // caret on it — the same landing jumpToLocation uses (openRel plus
-// pendingGoto, with an immediate GoTo).
 func (a *App) jumpToProblem(it problemItem) {
 	d := a.openRel(it.Rel, nil, true)
 	if d == nil {
@@ -251,7 +241,6 @@ func (a *App) jumpToProblem(it problemItem) {
 }
 
 // problemsPanel is the VS Code-style bottom panel: header with a close
-// button over a scrolling, file-grouped diagnostics list.
 func (a *App) problemsPanel() {
 	st := a.problemFilterState()
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Background(colSidebarBG),

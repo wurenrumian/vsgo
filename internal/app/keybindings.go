@@ -13,8 +13,6 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// --- keybindings.json (VS Code format, T-0016) ---
-
 // keybindingFileEntry is one VS Code keybindings.json row. Args is
 // parsed but deferred: registry commands take no arguments yet.
 type keybindingFileEntry struct {
@@ -34,10 +32,6 @@ type resolvedKeybinding struct {
 }
 
 // keybindingsPath resolves keybindings.json like settingsPath does
-// (settings.go): $VSGO_KEYBINDINGS wins; otherwise the file sits
-// next to settings.json, so a test that points $VSGO_SETTINGS at a
-// temp file also scopes keybindings there; where settings are
-// disabled (under `go test` without the env), there is none.
 func keybindingsPath() string {
 	if p := os.Getenv("VSGO_KEYBINDINGS"); p != "" {
 		return p
@@ -49,24 +43,6 @@ func keybindingsPath() string {
 	return filepath.Join(filepath.Dir(sp), "keybindings.json")
 }
 
-// --- keybinding model (B2) ---
-//
-// Framework spike (mygo v1.0.0-beta.9, conclusions):
-//  1. ui.Shortcut is single-chord only: Shortcut(mods, key, fn)
-//     (ui/input.go:121) stores one mods+key pair and shortcutFor
-//     (ui/input.go:516) scans newest-first for an exact pair. No
-//     sequence exists, and ui.KeyShortcut (ui/shortcutrecorder.go:21)
-//     is likewise single. App-level two-part chords are therefore
-//     parsed/classified/counted but NOT registered (no chord engine).
-//  2. editor.Binding (ui/editor/keymap.go:188) carries ThenMods/
-//     ThenKey: a two-part chord is ONE binding, and
-//     DefaultBindings encodes e.g. Cmd+K Cmd+Z that way
-//     (keymap.go macCodeBindings). Editor.* two-part rows register.
-//  3. State.Bindings overlay: keymap.lookup (keymap.go:~355) tries
-//     the app list before defaults; within a list the FIRST match
-//     wins (a Then chord on the first key only sets `prefix` and
-//     keeps scanning, so a later single on that key preempts it).
-
 // chordPart is one segment of a VS Code key ("ctrl+k" in "ctrl+k ctrl+s").
 type chordPart struct {
 	Mods ui.Modifiers
@@ -74,8 +50,6 @@ type chordPart struct {
 }
 
 // parseKeybindingChord splits a VS Code key on whitespace into 1-2
-// segments, each parsed by parseKeybindingKey. More than two
-// segments, or any segment failing, reports ok=false.
 func parseKeybindingChord(key string) ([]chordPart, bool) {
 	fields := strings.Fields(key)
 	if len(fields) == 0 || len(fields) > 2 {
@@ -126,9 +100,6 @@ type keybindingModel struct {
 }
 
 // editorFrameworkName resolves an editor.* ID to a framework editor
-// command: strips "editor.action." or "editor.", then
-// editor.CommandNamed. False when no editor prefix or no framework
-// command (e.g. registry editor.action.rename stays an app row).
 func editorFrameworkName(id string) (editor.Command, string, bool) {
 	var name string
 	switch {
@@ -150,10 +121,6 @@ func editorFrameworkName(id string) (editor.Command, string, bool) {
 func canonicalEditorID(name string) string { return "editor." + name }
 
 // classifyKeybindingRow: when/args -> unrecognized; bad/>2-part
-// chord -> unrecognized; framework editor.* -> editor; registered
-// app ID -> app single/two by parts; otherwise unrecognized.
-// Registered editor.action.* IDs whose suffix is not a framework
-// command fall through to app, preserving pre-B2 dispatch.
 func classifyKeybindingRow(e keybindingFileEntry, valid map[string]bool) (kbRowClass, []chordPart, string, bool, editor.Command, string) {
 	if strings.TrimSpace(e.When) != "" || (len(e.Args) > 0 && string(e.Args) != "null") {
 		return kbClassUnrecognized, nil, "", false, editor.NoCommand, ""
@@ -181,8 +148,6 @@ func classifyKeybindingRow(e keybindingFileEntry, valid map[string]bool) (kbRowC
 }
 
 // parseKeybindingModel parses file bytes into the model, keeping
-// raw bytes and order. A row with undecodable fields is
-// unrecognized; only a non-array file is an error.
 func parseKeybindingModel(data []byte, valid map[string]bool) (keybindingModel, error) {
 	var raws []json.RawMessage
 	if err := json.Unmarshal(data, &raws); err != nil {
@@ -214,7 +179,6 @@ func parseKeybindingModel(data []byte, valid map[string]bool) (keybindingModel, 
 }
 
 // loadKeybindingModel reads+parses path. Missing file/empty path
-// yields an empty model, not an error.
 func loadKeybindingModel(path string, valid map[string]bool) (keybindingModel, error) {
 	if path == "" {
 		return keybindingModel{}, nil
@@ -231,9 +195,6 @@ func loadKeybindingModel(path string, valid map[string]bool) (keybindingModel, e
 
 // parseKeybindingKey parses one VS Code chord ("ctrl+shift+p",
 // "f12", "shift+alt+f") into framework modifiers and key. "ctrl"
-// stays ui.Ctrl (distinct from Cmd/⌘ on macOS, same key on Windows),
-// "cmd"/"meta" is ui.Super. A space means a multi-chord sequence,
-// which is deferred: ok=false.
 func parseKeybindingKey(s string) (ui.Modifiers, ui.Key, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" || strings.Contains(s, " ") {
@@ -324,30 +285,12 @@ func (a *App) validCommandIDs() map[string]bool {
 
 // reloadKeybindings re-reads keybindings.json and re-applies it:
 // the new app single-chord rows (a "-cmd" row is itself an
-// explicit no-op tombstone suppressing that default chord), then
-// the editor translation is refreshed onto all open docs. The
-// model snapshot and counters are replaced only on a successful
-// parse. Must run inside a UI element context (the View body, or
-// the reload Watch apply): ui.Shortcut requires one (see below).
-//
-// No manual tombstones for previously registered chords
-// (batch34 W1, T-0084A fix 5): ui.Shortcut already registers
-// reactive.OnCleanup that unregisters itself when the owning
-// DynamicOn group re-runs (ui/input.go shortcutWhen), so a chord
-// dropped/moved by an edit — or a default restored by Reset —
-// stops firing on its own. The old loop re-registered a no-op
-// for every previously bound chord AFTER View's defaults, which
-// (newest-first scan) left e.g. Ctrl+S dead until restart once
-// its unbind row was reset away. Only currently-active Remove
-// rows still register explicit no-ops, below.
 func (a *App) reloadKeybindings() {
 	m, err := loadKeybindingModel(keybindingsPath(), a.validCommandIDs())
 	if err != nil {
 		a.toastMsg("keybindings.json: " + err.Error())
 		return
 	}
-	// (Previous round's registrations were disposed by the
-	// DynamicOn cleanup before this re-run; see fix 5 above.)
 	var entries []resolvedKeybinding
 	for _, row := range m.Rows {
 		if row.Class != kbClassAppSingle {
@@ -371,16 +314,6 @@ func (a *App) reloadKeybindings() {
 }
 
 // registerKeybindings is the first-call wrapper kept for the View
-// call site (unchanged): a DynamicOn keyed by kbReloadVer applies
-// the model. Re-runs happen only when the version bumps (reload
-// requests), inside the dynamic's group context — the one place
-// ui.Shortcut can be made outside the initial View pass: a plain
-// Context.Post runs with the engine root context and
-// ui.Shortcut panics there, and a Watch apply captured the view
-// root context whose parent is 0 by apply time.
-// The group's previous registrations are disposed on re-run via
-// ui.Shortcut's own OnCleanup (shortcutWhen) — that disposal is
-// the whole cleanup story; no manual tombstones (fix 5).
 func (a *App) registerKeybindings() {
 	if a.kbWatchWired {
 		return
@@ -392,9 +325,6 @@ func (a *App) registerKeybindings() {
 }
 
 // requestKeybindingsReload schedules a model re-read+re-register
-// (the DynamicOn in registerKeybindings re-runs). Safe to call
-// from a watcher goroutine after posting to the UI thread, and
-// from tests.
 func (a *App) requestKeybindingsReload() {
 	if a.kbReloadVer == nil {
 		return
@@ -433,10 +363,6 @@ func partsEqual(a, b []chordPart) bool {
 }
 
 // reservedEditorBindings are the built-in editor reservations from
-// wireEditor: Cmd+P stays with the file finder, and (off macOS)
-// Alt+Z's framework wrap XOR stays out of the way of the window
-// ui.Shortcut toggle. They yield to an explicit user editor row on
-// the same chord (filtered in translateEditorModel).
 func reservedEditorBindings(goos string) []editor.Binding {
 	out := []editor.Binding{{Mods: ui.Cmd, Key: ui.KeyP, Command: editor.NoCommand}}
 	if goos != "darwin" {
@@ -447,18 +373,6 @@ func reservedEditorBindings(goos string) []editor.Binding {
 
 // translateEditorModel converts editor-class rows into the
 // State.Bindings overlay (pure; goos only selects the Alt+Z
-// reservation):
-//   - a normal row binds its chord to its editor command, and
-//     every default chord of that command in DefaultBindings()
-//     gets a NoCommand unbind — except a default chord identical
-//     to the user's, which is not self-unbound;
-//   - a "-cmd" row binds only its own chord to NoCommand;
-//   - reserved bindings come first but are dropped when a user
-//     editor row claims the same chord (lookup is first-match, so
-//     a surviving reservation would shadow the user row).
-//
-// Rows keep file order after the reservations. Two-part rows use
-// ThenMods/ThenKey. Duplicate default unbinds are emitted once.
 func translateEditorModel(rows []keybindingRow, goos string) []editor.Binding {
 	defaults := editor.DefaultBindings()
 	var out []editor.Binding
@@ -527,9 +441,6 @@ func (a *App) editorBindings() []editor.Binding {
 }
 
 // refreshEditorBindings reassigns the overlay on every open doc
-// (nil bufs before a project opens is a no-op) and on the live
-// diff state, whose sides take DiffState.Bindings rather than a
-// doc State's.
 func (a *App) refreshEditorBindings() {
 	bindings := a.editorBindings()
 	if a.bufs != nil {
@@ -542,11 +453,7 @@ func (a *App) refreshEditorBindings() {
 	}
 }
 
-// --- format-preserving write-back (B2 API; B3 owns the UI callers) ---
-
 // readKeybindingRaws reads path as raw rows. A missing file yields
-// no rows; a file that is not a JSON array is an error and is
-// never overwritten by the writers below.
 func readKeybindingRaws(path string) ([]json.RawMessage, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -563,11 +470,6 @@ func readKeybindingRaws(path string) ([]json.RawMessage, error) {
 }
 
 // writeKeybindingRaws writes rows as a JSON array, splicing each
-// surviving row's raw bytes verbatim (json.MarshalIndent would
-// reformat RawMessage interiors and break byte preservation). New
-// rows are compact objects. The result is a plain JSON array —
-// Go's standard library cannot parse VS Code's comments, so no
-// comment header is written.
 func writeKeybindingRaws(path string, rows []json.RawMessage) error {
 	var sb strings.Builder
 	if len(rows) == 0 {
@@ -593,7 +495,6 @@ func writeKeybindingRaws(path string, rows []json.RawMessage) error {
 
 // resolveKeybindingTarget canonicalizes a write-back target ID:
 // framework editor commands become "editor.<name>" (the
-// editor.action. alias accepted); registry IDs pass through.
 func (a *App) resolveKeybindingTarget(cmdID string) (canonical string, isEditor bool, err error) {
 	cmdID = strings.TrimSpace(cmdID)
 	if cmdID == "" || strings.HasPrefix(cmdID, "-") {
@@ -610,8 +511,6 @@ func (a *App) resolveKeybindingTarget(cmdID string) (canonical string, isEditor 
 
 // rowBelongsTo reports whether a classified row is a user row of
 // the canonical target: recognized app/editor rows (including
-// "-cmd" unbinds and two-part app rows) match by canonical ID.
-// Unrecognized rows belong to no command and are never deleted.
 func rowBelongsTo(row keybindingRow, canonical string) bool {
 	if row.Class == kbClassUnrecognized {
 		return false
@@ -632,9 +531,6 @@ func (a *App) filterKeybindingRaws(raws []json.RawMessage, canonical string) ([]
 	if err != nil {
 		return nil, err
 	}
-	// Classify over a marshaled copy — RawMessage bytes themselves
-	// are untouched, only the decoded view is used for matching.
-	// (raws as a whole always re-marshals; classification reads it.)
 	m, err := parseKeybindingModel(data, a.validCommandIDs())
 	if err != nil {
 		return nil, err
@@ -657,9 +553,6 @@ func newKeybindingRowRaw(key, command string) (json.RawMessage, error) {
 }
 
 // setUserKeybinding replaces all of a command's user rows with one
-// {key, command} row appended at the end (format-preserving).
-// chord must parse as 1-2 parts. It writes the file only; callers
-// re-apply via reloadKeybindings under a UI context.
 func (a *App) setUserKeybinding(cmdID, chord string) error {
 	path := keybindingsPath()
 	if path == "" {
@@ -689,12 +582,6 @@ func (a *App) setUserKeybinding(cmdID, chord string) error {
 
 // resetUserKeybinding deletes a command's user rows (custom
 // chords and "-cmd" unbinds alike) and appends nothing: with no
-// user rows left, resolution falls back to the command's default
-// chord — that IS the reset. (An earlier draft also appended a
-// "-cmd" row per default chord, which unbound the default and
-// left the command with no chord at all — the opposite of reset.
-// Explicit unbind stays available by hand-writing a "-cmd" row in
-// keybindings.json, which the model honors as kbSrcUnbound.)
 func (a *App) resetUserKeybinding(cmdID string) error {
 	path := keybindingsPath()
 	if path == "" {
@@ -716,7 +603,6 @@ func (a *App) resetUserKeybinding(cmdID string) error {
 }
 
 // renderChord renders parsed parts back to a VS Code key string
-// ("ctrl+shift+p", "ctrl+k ctrl+s"). "" when a key has no name.
 func renderChord(parts []chordPart) string {
 	segs := make([]string, 0, len(parts))
 	for _, p := range parts {
@@ -776,18 +662,11 @@ func canonicalKeyName(k ui.Key) (string, bool) {
 	return "", false
 }
 
-// --- conflict occupancy table (B2 data; B3 renders it) ---
-
 // kbConflictKind is the conflict tier for one chord.
 type kbConflictKind int
 
 const (
-	// conflictTrue: two or more distinct app-side bindings share
-	// the chord and registration/load order picks the winner.
 	conflictTrue kbConflictKind = iota
-	// conflictEditorPriority: one app-side binding shares the
-	// chord with editor-side bindings; while the editor is
-	// focused the editor binding wins, elsewhere the app one does.
 	conflictEditorPriority
 )
 
@@ -802,7 +681,6 @@ const (
 )
 
 // keybindingConflictParty is one side of a chord conflict.
-// EditorSide is true for editor-default and editor-user parties.
 type keybindingConflictParty struct {
 	ID         string
 	Source     kbConflictSource
@@ -812,7 +690,6 @@ type keybindingConflictParty struct {
 
 // keybindingConflict is one occupied chord with ≥2 parties the
 // rules below report. Chord is the display text (ShortcutText
-// chain, space-joined for two-part chords).
 type keybindingConflict struct {
 	Chord   string
 	Kind    kbConflictKind
@@ -820,19 +697,6 @@ type keybindingConflict struct {
 }
 
 // keybindingConflicts builds the occupancy table from: registry
-// defaults (loop-registered plus EditorHandled), the Esc
-// component bindings, every editor.DefaultBindings() chord, and
-// the current model's user rows (app single/two and editor).
-// Chords group by their parsed parts (single-part structurally,
-// two-part by both segments). Rules, in order:
-//  1. ≥2 distinct app-side IDs (default/user/esc parties) → True,
-//     except a group whose app side is only Esc components (the
-//     intentional layered settings/markdown Escape pair);
-//  2. exactly 1 app-side ID plus ≥1 editor-side party with a
-//     different ID → EditorPriority;
-//  3. otherwise (editor-internal, or a lone party) → no conflict.
-//
-// Output is sorted by chord text for determinism.
 func (a *App) keybindingConflicts() []keybindingConflict {
 	type group struct {
 		parts   []chordPart
