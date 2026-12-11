@@ -52,21 +52,12 @@ func (a *App) closeDocNow(rel string) {
 	a.bufs.Close(rel)
 	delete(a.wired, rel)
 	a.evictImageCacheRel(rel)
-	// Closing-path audit (T-0071): closing the preview tab frees
-	// the slot here, so no dangling previewRel survives
-	// CloseDoc/closeOthers/closeAll (all funnel through here).
 	if a.previewRel == rel {
 		a.previewRel = ""
 	}
-	// Markdown preview tabs keyed by this source rel die with it
-	// (batch25 W1): no dangling preview entry or pane surface.
 	a.closeMarkdownPreviewTab(rel)
 	docs := a.bufs.Docs()
 	a.tabs.Set(docs)
-	// Per-pane fallback (existing last-doc rule, minus the other
-	// pane's doc so the one-State invariant holds): a pane whose
-	// doc closed falls back to the most recent remaining doc that
-	// the other pane does not show, else "" (empty pane).
 	fallback := func(other string) string {
 		for i := len(docs) - 1; i >= 0; i-- {
 			if docs[i].Rel != other {
@@ -96,9 +87,8 @@ func (a *App) closeDocNow(rel string) {
 // closedStackCap caps the reopen stack; the oldest entries drop.
 const closedStackCap = 20
 
-// pushClosed records a user-closed tab for reopen (T-0040):
+// pushClosed records a user-closed tab for reopen:
 // consecutive duplicates collapse. External docs never enter
-// (their keys are not project rels and cannot reopen this way).
 func (a *App) pushClosed(rel string) {
 	if rel == "" || buffers.IsExternalKey(rel) {
 		return
@@ -112,11 +102,7 @@ func (a *App) pushClosed(rel string) {
 	}
 }
 
-// reopenClosedEditor (workbench.action.reopenClosedEditor, T-0040)
-// pops the closed stack until a rel opens again: a file that
-// vanished is discarded silently and the next entry tried; an
-// empty or exhausted stack is a silent no-op (VS Code parity, no
-// toast).
+// reopenClosedEditor (workbench.action.reopenClosedEditor, )
 func (a *App) reopenClosedEditor() {
 	if a.bufs == nil || a.proj == nil || a.proj.T == nil {
 		return
@@ -138,11 +124,6 @@ func (a *App) reopenClosedEditor() {
 }
 
 // activateTab makes rel the shown doc of the FOCUSED pane: the one
-// activation path the tab click, Ctrl+Tab cycling and the saveAs
-// redirect share. Side effects are the tab click's (pane assignment
-// plus clearing the diff/markdown-preview surfaces); editor focus
-// and LSP attachment are view-level consequences — LSP tracking
-// already happened at open — so nothing else is needed.
 func (a *App) activateTab(rel string) {
 	a.setFocusedPaneDoc(rel)
 	a.gitState.diffRel.Set("")
@@ -151,10 +132,6 @@ func (a *App) activateTab(rel string) {
 }
 
 // stepEditor moves activation by delta tabs in tab-bar order
-// (the a.tabs sequence the tab bar renders), wrapping at both
-// ends; fewer than two tabs is a no-op. Deliberately not VS
-// Code's MRU order (T-0040 ruling): the visible order is the
-// predictable one.
 func (a *App) stepEditor(delta int) {
 	tabs := a.tabs.Peek()
 	if len(tabs) < 2 && a.bufs != nil {
@@ -182,18 +159,14 @@ func (a *App) stepEditor(delta int) {
 	a.activateTab(tabs[next].Rel)
 }
 
-// notifyTabs repaints tab chips after an in-place doc mutation
-// (Transient pin, Conflict flip). tabs.Set with an equal slice is
-// suppressed by the signal equality, so in-place changes go through
-// Notify, which wakes exactly the readers of the same value.
+// notifyTabs repaints after in-place mutation: Set with an equal slice is suppressed, so use Notify.
 func (a *App) notifyTabs() {
 	if a.tabs != nil {
 		a.tabs.Notify()
 	}
 }
 
-// closeEditorsToTheRight closes every tab after rel in tab order;
-// dirty docs prompt via CloseDoc, exactly like closeOthers.
+// closeEditorsToTheRight closes every tab after rel in tab order
 func (a *App) closeEditorsToTheRight(rel string) {
 	if a.bufs == nil {
 		return

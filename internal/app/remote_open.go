@@ -15,30 +15,17 @@ import (
 )
 
 // dirBrowserState is the shared state of the two remote folder
-// browsers (T-0064①): the SSH panel's pre-connection browser
-// (sshpanel.go, App.sshBrowse) and this file's in-session browser
-// (App.remoteBrowse) carry identical listing state, so both hold
-// one of these. What differs stays with the host: the SSH panel
-// browser owns a temporary dial transport (App.sshBrowseTransport)
-// and writes the picked folder back into the connect form; the
-// in-session browser rides the live project transport (never
-// closed here) and takes an absolute-path override
-// (App.remoteBrowseAbs). gen drops stale listing landings.
 type dirBrowserState struct {
-	open    *ui.Signal[bool]
-	path    *ui.Signal[string]
-	entries *ui.Signal[[]transport.DirEntry]
-	err     *ui.Signal[string]
-	loading *ui.Signal[bool]
-	gen     int
-	// dialCancel cancels the SSH panel browser's in-flight dial
-	// (sshpanel.go openSSHBrowser; nil for the in-session
-	// browser, which rides the live transport and never dials).
+	open       *ui.Signal[bool]
+	path       *ui.Signal[string]
+	entries    *ui.Signal[[]transport.DirEntry]
+	err        *ui.Signal[string]
+	loading    *ui.Signal[bool]
+	gen        int
 	dialCancel context.CancelFunc
 }
 
-// newDirBrowserState makes a closed browser at the "." root,
-// matching both browsers' previous individual initializers.
+// newDirBrowserState makes a closed browser at the "." root
 func newDirBrowserState() *dirBrowserState {
 	return &dirBrowserState{
 		open:    ui.NewSignal(false),
@@ -49,23 +36,8 @@ func newDirBrowserState() *dirBrowserState {
 	}
 }
 
-// Remote folder browser (remote_open.go): pick another folder on
-// the SAME remote host from inside a remote session, instead of
-// the local dialog openFolder used to force (silently leaving the
-// remote context). It rides the LIVE project transport — unlike
-// the SSH panel's pre-connection browser (App.sshBrowse), which
-// dials a temporary connection just to list — so no extra dial
-// happens until the user confirms, and confirming redials with
-// the new root (switchRemoteFolder in app.go).
-//
-// Scope honesty: listing is clamped to the current project root.
-// Folders at or above the root's parent are NOT browsable here;
-// the absolute-path input is the way to reach them.
-
 // cleanRemoteBrowseRel clamps a browser-relative path to the
 // project root: transport.CleanRel already rejects absolute
-// paths and any ".." escaping the root, and any rejection falls
-// back to "." (the root) instead of escaping.
 func cleanRemoteBrowseRel(rel string) string {
 	cleaned, err := transport.CleanRel(rel)
 	if err != nil {
@@ -75,14 +47,6 @@ func cleanRemoteBrowseRel(rel string) string {
 }
 
 // showRemoteFolderBrowser opens the browser at the current
-// project root over the live transport.
-//
-// Two-step semantics when disconnected: the listing would fail
-// over a dead transport, so no browser opens — instead a toast
-// explains and the existing remoteReconnect runs. On success the
-// user clicks Open Folder again to browse; the reconnect callback
-// deliberately does not chain into the browser (redialRemote's
-// success toast is the cue).
 func (a *App) showRemoteFolderBrowser() {
 	if a.remoteHost == nil || a.remoteHost.Peek() == "" {
 		return
@@ -106,8 +70,6 @@ func (a *App) showRemoteFolderBrowser() {
 }
 
 // closeRemoteFolderBrowser hides the browser and drops any
-// in-flight listing. It must NOT close the transport: the browser
-// rides the live project transport, which outlives it.
 func (a *App) closeRemoteFolderBrowser() {
 	if a.remoteBrowse == nil {
 		return
@@ -122,8 +84,6 @@ func (a *App) closeRemoteFolderBrowser() {
 }
 
 // loadRemoteBrowseDir lists rel (relative to the current project
-// root) off the UI thread and publishes only directories. Errors
-// land inline (remoteBrowse.err), never as a toast storm.
 func (a *App) loadRemoteBrowseDir(rel string) {
 	if a.proj == nil || a.proj.T == nil {
 		return
@@ -159,16 +119,12 @@ func (a *App) loadRemoteBrowseDir(rel string) {
 	})
 }
 
-// navigateRemoteBrowser moves within the current project root;
-// the caller resolves ".." via path.Dir, and cleanRemoteBrowseRel
-// clamps again at load time (double insurance against escape).
+// navigateRemoteBrowser moves within the current project root
 func (a *App) navigateRemoteBrowser(rel string) {
 	a.loadRemoteBrowseDir(rel)
 }
 
-// sortBrowseDirs orders browser entries visible-first (so a
-// home root leads with real folders, not dotdirs), then
-// alphabetical within each group (case-insensitive).
+// sortBrowseDirs orders browser entries visible-first
 func sortBrowseDirs(dirs []transport.DirEntry) {
 	sort.SliceStable(dirs, func(i, j int) bool {
 		hi := strings.HasPrefix(dirs[i].Name, ".")
@@ -181,10 +137,6 @@ func sortBrowseDirs(dirs []transport.DirEntry) {
 }
 
 // browseDirRow is one directory entry in the remote folder
-// browsers (remote-open and the SSH panel's pre-connection
-// browser): a 28px row with the folder icon, name and a
-// trailing chevron when it navigates deeper. The label stays
-// a real text node; the caller passes the tester/a11y name.
 func (a *App) browseDirRow(iconRel, name, label string, chevron bool, onClick func()) {
 	el := ui.Button("").Style(s.Width(s.Fill), s.Height(28), s.Padding(0, 10), s.Radius(9), s.BorderWidth(0),
 		s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Justify(s.Start),
@@ -203,7 +155,6 @@ func (a *App) browseDirRow(iconRel, name, label string, chevron bool, onClick fu
 }
 
 // confirmRemoteFolderBrowser applies the selection: a non-empty
-// absolute-path input wins over the browsed relative path.
 func (a *App) confirmRemoteFolderBrowser() {
 	if abs := strings.TrimSpace(a.remoteBrowseAbs.Peek()); abs != "" {
 		a.switchRemoteFolder(abs)
@@ -213,16 +164,11 @@ func (a *App) confirmRemoteFolderBrowser() {
 }
 
 // remoteFolderBrowserView is the floating card (sshPanel/picker
-// pattern: absolute, ZIndex 50, radiusCard): path line, directory
-// rows in the ssh-browser style, an absolute-path override, and
-// the Open/Cancel actions.
 func (a *App) remoteFolderBrowserView() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(36), s.Left(0), s.Right(0), s.ZIndex(50),
 		s.Padding(14, 24, 0), s.Justify(s.Center)).Children(func() {
 		ui.Column().Style(s.Width(500), s.Padding(10), s.Gap(8), s.Background(colOverlayBG), s.Radius(radiusCard), s.Overflow(s.Clip), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).OverlayShortcut(0, ui.KeyEscape, func() { a.closeRemoteFolderBrowser() }).Children(func() {
 			ui.Text("Open Remote Folder").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
-			// Root displays as "." (project-relative by design);
-			// the absolute root is the transport's RootAbs.
 			ui.Text(func() string {
 				if p := a.remoteBrowse.path.Get(); p != "." {
 					return "Folder: " + p
@@ -236,11 +182,8 @@ func (a *App) remoteFolderBrowserView() {
 			ui.Show(func() bool { return a.remoteBrowse.err.Get() != "" }, func() {
 				ui.Text(a.remoteBrowse.err).Style(s.FontSize(12), s.TextColor(colError))
 			})
-			// Dynamic: entries/path change long after first build.
 			ui.ScrollView().Style(s.Height(240), s.Width(s.Fill)).Children(func() {
 				ui.Dynamic(func() {
-					// No ".." at the root: the root IS the current
-					// project (parent dirs via absolute path only).
 					ui.Show(func() bool { return a.remoteBrowse.path.Get() != "." }, func() {
 						cur := cleanRemoteBrowseRel(a.remoteBrowse.path.Peek())
 						a.browseDirRow(path.Dir(cur), "..", "remoteUp", false, func() {

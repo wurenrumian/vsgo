@@ -7,8 +7,6 @@ import (
 )
 
 // Window zoom (VS Code: Ctrl+= / Ctrl+- / Ctrl+0): the framework's
-// SetZoom scales the whole content crisply, editor included. Levels
-// are the usual browser steps; the choice persists in settings.
 var zoomLevels = []float32{0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5}
 
 // nextZoomLevel steps one level up (dir>0) or down from cur.
