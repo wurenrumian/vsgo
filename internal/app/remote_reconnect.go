@@ -78,6 +78,37 @@ func (a *App) noteRemoteConnectionLost(b *projectBundle) {
 	a.startAutoReconnect(b)
 }
 
+// onRemoteTransportDisconnected is the keepalive-death entry
+// (transport.SSH.SetOnDisconnect, wired in materializeBundle):
+// an idle connection drop the git probe never saw because no git
+// refresh ran. For the active bundle it publishes the same
+// disconnected state + auto-reconnect chain as a detected loss
+// (noteRemoteConnectionLost). For an inactive bundle it only
+// marks the bundle (snapshot state disconnected, autoLost when
+// its profile is passwordless) so activation restarts the chain
+// fresh — parked bundles pause keepalive, so this is a race
+// safety net, not the normal path. UI thread only (the hook
+// hops through postRun).
+func (a *App) onRemoteTransportDisconnected(b *projectBundle, err error) {
+	if b == nil || b.destroyed {
+		return
+	}
+	if err != nil {
+		a.sshLogf("ssh: connection to %s lost: %v", a.remoteHost.Peek(), err)
+	}
+	if a.bundleIsActive(b) {
+		a.noteRemoteConnectionLost(b)
+		return
+	}
+	b.disconnected = true
+	if !b.remoteHadPassword && b.remoteCfg.Host != "" {
+		b.autoLost = true
+	}
+	if b.snap != nil {
+		b.snap.remoteState = remoteStateDisconnected
+	}
+}
+
 // startAutoReconnect begins a fresh backoff chain for b (budget
 // reset). It is a no-op unless b is the live, active, detected-lost
 // bundle with a passwordless profile and no chain already running
@@ -143,10 +174,10 @@ func (a *App) runAutoReconnectAttempt(b *projectBundle, gen, attempt int) {
 	}
 	cfg, label := a.remoteCfg, a.remoteLabel
 	a.saveSessionSoon()
-	docs := a.captureRemoteDocs()
-	active := a.activeRel.Peek()
+	// docs=nil + preserveDirty: captured at landing after the dial
+	// succeeds (edits typed while redialing survive).
 	live := func() bool { return a.autoReconnectChainLive(b, gen) }
-	a.redialRemoteVariant(cfg, label, docs, active, true, func(host string) string {
+	a.redialRemoteVariant(cfg, label, nil, "", true, func(host string) string {
 		return "Reconnected to " + host
 	}, "", live, func(err error) {
 		if !live() {

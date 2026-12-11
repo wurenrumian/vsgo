@@ -1,6 +1,9 @@
 package transport
 
 import (
+	"crypto/hmac"
+	"crypto/sha1"
+	"crypto/subtle"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -231,11 +234,102 @@ func WriteKnownHost(path string, addr string, key ssh.PublicKey) error {
 	return nil
 }
 
+// knownHostCandidates lists every plaintext spelling an entry for
+// addr may carry: the Normalize()d form, the bare host, and the
+// [host]:port form — for hashed entries OpenSSH hashes exactly one
+// of these (host alone for port 22, [host]:port otherwise), so
+// matching must try them all.
+func knownHostCandidates(addr string) []string {
+	seen := map[string]bool{}
+	var out []string
+	add := func(s string) {
+		if s != "" && !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	add(knownhosts.Normalize(addr))
+	if h, port, err := net.SplitHostPort(addr); err == nil {
+		add(h)
+		add("[" + h + "]:" + port)
+		// IPv6 literal without brackets in addr: SplitHostPort
+		// needs brackets, so a bare "::1" falls through below.
+	} else {
+		add(addr)
+		add(hostOnly(addr))
+	}
+	return out
+}
+
+// hashedHostMatches reports whether a "|1|<b64salt>|<b64hash>"
+// known_hosts host field names candidate under OpenSSH's hashed
+// format: HMAC-SHA1 keyed with the entry's salt over the hostname.
+func hashedHostMatches(entryHost, candidate string) bool {
+	parts := strings.Split(entryHost, "|")
+	if len(parts) != 4 || parts[0] != "" || parts[1] != "1" {
+		return false
+	}
+	salt, err := base64.StdEncoding.DecodeString(parts[2])
+	if err != nil {
+		return false
+	}
+	want, err := base64.StdEncoding.DecodeString(parts[3])
+	if err != nil {
+		return false
+	}
+	mac := hmac.New(sha1.New, salt)
+	mac.Write([]byte(candidate))
+	return subtle.ConstantTimeCompare(mac.Sum(nil), want) == 1
+}
+
+// knownHostEntryMatches reports whether any comma-separated host
+// in entryHosts matches addr, plaintext or hashed.
+func knownHostEntryMatches(entryHosts string, candidates []string) bool {
+	for _, a := range strings.Split(entryHosts, ",") {
+		for _, c := range candidates {
+			if a == c || hashedHostMatches(a, c) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// writeKnownHostsAtomic rewrites path with data via a same-dir temp
+// file (0600) + rename, so a crash mid-write never truncates the
+// trust store.
+func writeKnownHostsAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	tmp, err := os.CreateTemp(dir, ".known_hosts-*")
+	if err != nil {
+		return fmt.Errorf("ssh: known_hosts rewrite: %w", err)
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName) // no-op after a successful rename
+	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("ssh: known_hosts rewrite: %w", err)
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("ssh: known_hosts rewrite: %w", err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("ssh: known_hosts rewrite: %w", err)
+	}
+	if err := os.Rename(tmpName, path); err != nil {
+		return fmt.Errorf("ssh: known_hosts rewrite: %w", err)
+	}
+	return nil
+}
+
 // RemoveKnownHost deletes every line whose address list contains
-// knownhosts.Normalize(addr). Other lines (including comments) are
-// preserved verbatim. A missing file is a no-op. Hashed (|1|...) hosts
-// and @marker lines are not matched — replacement flows in this
-// codebase always write plain Normalize()d addresses.
+// knownhosts.Normalize(addr) or a "|1|"-hashed entry naming addr
+// (HashKnownHosts yes installs those; without hashed matching the
+// Replace & Trust flow removed nothing and looped forever on the
+// mismatch). Other lines (including comments) are preserved
+// verbatim. A missing file is a no-op. @marker lines are not
+// matched. The rewrite is atomic (temp file + rename).
 func RemoveKnownHost(path string, addr string) error {
 	if strings.TrimSpace(path) == "" {
 		return fmt.Errorf("ssh: known_hosts path is required")
@@ -250,7 +344,7 @@ func RemoveKnownHost(path string, addr string) error {
 		}
 		return fmt.Errorf("ssh: known_hosts read: %w", err)
 	}
-	target := knownhosts.Normalize(addr)
+	candidates := knownHostCandidates(addr)
 	var kept []string
 	removed := false
 	for _, ln := range strings.SplitAfter(string(data), "\n") {
@@ -264,14 +358,7 @@ func RemoveKnownHost(path string, addr string) error {
 			kept = append(kept, ln)
 			continue
 		}
-		hit := false
-		for _, a := range strings.Split(fields[0], ",") {
-			if a == target {
-				hit = true
-				break
-			}
-		}
-		if hit {
+		if knownHostEntryMatches(fields[0], candidates) {
 			removed = true
 			continue
 		}
@@ -280,8 +367,5 @@ func RemoveKnownHost(path string, addr string) error {
 	if !removed {
 		return nil
 	}
-	if err := os.WriteFile(path, []byte(strings.Join(kept, "")), 0o600); err != nil {
-		return fmt.Errorf("ssh: known_hosts rewrite: %w", err)
-	}
-	return nil
+	return writeKnownHostsAtomic(path, []byte(strings.Join(kept, "")))
 }

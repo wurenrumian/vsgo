@@ -255,7 +255,28 @@ func (a *App) restoreRemoteDocs(docs []remoteDocSnapshot, active string) {
 	for _, s := range docs {
 		if _, ok := a.bufs.Get(s.Rel); !ok {
 			if _, err := a.bufs.Open(s.Rel); err != nil {
-				continue // deleted on the host since: skip quietly
+				if !s.Modified {
+					continue // clean doc, deleted on host: nothing to lose
+				}
+				// Dirty doc deleted on the host while offline:
+				// NEVER silently drop unsaved work. Recreate
+				// the file with the captured text through the
+				// transport and reopen it (buffers has no
+				// in-memory unsaved constructor, so the
+				// transport write is the only saveable
+				// preservation). The reopened doc then holds
+				// exactly the captured text — clean against
+				// the recreated file, still saveable, and the
+				// toast below says what happened loudly.
+				if werr := a.bufs.Transport().Write(s.Rel, []byte(s.Text)); werr != nil {
+					a.toastError(fmt.Sprintf("%s was deleted on the remote host and could not be recreated (%v); its unsaved changes could not be restored.", s.Rel, werr))
+					continue
+				}
+				if _, err := a.bufs.Open(s.Rel); err != nil {
+					a.toastError(fmt.Sprintf("%s was deleted on the remote host; recreated with your unsaved changes but reopening failed: %v", s.Rel, err))
+					continue
+				}
+				a.toastMsg(fmt.Sprintf("%s was deleted on the remote host while disconnected; your unsaved changes were recreated on the host.", s.Rel))
 			}
 		}
 		d, ok := a.bufs.Get(s.Rel)
@@ -347,6 +368,15 @@ func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []
 			return
 		}
 		if preserveDirty {
+			if docs == nil {
+				// Capture AFTER the dial succeeded, on the UI
+				// thread immediately before the rebuild: edits
+				// typed while redialing must survive (the old
+				// pre-dial snapshot silently overwrote them).
+				// docs==nil + preserveDirty is the capture-at-
+				// landing contract (manual + auto reconnect).
+				docs, active = a.captureRemoteDocs(), a.activeRel.Peek()
+			}
 			if b := a.activeBundle; b != nil {
 				// Same bundle, new transport (T-0061): services
 				// swap in place, documents/snapshots survive.
@@ -380,8 +410,27 @@ func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []
 		// parking it would resurrect the discarded root in the
 		// capsule list.
 		oldB := a.activeBundle
-		nb := a.buildBundle(t, descForTransport(t))
-		a.activateBundle(nb)
+		var nb *projectBundle
+		if existing := a.bundleByKey(projectKeyFor(t)); existing != nil {
+			// Target root already resident (switch to "." or a
+			// previously opened root): activate it and swap in
+			// the fresh transport instead of building a duplicate
+			// bundle for the same key. Activate BEFORE the swap
+			// so parking the outgoing bundle still reads its own
+			// projectKey/services.
+			if !existing.built {
+				a.materializeBundle(existing, t)
+			}
+			nb = existing
+			a.activateBundle(nb)
+			if existing.t != t {
+				a.rebuildBundleTransport(existing, t)
+			}
+		} else {
+			nb = a.buildBundle(t, descForTransport(t))
+			a.activateBundle(nb)
+			a.enforceBundleLimit()
+		}
 		if oldB != nil && oldB != nb {
 			a.destroyBundle(oldB)
 		}
@@ -437,6 +486,16 @@ func isAbsoluteRemotePath(p string) bool {
 	return path.IsAbs(p) || filepath.IsAbs(p) || strings.HasPrefix(p, "~/") || p == "~"
 }
 
+// notePasswordPromptState publishes disconnected for a password
+// re-entry prompt ONLY when the session is not live-connected:
+// opening the panel over a live password session (folder switch)
+// must not falsely mark it disconnected when the user cancels.
+func (a *App) notePasswordPromptState() {
+	if a.remoteState.Peek() != remoteStateConnected {
+		a.remoteState.Set(remoteStateDisconnected)
+	}
+}
+
 // switchRemoteFolder switches this single window to another folder
 // on the SAME remote host by redialing with a new Root (the
 // reconnect-proven path: markRemoteConnected rewrites cfg.Root to
@@ -468,7 +527,7 @@ func (a *App) switchRemoteFolder(selected string) {
 		// open the SSH panel prefilled for the new root and let
 		// the user re-enter it. The browser selection is not
 		// applied until that connect succeeds.
-		a.remoteState.Set(remoteStateDisconnected)
+		a.notePasswordPromptState()
 		a.prefillSSHPanel(cfg, label)
 		a.sshRoot.Set(target) // prefill already wrote cfg.Root; keep the target explicit
 		a.sshOpen.Set(true)
@@ -500,7 +559,7 @@ func (a *App) remoteReconnect() {
 		return
 	}
 	if a.remoteHadPassword {
-		a.remoteState.Set(remoteStateDisconnected)
+		a.notePasswordPromptState()
 		a.prefillSSHPanel(cfg, label)
 		a.sshOpen.Set(true)
 		a.toastMsg("reconnect: this session used a password that is not saved; enter it in the SSH panel.")
@@ -510,9 +569,9 @@ func (a *App) remoteReconnect() {
 	// dials alongside or after this manual reconnect.
 	a.cancelAutoReconnect(a.activeBundle, true)
 	a.saveSessionSoon() // snapshot tabs before openProject rebuilds the stack
-	docs := a.captureRemoteDocs()
-	active := a.activeRel.Peek()
-	a.redialRemote(cfg, label, docs, active, true, func(host string) string {
+	// docs=nil + preserveDirty: captured at landing after the dial
+	// (edits made while redialing survive).
+	a.redialRemote(cfg, label, nil, "", true, func(host string) string {
 		return "Reconnected to " + host
 	}, "reconnect: ")
 }
