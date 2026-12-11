@@ -90,8 +90,7 @@ func (s *server) filterWatchedChanges(changes []WatchedFile) []WatchedFile {
 }
 
 // kindMatches: LSP WatchKind bitmask Create=1, Change=2, Delete=4.
-// kind==3 also enables Delete: some servers conflate it with
-// FileChangeType Deleted=3.
+// (FileChangeType in notifications uses Deleted=3; do not conflate.)
 func kindMatches(kind, typ int) bool {
 	if kind == 0 {
 		return true
@@ -102,17 +101,18 @@ func kindMatches(kind, typ int) bool {
 	case WatchedChanged:
 		return kind&2 != 0
 	case WatchedDeleted:
-		return kind&4 != 0 || kind == 3
+		return kind&4 != 0
 	}
 	return false
 }
 
 func (r watchedRegistration) matches(uriPath, rootPath string) bool {
 	if r.baseURI != "" {
-		if rel, ok := relToBase(r.baseURI, uriPath); ok && !isAbsPattern(r.pattern) && matchGlob(r.pattern, rel) {
-			return true
+		if isAbsPattern(r.pattern) {
+			return matchGlob(r.pattern, uriPath)
 		}
-		return matchGlob(r.pattern, uriPath)
+		rel, ok := relToBase(r.baseURI, uriPath)
+		return ok && matchGlob(r.pattern, rel)
 	}
 	if rel, ok := relToBase(rootPath, uriPath); ok && matchGlob(r.pattern, rel) {
 		return true
@@ -367,6 +367,9 @@ func parseUnregisterWatchedFiles(params json.RawMessage) ([]string, error) {
 	var ids []string
 	for _, u := range p.Unregistrations {
 		if u.Method != "" && u.Method != didChangeWatchedFilesMethod {
+			continue
+		}
+		if u.ID == "" {
 			continue
 		}
 		ids = append(ids, u.ID)

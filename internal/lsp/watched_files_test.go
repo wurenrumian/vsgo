@@ -152,6 +152,48 @@ func TestWatchedFilesKindFilter(t *testing.T) {
 	f2.expectNone(t)
 }
 
+func TestWatchedFilesKindBitmaskDoesNotConflateDelete(t *testing.T) {
+	mgr := NewManager(nil)
+	defer mgr.Close()
+	f := newFakeWatchedServer(t, mgr, "s", "file:///proj")
+	// WatchKind 3 = Create|Change. FileChangeType Deleted is also 3,
+	// but it must not be treated as a delete watcher.
+	registerWatched(t, mgr, f.srv, `{"registrations":[{"id":"w1","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":"**/*.go","kind":3}]}}]}`)
+	mgr.NotifyWatchedFiles([]WatchedFile{{URI: "file:///proj/a.go", Type: WatchedDeleted}})
+	f.expectNone(t)
+	mgr.NotifyWatchedFiles([]WatchedFile{{URI: "file:///proj/a.go", Type: WatchedCreated}})
+	if got := f.nextChanges(t); len(got) != 1 {
+		t.Fatalf("created sent = %v, want 1", got)
+	}
+}
+
+func TestWatchedFilesRelativePatternStaysUnderBase(t *testing.T) {
+	mgr := NewManager(nil)
+	defer mgr.Close()
+	f := newFakeWatchedServer(t, mgr, "s", "file:///proj")
+	registerWatched(t, mgr, f.srv, `{"registrations":[{"id":"w1","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":{"baseUri":"file:///proj/sub","pattern":"**/*.go"}}]}}]}`)
+	mgr.NotifyWatchedFiles([]WatchedFile{
+		{URI: "file:///proj/sub/x.go", Type: WatchedCreated},
+		{URI: "file:///proj/other/x.go", Type: WatchedCreated},
+	})
+	got := f.nextChanges(t)
+	if len(got) != 1 || got[0].URI != "file:///proj/sub/x.go" {
+		t.Fatalf("sent = %v, want only sub/x.go", uris(got))
+	}
+}
+
+func TestWatchedFilesEmptyUnregisterDoesNotClearAll(t *testing.T) {
+	mgr := NewManager(nil)
+	defer mgr.Close()
+	f := newFakeWatchedServer(t, mgr, "s", "file:///proj")
+	registerWatched(t, mgr, f.srv, `{"registrations":[{"id":"w1","method":"workspace/didChangeWatchedFiles","registerOptions":{"watchers":[{"globPattern":"**/*.go"}]}}]}`)
+	unregisterWatched(t, mgr, f.srv, `{"unregistrations":[{"id":"","method":"workspace/didChangeWatchedFiles"}]}`)
+	mgr.NotifyWatchedFiles([]WatchedFile{{URI: "file:///proj/x.go", Type: WatchedCreated}})
+	if got := f.nextChanges(t); len(got) != 1 {
+		t.Fatalf("after empty-id unregister sent = %v, want 1", got)
+	}
+}
+
 func TestWatchedFilesBaseURIForm(t *testing.T) {
 	mgr := NewManager(nil)
 	defer mgr.Close()
