@@ -146,12 +146,28 @@ func themeAppearanceDark(mode string, systemDark bool) bool {
 	return systemDark
 }
 
-// themeStateIcon is the theme buttons' state glyph
-func themeStateIcon(dark bool) *ui.SVG {
-	if dark {
+// themeModeIcon picks the 3-state theme glyph: monitor for follow-system,
+// moon for dark, sun for light.
+func themeModeIcon(mode string) *ui.SVG {
+	switch mode {
+	case "dark":
 		return iconMoon
+	case "light":
+		return iconSun
+	default:
+		return iconMonitor
 	}
-	return iconSun
+}
+
+func themeShortLabel(mode string) string {
+	switch mode {
+	case "dark":
+		return "Dark"
+	case "light":
+		return "Light"
+	default:
+		return "System"
+	}
 }
 
 // themeButtonTip is the theme buttons' tooltip for one state: the

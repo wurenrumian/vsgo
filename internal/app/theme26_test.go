@@ -21,20 +21,20 @@ func TestThemeAppearanceMatrix(t *testing.T) {
 		wantIcon *ui.SVG
 		wantTip  string
 	}{
-		{"systemOSdark", "system", true, false, true, iconMoon, "Theme: Follow System (Dark) — click to force a theme"},
-		{"systemOSlight", "system", false, false, false, iconSun, "Theme: Follow System (Light) — click to force a theme"},
+		{"systemOSdark", "system", true, false, true, iconMonitor, "Theme: Follow System (Dark) — click to force a theme"},
+		{"systemOSlight", "system", false, false, false, iconMonitor, "Theme: Follow System (Light) — click to force a theme"},
 		{"forcedDark", "dark", false, false, true, iconMoon, "Theme: Dark — click to switch"},
 		{"forcedLight", "light", true, false, false, iconSun, "Theme: Light — click to switch"},
 		{"folderDarkOverridesUserLight", "dark", false, true, true, iconMoon, "Theme: Dark — click to switch (folder override; Toggle writes the folder setting)"},
-		{"folderSystemOverridesUserDark", "system", false, true, false, iconSun, "Theme: Follow System (Light) — click to force a theme (folder override; Toggle writes the folder setting)"},
+		{"folderSystemOverridesUserDark", "system", false, true, false, iconMonitor, "Theme: Follow System (Light) — click to force a theme (folder override; Toggle writes the folder setting)"},
 	}
 	for _, tc := range cases {
 		dark := themeAppearanceDark(tc.mode, tc.osDark)
 		if dark != tc.wantDk {
 			t.Errorf("%s: appearanceDark = %v, want %v", tc.name, dark, tc.wantDk)
 		}
-		if icon := themeStateIcon(dark); icon != tc.wantIcon {
-			t.Errorf("%s: state icon for dark=%v is %p, want %p (icon must show current appearance)", tc.name, dark, icon, tc.wantIcon)
+		if icon := themeModeIcon(tc.mode); icon != tc.wantIcon {
+			t.Errorf("%s: mode icon for mode=%q is %p, want %p", tc.name, tc.mode, icon, tc.wantIcon)
 		}
 		if tip := themeButtonTip(tc.mode, dark, tc.folder); tip != tc.wantTip {
 			t.Errorf("%s: tip = %q, want %q", tc.name, tip, tc.wantTip)

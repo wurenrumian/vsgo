@@ -612,6 +612,7 @@ func (a *App) paneView(pane int) {
 			ui.Column().Style(editorPane).Children(func() {
 				a.breadcrumbs(doc.Rel)
 				el := editor.View(doc.State).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
+				attachEditorSmoothScroll(el, doc.State)
 				if pane == 1 {
 					a.editorEl2 = el
 				} else {
