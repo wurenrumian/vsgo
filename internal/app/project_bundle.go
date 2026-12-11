@@ -395,6 +395,21 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 	b.baseGen.Add(1)
 	b.resetBaseCache()
 	b.t = t
+	// Keepalive-death notification: an idle-dropped SSH connection
+	// (sleep/wake, Wi-Fi flap, NAT timeout) closes the transport
+	// in the keepalive loop; without this hook the UI would stay
+	// "connected" forever while every save failed. Intentional
+	// closes never fire it; parked bundles pause keepalive probes
+	// (parkBundle) so they cannot spuriously fire either.
+	if sshT, ok := t.(*transport.SSH); ok {
+		sshT.SetOnDisconnect(func(err error) {
+			a.postRun(func() {
+				if !b.destroyed {
+					a.onRemoteTransportDisconnected(b, err)
+				}
+			})
+		})
+	}
 	b.proj = workspace.NewProject(t)
 	b.bufs = buffers.NewManager(t)
 	b.git = gitsvc.New(t)
@@ -795,6 +810,18 @@ func (a *App) parkBundle(b *projectBundle) {
 	// Switching bundles clears the reopen stack with the picker
 	// teardown (T-0040: the stack follows the App, not a bundle).
 	a.closedStack = nil
+	// Picker caches are active-only: never leak the parked
+	// project's candidates/symbols/stash rows into the incoming
+	// project (hot activation repopulates on demand).
+	a.fileCands = nil
+	if a.fileCandsVer != nil {
+		a.fileCandsVer.Update(func(v int) int { return v + 1 })
+	}
+	a.locItems = nil
+	a.symItems = nil
+	if a.gitState != nil {
+		a.gitState.stashItems = nil
+	}
 	a.pickerLoadGen++
 	a.pickerLoading.Set(false)
 	a.closeCommitStat()
@@ -1122,6 +1149,10 @@ func (a *App) disposeForClose() {
 		a.sshDialCancel()
 		a.sshDialCancel = nil
 	}
+	if a.sshBrowse != nil && a.sshBrowse.dialCancel != nil {
+		a.sshBrowse.dialCancel()
+		a.sshBrowse.dialCancel = nil
+	}
 	if a.sshBrowseTransport != nil {
 		_ = a.sshBrowseTransport.Close()
 		a.sshBrowseTransport = nil
@@ -1341,6 +1372,22 @@ func (a *App) resetToWelcome() {
 	a.pendingGoto = map[string]editor.Pos{}
 	a.pendingScroll = map[string]int{}
 	a.previewRel = ""
+	// No stale Project A residual may leak into the welcome
+	// state (mirrors coldActivate's per-project clears).
+	a.docSyms = nil
+	a.docSymsRequested = map[string]bool{}
+	a.langOverrides = nil
+	a.warnedLarge = nil
+	a.closedStack = nil
+	a.fileCands = nil
+	if a.fileCandsVer != nil {
+		a.fileCandsVer.Update(func(v int) int { return v + 1 })
+	}
+	a.locItems = nil
+	a.symItems = nil
+	if a.gitState != nil {
+		a.gitState.stashItems = nil
+	}
 	a.diagCount.Set(0)
 	a.problemsVer.Update(func(v int) int { return v + 1 })
 	a.problemSel.Set("")
