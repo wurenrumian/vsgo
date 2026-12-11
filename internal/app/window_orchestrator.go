@@ -284,27 +284,29 @@ func (o *windowOrchestrator) flushAllWindows() {
 }
 
 // openWindowWithState opens a window in a free slot and restores it
-// from state: locals materialize directly, the active SSH project
-// dials, non-active SSH projects stay clickable stubs.
+// from state: the active local project queues for the first View, the
+// active SSH project dials, and other projects stay clickable stubs.
+// Opening a local project here would start its git/LSP work before the
+// window's View exists and race the mount.
 func (o *windowOrchestrator) openWindowWithState(from *App, state isettings.WindowState) *windowEntry {
 	e := o.openWindow(from)
 	na := e.app
 	na.applyWindowState(state)
 	na.seedStubsFrom(state.OpenProjects)
 	if na.restoreLastEnabled() {
-		for _, b := range append([]*projectBundle(nil), na.bundles...) {
-			if b.desc.Kind == "local" && !b.built {
-				if lt, err := transport.NewLocal(b.desc.Path); err == nil {
-					na.materializeBundle(b, lt)
-				}
-			}
-		}
 		target := na.bundleByKey(state.ActiveProject)
 		if target == nil && len(na.bundles) > 0 {
 			target = na.bundles[0]
 		}
 		if target != nil {
-			na.activateBundle(target)
+			if target.desc.Kind == "local" {
+				if lt, err := transport.NewLocal(target.desc.Path); err == nil {
+					na.pendingRoot = lt
+					na.pendingRootIntent = trustIntentRestore
+				}
+			} else {
+				na.activateBundle(target)
+			}
 		}
 	}
 	o.captureAllWindows()
