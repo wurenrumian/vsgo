@@ -30,6 +30,7 @@ type GroupSnapshot struct {
 
 // TabSnapshot is one persisted tab in a group.
 type TabSnapshot struct {
+	ID        string      `json:"id,omitempty"`   // stable tab ID; GroupSnapshot.Active refers to it
 	Kind      string      `json:"kind,omitempty"` // "file" | "diff" | "commitDiff" | "mdPreview"
 	Rel       string      `json:"rel,omitempty"`
 	Commit    string      `json:"commit,omitempty"`
@@ -82,7 +83,12 @@ func fileTabsFromLegacy(ses Session, rels []string) []TabSnapshot {
 		transient[rel] = true
 	}
 	tabs := make([]TabSnapshot, 0, len(rels))
+	seen := make(map[string]bool, len(rels))
 	for _, rel := range rels {
+		if rel == "" || seen[rel] {
+			continue
+		}
+		seen[rel] = true
 		tab := TabSnapshot{Kind: "file", Rel: rel, Transient: transient[rel]}
 		if cur, ok := ses.Cursors[rel]; ok {
 			c := cur
@@ -97,8 +103,17 @@ func fileTabsFromLegacy(ses Session, rels []string) []TabSnapshot {
 }
 
 func layoutFromLegacy(ses Session) *LayoutSnapshot {
+	leftRels := ses.OpenFiles
+	if ses.SplitOpen && ses.SplitSecond != "" {
+		leftRels = make([]string, 0, len(ses.OpenFiles))
+		for _, rel := range ses.OpenFiles {
+			if rel != ses.SplitSecond {
+				leftRels = append(leftRels, rel)
+			}
+		}
+	}
 	left := &LayoutSnapshot{Group: &GroupSnapshot{
-		Tabs:    fileTabsFromLegacy(ses, ses.OpenFiles),
+		Tabs:    fileTabsFromLegacy(ses, leftRels),
 		Active:  ses.Active,
 		Focused: true,
 	}}
@@ -245,17 +260,46 @@ func normalizeSessionLayout(ses Session) Session {
 	return ses
 }
 
+// tabSnapshotID rebuilds the stable ID of a persisted tab.
+func tabSnapshotID(ts TabSnapshot) string {
+	switch ts.Kind {
+	case "diff":
+		return "diff:" + ts.Rel
+	case "commitDiff":
+		return "commit:" + ts.Commit + ":" + ts.Rel
+	case "mdPreview":
+		return "md:" + ts.Rel
+	default:
+		return "file:" + ts.Rel
+	}
+}
+
+// groupSnapshotActiveRel resolves a group's active tab to its rel,
+// accepting both stable IDs and older rel-valued Active fields.
+func groupSnapshotActiveRel(gs *GroupSnapshot) string {
+	if gs == nil {
+		return ""
+	}
+	for _, t := range gs.Tabs {
+		id := t.ID
+		if id == "" {
+			id = tabSnapshotID(t)
+		}
+		if gs.Active == id || gs.Active == t.Rel {
+			return t.Rel
+		}
+	}
+	if len(gs.Tabs) > 0 {
+		return gs.Tabs[len(gs.Tabs)-1].Rel
+	}
+	return ""
+}
+
 func layoutLeafRel(n *LayoutSnapshot) string {
 	if n == nil || n.Group == nil {
 		return ""
 	}
-	if n.Group.Active != "" {
-		return n.Group.Active
-	}
-	if len(n.Group.Tabs) > 0 {
-		return n.Group.Tabs[0].Rel
-	}
-	return ""
+	return groupSnapshotActiveRel(n.Group)
 }
 
 // mirrorSessionLegacy derives legacy split fields from Layout on the save path (nil Layout = untouched).

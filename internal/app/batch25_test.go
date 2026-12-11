@@ -59,8 +59,11 @@ func TestSplitOpenCloseReopen(t *testing.T) {
 		t.Fatal("splitEditorRight reopen failed")
 	}
 	tt.Advance(150 * time.Millisecond)
-	if !a.splitOpen.Peek() || a.pane2Rel.Peek() != "note.md" {
-		t.Fatalf("reopen: splitOpen=%v pane2Rel=%q, want true/note.md", a.splitOpen.Peek(), a.pane2Rel.Peek())
+	if !a.splitOpen.Peek() || a.pane2Rel.Peek() != "" {
+		t.Fatalf("reopen: splitOpen=%v pane2Rel=%q, want true/empty (closed group closed its doc)", a.splitOpen.Peek(), a.pane2Rel.Peek())
+	}
+	if !tt.HasText("No file selected in this pane.") {
+		t.Fatalf("empty reopened group placeholder missing; texts=%q", tt.Texts())
 	}
 	if untracked := tt.Untracked(); len(untracked) != 0 {
 		t.Errorf("untracked signal reads: %v", untracked)
@@ -119,12 +122,12 @@ func TestSplitFocusedPaneRouting(t *testing.T) {
 	if !a.runCommandByID("workbench.action.focusFirstEditorGroup") {
 		t.Fatal("focusFirstEditorGroup not registered")
 	}
-	a.openRel("note.md", nil, false) // note.md is right's doc: swap
+	a.openRel("note.md", nil, false) // note.md moves from the right group to the left
 	if a.activeRel.Peek() != "note.md" {
 		t.Fatalf("activeRel = %q after left-routed open, want note.md", a.activeRel.Peek())
 	}
-	if a.pane2Rel.Peek() != "main.go" {
-		t.Fatalf("pane2Rel = %q after swap, want main.go (one-State swap)", a.pane2Rel.Peek())
+	if a.pane2Rel.Peek() != "src/sub/deep.go" {
+		t.Fatalf("pane2Rel = %q after move, want src/sub/deep.go", a.pane2Rel.Peek())
 	}
 	if untracked := tt.Untracked(); len(untracked) != 0 {
 		t.Errorf("untracked signal reads: %v", untracked)
@@ -137,30 +140,29 @@ func TestSplitCloseDocFallback(t *testing.T) {
 	a.openRel("main.go", nil, false)
 	a.openRel("note.md", nil, false)
 	a.openRel("src/sub/deep.go", nil, false)
-	a.activeRel.Set("main.go")
-	a.pane2Rel.Set("note.md")
-	a.splitOpen.Set(true)
+	a.runCommandByID("workbench.action.splitEditorRight")
+	a.focusGroupIndex(0)
+	a.activateTab("main.go")
 	tt.Advance(100 * time.Millisecond)
 
-	// Closing the right pane's doc falls back to the most recent
-	// remaining doc the left pane does not show.
+	// Closing the right group's only doc leaves that group empty.
 	a.CloseDoc("note.md")
 	tt.Advance(100 * time.Millisecond)
-	if got := a.pane2Rel.Peek(); got != "src/sub/deep.go" {
-		t.Fatalf("pane2Rel = %q after close, want src/sub/deep.go fallback", got)
+	if got := a.pane2Rel.Peek(); got != "" {
+		t.Fatalf("pane2Rel = %q after close, want empty group", got)
 	}
 	if got := a.activeRel.Peek(); got != "main.go" {
 		t.Fatalf("activeRel = %q, want main.go intact", got)
 	}
 
-	// Closing the left pane's doc falls back excluding the right's.
+	// Closing the left group's active tab activates its neighbour.
 	a.CloseDoc("main.go")
 	tt.Advance(100 * time.Millisecond)
-	if a.activeRel.Peek() != "" {
-		t.Fatalf("activeRel = %q, want empty (only right's doc remains)", a.activeRel.Peek())
+	if got := a.activeRel.Peek(); got != "src/sub/deep.go" {
+		t.Fatalf("activeRel = %q, want src/sub/deep.go fallback", got)
 	}
-	if a.pane2Rel.Peek() != "src/sub/deep.go" {
-		t.Fatalf("pane2Rel = %q, want src/sub/deep.go intact", a.pane2Rel.Peek())
+	if a.pane2Rel.Peek() != "" {
+		t.Fatalf("pane2Rel = %q, want right group still empty", a.pane2Rel.Peek())
 	}
 }
 

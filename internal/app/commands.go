@@ -168,6 +168,8 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.openMarkdownPreviewTab() }},
 		{ID: "workbench.action.splitEditorRight", Title: "Split Editor Right", Category: "Editor", DefaultMods: ui.Cmd, DefaultKey: ui.KeyBackslash,
 			Run: func() { a.splitEditorRight() }},
+		{ID: "workbench.action.splitEditorDown", Title: "Split Editor Down", Category: "Editor",
+			Run: func() { a.splitEditorDown() }},
 		{ID: "workbench.action.closeSplitEditor", Title: "Close Split Editor", Category: "Editor",
 			Run: func() { a.closeSplitEditor() }},
 		{ID: "workbench.action.focusFirstEditorGroup", Title: "Focus Left Editor Group", Category: "Editor",
@@ -186,14 +188,10 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.saveAs() }},
 		{ID: "workbench.action.closeActiveEditor", Title: "Close Active Editor", Category: "File", DefaultMods: ui.Cmd, DefaultKey: ui.KeyW,
 			Run: func() {
-				pane := a.focusedPanePeek()
-				// A Markdown preview tab showing in the focused
-				if rel := a.panePreviewSig(pane).Peek(); rel != "" {
-					a.closeMarkdownPreviewTab(rel)
-					return
-				}
-				if rel := a.paneDocRelPeek(pane); rel != "" {
-					a.CloseDoc(rel)
+				if g := a.focusedGroupPeek(); g != nil {
+					if t, ok := g.activeTab(); ok {
+						a.closeTabInGroup(g, t.ID)
+					}
 				}
 			}},
 		{ID: "workbench.action.closeEditorsToTheRight", Title: "Close Editors to the Right", Category: "File",
@@ -204,6 +202,8 @@ func (a *App) buildCommandList() []Command {
 			}},
 		{ID: "workbench.action.closeUnmodifiedEditors", Title: "Close Saved Editors", Category: "File",
 			Run: func() { a.closeSavedEditors() }},
+		{ID: "workbench.action.closeAllEditors", Title: "Close All Editors", Category: "File",
+			Run: func() { a.closeAllDocs() }},
 		{ID: "editor.action.changeLanguageMode", Title: "Change Language Mode", Category: "Editor",
 			Run: func() { a.changeLanguageMode() }},
 		{ID: "workbench.action.nextEditor", Title: "Next Editor", Category: "File", DefaultMods: ui.Ctrl, DefaultKey: ui.KeyTab,
@@ -335,7 +335,7 @@ func (a *App) escShortcutOccupancy() []escShortcut {
 		}},
 		{Owner: "markdownPreview", Mods: 0, Key: ui.KeyEscape, Run: func() {
 			if a.mdPreview.Peek() {
-				a.mdPreview.Set(false)
+				a.setMarkdownPreview(false)
 			}
 		}},
 	}

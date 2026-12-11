@@ -625,9 +625,7 @@ func (a *App) saveAsToDoc(d *buffers.Doc, target string) {
 		a.previewRel = ""
 	}
 	a.closeMarkdownPreviewTab(oldRel)
-	if a.pane2Rel.Peek() == oldRel {
-		a.pane2Rel.Set(target)
-	}
+	a.rekeyGroupTabs(oldRel, target)
 	if a.gitState.blameInlayRel == oldRel {
 		a.clearBlameInlays()
 	}
