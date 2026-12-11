@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"path"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -151,15 +152,16 @@ func isNotRepoError(err error) bool {
 }
 
 // caseFoldPaths reports whether path segments may be compared
-// case-insensitively: only on a local Windows transport. Linux/macOS
-// and SSH remotes are case-sensitive, so an unconditional EqualFold
-// would conflate distinct directories there.
+// case-insensitively: only on a local Windows transport (including
+// test wrappers around Local). Linux/macOS and SSH remotes are
+// case-sensitive, so an unconditional EqualFold would conflate
+// distinct directories there.
 func (s *Service) caseFoldPaths() bool {
 	if runtime.GOOS != "windows" {
 		return false
 	}
-	_, isLocal := s.t.(*transport.Local)
-	return isLocal
+	_, isSSH := s.t.(*transport.SSH)
+	return !isSSH
 }
 
 // projectPrefix is the slash path of the project root relative to the repo
@@ -181,8 +183,21 @@ func (s *Service) projectPrefix(ctx context.Context) string {
 		}
 		return s.prefix
 	}
-	top := slashPath(strings.TrimSpace(string(out)))
-	root := slashPath(s.t.RootAbs())
+	topRaw := strings.TrimSpace(string(out))
+	rootRaw := s.t.RootAbs()
+	if _, isSSH := s.t.(*transport.SSH); !isSSH {
+		// Canonicalize local symlinks and Windows 8.3 short paths
+		// (e.g. RUNNER~1 vs runneradmin) so relSlash compares matching
+		// prefixes; synthetic test paths that do not exist fall back untouched.
+		if p, err := filepath.EvalSymlinks(filepath.FromSlash(topRaw)); err == nil {
+			topRaw = p
+		}
+		if p, err := filepath.EvalSymlinks(filepath.FromSlash(rootRaw)); err == nil {
+			rootRaw = p
+		}
+	}
+	top := slashPath(topRaw)
+	root := slashPath(rootRaw)
 	rel := relSlash(top, root, s.caseFoldPaths())
 	if rel == "." {
 		rel = ""
