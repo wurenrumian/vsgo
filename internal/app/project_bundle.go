@@ -647,6 +647,7 @@ func (a *App) syncRemotePlainToActiveBundle() {
 
 // swapInBundle points the App's service fields at b and marks it
 func (a *App) swapInBundle(b *projectBundle) {
+	a.cancelAutoSaveTimer()
 	a.proj, a.bufs, a.git, a.lspm = b.proj, b.bufs, b.git, b.lspm
 	a.lspCtx, a.lspCancel = b.ctx, b.cancel
 	a.watcher = b.watcher

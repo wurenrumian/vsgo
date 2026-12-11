@@ -122,6 +122,11 @@ var settingsSchema = []settingsField{
 		Hint:   "Run Fix All (source.fixAll) as part of saving a file; absent means off.",
 	},
 	{
+		Key: "autoSave", Category: settingsCategoryEditor, Kind: settingsKindEnum,
+		Options: []string{"off", "afterDelay", "onFocusChange"}, Folder: false,
+		Hint: "Save automatically after 1s idle (afterDelay) or when switching tabs/panes (onFocusChange); off disables. Window blur is not saved. User-level only, no folder override.",
+	},
+	{
 		Key: "scmAllBranches", Category: settingsCategoryGit, Kind: settingsKindBool,
 		Folder: false,
 		Hint:   "Source Control history includes commits from all branches and tags.",
