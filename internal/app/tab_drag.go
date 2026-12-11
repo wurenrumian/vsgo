@@ -329,6 +329,8 @@ func (a *App) tabDragPreview(d *tabDragState) {
 			bar, ok := a.groupTabBars[g.ID]
 			if ok && bar.Valid() {
 				r := bar.Bounds()
+				ui.Box().Style(s.Position(s.Absolute), s.Left(r.X), s.Top(r.Y), s.Width(r.W), s.Height(r.H),
+					s.Background(s.RGBA(76, 125, 168, 0.08)))
 				x := a.tabInsertX(g, d.Target.Index)
 				ui.Box().Style(s.Position(s.Absolute), s.Left(x-1), s.Top(r.Y+4),
 					s.Width(2), s.Height(r.H-8), s.Radius(1), s.Background(s.Palette.Accent))
