@@ -275,6 +275,78 @@ func TestTabClickKeepsTransientState(t *testing.T) {
 	}
 }
 
+// doublePressTab is the physical tab double-click shape: press,
+// release, press again at the same point (framework Clicks may stay 1),
+// then release.
+func doublePressTab(t *testing.T, tt *ui.Tester, label string) {
+	t.Helper()
+	rect, ok := tt.Find(label)
+	if !ok {
+		t.Fatalf("%q tab not found; texts=%q", label, tt.Texts())
+	}
+	center := ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
+	tt.PressButton(center, 0, 1)
+	tt.ReleaseButton(center, 0)
+	tt.PressButton(center, 0, 1)
+	tt.ReleaseButton(center, 0)
+	tt.Advance(100 * time.Millisecond)
+}
+
+// 2026-12-11: a pinned tab can be floated again by double-clicking it
+// (and a floating tab pins on the next double-click). Demoting closes a
+// clean floating preview so the one-preview slot stays unambiguous.
+func TestTabDoubleClickTogglesPreview(t *testing.T) {
+	a, tt := openTreeApp(t)
+	pinned := a.openRel(".hidden/secret.txt", nil, false)
+	if pinned == nil || pinned.Transient {
+		t.Fatalf("secret.txt not pinned: %+v", pinned)
+	}
+	if d := a.openPreviewRel("README.md", nil); d == nil || !d.Transient {
+		t.Fatalf("README.md not floating: %+v", d)
+	}
+	tt.Advance(150 * time.Millisecond)
+
+	doublePressTab(t, tt, "secret.txt")
+	if !pinned.Transient {
+		t.Fatal("double-clicking a pinned tab did not float it")
+	}
+	if a.previewRel != pinned.Rel {
+		t.Errorf("previewRel = %q, want %q", a.previewRel, pinned.Rel)
+	}
+	if _, ok := a.bufs.Get("README.md"); ok {
+		t.Error("old clean floating README.md should have been replaced when secret.txt floated")
+	}
+
+	tt.Advance(1100 * time.Millisecond) // outside the double-press window
+	doublePressTab(t, tt, "secret.txt")
+	if pinned.Transient {
+		t.Fatal("double-clicking a floating tab did not pin it again")
+	}
+	if a.previewRel != "" {
+		t.Errorf("previewRel = %q after pinning, want empty", a.previewRel)
+	}
+}
+
+// A modified tab stays pinned: floating it would let the one preview
+// slot replace unsaved text.
+func TestTabDoubleClickDoesNotFloatDirtyDoc(t *testing.T) {
+	a, tt := openTreeApp(t)
+	d := a.openRel(".hidden/secret.txt", nil, false)
+	if d == nil || d.Transient {
+		t.Fatalf("secret.txt not pinned: %+v", d)
+	}
+	d.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "x"})
+	tt.Advance(150 * time.Millisecond)
+
+	doublePressTab(t, tt, "secret.txt")
+	if d.Transient {
+		t.Error("a modified pinned tab was demoted to a preview")
+	}
+	if a.previewRel != "" {
+		t.Errorf("previewRel = %q after rejected demotion, want empty", a.previewRel)
+	}
+}
+
 // T-0071 rule 5: Ctrl+P + Enter opens floating and reuses the slot;
 // the picker's mouse double-click (list OnActivate) pins instead.
 func TestPickerEnterFloatsDoubleClickPins(t *testing.T) {

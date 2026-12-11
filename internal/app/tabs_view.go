@@ -230,6 +230,8 @@ func (a *App) tabChip(d *buffers.Doc, previewOf string) {
 				tip += " (preview)"
 			} else if d.Transient {
 				tip += " — double-click tab to pin"
+			} else {
+				tip += " — double-click tab to make it a preview"
 			}
 			return tip
 		}

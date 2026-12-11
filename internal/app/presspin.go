@@ -64,7 +64,7 @@ func (a *App) noteTabPressAt(rel string, ev ui.PointerEvent, now time.Time) {
 	a.lastPressPoint = ev.Window
 	a.lastPressButton = ev.Button
 	if second && a.pressLandedOn(rel) {
-		a.pinRelNow(rel)
+		a.toggleTabPreview(rel)
 	}
 }
 
