@@ -148,6 +148,7 @@ func (r RecentProject) key() string {
 	}
 	return "local|" + r.Path
 }
+
 // IdentityKey is key() under the settings package's exported name.
 func (r RecentProject) IdentityKey() string { return r.key() }
 

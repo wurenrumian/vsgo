@@ -77,7 +77,6 @@ func mapKeyEqual(x, y map[string]json.RawMessage, k string) bool {
 	return isettings.MapKeyEqual(x, y, k)
 }
 
-
 func mergeSettingsPartitions(diskPrefs, diskState, curPrefs, curState, snapPrefs, snapState map[string]json.RawMessage) (prefs, state map[string]json.RawMessage, err error) {
 	return isettings.MergePartitions(diskPrefs, diskState, curPrefs, curState, snapPrefs, snapState)
 }
