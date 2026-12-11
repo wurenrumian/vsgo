@@ -253,6 +253,7 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 	a.sshConnecting.Set(true)
 	a.serverText.Set("connecting to " + originalHost + "…")
 	a.remoteState.Set(remoteStateConnecting)
+	dialSeq := a.beginRemoteDial(remoteHostLabel(cfg.User, originalHost))
 	bg.Go(func() {
 		t, err := a.dialNewTransportCtx(ctx, cfg)
 		a.postRun(func() {
@@ -262,6 +263,7 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 				}
 				return
 			}
+			a.endRemoteDial(dialSeq)
 			wasCancelled := errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled)
 			a.sshConnecting.Set(false)
 			a.sshDialCancel = nil
@@ -481,12 +483,15 @@ func (a *App) openRecentSSH(r RecentProject) {
 	prevState := a.remoteState.Peek()
 	a.serverText.Set("connecting to " + r.Host + "…")
 	a.remoteState.Set(remoteStateConnecting)
+	dialSeq := a.beginRemoteDial(remoteHostLabel(cfg.User, r.Host))
 	a.dialSSHHandled(cfg, func(t transport.Transport) {
+		a.endRemoteDial(dialSeq)
 		a.openProjectIntent(t, trustIntentExplicitRemote)
 		a.recordRecent(r)
 		a.markRemoteConnected(cfg, r.Host, t)
 		a.serverText.Set("SSH " + a.remoteHost.Peek())
 	}, func(err error) {
+		a.endRemoteDial(dialSeq)
 		// Host-key failures join the panel trust flow:
 		// handlePanelDialError opens the panel in form state
 		var unk *transport.UnknownHostKeyError

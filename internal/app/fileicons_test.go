@@ -1,6 +1,11 @@
 package app
 
-import "testing"
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
 
 // Catppuccin icon mapping: known types and special file names map
 // to their sheet, everything else falls back to the generic file.
@@ -77,5 +82,55 @@ func TestCatppuccinIconsParse(t *testing.T) {
 		if catppuccinLite[name] == nil {
 			t.Errorf("lite %s missing", name)
 		}
+	}
+}
+
+func TestFileIconsReactToThemeSwitch(t *testing.T) {
+	loadCatppuccin()
+	a := New()
+	a.themeMode.Set("dark")
+	var last *ui.SVG
+	runs := 0
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		a.viewCtx = c
+		a.applyTheme(c)
+		ui.Watch(func() string { return a.themeMode.Get() }, func(mode, prev string) {
+			if mode != prev {
+				a.applyTheme(c)
+			}
+		})
+		ui.Image(func() ui.ImageSource {
+			runs++
+			last = a.catppuccinIcon("go.svg")
+			return last
+		})
+	}, 400, 200)
+	tt.Advance(50 * time.Millisecond)
+
+	if last != catppuccinDark["go.svg"] {
+		t.Fatalf("dark mode icon = %p, want dark %p", last, catppuccinDark["go.svg"])
+	}
+	before := runs
+
+	a.themeMode.Set("light")
+	tt.Advance(50 * time.Millisecond)
+	if runs <= before {
+		t.Fatalf("fileIcon binding did not re-run on theme switch (runs=%d)", runs)
+	}
+	if last != catppuccinLite["go.svg"] {
+		t.Fatalf("light mode icon = %p, want light %p", last, catppuccinLite["go.svg"])
+	}
+
+	before = runs
+	a.themeMode.Set("system")
+	tt.Advance(50 * time.Millisecond)
+	a.viewCtx.SetTheme(vscodeDarkTheme(0))
+	tt.Advance(50 * time.Millisecond)
+	if runs <= before {
+		t.Fatalf("fileIcon binding did not re-run on system theme change (runs=%d)", runs)
+	}
+	if last != catppuccinDark["go.svg"] {
+		t.Fatalf("system-dark icon = %p, want dark %p", last, catppuccinDark["go.svg"])
 	}
 }

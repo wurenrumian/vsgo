@@ -348,6 +348,9 @@ func (a *App) mainArea() {
 		ui.Show(func() bool { return a.remoteBannerVisible() }, func() {
 			a.remoteBanner()
 		})
+		ui.Show(func() bool { return a.remotePreparingVisible() }, func() {
+			a.remotePreparingBanner()
+		})
 		// DynamicOn keyed on {twoPanes, displayedPane} only: a plain Dynamic read winSize
 		// and remounted editors on every resize pixel.
 		editorArea := func() {

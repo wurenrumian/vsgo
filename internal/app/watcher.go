@@ -351,21 +351,102 @@ func (lw *localWatcher) flush(ctx context.Context, dirs, files map[string]bool) 
 }
 
 // prefetchTree fills the workspace cache with the root listing and
-// every session-expanded directory in the background, so the first
+// every session-expanded directory in the background, refreshing the
+// tree view as listings land so remote roots never block the UI thread.
 func (a *App) prefetchTree(ctx context.Context, proj *workspace.Project) {
 	if proj == nil {
 		return
+	}
+	bundle := a.activeBundle
+	if a.treeLoading != nil {
+		a.treeLoading.Set(true)
 	}
 	dirs := make([]string, 0, 8)
 	dirs = append(dirs, ".")
 	dirs = append(dirs, a.treeOpen.PeekKeys()...)
 	bg.Go(func() {
-		for _, rel := range dirs {
+		rootDone := false
+		finishRoot := func() {
+			if rootDone {
+				return
+			}
+			rootDone = true
+			a.postRun(func() {
+				if bundle != nil && bundle.destroyed {
+					return
+				}
+				if !a.bundleIsActive(bundle) || a.proj != proj {
+					return
+				}
+				if a.treeLoading != nil {
+					a.treeLoading.Set(false)
+				}
+				a.rootsVersion.Update(func(v int) int { return v + 1 })
+			})
+		}
+		defer finishRoot()
+		if ctx.Err() != nil {
+			return
+		}
+		proj.Prefetch(dirs[0])
+		if ctx.Err() != nil {
+			return
+		}
+		finishRoot()
+		loadedSub := false
+		for _, rel := range dirs[1:] {
 			if ctx.Err() != nil {
 				return
 			}
+			if !proj.Cached(rel) {
+				proj.Prefetch(rel)
+				loadedSub = true
+			}
+		}
+		if loadedSub && ctx.Err() == nil {
+			a.postRun(func() {
+				if bundle != nil && bundle.destroyed {
+					return
+				}
+				if !a.bundleIsActive(bundle) || a.proj != proj {
+					return
+				}
+				a.rootsVersion.Update(func(v int) int { return v + 1 })
+			})
+		}
+	})
+}
+
+// prefetchDirAsync loads one uncached remote directory off the UI thread
+// and bumps rootsVersion when its children arrive.
+func (a *App) prefetchDirAsync(rel string) {
+	if rel == "" || a.proj == nil {
+		return
+	}
+	if a.dirPrefetching == nil {
+		a.dirPrefetching = map[string]bool{}
+	}
+	if a.dirPrefetching[rel] {
+		return
+	}
+	a.dirPrefetching[rel] = true
+	proj := a.proj
+	bundle := a.activeBundle
+	ctx := a.gitCtx()
+	bg.Go(func() {
+		if ctx.Err() == nil {
 			proj.Prefetch(rel)
 		}
+		a.postRun(func() {
+			delete(a.dirPrefetching, rel)
+			if bundle != nil && bundle.destroyed {
+				return
+			}
+			if ctx.Err() != nil || !a.bundleIsActive(bundle) || a.proj != proj {
+				return
+			}
+			a.rootsVersion.Update(func(v int) int { return v + 1 })
+		})
 	})
 }
 

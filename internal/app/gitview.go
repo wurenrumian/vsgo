@@ -63,6 +63,9 @@ func (a *App) gitView() {
 			ui.Button(func() string {
 				st := a.gitState.status.Get()
 				if st == nil || st.NotRepo {
+					if a.gitState.loading != nil && a.gitState.loading.Get() {
+						return "Loading git status…"
+					}
 					return "Not a git repository"
 				}
 				return st.Branch

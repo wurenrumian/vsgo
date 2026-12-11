@@ -145,6 +145,8 @@
   `sourceDefinition` 无标准声明字段，恒不设门直发。代码动作仅收携带 WorkspaceEdit 的条目且仅本档编辑；
   命令型条目拒绝执行（不出本包范围）；`TextDocumentEdit.version` 与最后发送版本不符 → 整条拒绝。
 - 规格注册表（`specs.go`）为纯数据表：每语言一条偏好链，按序探测、首个在宿主机存在者胜。
+- 状态回调：`OnServerStarting(specName)` 在命令探测通过、即将 `Launch` 并等待 `initialize` 前触发；
+  `OnServerState(specName, running, err)` 在初始化就绪、启动失败或进程退出时触发。
 
 ## 7. `internal/bg` 与 `internal/procutil`
 

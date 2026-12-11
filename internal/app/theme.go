@@ -188,7 +188,10 @@ func (a *App) effectiveDarkMode(mode string) bool {
 	case "light":
 		return false
 	}
-	return ui.Current().Theme().Dark
+	if a.viewCtx != nil {
+		return a.viewCtx.Theme().Dark
+	}
+	return false
 }
 
 // effectiveDark reports the theme the window currently shows: the
@@ -197,8 +200,12 @@ func (a *App) effectiveDark() bool {
 	return a.effectiveDarkMode(a.effectiveThemeMode())
 }
 
-// effectiveDarkBound is effectiveDark for bindings: the mode read
+// effectiveDarkBound is effectiveDark for bindings: subscribes to both
+// themeMode and the window's live Theme signal (OS changes and folder overrides).
 func (a *App) effectiveDarkBound() bool {
+	if a.viewCtx != nil {
+		_ = a.viewCtx.Theme()
+	}
 	return a.effectiveDarkMode(a.effectiveThemeModeBound())
 }
 

@@ -127,6 +127,12 @@ func (a *App) explorerView() {
 				a.explorerIconAction(iconCollapseAll, "Collapse All Folders", a.collapseTree)
 			})
 		})
+		ui.Show(func() bool {
+			a.rootsVersion.Get()
+			return a.remoteHost.Get() != "" && a.treeLoading != nil && a.treeLoading.Get() && a.proj != nil && !a.proj.Cached(".")
+		}, func() {
+			ui.Text("Preparing remote files…").Style(mutedText, s.Padding(4, 12))
+		})
 		a.fileTree()
 	})
 }
@@ -150,12 +156,19 @@ func (a *App) fileTree() {
 		if a.proj == nil || !a.treeRootOpen.Get() {
 			return nil
 		}
+		if a.remoteHost.Get() != "" && a.treeLoading != nil && a.treeLoading.Get() && !a.proj.Cached(".") {
+			return nil
+		}
 		return a.proj.Roots()
 	}
 	tree := ui.Tree(roots,
 		func(n workspace.Node) string { return n.Rel },
 		func(n workspace.Node) []workspace.Node {
 			if !n.IsDir {
+				return nil
+			}
+			if a.remoteHost.Peek() != "" && !a.proj.Cached(n.Rel) {
+				a.prefetchDirAsync(n.Rel)
 				return nil
 			}
 			return a.proj.Children(n.Rel)
