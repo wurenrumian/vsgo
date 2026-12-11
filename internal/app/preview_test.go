@@ -535,6 +535,103 @@ func TestTabContextMenuCloseOthers(t *testing.T) {
 	}
 }
 
+func menuHas(menu []string, item string) bool {
+	for _, m := range menu {
+		if m == item {
+			return true
+		}
+	}
+	return false
+}
+
+// Tab context menu: Keep Open pins a floating preview tab.
+func TestTabMenuKeepOpenPinsPreview(t *testing.T) {
+	a, tt := openTreeApp(t)
+	d := a.openPreviewRel(".hidden/secret.txt", nil)
+	if d == nil || !d.Transient {
+		t.Fatalf("secret.txt not floating: %+v", d)
+	}
+	tt.Advance(150 * time.Millisecond)
+
+	if err := tt.RightClick("secret.txt"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(50 * time.Millisecond)
+	menu := tt.Menu()
+	if !menuHas(menu, "Keep Open") {
+		t.Fatalf("tab context menu = %v, want Keep Open", menu)
+	}
+	if menuHas(menu, "Make Preview") {
+		t.Errorf("floating tab menu = %v, must not offer Make Preview", menu)
+	}
+	if err := tt.ChooseMenuItem("Keep Open"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	if d.Transient {
+		t.Error("Keep Open did not pin the preview tab")
+	}
+	if a.previewRel != "" {
+		t.Errorf("previewRel = %q after Keep Open, want empty", a.previewRel)
+	}
+}
+
+// Tab context menu: Make Preview floats a clean pinned tab.
+func TestTabMenuMakePreviewFloatsCleanPinned(t *testing.T) {
+	a, tt := openTreeApp(t)
+	d := a.openRel(".hidden/secret.txt", nil, false)
+	if d == nil || d.Transient {
+		t.Fatalf("secret.txt not pinned: %+v", d)
+	}
+	tt.Advance(150 * time.Millisecond)
+
+	if err := tt.RightClick("secret.txt"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(50 * time.Millisecond)
+	menu := tt.Menu()
+	if !menuHas(menu, "Make Preview") {
+		t.Fatalf("tab context menu = %v, want Make Preview", menu)
+	}
+	if menuHas(menu, "Keep Open") {
+		t.Errorf("pinned tab menu = %v, must not offer Keep Open", menu)
+	}
+	if err := tt.ChooseMenuItem("Make Preview"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	if !d.Transient {
+		t.Error("Make Preview did not float the pinned tab")
+	}
+	if a.previewRel != d.Rel {
+		t.Errorf("previewRel = %q after Make Preview, want %q", a.previewRel, d.Rel)
+	}
+}
+
+// A modified pinned tab's menu omits Make Preview instead of
+// offering an action that only refuses with a toast.
+func TestTabMenuOmitsMakePreviewForModifiedDoc(t *testing.T) {
+	a, tt := openTreeApp(t)
+	d := a.openRel(".hidden/secret.txt", nil, false)
+	if d == nil || d.Transient {
+		t.Fatalf("secret.txt not pinned: %+v", d)
+	}
+	d.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "x"})
+	tt.Advance(150 * time.Millisecond)
+
+	if err := tt.RightClick("secret.txt"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(50 * time.Millisecond)
+	menu := tt.Menu()
+	if menuHas(menu, "Make Preview") {
+		t.Errorf("modified tab menu = %v, must omit Make Preview", menu)
+	}
+	if menuHas(menu, "Keep Open") {
+		t.Errorf("modified pinned tab menu = %v, must not offer Keep Open", menu)
+	}
+}
+
 // File right-click menu creates a new file through the prompt panel.
 func TestFileContextMenuNewFile(t *testing.T) {
 	a, tt := openTreeApp(t)
