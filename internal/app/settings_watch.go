@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/fsnotify/fsnotify"
+
+	isettings "vsgo/internal/settings"
 )
 
 // Live reload of the user settings file (T-0039 foundation): an
@@ -33,35 +35,10 @@ import (
 // mid-write would parse a torn file.
 const settingsWatchSettle = 80 * time.Millisecond
 
-// settingsHashState is the shared record of the settings file bytes
-// last written (or last fully processed) by this process: the
-// self-write suppression key (mayoi's `written`). saveSettings stores
-// the hash at write time — not when the watcher gets around to
-// reading — because a debounced save's echo can reach the watcher
-// after the UI has already moved a.settings on to a newer value for
-// the next, still-pending save; comparing against the live settings
-// (prefs equality) then misses, and a wholesale replace would roll
-// the newer in-memory value back to the echoed bytes. The mutex
-// guards the timer/UI-thread stores against the watcher goroutine's
-// loads.
-type settingsHashState struct {
-	mu    sync.Mutex
-	hash  [sha256.Size]byte
-	valid bool
-}
-
-func (s *settingsHashState) store(data []byte) {
-	s.mu.Lock()
-	s.hash = sha256.Sum256(data)
-	s.valid = true
-	s.mu.Unlock()
-}
-
-func (s *settingsHashState) load() ([sha256.Size]byte, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.hash, s.valid
-}
+// settingsHashState aliases isettings.HashState: the shared record
+// of the settings file bytes last written (or last fully processed)
+// by this process (self-write suppression). See isettings.HashState.
+type settingsHashState = isettings.HashState
 
 // noteSettingsWritten records the hash of the settings file just
 // written by saveSettings, so the watcher ignores the echo as our
@@ -75,7 +52,7 @@ func (a *App) noteSettingsWritten() {
 		return
 	}
 	if data, err := os.ReadFile(a.settingsFile); err == nil {
-		a.settingsHash.store(data)
+		a.settingsHash.Store(data)
 	}
 }
 
@@ -129,7 +106,7 @@ func (a *App) startSettingsWatch() {
 	// Seed the hash state with the bytes loaded at startup: a rewrite
 	// of identical content then never echoes (insurance 1).
 	if data, err := os.ReadFile(a.settingsFile); err == nil {
-		a.settingsHash.store(data)
+		a.settingsHash.Store(data)
 	}
 	var stopOnce sync.Once
 	a.settingsWatchStop = func() {
@@ -192,14 +169,14 @@ func (a *App) settingsWatchEdited() {
 		return
 	}
 	hash := sha256.Sum256(data)
-	if cur, ok := a.settingsHash.load(); ok && cur == hash {
+	if cur, ok := a.settingsHash.Load(); ok && cur == hash {
 		return // our own write, or already processed: no echo
 	}
 	var probe Settings
 	if json.Unmarshal(data, &probe) != nil {
 		return // bad JSON: keep old values, keep the stored hash put
 	}
-	a.settingsHash.store(data)
+	a.settingsHash.Store(data)
 	loaded := loadSettings(a.settingsFile)
 	a.postRun(func() { a.applyWatchedSettings(loaded, hash) })
 }
@@ -283,7 +260,7 @@ func (a *App) mergePrefsFromLoaded(loaded Settings) {
 func settingsPrefsEqual(x, y Settings) bool {
 	xm, ym := settingsJSONMap(x), settingsJSONMap(y)
 	for _, k := range prefsKeys() {
-		if string(xm[k]) != string(ym[k]) {
+		if !mapKeyEqual(xm, ym, k) {
 			return false
 		}
 	}
