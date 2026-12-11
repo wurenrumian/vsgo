@@ -6,9 +6,6 @@ import (
 )
 
 // settingsKind classifies a settings field's value shape. The settings
-// panel (a later batch) renders controls from these kinds; the schema
-// here is the single source of truth those controls, the folder
-// whitelist and the Prefs/State file split all read from.
 type settingsKind string
 
 const (
@@ -20,7 +17,6 @@ const (
 )
 
 // Settings categories. The Prefs fields span these; the panel groups
-// rows by category once it is rebuilt on the schema.
 const (
 	settingsCategoryAppearance = "appearance"
 	settingsCategoryEditor     = "editor"
@@ -31,13 +27,6 @@ const (
 )
 
 // settingsField is one row of the schema table: everything the app
-// needs to know about a single persisted Prefs key without hardcoding
-// the key in a second place (panel row, folder whitelist, file split).
-//
-// Min/Max/Step only apply to KindNumber. For number fields 0 is the
-// "unset" sentinel outside the Min..Max range (see Hint): loadSettings
-// normalizes an out-of-range nonzero value back to 0, so a stored 0
-// always means "framework default", never a literal choice.
 type settingsField struct {
 	Key      string       // JSON key in settings.json / .vsgo/settings.json
 	Category string       // appearance | editor | window
@@ -51,11 +40,6 @@ type settingsField struct {
 }
 
 // settingsSchema is the complete Prefs key set. State keys
-// (sidebarWidth, zoom, recents, sessions, ...) deliberately have no
-// rows: they are window bookkeeping, not user preferences, and the
-// file split derives them as "every other Settings JSON key"
-// (stateSettingKeys). A test asserts this table covers exactly the
-// Prefs group of Settings — no missing, no unknown, no duplicates.
 var settingsSchema = []settingsField{
 	{
 		Key: "themeMode", Category: settingsCategoryAppearance, Kind: settingsKindEnum,
@@ -164,8 +148,7 @@ func fieldOf(key string) (settingsField, bool) {
 	return settingsField{}, false
 }
 
-// prefsKeys returns every Prefs JSON key, in schema order. These are
-// exactly the keys settings.json carries (plus schemaVersion).
+// prefsKeys returns every Prefs JSON key, in schema order. These
 func prefsKeys() []string {
 	keys := make([]string, 0, len(settingsSchema))
 	for _, f := range settingsSchema {
@@ -175,7 +158,6 @@ func prefsKeys() []string {
 }
 
 // folderKeys returns the Prefs keys a project folder's
-// .vsgo/settings.json may override (the folderPrefs whitelist).
 func folderKeys() []string {
 	var keys []string
 	for _, f := range settingsSchema {
@@ -201,11 +183,7 @@ func prefsKeySet() map[string]bool {
 	return set
 }
 
-// stateSettingKeys returns every Settings JSON key that is neither a
-// Prefs key nor schemaVersion: the State group state.json carries.
-// Deriving it from the struct keeps the split data-driven — a new
-// State field goes to state.json with no schema change, and a new
-// Prefs field goes to settings.json by adding one schema row.
+// stateSettingKeys returns every Settings JSON key that is neither
 func stateSettingKeys() []string {
 	prefs := prefsKeySet()
 	var keys []string
@@ -218,8 +196,7 @@ func stateSettingKeys() []string {
 	return keys
 }
 
-// settingsJSONKeys lists the JSON names of all Settings fields, in
-// struct order, skipping tagless/"-" fields.
+// settingsJSONKeys lists the JSON names of all Settings fields
 func settingsJSONKeys() []string {
 	t := reflect.TypeOf(Settings{})
 	keys := make([]string, 0, t.NumField())

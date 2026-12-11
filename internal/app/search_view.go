@@ -12,11 +12,7 @@ import (
 	"vsgo/internal/bg"
 )
 
-// searchState is the Search view's state (T-0064①): query/options,
-// results and its selection, the request generation that drops
-// stale results, the debounce timer, and the results-list fold
-// state. Constructed once in New alongside the signal literals it
-// replaced on App.
+// searchState is the Search view's state: query/options
 type searchState struct {
 	query     *ui.Signal[string]
 	results   *ui.Signal[[]searchHit]
@@ -27,24 +23,18 @@ type searchState struct {
 	word      *ui.Signal[bool]
 	regex     *ui.Signal[bool]
 	replace   *ui.Signal[string]
-	// gen bumps on every scheduled/new search; a result whose
-	// generation is no longer current is dropped.
-	gen int
-	// include/exclude glob filters (comma-separated, rg -g semantics).
-	include *ui.Signal[string]
-	exclude *ui.Signal[string]
-	capped  *ui.Signal[bool]
-	timer   *bg.Timer
-	focus   bool // plain: consume on next searchView build
-	inputEl ui.Element
-	// listEl is the results list, focused by Down from the query.
+	gen       int
+	include   *ui.Signal[string]
+	exclude   *ui.Signal[string]
+	capped    *ui.Signal[bool]
+	timer     *bg.Timer
+	focus     bool // plain: consume on next searchView build
+	inputEl   ui.Element
 	listEl    ui.Element
 	collapsed map[string]bool
-	// cancel cancels the in-flight rg subprocess (runSearch); set on
-	// the UI thread, called from the UI thread when superseded.
-	cancel   context.CancelFunc
-	foldVer  *ui.Signal[int]
-	rowsMemo *ui.Memo[[]searchRow]
+	cancel    context.CancelFunc
+	foldVer   *ui.Signal[int]
+	rowsMemo  *ui.Memo[[]searchRow]
 }
 
 // searchView is the VS Code Search panel: query box + result list.
@@ -54,8 +44,6 @@ func (a *App) searchView() {
 		q := ui.SearchField(a.search.query)
 		q.Ref(&a.search.inputEl)
 		q.OnSubmit(func() { a.RunSearch() })
-		// Down moves into the results (first match), Up to the last;
-		// the list then owns the arrows, Enter and Esc.
 		q.OnKey(func(k ui.KeyEvent) bool {
 			switch {
 			case k.Mods != 0:
@@ -73,7 +61,6 @@ func (a *App) searchView() {
 			a.search.focus = false
 			q.Focus()
 		}
-		// Options row (classic VS Code toggles) + state.
 		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 			a.searchToggle("Aa", a.search.matchCase, "Match Case")
 			a.searchToggle("ab", a.search.word, "Whole Word")
@@ -103,7 +90,6 @@ func (a *App) searchView() {
 				return fmt.Sprintf("%s results in %d files", n, len(files))
 			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 		})
-		// Include/exclude globs (rg -g semantics, comma-separated).
 		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 			inc := ui.TextInput(a.search.include)
 			inc.Placeholder("files to include")
@@ -114,7 +100,6 @@ func (a *App) searchView() {
 			exc.OnSubmit(func() { a.RunSearch() })
 			exc.Style(s.Grow(1), s.MinWidth(0), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 		})
-		// Replace row (literal, or regex with $1/${name} expansion).
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			rep := ui.TextInput(a.search.replace)
 			rep.Placeholder("Replace…")
@@ -125,9 +110,6 @@ func (a *App) searchView() {
 		list := ui.List(a.search.rowsMemo,
 			func(row searchRow) string { return row.ID },
 			func(row searchRow, r ui.ListRow) {
-				// Re-click of the already-selected row (T-0073): same
-				// entry the Select watch performs on a change —
-				// header folds, result previews at its line.
 				a.armRowReclick(r.Element(), func() string {
 					if row.Header {
 						return ""
@@ -154,8 +136,6 @@ func (a *App) searchView() {
 							ui.Text(filepath.ToSlash(dir)).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 						}
 						ui.Text(fmt.Sprint(row.Count)).Style(s.FontSize(11), s.TextColor(colChromeMuted))
-						// Unsaved-buffer marker: this group's matches came
-						// from the editor's memory, not the file on disk.
 						if row.Dirty {
 							ui.Text("•").Style(s.FontSize(11), s.TextColor(colChromeMuted)).
 								Tooltip("Unsaved buffer: matches from editor memory")
@@ -220,7 +200,6 @@ func (a *App) activateSearchRow(row searchRow) {
 
 // focusSearchResults moves the selection to the first (last=false) or
 // last match row — headers are skipped — and gives the results list
-// the keyboard focus. No matches leaves the focus where it is.
 func (a *App) focusSearchResults(last bool) {
 	rows := a.search.rowsMemo.Peek()
 	idx := -1
@@ -243,8 +222,7 @@ func (a *App) focusSearchResults(last bool) {
 	}
 }
 
-// focusSearchQuery returns the keyboard to the search input (Esc in
-// the results list).
+// focusSearchQuery returns the keyboard to the search input.
 func (a *App) focusSearchQuery() {
 	if a.search.inputEl.Valid() {
 		a.search.inputEl.Focus()
@@ -252,12 +230,6 @@ func (a *App) focusSearchQuery() {
 }
 
 // stateHoverColor is the hover fill for a build-time-selected row
-// (the settings rail's selected category, T-0043): an
-// unconditional chrome hover would paint the selected row the same
-// grey an unselected row shows on hover. Signal-driven toggles
-// use s.Checked instead (state attributes are constants and a
-// plain signal read here would be untracked); this helper serves
-// the plain-bool case.
 func stateHoverColor(on bool, onHover s.Color) s.Color {
 	if on {
 		return onHover
@@ -266,7 +238,6 @@ func stateHoverColor(on bool, onHover s.Color) s.Color {
 }
 
 // searchToggle is one Aa/ab/.* option toggle button; active shows
-// the accent, and toggling re-runs the search.
 func (a *App) searchToggle(label string, sig *ui.Signal[bool], tip string) ui.Element {
 	return ui.Button(label).Style(
 		s.Height(24), s.Width(32), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.FontSize(12), s.Cursor(s.CursorPointer),
@@ -283,9 +254,6 @@ func (a *App) searchToggle(label string, sig *ui.Signal[bool], tip string) ui.El
 			return colChromeMuted
 		}),
 		s.Hover(s.Background(colChromeHover)),
-		// Checked merges over Hover, so hovering an ON toggle
-		// keeps the accent instead of greying to the OFF hover
-		// shade (T-0043).
 		s.Checked(s.Background(s.Palette.Accent)),
 	).Checked(func() bool { return sig.Get() }).Tooltip(tip).OnClick(func() {
 		sig.Set(!sig.Peek())

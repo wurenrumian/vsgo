@@ -10,14 +10,7 @@ import (
 	"vsgo/internal/lsp"
 )
 
-// lspStatus reports the active document's language-server state from
-// the manager-fed lspStates (the OnServerState transitions wired in
-// openProject): the first spec in the language's preference chain
-// with a recorded transition wins. ok=false when there is no active
-// document, its language has no server spec, or no transition has
-// arrived yet — unknown is never dressed up as a status. The manager
-// exposes no status query or restart API, so the click target is a
-// real panel, never a guessed restart.
+// lspStatus reports the active document's language-server state
 func (a *App) lspStatus() (text string, failed, ok bool) {
 	d := a.activeDocPeek()
 	if d == nil {
@@ -36,11 +29,7 @@ func (a *App) lspStatus() (text string, failed, ok bool) {
 }
 
 // statusBar is the bottom bar as a floating card matching the
-// editor pane and sidebar card: inset 8px on both sides and at the
-// bottom, rounded corners, separated by color alone (no rule). It
-// takes the sidebar card's neutral face instead of VS Code's accent
-// blue — the saturated strip read as abrupt against the softened
-// chrome; accents survive only in the branch/diagnostic glyphs.
+// editor pane and sidebar card: inset 8px on both sides
 func (a *App) statusBar() {
 	bg := s.Background(colSidebarBG)
 	fg := s.TextColor(colChromeText)
@@ -48,8 +37,6 @@ func (a *App) statusBar() {
 	ui.Row().Style(bg, s.Width(s.Fill), s.Height(24), s.Padding(0, 12), s.Gap(16), s.Align(s.Center),
 		s.Radius(radiusTab), s.Overflow(s.Clip), s.Cursor(s.CursorDefault)).Children(func() {
 		ui.Row().Style(s.Grow(1), s.Gap(16), s.Align(s.Center)).Children(func() {
-			// Branch: click switches to the Source Control view
-			// (Ctrl+Shift+G), like VS Code's status-bar branch item.
 			branchText := func() string {
 				st := a.gitState.status.Get()
 				if st == nil || st.NotRepo {
@@ -111,8 +98,6 @@ func (a *App) statusBar() {
 			ui.Show(func() bool { return a.remoteHost.Get() != "" }, func() {
 				a.remoteChip()
 			})
-			// Zoom indicator, only while zoomed (click resets, like
-			// VS Code's status-bar zoom readout).
 			ui.Show(func() bool { return ui.Current().Zoom() != 1 }, func() {
 				ui.Button(func() string { return zoomPercent(ui.Current().Zoom()) }).
 					Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
@@ -121,7 +106,6 @@ func (a *App) statusBar() {
 					Tooltip(fmt.Sprintf("Reset Zoom (%s)", a.commandKeyText("workbench.action.zoomReset"))).
 					OnClick(func() { a.resetZoom() })
 			})
-			// Ln/Col: click opens the picker's ":" line mode.
 			ui.Show(func() bool { return a.activeDocPeek() != nil }, func() {
 				ui.Button(func() string {
 					d := a.activeDocPeek()
@@ -136,12 +120,6 @@ func (a *App) statusBar() {
 					Tooltip("Go to Line/Column").
 					OnClick(func() { a.openLinePicker() })
 			})
-			// Encoding/EOL of the active doc (T-0038): the coding it
-			// was read with and will be written back in as, e.g.
-			// "GBK · LF" or "UTF-16 LE BOM · CRLF". Display only —
-			// there is no encoding-switch action to offer yet, so
-			// (unlike its clickable neighbors) this stays a label.
-			// No active doc keeps the old "UTF-8" default look.
 			ui.Text(func() string {
 				d := a.activeDocPeek()
 				if d == nil {
@@ -149,8 +127,6 @@ func (a *App) statusBar() {
 				}
 				return d.EncodingStatusLabel()
 			}).Style(fg, small)
-			// Language mode: click opens the language picker for
-			// the focused document (editor.action.changeLanguageMode).
 			ui.Button(func() string {
 				d := a.activeDocPeek()
 				if d == nil {
@@ -165,11 +141,6 @@ func (a *App) statusBar() {
 				s.FontSize(12), s.TextColor(colChromeText)).
 				Tooltip("Change Language Mode").
 				OnClick(func() { a.changeLanguageMode() })
-			// Language-server state for the active document's
-			// language, from the manager's own transitions only
-			// (lspStatus); hidden while unknown. Click opens the
-			// panel that explains it: Errors after a failure (the
-			// failure was recorded there), Problems while running.
 			ui.Show(func() bool { _, _, ok := a.lspStatus(); return ok }, func() {
 				ui.Button(func() string {
 					text, _, _ := a.lspStatus()
@@ -202,8 +173,6 @@ func (a *App) statusBar() {
 }
 
 // changeLanguageMode opens the language picker for the focused
-// document (status-bar Language click and
-// editor.action.changeLanguageMode); no active file toasts.
 func (a *App) changeLanguageMode() {
 	d := a.activeDocPeek()
 	if d == nil {
@@ -214,19 +183,13 @@ func (a *App) changeLanguageMode() {
 }
 
 // activeDocPeek is activeDoc for bindings: it subscribes to the
-// focused pane's identity (splitOpen, paneFocus, both pane rels,
-// both preview rels via focusedDocRel) so Ln/Col, encoding,
-// language and LSP status follow pane switches — not just
-// left-pane tab switches (batch34 W1, T-0084A fix 6).
+// focused pane's identity (splitOpen, paneFocus, both pane rels
 func (a *App) activeDocPeek() *buffers.Doc {
 	_ = a.focusedDocRel()
 	return a.activeDoc()
 }
 
 // remoteChip is the persistent status-bar identity for an SSH project
-// ("SSH user@host"). It reads remoteHost, not serverText, so an LSP
-// status can never cover it; the state colors and tooltip explain the
-// connection. Clicking opens the SSH panel.
 func (a *App) remoteChip() {
 	fg := s.TextColor(func() s.Color {
 		switch a.remoteState.Get() {

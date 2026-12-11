@@ -17,36 +17,13 @@ import (
 	isettings "vsgo/internal/settings"
 )
 
-// Live reload of the user settings file (T-0039 foundation): an
-// external edit (a text editor fixing settings.json while vsgo is
-// open) applies immediately, instead of waiting for the settings
-// panel's open-time mtime check (reloadSettingsIfChanged, which stays
-// as the idempotent backstop). Only the prefs file a.settingsFile is
-// watched; the state file (split deferred to a later batch) is out of
-// scope — its events never match the path filter below.
-//
-// Threading follows watcher.go: the fsnotify loop only reads and
-// hashes the file; everything that touches signals or a.settings is
-// marshalled to the UI thread through postRun.
-
 // settingsWatchSettle is the quiet period after the last matching
-// event before the file is read (mayoi's Watch precedent): editors
-// saving in pieces (or temp+rename) emit bursts, and reading
-// mid-write would parse a torn file.
 const settingsWatchSettle = 80 * time.Millisecond
 
 // settingsHashState aliases isettings.HashState: the shared record
-// of the settings file bytes last written (or last fully processed)
-// by this process (self-write suppression). See isettings.HashState.
 type settingsHashState = isettings.HashState
 
-// noteSettingsWritten records the hash of the settings file just
-// written by saveSettings, so the watcher ignores the echo as our
-// own write whatever a.settings has since become. Called from
-// saveSettings (settings.go) only on a successful save; a no-op when
-// the watcher was never started. The read-back window (an external
-// write landing between our save and this read) can mislabel that
-// one external content as ours; its next edit still applies.
+// noteSettingsWritten records the hash at write time so the watcher ignores our own echo.
 func (a *App) noteSettingsWritten() {
 	if a.settingsHash == nil {
 		return
@@ -56,11 +33,7 @@ func (a *App) noteSettingsWritten() {
 	}
 }
 
-// stopSettingsWatch stops this instance's settings watcher and its
-// pending debounced save (idempotent; nil-safe). Window close via
-// the orchestrator calls it so a closed skeleton window's watcher
-// cannot post into a dead App (T-0050 A4 tranche 1). Production
-// process exit never calls it — the OS reclaims the watcher.
+// stopSettingsWatch stops this instance's settings watcher
 func (a *App) stopSettingsWatch() {
 	if a.settingsWatchStop != nil {
 		a.settingsWatchStop()
@@ -73,11 +46,6 @@ func (a *App) stopSettingsWatch() {
 }
 
 // startSettingsWatch starts watching the directory of a.settingsFile
-// for external edits. It is a no-op when settings are disabled
-// (a.settingsFile == "", e.g. under bare `go test`) and when a watcher
-// is already running. The stop func is stored in
-// a.settingsWatchStop and is idempotent. Any setup failure is logged
-// and leaves the mtime-on-open path as the fallback.
 func (a *App) startSettingsWatch() {
 	if a.settingsFile == "" || a.settingsWatchStop != nil {
 		return
@@ -95,16 +63,12 @@ func (a *App) startSettingsWatch() {
 		log.Printf("settings watch: %v", err)
 		return
 	}
-	// Watch the directory, not the file: saveSettingsFile (and most
-	// editors) replace settings.json via rename, which would drop a
-	// file watch after the first save.
+	// Watch the directory, not the file: rename-replace saves would drop a file watch.
 	if err := w.Add(dir); err != nil {
 		w.Close()
 		log.Printf("settings watch: %v", err)
 		return
 	}
-	// Seed the hash state with the bytes loaded at startup: a rewrite
-	// of identical content then never echoes (insurance 1).
 	if data, err := os.ReadFile(a.settingsFile); err == nil {
 		a.settingsHash.Store(data)
 	}
@@ -115,9 +79,7 @@ func (a *App) startSettingsWatch() {
 	go a.settingsWatchLoop(w)
 }
 
-// settingsWatchLoop consumes fsnotify events until the watcher is
-// closed (stop) or errors. A panic here is recovered and logged: a
-// settings watcher must never take the editor down.
+// settingsWatchLoop consumes fsnotify events until the watcher
 func (a *App) settingsWatchLoop(w *fsnotify.Watcher) {
 	defer func() {
 		if r := recover(); r != nil {
@@ -156,13 +118,6 @@ func (a *App) settingsWatchLoop(w *fsnotify.Watcher) {
 }
 
 // settingsWatchEdited runs on the watcher goroutine after the quiet
-// period. Read/parse failures (torn write, bad JSON, file gone) keep
-// the in-memory settings and deliberately do NOT advance the stored
-// hash, so the next valid save is still seen as a change. Bytes
-// hashing equal to the stored hash are our own write (recorded at
-// save time by noteSettingsWritten, or processed on an earlier
-// event) and are ignored. A changed, parseable file advances the
-// stored hash and posts the apply to the UI thread.
 func (a *App) settingsWatchEdited() {
 	data, err := os.ReadFile(a.settingsFile)
 	if err != nil {
@@ -183,24 +138,6 @@ func (a *App) settingsWatchEdited() {
 
 // applyWatchedSettings runs on the UI thread (via postRun) with the
 // settings loaded from an external edit, plus the hash of the bytes
-// they were loaded from. Two short-circuits, in order:
-//
-//   - Stale: the file's current hash differs from hash — a newer
-//     write (ours, pending in a debounced save's a.settings, or a
-//     further external edit with its own watcher event coming) has
-//     superseded this snapshot. Applying it would roll newer state
-//     back, so drop it.
-//   - Prefs-equal: the loaded Prefs face is identical to the live
-//     a.settings (the echo of our own save whose bytes were not the
-//     ones recorded at save time, e.g. the startup seed). Record the
-//     new mtime only, no apply frame.
-//
-// Otherwise only the Prefs fields of loaded are copied into
-// a.settings (State fields keep their live in-memory values, so an
-// external settings.json edit can never clobber State changes still
-// pending in the debounced save), only settingsSnapPrefs is
-// advanced, and the result is applied in reloadSettingsIfChanged's
-// order.
 func (a *App) applyWatchedSettings(loaded Settings, hash [sha256.Size]byte) {
 	data, err := os.ReadFile(a.settingsFile)
 	if err != nil || sha256.Sum256(data) != hash {
@@ -221,11 +158,7 @@ func (a *App) applyWatchedSettings(loaded Settings, hash [sha256.Size]byte) {
 	a.applyAppIcon()
 }
 
-// mergePrefsFromLoaded copies only Prefs fields from loaded into
-// a.settings, advances only the Prefs merge snapshot, and refreshes
-// the LSP snapshot (marking the new Prefs as the notified hash so
-// the next State-only save does not re-notify). UI thread. Shared
-// by applyWatchedSettings and reloadSettingsIfChanged.
+// mergePrefsFromLoaded copies only Prefs fields from loaded
 func (a *App) mergePrefsFromLoaded(loaded Settings) {
 	a.settings.ThemeMode = loaded.ThemeMode
 	a.settings.EditorSoftWrap = loaded.EditorSoftWrap
@@ -255,8 +188,6 @@ func (a *App) mergePrefsFromLoaded(loaded Settings) {
 }
 
 // settingsPrefsEqual reports whether every Prefs field of two
-// Settings encodes identically (schema-driven, so new Prefs fields
-// are covered automatically; *bool nil vs false stay distinct).
 func settingsPrefsEqual(x, y Settings) bool {
 	xm, ym := settingsJSONMap(x), settingsJSONMap(y)
 	for _, k := range prefsKeys() {

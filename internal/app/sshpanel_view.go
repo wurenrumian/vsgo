@@ -15,29 +15,10 @@ import (
 )
 
 // sshpanel_view.go: SSH overlay rendering (sshPanel card, saved-hosts
-// list rows and their form-fill handlers, host-key trust prompts,
-// remote folder browser sub-view and its dial/list orchestration).
-// Split from sshpanel.go (panel state, ~/.ssh/config refresh, form
-// validation, connect/dial/trust orchestration); same package, no
-// behavior change.
-// sshPanel is the Connect SSH form (VS Code's remote-wired counterpart:
-// pick the host, everything else then runs on that machine).
-//
-// It renders as an absolutely positioned overlay (the pickerPanel
-// pattern), NOT as an in-flow strip: in-flow, this panel sat above the
-// Fill-height editor pane in the main column, the editor pane was
-// allocated over the panel's lower half, and Connect (rect y≈316 at
-// 1280×800) was painted over and unclickable even though it was inside
-// the window. Absolute + ZIndex takes the panel out of the column
-// flow so neither the editor nor anything else can cover it.
 func (a *App) sshPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(36), s.Left(0), s.Right(0), s.ZIndex(50),
 		s.Padding(14, 24, 0), s.Justify(s.Center)).Children(func() {
 		ui.Column().Style(s.Width(500), s.Padding(10), s.Gap(8), s.Background(colOverlayBG), s.Radius(radiusCard), s.Overflow(s.Clip), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).OverlayShortcut(0, ui.KeyEscape, func() {
-			// Esc outside a text field (list state, or focus on a
-			// button): same semantics as the fields' OnKey below —
-			// cancel an in-flight dial, else close the panel. The
-			// picker panel's pattern (picker.go).
 			if a.sshConnecting.Peek() {
 				a.cancelSSHConnect()
 			} else {
@@ -45,9 +26,6 @@ func (a *App) sshPanel() {
 			}
 		}).Children(func() {
 			ui.Text("Connect to SSH host").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
-			// Enter submits the form from any field (the prompt
-			// panel's OnSubmit pattern); Esc closes the panel (or
-			// cancels an in-flight dial) like the prompt panels.
 			submitOnEnter := func(input *ui.TextInputElement) {
 				input.OnSubmit(func() { a.connectSSH() })
 				input.OnKey(func(k ui.KeyEvent) bool {
@@ -82,12 +60,6 @@ func (a *App) sshPanel() {
 					ui.Button(button).Style(styleBoxButton, s.Height(26)).OnClick(onClick)
 				})
 			}
-			// hostRow is one saved-host entry in the list state: a
-			// 32px card row (icon + label + trailing chevron) with a
-			// hover wash, so entries read as clickable rows that open
-			// the pre-filled detail form — not plain text lines
-			// (user feedback: the old transparent 26px rows looked
-			// like static text and the detail page felt hidden).
 			hostRow := func(icon *ui.SVG, label string, tip string, onClick func()) {
 				el := ui.Button("").Style(s.Height(32), s.Padding(0, 12), s.Radius(9), s.BorderWidth(0),
 					s.Cursor(s.CursorPointer), s.Background(s.Transparent),
@@ -109,15 +81,7 @@ func (a *App) sshPanel() {
 				}
 				el.OnClick(onClick)
 			}
-			// Two states (T-0052): the saved-hosts list is the
-			// default when Recent hosts or OpenSSH config entries
-			// exist; the manual form is entered on purpose (Custom…
-			// entry, or picking a saved host, which pre-fills it).
-			// With no saved hosts the open-time reset lands here in
-			// form state directly (refreshSSHImportedHosts).
 			ui.Show(func() bool { return !a.sshFormMode() }, func() {
-				// Recent SSH hosts (T-0024): click fills the form
-				// and switches to it; it never connects by itself.
 				ui.Show(func() bool { return len(a.sshRecentHosts()) > 0 }, func() {
 					ui.Column().Style(s.Gap(4)).Children(func() {
 						ui.Text("Recent hosts").Style(mutedText)
@@ -127,9 +91,6 @@ func (a *App) sshPanel() {
 						}
 					})
 				})
-				// OpenSSH config hosts (live ~/.ssh/config list,
-				// refreshed on panel open): click fills the form
-				// and switches to it; it never connects by itself.
 				ui.Show(func() bool { return len(a.sshImportedHosts.Get()) > 0 }, func() {
 					entries := a.sshImportedHosts.Peek()
 					ui.Column().Style(s.Gap(4)).Children(func() {
@@ -147,24 +108,12 @@ func (a *App) sshPanel() {
 						}
 					})
 				})
-				// Manual entry point: always present in list state.
-				// Manual/detail configuration entry: filled box-button
-				// face so it reads as the way into the detail form,
-				// distinct from the saved-host rows above.
-				// Manual/detail configuration entry: the same transparent
-				// host-row face as the saved entries (user feedback: the
-				// filled gray bar read as a second Cancel and stole the
-				// eye). The sliders icon + trailing chevron + position
-				// after the saved hosts still mark it as the way into
-				// the detail form.
 				hostRow(iconSliders, "Custom…", "Type host, user, port and password manually", func() { a.showSSHForm() })
 				ui.Row().Style(s.Gap(8)).Children(func() {
 					ui.Button("Cancel").Style(styleBoxButton, s.Height(28)).OnClick(func() { a.closeSSHPanel() })
 				})
 			})
 			ui.Show(func() bool { return a.sshFormMode() }, func() {
-				// Back to the saved-hosts list, only when there is
-				// one to go back to.
 				ui.Show(func() bool { return a.sshHasSavedHosts() }, func() {
 					ui.Button("← Back to hosts").Style(styleFlatButton, s.Justify(s.Start)).FocusRing(false).OnClick(func() { a.showSSHList() })
 				})
@@ -178,8 +127,6 @@ func (a *App) sshPanel() {
 					a.sshBrowserView()
 				})
 				ui.Text("Leave user empty for the current account; identity file optional when using an agent or default keys. Password is never saved.").Style(mutedText)
-				// Host-key trust prompts (T-0026 MVP): the dial already
-				// failed closed; trusting writes known_hosts and retries.
 				ui.Show(func() bool { return a.sshTrustUnknown.Get() != nil }, func() {
 					unk := a.sshTrustUnknown.Peek()
 					if unk == nil {
@@ -235,7 +182,6 @@ func sshRecentLabel(r RecentProject) string {
 }
 
 // fillSSHFromRecent copies a recent SSH profile into the form
-// fields (never connects, never touches the password field).
 func (a *App) fillSSHFromRecent(r RecentProject) {
 	a.sshHost.Set(r.Host)
 	a.sshUser.Set(r.User)
@@ -250,13 +196,10 @@ func (a *App) fillSSHFromRecent(r RecentProject) {
 	} else {
 		a.sshRoot.Set(".")
 	}
-	a.showSSHForm() // picking a saved host lands in the form, pre-filled (T-0052)
+	a.showSSHForm() // picking a saved host lands in the form, pre-filled
 }
 
 // sshImportedLabel is one imported-host row: the alias, plus a muted
-// " — user@hostname(:port)" suffix when the resolution differs from
-// the bare alias or carries a user/non-default port. Port 0 and 22
-// never print.
 func sshImportedLabel(e transport.SSHConfigHostEntry) string {
 	h := e.Host
 	if (h.HostName == "" || strings.EqualFold(h.HostName, e.Alias)) && h.User == "" && (h.Port == 0 || h.Port == 22) {
@@ -277,7 +220,6 @@ func sshImportedLabel(e transport.SSHConfigHostEntry) string {
 }
 
 // sshImportedTooltip is the row's full resolution: every resolved
-// field that is set, after the alias.
 func sshImportedTooltip(e transport.SSHConfigHostEntry) string {
 	h := e.Host
 	parts := []string{e.Alias}
@@ -298,10 +240,6 @@ func sshImportedTooltip(e transport.SSHConfigHostEntry) string {
 
 // fillSSHFromImported copies an imported ssh_config entry into the
 // form fields wholesale (never connects). Unlike the alias
-// auto-fill in buildSSHFormConfig — which only fills EMPTY fields
-// at connect time — an explicit click adopts the entry's resolved
-// values entire: empty User/Port/IdentityFile clear stale fields.
-// sshRoot and sshPass are left untouched.
 func (a *App) fillSSHFromImported(e transport.SSHConfigHostEntry) {
 	a.sshHost.Set(e.Alias)
 	a.sshUser.Set(e.Host.User)
@@ -311,14 +249,10 @@ func (a *App) fillSSHFromImported(e transport.SSHConfigHostEntry) {
 		a.sshPort.Set("")
 	}
 	a.sshKey.Set(e.Host.IdentityFile)
-	a.showSSHForm() // picking a saved host lands in the form, pre-filled (T-0052)
+	a.showSSHForm() // picking a saved host lands in the form, pre-filled
 }
 
 // openSSHBrowser dials a temporary connection from the current form
-// (password peeked, never retained on the App) and lists the typed
-// root's subdirectories inside the panel. Re-browsing closes the
-// previous temporary connection first. Dial failures land inline
-// in the browser area, not as a toast.
 func (a *App) openSSHBrowser() {
 	a.closeSSHBrowser()
 	cfg, _, ok := a.buildSSHFormConfig()
@@ -332,9 +266,6 @@ func (a *App) openSSHBrowser() {
 	a.sshBrowse.loading.Set(true)
 	a.sshBrowse.gen++
 	gen := a.sshBrowse.gen
-	// Cancellable dial: closing the panel (closeSSHBrowser) or
-	// re-browsing cancels it instead of hanging up to the dial
-	// timeout after the panel is gone.
 	ctx, cancel := context.WithCancel(context.Background())
 	a.sshBrowse.dialCancel = cancel
 	bg.Go(func() {
@@ -360,12 +291,7 @@ func (a *App) openSSHBrowser() {
 }
 
 // closeSSHBrowser hides the browser and closes its temporary
-// transport (SSH Close is safe to call again: keepalive stop is
-// once-guarded and the remaining closes are nil/error-tolerant,
-// and callers ignore the error). Stale listings are gen-dropped.
 func (a *App) closeSSHBrowser() {
-	// Cancel any in-flight browser dial first (even when no
-	// transport landed yet): its landing is gen-dropped/closed.
 	if a.sshBrowse != nil && a.sshBrowse.dialCancel != nil {
 		a.sshBrowse.dialCancel()
 		a.sshBrowse.dialCancel = nil
@@ -390,7 +316,6 @@ func (a *App) closeSSHBrowser() {
 }
 
 // loadSSHBrowserDir lists rel (relative to the browsed root) off
-// the UI thread and publishes only directories.
 func (a *App) loadSSHBrowserDir(rel string) {
 	t := a.sshBrowseTransport
 	if t == nil {
@@ -427,16 +352,12 @@ func (a *App) loadSSHBrowserDir(rel string) {
 }
 
 // navigateSSHBrowser moves within the browsed root (rel is already
-// root-relative; ".." is resolved by the caller, never escaping).
 func (a *App) navigateSSHBrowser(rel string) {
 	a.loadSSHBrowserDir(rel)
 }
 
 // useSSHBrowserFolder writes the browsed folder back into the
 // Remote folder field and closes the browser (and its transport).
-// A "."/empty typed root takes the browsed relative path; an
-// absolute or ~ typed root keeps its base (Join), so the written
-// path still names the folder that was browsed.
 func (a *App) useSSHBrowserFolder() {
 	if a.sshBrowseTransport == nil {
 		return
@@ -471,9 +392,6 @@ func (a *App) sshBrowserView() {
 		ui.Show(func() bool { return a.sshBrowse.err.Get() != "" }, func() {
 			ui.Text(a.sshBrowse.err).Style(s.FontSize(12), s.TextColor(colError))
 		})
-		// Dynamic: the entries/path signals change long after the
-		// panel first built; a plain loop here would freeze at the
-		// initial (empty) listing.
 		ui.ScrollView().Style(s.Height(168), s.Width(s.Fill)).Children(func() {
 			ui.Dynamic(func() {
 				ui.Show(func() bool { return a.sshBrowse.path.Get() != "." }, func() {

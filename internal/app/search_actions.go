@@ -18,20 +18,15 @@ import (
 
 // searchHit is one rg result row.
 type searchHit struct {
-	ID   string
-	Rel  string
-	Line int // 1-based
-	Text string
-	// Col/Len locate the first match in Text (byte offsets), for the
-	// row's highlight. Zero Len means no highlight.
+	ID       string
+	Rel      string
+	Line     int // 1-based
+	Text     string
 	Col, Len int
-	// Dirty marks a hit from an open, modified buffer (in-memory text,
-	// not what rg read from disk).
-	Dirty bool
+	Dirty    bool
 }
 
 // searchRow is one row of the grouped results: a file header
-// (Header, Count matches) or one match line.
 type searchRow struct {
 	ID     string
 	Rel    string
@@ -44,9 +39,7 @@ type searchRow struct {
 	Count  int
 }
 
-// buildSearchRows groups hits by file, in result order, with a
-// collapsible header row per file. A dirty (unsaved buffer) file's
-// group carries the Dirty marker through to its header.
+// buildSearchRows groups hits by file, in result order
 func buildSearchRows(hits []searchHit, collapsed map[string]bool) []searchRow {
 	var rows []searchRow
 	for i := 0; i < len(hits); {
@@ -66,9 +59,7 @@ func buildSearchRows(hits []searchHit, collapsed map[string]bool) []searchRow {
 	return rows
 }
 
-// showSearch pops the search view up with the keyboard in its query,
-// seeded from the editor selection when it is one line (Mayoi/VS Code
-// behavior: Ctrl+Shift+F searches what you selected).
+// showSearch pops the search view up with the keyboard in its query
 func (a *App) showSearch() {
 	if d := a.activeDoc(); d != nil {
 		if txt := d.State.SelectedText(); txt != "" && !strings.Contains(txt, "\n") && len(txt) < 200 {
@@ -79,8 +70,7 @@ func (a *App) showSearch() {
 }
 
 // openSearchInFolder opens the Search view scoped to dirRel via the
-// include glob (Explorer "Find in Folder…"), focuses the query, and
-// re-runs when a query is already present.
+// include glob (Explorer "Find in Folder…"), focuses the query
 func (a *App) openSearchInFolder(dirRel string) {
 	if a.search == nil {
 		return
@@ -98,9 +88,7 @@ func (a *App) openSearchInFolder(dirRel string) {
 	}
 }
 
-// searchFileReplaceButton is the per-file Replace affordance on a
-// Search results group header (visible once the Replace box has
-// text): replaces only that file's matches.
+// searchFileReplaceButton is the per-file Replace affordance
 func (a *App) searchFileReplaceButton(rel string) {
 	ui.Show(func() bool { return a.search.replace.Get() != "" }, func() {
 		ui.Button("Replace").Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
@@ -111,17 +99,13 @@ func (a *App) searchFileReplaceButton(rel string) {
 	})
 }
 
-// searchMaxHits is the collection-layer cap: rg still limits each
-// file (--max-count 50), but the whole result set is cut here.
+// searchMaxHits is the collection-layer cap: rg still limits
 const searchMaxHits = 2000
 
 // searchContextRunes is how much of the text before a match a long
-// result line keeps, so the highlighted word is visible instead of
-// being pushed past the right edge.
 const searchContextRunes = 16
 
 // searchOptions is one search request, independent of the UI signals
-// (so argument building and matching stay unit-testable).
 type searchOptions struct {
 	Query     string
 	MatchCase bool
@@ -142,10 +126,7 @@ func splitSearchPatterns(s string) []string {
 	return out
 }
 
-// buildSearchArgs assembles the rg command line. excludeFiles are
-// open dirty buffers (their in-memory text is searched instead) and
-// are negated globs; include/exclude patterns are also globs, with a
-// user-typed leading "!" kept as-is for excludes.
+// buildSearchArgs assembles the rg command line.
 func buildSearchArgs(o searchOptions, excludeFiles []string) []string {
 	args := []string{"-n", "--no-heading", "--max-count", "50"}
 	if !o.Regex {
@@ -180,8 +161,7 @@ func buildSearchArgs(o searchOptions, excludeFiles []string) []string {
 	return args
 }
 
-// globEscape escapes the metacharacters of a literal path used as an
-// rg glob.
+// globEscape escapes the metacharacters of a literal path used
 func globEscape(s string) string {
 	var b strings.Builder
 	for _, r := range s {
@@ -207,7 +187,6 @@ func (a *App) searchOptions() searchOptions {
 }
 
 // beginSearch starts a new request generation, invalidating results
-// still in flight. Returns the new generation.
 func (a *App) beginSearch() int {
 	a.search.gen++
 	return a.search.gen
@@ -217,9 +196,6 @@ func (a *App) beginSearch() int {
 func (a *App) searchCurrent(gen int) bool { return gen == a.search.gen }
 
 // scheduleSearch (re)arms the debounced auto-search: it runs a pause
-// after the last query/filter change, like VS Code's live search. It
-// bumps the request generation at once, so a slow in-flight result
-// cannot win against the query the user is typing.
 func (a *App) scheduleSearch() {
 	if a.search.timer != nil {
 		a.search.timer.Stop()
@@ -248,8 +224,6 @@ func (a *App) RunSearch() {
 }
 
 // runSearch starts rg on the hosting machine and, separately, matches
-// the in-memory text of open dirty buffers (they are excluded from rg
-// with -g '!rel'). Results are published only if gen is still current.
 func (a *App) runSearch(gen int) {
 	if !a.searchCurrent(gen) {
 		return
@@ -272,9 +246,6 @@ func (a *App) runSearch(gen int) {
 	a.search.running.Set(true)
 	t := a.proj.T
 	bundle := a.activeBundle
-	// Cancel any previous in-flight rg so typing never stacks
-	// uncancellable subprocesses; the new search runs on a child of
-	// the project ctx (also killed at teardown).
 	if a.search.cancel != nil {
 		a.search.cancel()
 	}
@@ -293,7 +264,6 @@ func (a *App) runSearch(gen int) {
 }
 
 // deliverSearch publishes one search result if gen is still the newest
-// request; a stale (late) result is dropped without touching the UI.
 func (a *App) deliverSearch(gen int, out []byte, err error, dirty []searchHit, dirtyRels []string, m *searchMatcher) bool {
 	if !a.searchCurrent(gen) {
 		return false
@@ -313,17 +283,13 @@ func (a *App) deliverSearch(gen int, out []byte, err error, dirty []searchHit, d
 			return true
 		}
 	}
-	// rg exits 1 with no stderr detail when nothing matched: that is an
-	// empty result, not a failure (and dirty-only matches still count).
+	// rg exits 1 with no stderr detail when nothing matched
 	var hits []searchHit
 	if len(out) > 0 {
 		hits = parseRgOutput(string(out), searchMaxHits+1)
 		annotateHits(hits, m)
 	}
 	if len(dirtyRels) > 0 {
-		// Defense in depth: the -g '!rel' globs already keep dirty
-		// buffers out of rg's walk, but drop any on-disk hit for them
-		// that still slips through (their in-memory hits replace them).
 		skip := make(map[string]bool, len(dirtyRels))
 		for _, rel := range dirtyRels {
 			skip[rel] = true
@@ -353,8 +319,6 @@ func (a *App) deliverSearch(gen int, out []byte, err error, dirty []searchHit, d
 }
 
 // annotateHits fills the highlight range of rg rows (dirty rows already
-// carry one). A line whose match the local matcher cannot reproduce is
-// left unhighlighted.
 func annotateHits(hits []searchHit, m *searchMatcher) {
 	if m == nil {
 		return
@@ -369,8 +333,7 @@ func annotateHits(hits []searchHit, m *searchMatcher) {
 	}
 }
 
-// searchErrorDetail returns the useful tail of an rg failure, or ""
-// when it is just rg's "no matches" exit status (empty stderr).
+// searchErrorDetail returns the useful tail of an rg failure
 func searchErrorDetail(err error) string {
 	if err == nil {
 		return ""
@@ -389,8 +352,6 @@ func searchErrorDetail(err error) string {
 }
 
 // dirtySearchData returns the dirty buffers' rels (excluded from rg)
-// and their in-memory hits, honoring include/exclude globs the same
-// way rg would for files.
 func (a *App) dirtySearchData(o searchOptions, m *searchMatcher) ([]string, []searchHit) {
 	if a.bufs == nil {
 		return nil, nil
@@ -399,7 +360,7 @@ func (a *App) dirtySearchData(o searchOptions, m *searchMatcher) ([]string, []se
 	var hits []searchHit
 	for _, d := range a.bufs.Docs() {
 		if d.External() {
-			continue // external docs stay out of the in-memory search scan (T-0032③)
+			continue // external docs stay out of the in-memory search scan
 		}
 		if !d.Buffer.Modified() {
 			continue
@@ -415,11 +376,7 @@ func (a *App) dirtySearchData(o searchOptions, m *searchMatcher) ([]string, []se
 }
 
 // ReplaceAllInSearch replaces every match of the current results:
-// open documents change as one undo step (and stay dirty to save),
-// closed files are written directly. Asks first, like VS Code.
-// Regex mode compiles with RE2 before asking (an invalid pattern
-// toasts and writes nothing) and expands $1/${name} in the
-// replacement; literal mode keeps its original paths.
+// open documents change as one undo step (and stay dirty to save)
 func (a *App) ReplaceAllInSearch() {
 	q := strings.TrimSpace(a.search.query.Peek())
 	with := a.search.replace.Peek()
@@ -430,10 +387,6 @@ func (a *App) ReplaceAllInSearch() {
 	opts := a.searchOptions()
 	opts.Query = q
 	// Compile the matcher up front in both modes: regex mode expands
-	// $ in the replacement; literal mode goes through
-	// compileLiteralReplaceRegex so MatchCase/Word are honored
-	// identically for open buffers and closed files, and replaces
-	// $-verbatim.
 	var re *regexp.Regexp
 	expand := opts.Regex
 	if opts.Regex {
@@ -483,8 +436,6 @@ func (a *App) ReplaceAllInSearch() {
 				n = replaceInBuffer(d, re, with)
 			}
 			if n > 0 {
-				// T-0071 rule 4: Replace All bypasses editor
-				// input, so pin an edited preview explicitly.
 				a.pinEditedPreview(d)
 				total += n
 				files++
@@ -551,8 +502,6 @@ func (a *App) ReplaceAllInSearch() {
 
 // ReplaceInFile replaces every current-search match in the single
 // file rel: an open document changes as one undo step (and stays
-// dirty to save), a closed file is written directly. Asks first,
-// like ReplaceAllInSearch, with the same compile/encoding rules.
 func (a *App) ReplaceInFile(rel string) {
 	q := strings.TrimSpace(a.search.query.Peek())
 	with := a.search.replace.Peek()
@@ -627,7 +576,6 @@ func (a *App) ReplaceInFile(rel string) {
 }
 
 // replaceInClosedFile applies the scoped replace to one closed
-// file through its transport, encoding-safe like ReplaceAllInSearch.
 func replaceInClosedFile(t interface {
 	Read(string) ([]byte, error)
 	Write(string, []byte) error
@@ -675,9 +623,7 @@ func (a *App) toldReplaced(n, files int) {
 	}
 }
 
-// replaceInBuffer replaces all literal matches of re (from
-// compileLiteralReplaceRegex, so MatchCase/Word are honored) in d
-// as one undo step; with is inserted verbatim. UI thread.
+// replaceInBuffer replaces all literal matches of re
 func replaceInBuffer(d *buffers.Doc, re *regexp.Regexp, with string) int {
 	return replaceMatchesInBuffer(d, re, with, false)
 }
@@ -688,10 +634,6 @@ func parseRgOutput(out string, limit int) []searchHit {
 		return hits
 	}
 	for _, line := range strings.Split(out, "\n") {
-		// path:line:text — path may itself contain ':' on Windows when
-		// rg is run with absolute paths; we pass "." so paths are
-		// relative and the first ':' separates reliably. Drive-letter
-		// paths (C:...) are handled by finding ":<digits>:".
 		idx := findLineSep(line)
 		if idx < 0 {
 			continue
@@ -707,8 +649,6 @@ func parseRgOutput(out string, limit int) []searchHit {
 		if err != nil {
 			continue
 		}
-		// rg on Windows prefixes paths with ".\" (and elsewhere
-		// "./"); normalize both to project-relative slashes.
 		rel := strings.ReplaceAll(line[:idx], "\\", "/")
 		rel = strings.TrimPrefix(rel, "./")
 		text := rest[colon+1:]
@@ -727,7 +667,6 @@ func parseRgOutput(out string, limit int) []searchHit {
 
 // findLineSep returns the index of the ':' before the line number.
 func findLineSep(line string) int {
-	// Scan for ":<digits>:" — the separator before the line number.
 	for i := 0; i < len(line); i++ {
 		if line[i] != ':' {
 			continue
