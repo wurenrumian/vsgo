@@ -76,7 +76,7 @@ func TestS3CloseToRightPromptsDirtyAndCloseSavedSkipsDirty(t *testing.T) {
 	c.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "x"})
 
 	prompts := 0
-	a.confirmDialog = func(string, string) bool { prompts++; return false }
+	a.closeDialog = func(*buffers.Doc) closeChoice { prompts++; return closeCancel }
 	a.closeEditorsToTheRight("a.txt")
 	if prompts != 1 {
 		t.Fatalf("dirty prompt count = %d, want 1 (only c.txt)", prompts)
