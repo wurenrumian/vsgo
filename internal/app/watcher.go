@@ -39,6 +39,7 @@ type localWatcher struct {
 	watched map[string]bool // project-relative dirs under watch
 	failed  map[string]bool
 	syncing bool
+	done    chan struct{} // closed after the loop closes w
 }
 
 // startLocalWatcher builds the watcher for a local project and
@@ -58,6 +59,7 @@ func (a *App) startLocalWatcher(ctx context.Context, lt *transport.Local, proj *
 		bundle:  bundle,
 		watched: map[string]bool{},
 		failed:  map[string]bool{},
+		done:    make(chan struct{}),
 	}
 	lw.addWatch(".")
 	go lw.loop(ctx)
@@ -224,7 +226,12 @@ func (lw *localWatcher) relOf(abs string) (string, bool) {
 
 // loop is the watcher goroutine: collect events, debounce 300ms
 func (lw *localWatcher) loop(ctx context.Context) {
-	defer func() { _ = lw.w.Close() }()
+	defer func() {
+		_ = lw.w.Close()
+		if lw.done != nil {
+			close(lw.done)
+		}
+	}()
 	dirs := map[string]bool{}  // dirty dirs: invalidate + tree version
 	files := map[string]bool{} // exact rels touched (open-doc check)
 	var timer *time.Timer
