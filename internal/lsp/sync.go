@@ -256,10 +256,41 @@ func (m *Manager) DidSave(uri string) {
 	})
 }
 
-// handleServerRequest: workspace/configuration via ConfigurationFunc
-// (nil func = null per item; nil result = {}), everything else null.
+// handleServerRequest answers server->client requests not tied to a
+// specific server (registration parsed but discarded; see
+// handleServerRequestFor used by live servers).
 func (m *Manager) handleServerRequest(method string, params json.RawMessage) (any, error) {
+	return m.handleServerRequestFor(nil, method, params)
+}
+
+// handleServerRequestFor: workspace/configuration via
+// ConfigurationFunc (nil func = null per item; nil result = {}),
+// watched-files register/unregisterCapability stored on s,
+// everything else null.
+func (m *Manager) handleServerRequestFor(s *server, method string, params json.RawMessage) (any, error) {
 	switch method {
+	case "client/registerCapability":
+		regs, err := parseRegisterWatchedFiles(params)
+		if err != nil && m != nil {
+			m.logf("lsp: registerCapability: %v", err)
+		}
+		if s != nil {
+			for id, list := range regs {
+				s.addWatchedRegistrations(id, list)
+			}
+		}
+		return nil, nil
+	case "client/unregisterCapability":
+		ids, err := parseUnregisterWatchedFiles(params)
+		if err != nil && m != nil {
+			m.logf("lsp: unregisterCapability: %v", err)
+		}
+		if s != nil {
+			for _, id := range ids {
+				s.removeWatchedRegistration(id)
+			}
+		}
+		return nil, nil
 	case "workspace/configuration":
 		var p struct {
 			Items []struct {
@@ -287,7 +318,7 @@ func (m *Manager) handleServerRequest(method string, params json.RawMessage) (an
 		}
 		return out, nil
 	default:
-		// workDoneProgress/create, registerCapability, unknown: null.
+		// workDoneProgress/create, unknown: null.
 		return nil, nil
 	}
 }
@@ -309,7 +340,9 @@ func watchedFilesParams(changes []WatchedFile) map[string]any {
 	return map[string]any{"changes": changes}
 }
 
-// NotifyWatchedFiles forwards changes to all servers (no-op if empty/none).
+// NotifyWatchedFiles forwards changes to servers whose dynamic
+// watched-files registrations match (unregistered servers get
+// nothing); the hook still observes the full set. No-op if empty.
 func (m *Manager) NotifyWatchedFiles(changes []WatchedFile) {
 	if len(changes) == 0 {
 		return
@@ -318,7 +351,11 @@ func (m *Manager) NotifyWatchedFiles(changes []WatchedFile) {
 		m.OnWatchedFiles(changes)
 	}
 	for _, s := range m.runningServers() {
-		_ = s.client.Notify("workspace/didChangeWatchedFiles", watchedFilesParams(changes))
+		filtered := s.filterWatchedChanges(changes)
+		if len(filtered) == 0 {
+			continue
+		}
+		_ = s.client.Notify("workspace/didChangeWatchedFiles", watchedFilesParams(filtered))
 	}
 }
 
