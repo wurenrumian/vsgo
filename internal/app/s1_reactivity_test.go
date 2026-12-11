@@ -140,6 +140,7 @@ func TestS1SplitResizeNoEditorRebuild(t *testing.T) {
 	a.openRel("note.md", nil, false)
 	a.openRel("main.go", nil, false)
 	a.runCommandByID("workbench.action.splitEditorRight")
+	a.openRel("note.md", nil, false) // focused right group shows note.md
 	tt.Advance(200 * time.Millisecond)
 	if !a.editorEl.Valid() || !a.editorEl2.Valid() {
 		t.Fatal("both pane editors should be mounted in split")
@@ -371,8 +372,12 @@ func TestS1SplitStatusTitlePreviewCloseAndFocus(t *testing.T) {
 	a, tt := openViewsApp(t, dir)
 	a.openRel("main.go", nil, false)
 	a.openRel("note.md", nil, false)
-	a.openRel("main.go", nil, false) // left = main.go, right candidate = note.md
+	a.openRel("main.go", nil, false) // left = main.go
 	a.runCommandByID("workbench.action.splitEditorRight")
+	a.openRel("note.md", nil, false) // second view in the focused right group
+	a.focusGroupIndex(0)
+	a.closeTabInGroup(a.groupAt(0), fileGroupTab("note.md").ID) // keep note.md only on the right
+	a.focusGroupIndex(1)
 	tt.Advance(200 * time.Millisecond)
 	if a.paneFocus.Peek() != 1 || a.pane2Rel.Peek() != "note.md" {
 		t.Fatalf("precondition: focus=%d pane2=%q", a.paneFocus.Peek(), a.pane2Rel.Peek())

@@ -1,0 +1,370 @@
+package app
+
+import (
+	"slices"
+
+	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/buffers"
+)
+
+// newSecondaryEditorState makes the view of doc mounted in another
+// group. It shares doc.Buffer (text, undo, diagnostics) but keeps its
+// own carets and scroll, so one file can show twice (D-10).
+func (a *App) newSecondaryEditorState(d *buffers.Doc) *editor.State {
+	if d == nil || d.State == nil || d.Buffer == nil {
+		return nil
+	}
+	src := d.State
+	st := &editor.State{
+		Buffer:              d.Buffer,
+		Font:                src.Font,
+		LineHeight:          src.LineHeight,
+		TabSize:             src.TabSize,
+		Indent:              src.Indent,
+		SoftWrap:            src.SoftWrap,
+		WrapColumn:          src.WrapColumn,
+		LineNumbers:         src.LineNumbers,
+		GutterDigits:        src.GutterDigits,
+		ReadOnly:            src.ReadOnly,
+		Whitespace:          src.Whitespace,
+		WrapGuides:          slices.Clone(src.WrapGuides),
+		NoIndentGuides:      src.NoIndentGuides,
+		NoScrollPastEnd:     src.NoScrollPastEnd,
+		ScrollMargin:        src.ScrollMargin,
+		NoAutoClose:         src.NoAutoClose,
+		NoFolding:           src.NoFolding,
+		NoActiveLine:        src.NoActiveLine,
+		CursorShape:         src.CursorShape,
+		FitContent:          src.FitContent,
+		KeepScrollbars:      src.KeepScrollbars,
+		NoScrollbars:        src.NoScrollbars,
+		Scrollbar:           src.Scrollbar,
+		Placeholder:         src.Placeholder,
+		Label:               src.Label,
+		Theme:               src.Theme,
+		Bindings:            src.Bindings,
+		MultiCursorModifier: src.MultiCursorModifier,
+		DiffBase:            src.DiffBase,
+		GutterMarks:         slices.Clone(src.GutterMarks),
+		LineBackgrounds:     slices.Clone(src.LineBackgrounds),
+		TextBackgrounds:     slices.Clone(src.TextBackgrounds),
+		NoInputMethod:       src.NoInputMethod,
+	}
+	st.GoTo(src.CursorPos())
+	if first, _ := src.VisibleLines(); first > 0 {
+		st.ScrollTo(first)
+	}
+	if diags := d.Diagnostics(); len(diags) > 0 {
+		st.SetDiagnostics(d.Buffer.Version(), diags)
+	}
+	if a.gitState != nil && a.gitState.blameInlayRel == d.Rel && a.gitState.blameInlays != nil {
+		st.SetInlays(a.gitState.blameInlays)
+	}
+	st.Refresh()
+	a.wireEditorState(d, st)
+	return st
+}
+
+// primaryGroupFor returns the group showing the doc's own State, or 0
+// when that group is gone.
+func (a *App) primaryGroupFor(rel string) int {
+	if a.primaryGroup == nil || a.layout == nil {
+		return 0
+	}
+	id := a.primaryGroup[rel]
+	if id == 0 {
+		return 0
+	}
+	g := findEditorGroup(a.layout, id)
+	if g == nil {
+		return 0
+	}
+	if _, ok := g.fileTab(rel); !ok {
+		return 0
+	}
+	return id
+}
+
+// ensureStateForTab resolves the State mounted for t in g, creating a
+// secondary one when another group already owns doc.State.
+func (a *App) ensureStateForTab(g *editorGroup, t groupTab) *editor.State {
+	if g == nil || t.Kind != tabFile || a.bufs == nil {
+		return nil
+	}
+	d, ok := a.bufs.Get(t.Rel)
+	if !ok || d.State == nil || d.Buffer == nil {
+		return nil
+	}
+	if a.primaryGroup == nil {
+		a.primaryGroup = map[string]int{}
+	}
+	pid := a.primaryGroupFor(t.Rel)
+	if pid == 0 {
+		a.primaryGroup[t.Rel] = g.ID
+		delete(g.States, t.Rel)
+		return d.State
+	}
+	if pid == g.ID {
+		delete(g.States, t.Rel)
+		return d.State
+	}
+	if st := g.States[t.Rel]; st != nil && st != d.State {
+		return st
+	}
+	st := a.newSecondaryEditorState(d)
+	if st != nil {
+		g.States[t.Rel] = st
+	}
+	return st
+}
+
+// stateForTab is ensureStateForTab for render and save paths.
+func (a *App) stateForTab(g *editorGroup, t groupTab) *editor.State {
+	return a.ensureStateForTab(g, t)
+}
+
+// stateForGroupRel resolves the view of rel in g, if g shows it.
+func (a *App) stateForGroupRel(g *editorGroup, rel string) *editor.State {
+	if g == nil {
+		return nil
+	}
+	t, ok := g.fileTab(rel)
+	if !ok {
+		return nil
+	}
+	return a.ensureStateForTab(g, t)
+}
+
+// releaseTabState drops t's group view before the tab leaves g: a
+// secondary state is discarded, and a leaving primary promotes the
+// first remaining view to doc.State so edits and callbacks survive.
+func (a *App) releaseTabState(g *editorGroup, t groupTab) {
+	if g == nil || t.Kind != tabFile || a.bufs == nil {
+		return
+	}
+	d, ok := a.bufs.Get(t.Rel)
+	if !ok {
+		delete(g.States, t.Rel)
+		if a.primaryGroup[t.Rel] == g.ID {
+			delete(a.primaryGroup, t.Rel)
+		}
+		return
+	}
+	if a.primaryGroupFor(t.Rel) != g.ID {
+		if st := g.States[t.Rel]; st != nil {
+			delete(a.wiredStates, st)
+		}
+		delete(g.States, t.Rel)
+		return
+	}
+	var next *editorGroup
+	for _, other := range a.leafGroups() {
+		if other.ID == g.ID {
+			continue
+		}
+		if _, ok := other.fileTab(t.Rel); ok {
+			next = other
+			break
+		}
+	}
+	if next == nil {
+		delete(g.States, t.Rel)
+		delete(a.primaryGroup, t.Rel)
+		return
+	}
+	old := d.State
+	st := next.States[t.Rel]
+	if st == nil {
+		st = a.newSecondaryEditorState(d)
+	}
+	if st != nil && st != old {
+		d.State = st
+		a.wireEditorState(d, st)
+	}
+	if old != nil && old != st {
+		delete(a.wiredStates, old)
+	}
+	delete(next.States, t.Rel)
+	delete(g.States, t.Rel)
+	a.primaryGroup[t.Rel] = next.ID
+	next.shownRel = ""
+	next.bump()
+}
+
+// dropRelState forgets every view of rel without promoting: used when
+// the doc itself is closing.
+func (a *App) dropRelState(g *editorGroup, rel string) {
+	if g == nil {
+		return
+	}
+	if st := g.States[rel]; st != nil {
+		delete(a.wiredStates, st)
+	}
+	delete(g.States, rel)
+	if a.primaryGroup[rel] == g.ID {
+		delete(a.primaryGroup, rel)
+	}
+}
+
+// forEachEditorState calls fn for every mounted view of rel, deduped by
+// pointer (doc.State plus each group's secondary state).
+func (a *App) forEachEditorState(rel string, fn func(*editor.State)) {
+	if fn == nil || a.bufs == nil {
+		return
+	}
+	seen := map[*editor.State]bool{}
+	visit := func(st *editor.State) {
+		if st == nil || seen[st] {
+			return
+		}
+		seen[st] = true
+		fn(st)
+	}
+	if d, ok := a.bufs.Get(rel); ok {
+		visit(d.State)
+	}
+	walkGroups(a.layout, func(g *editorGroup) {
+		if _, ok := g.fileTab(rel); ok {
+			visit(g.States[rel])
+		}
+	})
+}
+
+// groupForState resolves the group mounting st.
+func (a *App) groupForState(d *buffers.Doc, st *editor.State) *editorGroup {
+	if d == nil || st == nil || a.bufs == nil {
+		return nil
+	}
+	var found *editorGroup
+	walkGroups(a.layout, func(g *editorGroup) {
+		if found != nil {
+			return
+		}
+		if _, ok := g.fileTab(d.Rel); !ok {
+			return
+		}
+		if a.primaryGroup[d.Rel] == g.ID && d.State == st {
+			found = g
+			return
+		}
+		if g.States[d.Rel] == st {
+			found = g
+		}
+	})
+	return found
+}
+
+// activeEditorState is the focused group's file view, nil for diff or
+// preview tabs.
+func (a *App) activeEditorState() *editor.State {
+	g := a.focusedGroupPeek()
+	if g == nil {
+		return nil
+	}
+	t, ok := g.activeTab()
+	if !ok || t.Kind != tabFile {
+		return nil
+	}
+	return a.stateForTab(g, t)
+}
+
+// focusedEditorStateFor is the view d is shown in inside the focused
+// group, falling back to doc.State when that group does not show it.
+func (a *App) focusedEditorStateFor(d *buffers.Doc) *editor.State {
+	if d == nil {
+		return nil
+	}
+	if g := a.focusedGroupPeek(); g != nil {
+		if st := a.stateForGroupRel(g, d.Rel); st != nil {
+			return st
+		}
+	}
+	return d.State
+}
+
+// activeEditorCursor is the focused view's caret, or the doc's own.
+func (a *App) activeEditorCursor(d *buffers.Doc) editor.Pos {
+	if st := a.focusedEditorStateFor(d); st != nil {
+		return st.CursorPos()
+	}
+	return editor.Pos{}
+}
+
+// activeEditorOffset is the focused view's byte caret offset.
+func (a *App) activeEditorOffset(d *buffers.Doc) int {
+	if st := a.focusedEditorStateFor(d); st != nil {
+		return st.Cursor()
+	}
+	return 0
+}
+
+// moveTabBetweenGroups moves a tab and its view state across groups.
+func (a *App) moveTabBetweenGroups(from, to *editorGroup, id string) bool {
+	if from == nil || to == nil || from == to {
+		return false
+	}
+	t, ok := from.findTab(id)
+	if !ok {
+		return false
+	}
+	if t.Kind == tabFile && a.bufs != nil {
+		rel := t.Rel
+		fromPrimary := a.primaryGroupFor(rel) == from.ID
+		_, toHas := to.fileTab(rel)
+		switch {
+		case fromPrimary:
+			delete(to.States, rel)
+			a.primaryGroup[rel] = to.ID
+		case toHas:
+			delete(from.States, rel)
+		default:
+			if st := from.States[rel]; st != nil {
+				to.States[rel] = st
+				delete(from.States, rel)
+			}
+		}
+	}
+	if !moveTab(from, to, id) {
+		return false
+	}
+	if t.Kind == tabFile {
+		to.shownRel = ""
+		to.focusPending = a.focusedGroupPeek().ID == to.ID
+	}
+	return true
+}
+
+// moveActiveTabByGroup moves the focused tab by delta groups in
+// preorder (next group = +1).
+func (a *App) moveActiveTabByGroup(delta int) bool {
+	from := a.focusedGroupPeek()
+	if from == nil {
+		return false
+	}
+	t, ok := from.activeTab()
+	if !ok {
+		return false
+	}
+	groups := a.leafGroups()
+	if len(groups) < 2 {
+		return false
+	}
+	idx := 0
+	for i, g := range groups {
+		if g.ID == from.ID {
+			idx = i
+			break
+		}
+	}
+	to := groups[((idx+delta)%len(groups)+len(groups))%len(groups)]
+	if to == nil || to.ID == from.ID {
+		return false
+	}
+	if !a.moveTabBetweenGroups(from, to, t.ID) {
+		return false
+	}
+	a.focusGroup(to)
+	a.groupTabsChanged()
+	return true
+}

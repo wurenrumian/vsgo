@@ -18,6 +18,9 @@ import (
 
 // wireEditor attaches LSP callbacks to a doc's editor state, once.
 func (a *App) wireEditor(d *buffers.Doc) {
+	if d == nil || d.State == nil {
+		return
+	}
 	if a.wired[d.Rel] {
 		return
 	}
@@ -39,9 +42,33 @@ func (a *App) wireEditor(d *buffers.Doc) {
 		return
 	}
 	a.wired[d.Rel] = true
+	a.wireEditorState(d, d.State)
+	a.fetchDocSymbols(d)
+}
+
+// wireEditorState gives one mounted view (the doc's own or a group's
+// secondary) its LSP/menu/input callbacks. Idempotent per State.
+func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
+	if d == nil || st == nil {
+		return
+	}
+	if st.Theme == nil {
+		st.Theme = classicEditorTheme
+	}
+	if a.wiredStates == nil {
+		a.wiredStates = map[*editor.State]bool{}
+	}
+	if a.wiredStates[st] {
+		return
+	}
+	if d.External() || d.Truncated {
+		st.ReadOnly = true
+		return
+	}
+	a.wiredStates[st] = true
 	ctx := a.lspCtx
 	mgr := a.lspm
-	d.State.OnCompletion = func(r editor.CompletionRequest) {
+	st.OnCompletion = func(r editor.CompletionRequest) {
 		if mgr == nil || d.Untitled() {
 			return
 		}
@@ -52,10 +79,10 @@ func (a *App) wireEditor(d *buffers.Doc) {
 			if err != nil || len(items) == 0 {
 				return
 			}
-			a.postRun(func() { d.State.ShowCompletions(offset-prefixLen, items) })
+			a.postRun(func() { st.ShowCompletions(offset-prefixLen, items) })
 		})
 	}
-	d.State.OnHover = func(r editor.HoverRequest) {
+	st.OnHover = func(r editor.HoverRequest) {
 		if mgr == nil || d.Untitled() {
 			return
 		}
@@ -65,20 +92,20 @@ func (a *App) wireEditor(d *buffers.Doc) {
 			if !ok {
 				return
 			}
-			a.postRun(func() { d.State.ShowHover(start, end, text, nil) })
+			a.postRun(func() { st.ShowHover(start, end, text, nil) })
 		})
 	}
-	d.State.OnDefinition = func(offset int) {
+	st.OnDefinition = func(offset int) {
 		a.gotoDefinition(d, offset)
 	}
-	d.State.ContextMenu = func(m *ui.Menu) {
-		m.Item("Find").Shortcut(ui.Cmd, ui.KeyF).OnClick(func() { d.State.Run(editor.Find) })
-		m.Item("Replace").Shortcut(ui.Cmd, ui.KeyH).OnClick(func() { d.State.Run(editor.FindReplace) })
+	st.ContextMenu = func(m *ui.Menu) {
+		m.Item("Find").Shortcut(ui.Cmd, ui.KeyF).OnClick(func() { st.Run(editor.Find) })
+		m.Item("Replace").Shortcut(ui.Cmd, ui.KeyH).OnClick(func() { st.Run(editor.FindReplace) })
 		m.Separator()
 		defCmd, _ := a.commandByID("editor.action.revealDefinition")
-		m.Item("Go to Definition").Shortcut(defCmd.DefaultMods, defCmd.DefaultKey).OnClick(func() { a.gotoDefinition(d, d.State.Cursor()) })
+		m.Item("Go to Definition").Shortcut(defCmd.DefaultMods, defCmd.DefaultKey).OnClick(func() { a.gotoDefinition(d, st.Cursor()) })
 		refCmd, _ := a.commandByID("editor.action.referenceSearch")
-		m.Item("Find All References").Shortcut(refCmd.DefaultMods, refCmd.DefaultKey).OnClick(func() { a.findReferences(d, d.State.Cursor()) })
+		m.Item("Find All References").Shortcut(refCmd.DefaultMods, refCmd.DefaultKey).OnClick(func() { a.findReferences(d, st.Cursor()) })
 		m.Separator()
 		fmtCmd, _ := a.commandByID("editor.action.formatDocument")
 		m.Item("Format Document").Shortcut(fmtCmd.DefaultMods, fmtCmd.DefaultKey).OnClick(func() { a.FormatActive() })
@@ -87,10 +114,10 @@ func (a *App) wireEditor(d *buffers.Doc) {
 		saveCmd, _ := a.commandByID("workbench.action.files.save")
 		m.Item("Save").Shortcut(saveCmd.DefaultMods, saveCmd.DefaultKey).OnClick(func() { a.saveDoc(d) })
 	}
-	d.State.Bindings = a.editorBindings()
+	st.Bindings = a.editorBindings()
 	blameBundle := a.activeBundle
-	d.State.OnInput = func(ev editor.InputEvent) bool {
-		a.notePaneInputFocus(d)
+	st.OnInput = func(ev editor.InputEvent) bool {
+		a.noteEditorInputFocus(d, st)
 		switch ev.Kind {
 		case editor.InputKeyDown, editor.InputText, editor.InputCommand:
 			a.noteAutoSaveInput(d)
@@ -111,7 +138,6 @@ func (a *App) wireEditor(d *buffers.Doc) {
 		}
 		return false
 	}
-	a.fetchDocSymbols(d)
 }
 
 // toggleSoftWrap flips word wrap for an open doc (editor context
@@ -496,7 +522,9 @@ func (a *App) gotoLocation(d *buffers.Doc, loc lsp.Location) {
 		a.pendingGoto = map[string]editor.Pos{}
 	}
 	a.pendingGoto[d.Rel] = pos
-	d.State.GoTo(pos)
+	if st := a.focusedEditorStateFor(d); st != nil {
+		st.GoTo(pos)
+	}
 }
 
 // openExternalAbs opens (or focuses) the read-only external doc at
@@ -580,7 +608,7 @@ func (a *App) jumpBy(delta int) {
 	next := (*from)[len(*from)-1]
 	*from = (*from)[:len(*from)-1]
 	if cur := a.activeDoc(); cur != nil {
-		*to = append(*to, jumpEntry{rel: cur.Rel, pos: cur.State.CursorPos()})
+		*to = append(*to, jumpEntry{rel: cur.Rel, pos: a.activeEditorCursor(cur)})
 	}
 	a.openRel(next.rel, &next.pos, false)
 }

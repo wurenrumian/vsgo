@@ -98,7 +98,11 @@ func (a *App) breadcrumbSymbolChain(rel string) []lsp.Symbol {
 	if len(syms) == 0 {
 		return nil
 	}
-	return symbolChainAt(syms, d.State.CursorPos().Line)
+	st := a.focusedEditorStateFor(d)
+	if st == nil {
+		return nil
+	}
+	return symbolChainAt(syms, st.CursorPos().Line)
 }
 
 // jumpToSymbolSeg lands the caret on a breadcrumb symbol segment's

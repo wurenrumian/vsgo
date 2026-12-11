@@ -445,7 +445,9 @@ func (a *App) refreshEditorBindings() {
 	bindings := a.editorBindings()
 	if a.bufs != nil {
 		for _, d := range a.bufs.Docs() {
-			d.State.Bindings = bindings
+			a.forEachEditorState(d.Rel, func(st *editor.State) {
+				st.Bindings = bindings
+			})
 		}
 	}
 	walkGroups(a.layout, func(g *editorGroup) {

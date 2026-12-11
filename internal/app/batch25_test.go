@@ -32,8 +32,8 @@ func TestSplitOpenCloseReopen(t *testing.T) {
 	if !a.splitOpen.Peek() {
 		t.Fatal("split should be open")
 	}
-	if got := a.pane2Rel.Peek(); got != "note.md" {
-		t.Fatalf("pane2Rel = %q, want note.md (most recent other doc)", got)
+	if got := a.pane2Rel.Peek(); got != "main.go" {
+		t.Fatalf("pane2Rel = %q, want main.go (Ctrl+\\ copies the active file)", got)
 	}
 	if got := a.activeRel.Peek(); got != "main.go" {
 		t.Fatalf("activeRel = %q, want main.go unchanged", got)
@@ -41,8 +41,8 @@ func TestSplitOpenCloseReopen(t *testing.T) {
 	if a.paneFocus.Peek() != 1 {
 		t.Fatalf("paneFocus = %d, want 1 (right) after split", a.paneFocus.Peek())
 	}
-	if !tt.HasText("crumb:main.go") || !tt.HasText("crumb:note.md") {
-		t.Fatalf("both panes should render their docs (per-pane breadcrumbs); texts=%q", tt.Texts())
+	if !tt.HasText("crumb:main.go") {
+		t.Fatalf("both panes should render main.go; texts=%q", tt.Texts())
 	}
 	if !a.runCommandByID("workbench.action.closeSplitEditor") {
 		t.Fatal("closeSplitEditor not registered")
@@ -59,11 +59,8 @@ func TestSplitOpenCloseReopen(t *testing.T) {
 		t.Fatal("splitEditorRight reopen failed")
 	}
 	tt.Advance(150 * time.Millisecond)
-	if !a.splitOpen.Peek() || a.pane2Rel.Peek() != "" {
-		t.Fatalf("reopen: splitOpen=%v pane2Rel=%q, want true/empty (closed group closed its doc)", a.splitOpen.Peek(), a.pane2Rel.Peek())
-	}
-	if !tt.HasText("No file selected in this pane.") {
-		t.Fatalf("empty reopened group placeholder missing; texts=%q", tt.Texts())
+	if !a.splitOpen.Peek() || a.pane2Rel.Peek() != "main.go" {
+		t.Fatalf("reopen: splitOpen=%v pane2Rel=%q, want true/main.go", a.splitOpen.Peek(), a.pane2Rel.Peek())
 	}
 	if untracked := tt.Untracked(); len(untracked) != 0 {
 		t.Errorf("untracked signal reads: %v", untracked)
@@ -73,12 +70,11 @@ func TestSplitOpenCloseReopen(t *testing.T) {
 func TestSplitEmptyPanePlaceholder(t *testing.T) {
 	dir := writeViewsFixture(t)
 	a, tt := openViewsApp(t, dir)
-	a.openRel("main.go", nil, false)
 	tt.Advance(100 * time.Millisecond)
 	a.runCommandByID("workbench.action.splitEditorRight")
 	tt.Advance(150 * time.Millisecond)
 	if a.pane2Rel.Peek() != "" {
-		t.Fatalf("pane2Rel = %q, want empty placeholder (no other doc)", a.pane2Rel.Peek())
+		t.Fatalf("pane2Rel = %q, want empty placeholder (no active file)", a.pane2Rel.Peek())
 	}
 	if !tt.HasText("No file selected in this pane.") {
 		t.Fatalf("empty pane placeholder missing; texts=%q", tt.Texts())
@@ -93,8 +89,8 @@ func TestSplitFocusedPaneRouting(t *testing.T) {
 	a.openRel("main.go", nil, false)
 	a.runCommandByID("workbench.action.splitEditorRight")
 	tt.Advance(150 * time.Millisecond)
-	if a.pane2Rel.Peek() != "note.md" {
-		t.Fatalf("setup pane2Rel = %q, want note.md", a.pane2Rel.Peek())
+	if a.pane2Rel.Peek() != "main.go" {
+		t.Fatalf("setup pane2Rel = %q, want main.go", a.pane2Rel.Peek())
 	}
 
 	// Jump lands in the focused (right) pane; left is untouched.
@@ -118,16 +114,16 @@ func TestSplitFocusedPaneRouting(t *testing.T) {
 		t.Fatalf("activateTab routing: pane2=%q active=%q, want note.md/main.go", a.pane2Rel.Peek(), a.activeRel.Peek())
 	}
 
-	// Focus-left command reroutes opens to the left pane.
+	// Focus-left command routes opens to the left pane.
 	if !a.runCommandByID("workbench.action.focusFirstEditorGroup") {
 		t.Fatal("focusFirstEditorGroup not registered")
 	}
-	a.openRel("note.md", nil, false) // note.md moves from the right group to the left
+	a.openRel("note.md", nil, false)
 	if a.activeRel.Peek() != "note.md" {
 		t.Fatalf("activeRel = %q after left-routed open, want note.md", a.activeRel.Peek())
 	}
-	if a.pane2Rel.Peek() != "src/sub/deep.go" {
-		t.Fatalf("pane2Rel = %q after move, want src/sub/deep.go", a.pane2Rel.Peek())
+	if a.pane2Rel.Peek() != "note.md" {
+		t.Fatalf("pane2Rel = %q, want note.md (right view stays)", a.pane2Rel.Peek())
 	}
 	if untracked := tt.Untracked(); len(untracked) != 0 {
 		t.Errorf("untracked signal reads: %v", untracked)
@@ -140,13 +136,14 @@ func TestSplitCloseDocFallback(t *testing.T) {
 	a.openRel("main.go", nil, false)
 	a.openRel("note.md", nil, false)
 	a.openRel("src/sub/deep.go", nil, false)
-	a.runCommandByID("workbench.action.splitEditorRight")
+	a.runCommandByID("workbench.action.splitEditorRight") // right = deep.go copy
 	a.focusGroupIndex(0)
 	a.activateTab("main.go")
 	tt.Advance(100 * time.Millisecond)
 
-	// Closing the right group's only doc leaves that group empty.
-	a.CloseDoc("note.md")
+	// Closing the right group's only doc empties that group; the left
+	// view of deep.go goes with the doc.
+	a.CloseDoc("src/sub/deep.go")
 	tt.Advance(100 * time.Millisecond)
 	if got := a.pane2Rel.Peek(); got != "" {
 		t.Fatalf("pane2Rel = %q after close, want empty group", got)
@@ -155,11 +152,11 @@ func TestSplitCloseDocFallback(t *testing.T) {
 		t.Fatalf("activeRel = %q, want main.go intact", got)
 	}
 
-	// Closing the left group's active tab activates its neighbour.
+	// Closing the left active tab activates its neighbour.
 	a.CloseDoc("main.go")
 	tt.Advance(100 * time.Millisecond)
-	if got := a.activeRel.Peek(); got != "src/sub/deep.go" {
-		t.Fatalf("activeRel = %q, want src/sub/deep.go fallback", got)
+	if got := a.activeRel.Peek(); got != "note.md" {
+		t.Fatalf("activeRel = %q, want note.md fallback", got)
 	}
 	if a.pane2Rel.Peek() != "" {
 		t.Fatalf("pane2Rel = %q, want right group still empty", a.pane2Rel.Peek())
@@ -181,8 +178,8 @@ func TestSplitSessionPersistenceRoundTrip(t *testing.T) {
 	if !ok {
 		t.Fatal("no session saved")
 	}
-	if !ses.SplitOpen || ses.SplitSecond != "note.md" || ses.SplitRatio < 0.34 || ses.SplitRatio > 0.36 {
-		t.Fatalf("session split = %+v, want open/note.md/0.35", ses)
+	if !ses.SplitOpen || ses.SplitSecond != "main.go" || ses.SplitRatio < 0.34 || ses.SplitRatio > 0.36 {
+		t.Fatalf("session split = %+v, want open/main.go/0.35", ses)
 	}
 
 	// Fresh app over the same settings restores the split.
@@ -196,8 +193,11 @@ func TestSplitSessionPersistenceRoundTrip(t *testing.T) {
 	a2.OpenProjectSoon(lt)
 	tt2 := ui.NewTester(a2.View, 1200, 800)
 	tt2.Advance(300 * time.Millisecond)
-	if !a2.splitOpen.Peek() || a2.pane2Rel.Peek() != "note.md" {
-		t.Fatalf("restored split: open=%v pane2=%q, want true/note.md", a2.splitOpen.Peek(), a2.pane2Rel.Peek())
+	if !a2.splitOpen.Peek() || a2.pane2Rel.Peek() != "main.go" {
+		t.Fatalf("restored split: open=%v pane2=%q, want true/main.go", a2.splitOpen.Peek(), a2.pane2Rel.Peek())
+	}
+	if a2.groupAt(1).States["main.go"] == nil {
+		t.Fatal("restored second view should be a secondary State sharing main.go's buffer")
 	}
 	if got := a2.splitPct.Peek(); got < 34 || got > 36 {
 		t.Fatalf("restored splitPct = %v, want ~35", got)
@@ -232,8 +232,11 @@ func TestSplitBundleParkActivateRetains(t *testing.T) {
 	}
 	runInApp(func() { a.activateBundleByKey(bA.key) })
 	tt.Advance(150 * time.Millisecond)
-	if !a.splitOpen.Peek() || a.pane2Rel.Peek() != "note.md" {
+	if !a.splitOpen.Peek() || a.pane2Rel.Peek() != "a.txt" {
 		t.Fatalf("after park/activate: splitOpen=%v pane2=%q", a.splitOpen.Peek(), a.pane2Rel.Peek())
+	}
+	if a.groupAt(1).States["a.txt"] == nil {
+		t.Fatal("parked bundle lost a.txt's secondary view state")
 	}
 	if got := a.splitPct.Peek(); got < 39 || got > 41 {
 		t.Fatalf("splitPct after park/activate = %v, want ~40", got)
@@ -347,8 +350,9 @@ func TestMarkdownPreviewTabInSplitPane(t *testing.T) {
 	a.openRel("main.go", nil, false)
 	a.openRel("note.md", nil, false)
 	a.openRel("main.go", nil, false)
-	a.runCommandByID("workbench.action.splitEditorRight") // right = note.md, focused
+	a.runCommandByID("workbench.action.splitEditorRight") // right = main.go copy, focused
 	tt.Advance(150 * time.Millisecond)
+	a.openRel("note.md", nil, false) // second view in the focused right group
 	a.runCommandByID("editor.action.markdownPreviewTab")
 	tt.Advance(200 * time.Millisecond)
 	if a.rightPreviewRel.Peek() != "note.md" || a.leftPreviewRel.Peek() != "" {
