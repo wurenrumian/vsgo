@@ -268,6 +268,16 @@ func (a *App) commandList() []Command {
 					a.CloseDoc(rel)
 				}
 			}},
+		{ID: "workbench.action.closeEditorsToTheRight", Title: "Close Editors to the Right", Category: "File",
+			Run: func() {
+				if d := a.activeDoc(); d != nil {
+					a.closeEditorsToTheRight(d.Rel)
+				}
+			}},
+		{ID: "workbench.action.closeUnmodifiedEditors", Title: "Close Saved Editors", Category: "File",
+			Run: func() { a.closeSavedEditors() }},
+		{ID: "editor.action.changeLanguageMode", Title: "Change Language Mode", Category: "Editor",
+			Run: func() { a.changeLanguageMode() }},
 		// T-0040 tab cycling. Audit (batch20): ui.KeyTab exists;
 		// the framework's focus traversal only takes bare Tab /
 		// Shift+Tab (ui/input.go gates on Mods&^Shift == 0) and the

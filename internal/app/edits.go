@@ -12,6 +12,8 @@ import (
 	"time"
 	"unicode"
 
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/bg"
@@ -431,6 +433,39 @@ func (a *App) showSearch() {
 		}
 	}
 	a.search.focus = true
+}
+
+// openSearchInFolder opens the Search view scoped to dirRel via the
+// include glob (Explorer "Find in Folder…"), focuses the query, and
+// re-runs when a query is already present.
+func (a *App) openSearchInFolder(dirRel string) {
+	if a.search == nil {
+		return
+	}
+	dirRel = strings.TrimSuffix(strings.TrimSpace(dirRel), "/")
+	if dirRel == "." || dirRel == "" {
+		a.search.include.Set("")
+	} else {
+		a.search.include.Set(dirRel + "/**")
+	}
+	a.setActivity("search")
+	a.search.focus = true
+	if strings.TrimSpace(a.search.query.Peek()) != "" {
+		a.RunSearch()
+	}
+}
+
+// searchFileReplaceButton is the per-file Replace affordance on a
+// Search results group header (visible once the Replace box has
+// text): replaces only that file's matches.
+func (a *App) searchFileReplaceButton(rel string) {
+	ui.Show(func() bool { return a.search.replace.Get() != "" }, func() {
+		ui.Button("Replace").Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+			s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+			s.FontSize(11), s.TextColor(colChromeMuted)).
+			Tooltip("Replace all matches in this file").
+			OnClick(func() { a.ReplaceInFile(rel) })
+	})
 }
 
 // searchMaxHits is the collection-layer cap: rg still limits each
@@ -1295,6 +1330,110 @@ func (a *App) ReplaceAllInSearch() {
 			a.scheduleSearch()
 		})
 	})
+}
+
+// ReplaceInFile replaces every current-search match in the single
+// file rel: an open document changes as one undo step (and stays
+// dirty to save), a closed file is written directly. Asks first,
+// like ReplaceAllInSearch, with the same compile/encoding rules.
+func (a *App) ReplaceInFile(rel string) {
+	q := strings.TrimSpace(a.search.query.Peek())
+	with := a.search.replace.Peek()
+	if q == "" || a.proj == nil || rel == "" {
+		return
+	}
+	hits := 0
+	for _, h := range a.search.results.Peek() {
+		if h.Rel == rel {
+			hits++
+		}
+	}
+	if hits == 0 {
+		return
+	}
+	opts := a.searchOptions()
+	opts.Query = q
+	var re *regexp.Regexp
+	expand := opts.Regex
+	var err error
+	if expand {
+		re, err = compileReplaceRegex(opts)
+	} else {
+		re, err = compileLiteralReplaceRegex(opts)
+	}
+	if err != nil {
+		a.toastError("replace: invalid regex: " + err.Error())
+		return
+	}
+	msg := fmt.Sprintf("Replace %d matches in %q with %q?", hits, rel, with)
+	if expand {
+		msg += "\nRegex mode: RE2 syntax (search uses rg's PCRE); $1/${name} expand in the replacement. Matching is per line."
+	}
+	_, isOpen := a.bufs.Get(rel)
+	if !isOpen {
+		msg += "\nThis closed file will be written to disk directly."
+	}
+	if !confirmAction(a, msg, "Replace") {
+		return
+	}
+	if d, ok := a.bufs.Get(rel); ok {
+		n := 0
+		if expand {
+			n = replaceRegexInBuffer(d, re, with)
+		} else {
+			n = replaceInBuffer(d, re, with)
+		}
+		if n > 0 {
+			a.pinEditedPreview(d)
+		}
+		a.toldReplaced(n, 1)
+		a.refreshGitSoon()
+		a.scheduleSearch()
+		return
+	}
+	t, bundle := a.proj.T, a.activeBundle
+	bg.Go(func() {
+		n, rerr := replaceInClosedFile(t, rel, q, with, re, expand)
+		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
+			if rerr != nil {
+				a.toastError(rerr.Error())
+				return
+			}
+			a.toldReplaced(n, 1)
+			a.refreshGitSoon()
+			a.scheduleSearch()
+		})
+	})
+}
+
+// replaceInClosedFile applies the scoped replace to one closed
+// file through its transport, encoding-safe like ReplaceAllInSearch.
+func replaceInClosedFile(t interface {
+	Read(string) ([]byte, error)
+	Write(string, []byte) error
+}, rel, q, with string, re *regexp.Regexp, expand bool) (int, error) {
+	data, err := t.Read(rel)
+	if err != nil {
+		return 0, fmt.Errorf("replace: %s: %w", rel, err)
+	}
+	if int64(len(data)) > buffers.MaxOpenSize {
+		return 0, fmt.Errorf("replace: %s: file too large", rel)
+	}
+	text, meta, okDec := buffers.DecodeText(data)
+	if !okDec {
+		return 0, fmt.Errorf("replace: %s: cannot decode file encoding", rel)
+	}
+	newText, n := replaceClosedTextMode(text, q, with, re, expand)
+	if n == 0 {
+		return 0, nil
+	}
+	if err := t.Write(rel, buffers.EncodeText(newText, meta)); err != nil {
+		return 0, fmt.Errorf("replace: %s: %w", rel, err)
+	}
+	return n, nil
 }
 
 func countClosed(a *App, rels []string) int {

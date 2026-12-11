@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	s "github.com/egoist/mygo/style"
@@ -88,9 +89,30 @@ func (a *App) linePickItems(query string) []pickItem {
 // beginPickerLoad marks candidate loading in flight and returns its
 // generation, so a stale completion cannot clear a newer load.
 func (a *App) beginPickerLoad() int {
+	a.cancelPickerFilesLoad()
 	a.pickerLoadGen++
 	a.pickerLoading.Set(true)
 	return a.pickerLoadGen
+}
+
+// pickerLoadCancels holds each App's in-flight files-picker walk
+// cancel func (App has no field slot for it without touching
+// app.go; keyed by App, one entry per App).
+var pickerLoadCancels sync.Map // *App -> context.CancelFunc
+
+func (a *App) setPickerFilesCancel(cancel context.CancelFunc) {
+	if v, ok := pickerLoadCancels.LoadAndDelete(a); ok {
+		v.(context.CancelFunc)()
+	}
+	if cancel != nil {
+		pickerLoadCancels.Store(a, cancel)
+	}
+}
+
+func (a *App) cancelPickerFilesLoad() {
+	if v, ok := pickerLoadCancels.LoadAndDelete(a); ok {
+		v.(context.CancelFunc)()
+	}
 }
 
 func (a *App) endPickerLoad(gen int) {
@@ -176,15 +198,18 @@ func (a *App) openFilesPicker() {
 	a.resetPickerSelection()
 	a.focusPickerInput()
 	proj, git := a.proj, a.git
+	ctx, cancel := context.WithCancel(a.gitCtx())
+	a.setPickerFilesCancel(cancel)
 	bg.Go(func() {
-		files, ok := git.FileList(context.Background())
+		files, ok := git.FileList(ctx)
 		if !ok {
-			files = proj.WalkAll()
+			files = proj.WalkAllCtx(ctx, 16, 20000)
 		}
 		a.postRun(func() {
 			if gen != a.pickerLoadGen {
 				return
 			}
+			a.cancelPickerFilesLoad()
 			a.fileCands = files
 			a.endPickerLoad(gen)
 			a.fileCandsVer.Update(func(v int) int { return v + 1 })
@@ -509,6 +534,7 @@ func (a *App) focusPickerInput() {
 }
 
 func (a *App) closePicker() {
+	a.cancelPickerFilesLoad()
 	a.pickerOpen.Set(false)
 	a.focusActiveEditor()
 }
