@@ -256,7 +256,15 @@ func (a *App) commandList() []Command {
 			Run: func() { a.saveAs() }},
 		{ID: "workbench.action.closeActiveEditor", Title: "Close Active Editor", Category: "File", DefaultMods: ui.Cmd, DefaultKey: ui.KeyW,
 			Run: func() {
-				if rel := a.paneDocRelPeek(a.focusedPanePeek()); rel != "" {
+				pane := a.focusedPanePeek()
+				// A Markdown preview tab showing in the focused
+				// pane closes first (batch34 W1): Ctrl+W must not
+				// fall through to the underlying .md source doc.
+				if rel := a.panePreviewSig(pane).Peek(); rel != "" {
+					a.closeMarkdownPreviewTab(rel)
+					return
+				}
+				if rel := a.paneDocRelPeek(pane); rel != "" {
 					a.CloseDoc(rel)
 				}
 			}},

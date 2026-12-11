@@ -71,6 +71,41 @@ func (a *App) focusedPanePeek() int {
 	return 0
 }
 
+// focusedPane is focusedPanePeek for bindings (tracked reads of
+// splitOpen/paneFocus), so reactive readers follow pane switches.
+func (a *App) focusedPane() int {
+	if a.splitOpen.Get() && a.paneFocus.Get() == 1 {
+		return 1
+	}
+	return 0
+}
+
+// focusedDocRel is the focused pane's effective doc rel for
+// bindings: preview source when shown, else the pane's assigned
+// doc. It reads splitOpen, paneFocus, both pane rels and both
+// preview rels, so title/status surfaces follow every pane switch
+// (batch34 W1, T-0084A).
+func (a *App) focusedDocRel() string {
+	pane := a.focusedPane()
+	if rel := a.panePreviewSig(pane).Get(); rel != "" {
+		return rel
+	}
+	return a.paneDocRel(pane)
+}
+
+// focusActiveEditor focuses the focused pane's editor surface:
+// the right pane counts only while the split is open and its
+// editor is mounted, else the left editor takes focus.
+func (a *App) focusActiveEditor() {
+	if a.splitOpen.Peek() && a.paneFocus.Peek() == 1 && a.editorEl2.Valid() {
+		a.editorEl2.Focus()
+		return
+	}
+	if a.editorEl.Valid() {
+		a.editorEl.Focus()
+	}
+}
+
 // paneEffectiveRelPeek returns pane's effective doc rel (preview
 // source when shown, else assigned doc), handler-flavored.
 func (a *App) paneEffectiveRelPeek(pane int) string {
@@ -251,26 +286,4 @@ func (a *App) closeMarkdownPreviewTab(rel string) {
 // pane (the other pane's surface is untouched).
 func (a *App) activateMarkdownPreviewTab(rel string) {
 	a.panePreviewSig(a.focusedPanePeek()).Set(rel)
-}
-
-// splitOpenForRender reports whether the split renders two panes at
-// the current window width (bound read): narrow windows show only
-// the focused pane.
-func (a *App) splitTwoPanes() bool {
-	if !a.splitOpen.Get() {
-		return false
-	}
-	if a.winSize != nil && a.winSize.Get().Width < splitNarrowWidth {
-		return false
-	}
-	return true
-}
-
-// displayedPane returns the pane rendered in single-pane mode: the
-// focused pane while a split is (narrowly) open, else the left pane.
-func (a *App) displayedPane() int {
-	if a.splitOpen.Peek() {
-		return a.focusedPanePeek()
-	}
-	return 0
 }
