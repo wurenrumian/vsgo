@@ -124,6 +124,131 @@ func (g *editorWheelGlide) step(f ui.Frame) bool {
 	return true
 }
 
+// attachDiffSmoothScroll installs the same 150ms cubic ease-out wheel
+// glide on a DiffView. DiffState exposes only ScrollY/SetScrollY, so
+// this replaces the viewer's root scroll handler; vertical notches
+// glide and precise touchpad moves stay immediate.
+func attachDiffSmoothScroll(el ui.Element, ds *editor.DiffState) {
+	if ds == nil {
+		return
+	}
+	c := ui.Current()
+	g := &diffWheelGlide{ds: ds}
+	g.loop = ui.OnFrame(g.step)
+	g.loop.Stop()
+	el.OnScroll(func(ev ui.ScrollEvent) bool {
+		dx, dy := ev.Distance()
+		if ev.Mods&ui.Shift != 0 && dx == 0 {
+			dx, dy = dy, 0
+		}
+		if dx != 0 && dy == 0 {
+			return false // horizontal: DiffState has no public API
+		}
+		if dy == 0 {
+			return false
+		}
+		if ev.Precise || c.Preferences().ReduceMotion || c.Instant() {
+			g.cancel()
+			before := ds.ScrollY()
+			ds.SetScrollY(before + float64(dy))
+			return ds.ScrollY() != before
+		}
+		return g.addNotch(c.Now(), dy)
+	})
+}
+
+type diffWheelGlide struct {
+	ds     *editor.DiffState
+	loop   *ui.FrameLoop
+	active bool
+	start  time.Time
+	dy     float64
+	toY    float64
+	lastY  float64
+}
+
+func (g *diffWheelGlide) eased(now time.Time) float64 {
+	el := now.Sub(g.start)
+	if el >= editorWheelGlideDuration {
+		return 1
+	}
+	f := float64(max(el, 0)) / float64(editorWheelGlideDuration)
+	return 1 - (1-f)*(1-f)*(1-f)
+}
+
+func (g *diffWheelGlide) cancel() {
+	g.active = false
+	if g.loop != nil {
+		g.loop.Stop()
+	}
+}
+
+func (g *diffWheelGlide) addNotch(now time.Time, dy float32) bool {
+	cur := g.ds.ScrollY()
+	if !g.active {
+		if dy == 0 || (dy < 0 && cur <= 0) {
+			return false
+		}
+		g.start = now
+		g.toY = max(0, cur+float64(dy))
+		g.dy = g.toY - cur
+		g.lastY = cur
+		g.active = true
+		if g.loop != nil {
+			g.loop.Start()
+		}
+		return true
+	}
+	if cur != g.lastY {
+		g.toY = max(0, g.toY+(cur-g.lastY))
+		g.lastY = cur
+	}
+	rest := 1 - g.eased(now)
+	fy := g.toY - g.dy*rest
+	if (g.toY-fy)*float64(dy) < 0 {
+		fy, g.toY = cur, cur
+	}
+	g.start = now
+	g.toY = max(0, g.toY+float64(dy))
+	g.dy = g.toY - fy
+	if g.loop != nil {
+		g.loop.Start()
+	}
+	return true
+}
+
+func (g *diffWheelGlide) step(f ui.Frame) bool {
+	if !g.active {
+		return false
+	}
+	cur := g.ds.ScrollY()
+	if math.Abs(cur-g.lastY) > 0.5 {
+		g.active = false // scrollbar drag, keys or GoToHunk moved it
+		return false
+	}
+	if f.Now.Before(g.start) {
+		g.start = f.Now
+	}
+	e := g.eased(f.Now)
+	next := g.toY
+	if e < 1 {
+		next = g.toY - g.dy*(1-e)
+	}
+	g.ds.SetScrollY(next)
+	after := g.ds.ScrollY()
+	moved := after != cur
+	g.lastY = after
+	if e >= 1 {
+		g.active = false
+		return false
+	}
+	if !moved && math.Abs(next-cur) > 0.5 {
+		g.active = false
+		return false
+	}
+	return true
+}
+
 // attachEditorSmoothScroll installs a 150ms cubic ease-out wheel glide on el,
 // matching MyGo's ScrollView feel; precise touchpad events and ReduceMotion
 // bypass smoothing immediately.

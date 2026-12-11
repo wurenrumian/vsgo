@@ -17,10 +17,11 @@ func TestSessionLayoutNestedRoundTrip(t *testing.T) {
 	for _, rel := range []string{"main.go", "note.md", "src/sub/deep.go", "main.go"} {
 		a.openRel(rel, nil, false)
 	}
-	a.splitEditorDown() // bottom = deep.go
+	a.splitEditorDown() // bottom = main.go copy
 	tt.Advance(100 * time.Millisecond)
-	a.openRel("note.md", nil, false) // move note.md into the focused bottom group
-	a.splitEditorRight()             // third (empty) group right of the bottom
+	a.openRel("note.md", nil, false) // second view of note.md in the bottom group
+	a.splitEditorRight()             // third group right of the bottom
+	a.closeAllInGroup(a.groupAt(2))  // leave it empty
 	tt.Advance(100 * time.Millisecond)
 	if got := a.groupCount(); got != 3 {
 		t.Fatalf("group count = %d, want 3", got)

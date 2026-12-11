@@ -70,6 +70,9 @@ func (a *App) closeDocNoConfirm(rel string) {
 		return
 	}
 	a.cancelAutoSaveFor(rel)
+	if d, ok := a.bufs.Get(rel); ok && d.State != nil {
+		delete(a.wiredStates, d.State)
+	}
 	if a.lspm != nil {
 		a.lspm.Untrack(a.bufsPathURI(rel))
 	}

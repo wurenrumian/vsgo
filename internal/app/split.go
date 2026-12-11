@@ -1,9 +1,13 @@
 package app
 
-import "vsgo/internal/buffers"
+import (
+	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/buffers"
+)
 
 // One editor.State must not mount twice (mount detaches and reuses the
-// embedded editor); openTabInGroup moves tabs instead.
+// embedded editor); a second group gets its own secondary State.
 
 // splitNarrowWidth is the window width below which an open split
 const splitNarrowWidth float32 = 900
@@ -79,15 +83,14 @@ func (a *App) focusPane(pane int) {
 	}
 }
 
-// notePaneInputFocus records which group an editor input event came
-// from; P1 allows one view per rel, so the rel identifies the group.
-func (a *App) notePaneInputFocus(d *buffers.Doc) {
-	if d == nil || a.groupCount() < 2 {
+// noteEditorInputFocus records which group an editor input event came
+// from by its State, so two views of one file route keys correctly.
+func (a *App) noteEditorInputFocus(d *buffers.Doc, st *editor.State) {
+	if d == nil || st == nil || a.groupCount() < 2 {
 		return
 	}
-	if g := a.groupForRel(d.Rel); g != nil && g.ID != a.focusedGroupPeek().ID {
-		a.focusedGroupID.Set(g.ID)
-		a.syncLayoutSignals()
+	if g := a.groupForState(d, st); g != nil && g.ID != a.focusedGroupPeek().ID {
+		a.focusGroup(g)
 	}
 }
 
@@ -97,9 +100,8 @@ func (a *App) splitEditorRight() { a.splitFocusedGroup(splitAxisRow) }
 // splitEditorDown splits the focused group downward.
 func (a *App) splitEditorDown() { a.splitFocusedGroup(splitAxisColumn) }
 
-// splitFocusedGroup adds a group on the requested axis. The first
-// split seeds the new group with the most recent other doc; later
-// splits leave the new group empty (P2 changes this to a copy).
+// splitFocusedGroup adds a group on the requested axis and copies the
+// focused file into it as an independent view (Ctrl+\, D-10).
 func (a *App) splitFocusedGroup(axis string) {
 	a.ensureLayout()
 	if a.groupCount() >= maxEditorGroups {
@@ -107,36 +109,90 @@ func (a *App) splitFocusedGroup(axis string) {
 		return
 	}
 	target := a.focusedGroupPeek()
+	if target == nil {
+		return
+	}
+	var copyTab groupTab
+	if t, ok := target.activeTab(); ok && t.Kind == tabFile {
+		copyTab = t
+	}
 	fresh := a.newGroup()
 	root, ok := insertGroup(a.layout, target.ID, fresh, axis, false)
 	if !ok {
 		return
 	}
 	a.layout = root
-	if a.groupCount() == 2 {
-		if rel := a.otherDocRelForSplit(); rel != "" {
-			a.openTabInGroup(fresh, fileGroupTab(rel))
-		}
+	if copyTab.ID != "" {
+		a.openTabInGroup(fresh, copyTab)
 	}
 	a.focusGroup(fresh)
 	a.bumpLayoutVersion()
 	a.saveSessionSoon()
 }
 
-// otherDocRelForSplit picks the split's initial right doc: the last
-// open doc that is not the focused group's active file.
-func (a *App) otherDocRelForSplit() string {
-	if a.bufs == nil {
-		return ""
+// closeEditorGroup closes the focused group (Ctrl+K W); a single group
+// cannot be closed.
+func (a *App) closeEditorGroup() {
+	g := a.focusedGroupPeek()
+	if g == nil {
+		return
 	}
-	left := a.focusedEffectiveRelPeek()
-	docs := a.bufs.Docs()
-	for i := len(docs) - 1; i >= 0; i-- {
-		if docs[i].Rel != left && !docs[i].IsImage && !docs[i].IsBinary {
-			return docs[i].Rel
-		}
+	if a.groupCount() < 2 {
+		a.toastMsg("The last editor group cannot be closed.")
+		return
 	}
-	return ""
+	a.closeGroup(g)
+}
+
+// toggleEditorGroupLayout flips the root split between left/right and
+// top/bottom (Shift+Alt+0).
+func (a *App) toggleEditorGroupLayout() {
+	if a.layout == nil || a.layout.leaf() {
+		return
+	}
+	if a.layout.Axis == splitAxisRow {
+		a.layout.Axis = splitAxisColumn
+	} else {
+		a.layout.Axis = splitAxisRow
+	}
+	a.bumpLayoutVersion()
+	a.saveSessionSoon()
+}
+
+// openActiveToSide opens the focused file in a new group on the right.
+func (a *App) openActiveToSide() {
+	if t, ok := a.focusedTab(); ok && t.Kind == tabFile {
+		a.openFileToSide(t.Rel)
+		return
+	}
+	a.toastMsg("No active file to open to the side.")
+}
+
+// openFileToSide opens rel in a fresh group to the right of the focused
+// one (file tree's Open to the Side).
+func (a *App) openFileToSide(rel string) {
+	if rel == "" {
+		return
+	}
+	a.ensureLayout()
+	if a.groupCount() >= maxEditorGroups {
+		a.toastGroupLimit()
+		return
+	}
+	target := a.focusedGroupPeek()
+	if target == nil {
+		return
+	}
+	fresh := a.newGroup()
+	root, ok := insertGroup(a.layout, target.ID, fresh, splitAxisRow, false)
+	if !ok {
+		return
+	}
+	a.layout = root
+	a.openTabInGroup(fresh, fileGroupTab(rel))
+	a.focusGroup(fresh)
+	a.bumpLayoutVersion()
+	a.saveSessionSoon()
 }
 
 // closeSplitEditor closes the focused group (when more than one exists).

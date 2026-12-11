@@ -14,9 +14,17 @@ func (a *App) groupTabBar(g *editorGroup) {
 	ui.Dynamic(func() {
 		_ = g.Ver.Get()
 		_ = a.focusedGroupID.Get()
-		ui.Row().Style(s.Background(colFrameBG), s.Padding(4, 8, 4, 12), s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Background(func() s.Color {
+			if a.groupCount() > 1 && a.focusedGroupPeek().ID != g.ID {
+				return colSidebarBG
+			}
+			return colFrameBG
+		}), s.Padding(4, 8, 4, 12), s.Gap(6), s.Align(s.Center)).Children(func() {
 			if a.narrowGroups() {
 				a.groupSwitchPill(g)
+			}
+			if a.groupCount() > 1 && a.focusedGroupPeek().ID == g.ID {
+				ui.Box().Style(s.Width(2), s.Height(14), s.Radius(1), s.Background(s.Palette.Accent))
 			}
 			ui.ScrollView().Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(28)).Children(func() {
 				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
@@ -25,7 +33,7 @@ func (a *App) groupTabBar(g *editorGroup) {
 					}
 				})
 			})
-		})
+		}).ContextMenu(func(m *ui.Menu) { a.groupBarMenu(m, g) })
 	})
 }
 
@@ -127,8 +135,40 @@ func (a *App) groupTabChip(g *editorGroup, t groupTab) {
 	})
 }
 
+func (a *App) groupBarMenu(m *ui.Menu, g *editorGroup) {
+	if g == nil {
+		return
+	}
+	m.Item("Focus Group").OnClick(func() { a.focusGroup(g) })
+	m.Item("Split Right").OnClick(func() {
+		a.focusGroup(g)
+		a.splitEditorRight()
+	})
+	m.Item("Split Down").OnClick(func() {
+		a.focusGroup(g)
+		a.splitEditorDown()
+	})
+	if a.groupCount() > 1 {
+		m.Separator()
+		m.Item("Close Group").OnClick(func() { a.closeGroup(g) })
+	}
+}
+
 func (a *App) groupTabMenu(m *ui.Menu, g *editorGroup, t groupTab, doc *buffers.Doc) {
 	closeEntry := func() { a.closeTabInGroup(g, t.ID) }
+	if t.Kind == tabFile && doc != nil {
+		m.Item("Open to the Side").OnClick(func() { a.openFileToSide(t.Rel) })
+		if a.groupCount() > 1 {
+			move := func(delta int) {
+				a.activateTabInGroup(g, t.ID)
+				a.moveActiveTabByGroup(delta)
+			}
+			m.Item("Move to Next Group").OnClick(func() { move(1) })
+			m.Item("Move to Left Group").OnClick(func() { move(-1) })
+			m.Item("Move to Right Group").OnClick(func() { move(1) })
+		}
+		m.Separator()
+	}
 	if t.Kind == tabFile && doc != nil {
 		if doc.Transient {
 			m.Item("Keep Open").OnClick(func() { a.toggleTabPreview(doc.Rel) })

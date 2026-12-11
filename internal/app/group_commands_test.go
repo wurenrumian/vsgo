@@ -1,0 +1,264 @@
+package app
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui/editor"
+)
+
+func TestGroupCommandsSplitCopyAndFocus(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	doc := a.openRel("main.go", nil, false)
+	if !a.runCommandByID("workbench.action.splitEditorRight") {
+		t.Fatal("splitEditorRight not registered")
+	}
+	tt.Advance(150 * time.Millisecond)
+	if a.groupCount() != 2 {
+		t.Fatalf("groups = %d, want 2", a.groupCount())
+	}
+	left, right := a.groupAt(0), a.groupAt(1)
+	if left.activeRel() != "main.go" || right.activeRel() != "main.go" {
+		t.Fatalf("split copy = %q/%q, want main.go twice", left.activeRel(), right.activeRel())
+	}
+	if right.States["main.go"] == nil || doc.State == right.States["main.go"] {
+		t.Fatal("split did not create a secondary State")
+	}
+
+	if !a.runCommandByID("workbench.action.focusGroup1") {
+		t.Fatal("focusGroup1 not registered")
+	}
+	if a.focusedGroupPeek().ID != left.ID {
+		t.Fatalf("focusGroup1 focused %d, want %d", a.focusedGroupPeek().ID, left.ID)
+	}
+	if !a.runCommandByID("workbench.action.focusGroup2") {
+		t.Fatal("focusGroup2 not registered")
+	}
+	if a.focusedGroupPeek().ID != right.ID {
+		t.Fatalf("focusGroup2 focused %d, want %d", a.focusedGroupPeek().ID, right.ID)
+	}
+	if !a.runCommandByID("workbench.action.focusNextGroup") {
+		t.Fatal("focusNextGroup not registered")
+	}
+	if a.focusedGroupPeek().ID != left.ID {
+		t.Fatalf("focusNextGroup did not cycle to the first group")
+	}
+}
+
+func TestGroupMoveTabCommandsCarryState(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	a.openRel("note.md", nil, false)
+	a.splitEditorRight()
+	tt.Advance(100 * time.Millisecond)
+	left, right := a.groupAt(0), a.groupAt(1)
+
+	a.focusGroup(left)
+	a.activateTab("note.md")
+	tt.Advance(50 * time.Millisecond)
+	if !a.runCommandByID("workbench.action.moveEditorToNextGroup") {
+		t.Fatal("moveEditorToNextGroup not registered")
+	}
+	tt.Advance(100 * time.Millisecond)
+	if _, ok := left.fileTab("note.md"); ok {
+		t.Fatal("note.md stayed in the source group")
+	}
+	if _, ok := right.fileTab("note.md"); !ok {
+		t.Fatalf("right tabs = %+v, want note.md", right.Tabs)
+	}
+	if a.primaryGroup["note.md"] != right.ID {
+		t.Fatalf("primaryGroup(note) = %d, want moved group %d", a.primaryGroup["note.md"], right.ID)
+	}
+	if got := right.activeRel(); got != "note.md" {
+		t.Fatalf("right active = %q, want note.md", got)
+	}
+
+	if !a.runCommandByID("workbench.action.moveEditorToLeftGroup") {
+		t.Fatal("moveEditorToLeftGroup not registered")
+	}
+	tt.Advance(100 * time.Millisecond)
+	if _, ok := left.fileTab("note.md"); !ok {
+		t.Fatal("move back did not return note.md")
+	}
+	if a.primaryGroup["note.md"] != left.ID {
+		t.Fatalf("primaryGroup(note) after move back = %d, want %d", a.primaryGroup["note.md"], left.ID)
+	}
+}
+
+func TestGroupMoveDuplicateCollapsesToOneView(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	doc := a.openRel("main.go", nil, false)
+	a.splitEditorRight() // both groups show main.go
+	tt.Advance(100 * time.Millisecond)
+	left, right := a.groupAt(0), a.groupAt(1)
+	if right.States["main.go"] == nil {
+		t.Fatal("precondition: right is a secondary view")
+	}
+	a.focusGroup(left)
+	if !a.runCommandByID("workbench.action.moveEditorToRightGroup") {
+		t.Fatal("moveEditorToRightGroup not registered")
+	}
+	tt.Advance(100 * time.Millisecond)
+	if len(left.Tabs) != 0 {
+		t.Fatalf("left tabs = %+v, want empty", left.Tabs)
+	}
+	count := 0
+	for _, tab := range right.Tabs {
+		if tab.Rel == "main.go" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Fatalf("right has %d main.go tabs, want 1", count)
+	}
+	if _, ok := right.States["main.go"]; ok {
+		t.Fatal("moved primary view left a stale secondary State")
+	}
+	if a.primaryGroup["main.go"] != right.ID || doc.State == nil {
+		t.Fatal("primary view was not reassigned to the merged group")
+	}
+}
+
+func TestCloseEditorGroupCommandAndLastGroupGuard(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	a.splitEditorRight()
+	tt.Advance(100 * time.Millisecond)
+	right := a.groupAt(1)
+	doc := a.activeDoc()
+	doc.State.Run(editor.Newline) // promotion must not lose the edit
+	if !a.runCommandByID("workbench.action.closeEditorGroup") {
+		t.Fatal("closeEditorGroup not registered")
+	}
+	tt.Advance(100 * time.Millisecond)
+	if a.groupCount() != 1 {
+		t.Fatalf("groups after close = %d, want 1", a.groupCount())
+	}
+	if _, ok := a.bufs.Get("main.go"); !ok {
+		t.Fatal("closing a duplicate group closed the doc")
+	}
+	if a.focusedGroupPeek().ID == right.ID {
+		t.Fatal("focus stayed on the closed group")
+	}
+	if a.runCommandByID("workbench.action.closeEditorGroup") {
+		// The command exists, but must be a no-op on the last group.
+	}
+	if a.groupCount() != 1 {
+		t.Fatalf("last group closed: groups=%d", a.groupCount())
+	}
+	if !tt.HasText("The last editor group cannot be closed.") {
+		t.Fatalf("last-group toast missing; texts=%q", tt.Texts())
+	}
+}
+
+func TestOpenFileToSideAndLayoutToggle(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	a.openFileToSide("note.md")
+	tt.Advance(100 * time.Millisecond)
+	if a.groupCount() != 2 {
+		t.Fatalf("groups = %d, want 2", a.groupCount())
+	}
+	left, right := a.groupAt(0), a.groupAt(1)
+	if left.activeRel() != "main.go" || right.activeRel() != "note.md" {
+		t.Fatalf("open to side = %q/%q", left.activeRel(), right.activeRel())
+	}
+	if a.layout.Axis != splitAxisRow {
+		t.Fatalf("root axis = %q, want row", a.layout.Axis)
+	}
+	if !a.runCommandByID("workbench.action.toggleEditorGroupLayout") {
+		t.Fatal("toggleEditorGroupLayout not registered")
+	}
+	if a.layout.Axis != splitAxisColumn {
+		t.Fatalf("toggled axis = %q, want column", a.layout.Axis)
+	}
+	a.runCommandByID("workbench.action.toggleEditorGroupLayout")
+	if a.layout.Axis != splitAxisRow {
+		t.Fatalf("second toggle axis = %q, want row", a.layout.Axis)
+	}
+
+	a.focusGroup(left)
+	if !a.runCommandByID("workbench.action.openToSide") {
+		t.Fatal("openToSide not registered")
+	}
+	tt.Advance(100 * time.Millisecond)
+	if a.groupCount() != 3 {
+		t.Fatalf("openToSide groups = %d, want 3", a.groupCount())
+	}
+	if got := a.focusedGroupPeek().activeRel(); got != "main.go" {
+		t.Fatalf("openToSide active = %q, want main.go", got)
+	}
+}
+
+func TestNarrowGroupCommandsSwitchFocusedGroup(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	a.openRel("note.md", nil, false)
+	a.openRel("main.go", nil, false)
+	a.splitEditorRight()
+	a.openRel("note.md", nil, false) // right: main copy + note view
+	tt.Advance(150 * time.Millisecond)
+	tt.Resize(780, 800)
+	tt.Advance(100 * time.Millisecond)
+	if !tt.HasText("crumb:note.md") || !tt.HasText("2/2") {
+		t.Fatalf("narrow right group missing; texts=%q", tt.Texts())
+	}
+	if tt.HasText("crumb:main.go") {
+		t.Fatalf("narrow window rendered the unfocused group; texts=%q", tt.Texts())
+	}
+	if !a.runCommandByID("workbench.action.focusGroup1") {
+		t.Fatal("focusGroup1 not registered")
+	}
+	tt.Advance(100 * time.Millisecond)
+	if !tt.HasText("crumb:main.go") || !tt.HasText("1/2") {
+		t.Fatalf("narrow focusGroup1 did not show the left group; texts=%q", tt.Texts())
+	}
+	if got := a.focusedGroupPeek().ID; got != a.groupAt(0).ID {
+		t.Fatalf("focused = %d, want left", got)
+	}
+}
+
+func TestGroupMoveDiffTabKeepsState(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	a.splitEditorRight()
+	tt.Advance(100 * time.Millisecond)
+	left, right := a.groupAt(0), a.groupAt(1)
+	tab := diffGroupTab("main.go")
+	ds := &editor.DiffState{}
+	left.addTab(tab)
+	left.Diffs[tab.ID] = ds
+	a.focusGroup(left)
+	if !a.moveActiveTabByGroup(1) {
+		t.Fatal("moving a diff tab failed")
+	}
+	if _, ok := left.findTab(tab.ID); ok {
+		t.Fatal("diff tab stayed in the source group")
+	}
+	if _, ok := right.findTab(tab.ID); !ok {
+		t.Fatalf("right tabs = %+v, want the moved diff tab", right.Tabs)
+	}
+	if right.Diffs[tab.ID] != ds {
+		t.Fatal("moving a diff tab dropped its DiffState")
+	}
+}
+
+func TestMoveActiveTabIgnoresSingleGroup(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	tt.Advance(50 * time.Millisecond)
+	if a.moveActiveTabByGroup(1) {
+		t.Fatal("moving a tab in one group should be a no-op")
+	}
+	if a.groupCount() != 1 || a.groupAt(0).activeRel() != "main.go" {
+		t.Fatal("single-group move changed the layout")
+	}
+}

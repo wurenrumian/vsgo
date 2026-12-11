@@ -371,7 +371,9 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 			}
 			doc.SetDiagnostics(diags)
 			doc.SetDiagnosticCodes(codes)
-			doc.State.SetDiagnostics(doc.Buffer.Version(), diags)
+			a.forEachEditorState(doc.Rel, func(st *editor.State) {
+				st.SetDiagnostics(doc.Buffer.Version(), diags)
+			})
 			if a.bundleIsActive(b) {
 				a.recountDiagnostics()
 			}

@@ -158,6 +158,7 @@ type App struct {
 	gripSideStartW     float32
 
 	wired         map[string]bool
+	wiredStates   map[*editor.State]bool
 	pendingGoto   map[string]editor.Pos
 	pendingScroll map[string]int // first visible line (0-based) pending editor mount, restored with pendingGoto
 	diffState     *editor.DiffState
@@ -352,6 +353,7 @@ func New() *App {
 		sidebarW:         ui.NewSignal[float32](sidebarDefaultWidth),
 		bottomPanelH:     ui.NewSignal[float32](bottomPanelDefaultHeight),
 		wired:            map[string]bool{},
+		wiredStates:      map[*editor.State]bool{},
 		pendingGoto:      map[string]editor.Pos{},
 		pendingScroll:    map[string]int{},
 		activity:         ui.NewSignal("explorer"),

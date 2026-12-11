@@ -237,7 +237,9 @@ func (a *App) jumpToProblem(it problemItem) {
 		return
 	}
 	a.pendingGoto[it.Rel] = it.Pos
-	d.State.GoTo(it.Pos)
+	if st := a.focusedEditorStateFor(d); st != nil {
+		st.GoTo(it.Pos)
+	}
 }
 
 // problemsPanel is the VS Code-style bottom panel: header with a close

@@ -16,6 +16,7 @@ func (a *App) resetLayout() {
 	a.groupSeq = 0
 	a.primaryGroup = map[string]int{}
 	a.editorEls = map[int]ui.Element{}
+	a.wiredStates = map[*editor.State]bool{}
 	g := a.newGroup()
 	a.layout = freshNode(g)
 	a.focusedGroupID.Set(g.ID)
@@ -50,18 +51,6 @@ func (a *App) focusedGroupPeek() *editorGroup {
 }
 
 func (a *App) groupAt(index int) *editorGroup { return groupAt(a.layout, index) }
-
-func (a *App) groupForRel(rel string) *editorGroup {
-	var found *editorGroup
-	walkGroups(a.layout, func(g *editorGroup) {
-		if found == nil {
-			if _, ok := g.fileTab(rel); ok {
-				found = g
-			}
-		}
-	})
-	return found
-}
 
 func (a *App) relTabCount(rel string) int {
 	n := 0
@@ -136,9 +125,8 @@ func (a *App) openTabInFocusedGroup(t groupTab) {
 	a.openTabInGroup(a.focusedGroupPeek(), t)
 }
 
-// openTabInGroup adds or activates t in g. File tabs are unique across
-// groups in P1: opening a rel another group shows moves the view
-// instead of mounting the same *editor.State twice (D-10).
+// openTabInGroup adds or activates t in g. A file already shown in
+// another group opens here as a second view sharing the buffer (D-10).
 func (a *App) openTabInGroup(g *editorGroup, t groupTab) {
 	if g == nil {
 		return
@@ -150,20 +138,17 @@ func (a *App) openTabInGroup(g *editorGroup, t groupTab) {
 		} else {
 			g.Preview.Set("")
 		}
+		if t.Kind == tabFile {
+			a.ensureStateForTab(g, t)
+		}
 		g.bump()
 		a.syncLayoutSignals()
 		return
 	}
-	if t.Kind == tabFile {
-		if other := a.groupForRel(t.Rel); other != nil && other.ID != g.ID {
-			if from, ok := other.fileTab(t.Rel); ok {
-				moveTab(other, g, from.ID)
-				a.syncLayoutSignals()
-				return
-			}
-		}
-	}
 	g.addTab(t)
+	if t.Kind == tabFile {
+		a.ensureStateForTab(g, t)
+	}
 	a.syncLayoutSignals()
 }
 
@@ -206,6 +191,9 @@ func (a *App) closeTabInGroup(g *editorGroup, id string) {
 	if t.Kind == tabFile && a.relTabCount(t.Rel) == 1 {
 		a.CloseDoc(t.Rel)
 		return
+	}
+	if t.Kind == tabFile {
+		a.releaseTabState(g, t)
 	}
 	g.removeTab(id)
 	a.groupTabsChanged()
@@ -283,6 +271,11 @@ func (a *App) closeGroup(g *editorGroup) {
 		}
 		closeRels = append(closeRels, t.Rel)
 	}
+	for _, t := range g.Tabs {
+		if t.Kind == tabFile {
+			a.releaseTabState(g, t)
+		}
+	}
 	idx := groupIndex(a.layout, g.ID)
 	a.layout = removeGroupNode(a.layout, g.ID)
 	if a.layout == nil {
@@ -291,6 +284,7 @@ func (a *App) closeGroup(g *editorGroup) {
 	}
 	for _, t := range g.Tabs {
 		delete(g.Diffs, t.ID)
+		delete(g.States, t.Rel)
 	}
 	for _, rel := range closeRels {
 		if _, ok := a.bufs.Get(rel); ok {
@@ -335,6 +329,11 @@ func (a *App) rekeyGroupTabs(oldRel, newRel string) {
 				continue
 			}
 			g.Tabs[idx] = nt
+			if st := g.States[oldRel]; st != nil {
+				st.Label = newRel
+				g.States[newRel] = st
+				delete(g.States, oldRel)
+			}
 			if g.Preview.Peek() == oldRel {
 				g.Preview.Set("")
 			}
@@ -347,25 +346,29 @@ func (a *App) rekeyGroupTabs(oldRel, newRel string) {
 	if a.primaryGroup == nil {
 		a.primaryGroup = map[string]int{}
 	}
+	primary := a.primaryGroup[oldRel]
 	delete(a.primaryGroup, oldRel)
-	a.primaryGroup[newRel] = a.focusedGroupPeek().ID
+	if primary != 0 && findEditorGroup(a.layout, primary) != nil {
+		a.primaryGroup[newRel] = primary
+	} else {
+		a.primaryGroup[newRel] = a.focusedGroupPeek().ID
+	}
 	a.groupTabsChanged()
 }
 
 // removeRelTabs drops every tab showing rel from every group.
 func (a *App) removeRelTabs(rel string) {
 	walkGroups(a.layout, func(g *editorGroup) {
-		changed := false
 		for _, t := range slices.Clone(g.Tabs) {
 			if t.Rel == rel {
+				if t.Kind == tabFile {
+					a.dropRelState(g, rel)
+				}
 				g.removeTab(t.ID)
-				changed = true
 			}
 		}
-		if changed {
-			delete(a.primaryGroup, rel)
-		}
 	})
+	delete(a.primaryGroup, rel)
 }
 
 // groupTabsChanged mirrors tab state after non-structural changes.
