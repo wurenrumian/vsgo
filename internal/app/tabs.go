@@ -104,7 +104,7 @@ const closedStackCap = 20
 // pushClosed records a user-closed tab for reopen:
 // consecutive duplicates collapse. External docs never enter
 func (a *App) pushClosed(rel string) {
-	if rel == "" || buffers.IsExternalKey(rel) {
+	if rel == "" || buffers.IsExternalKey(rel) || buffers.IsUntitledKey(rel) {
 		return
 	}
 	if n := len(a.closedStack); n > 0 && a.closedStack[n-1] == rel {

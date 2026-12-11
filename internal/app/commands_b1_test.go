@@ -34,6 +34,7 @@ func TestCommandDefaultChordsGolden(t *testing.T) {
 		"editor.action.organizeImports":            {ui.Shift | ui.Alt, ui.KeyO, false},
 		"workbench.action.zoomReset":               {ui.Cmd, ui.Key0, false},
 		"workbench.action.files.save":              {ui.Cmd, ui.KeyS, false},
+		"workbench.action.files.newUntitledFile":   {ui.Cmd, ui.KeyN, false},
 		"workbench.action.openSettings":            {ui.Cmd, ui.KeyComma, false},
 		"workbench.action.zoomIn":                  {ui.Cmd, ui.KeyEqual, false},
 		"workbench.action.zoomOut":                 {ui.Cmd, ui.KeyMinus, false},

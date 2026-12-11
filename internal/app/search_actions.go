@@ -359,8 +359,8 @@ func (a *App) dirtySearchData(o searchOptions, m *searchMatcher) ([]string, []se
 	var rels []string
 	var hits []searchHit
 	for _, d := range a.bufs.Docs() {
-		if d.External() {
-			continue // external docs stay out of the in-memory search scan
+		if d.External() || d.Untitled() {
+			continue // external and untitled docs stay out of the in-memory search scan
 		}
 		if !d.Buffer.Modified() {
 			continue

@@ -5,6 +5,7 @@ import (
 	"maps"
 
 	"github.com/egoist/mygo/ui/editor"
+	"vsgo/internal/buffers"
 
 	"vsgo/internal/transport"
 )
@@ -117,6 +118,9 @@ func (a *App) restoreSession() {
 	}
 	lastOpened := ""
 	for _, rel := range ses.OpenFiles {
+		if buffers.IsUntitledKey(rel) {
+			continue
+		}
 		d := a.openRelMode(rel, nil, false, true)
 		if d == nil {
 			continue
@@ -173,8 +177,8 @@ func (a *App) saveSessionSoon() {
 	var cursors map[string]FileCursor
 	var scrolls map[string]int
 	for _, d := range a.bufs.Docs() {
-		if d.External() {
-			continue // external docs are never session-persisted
+		if d.External() || d.Untitled() {
+			continue // external and untitled docs are never session-persisted
 		}
 		files = append(files, d.Rel)
 		if d.Transient {
@@ -196,12 +200,18 @@ func (a *App) saveSessionSoon() {
 		a.settings.Sessions = map[string]Session{}
 	}
 	active := a.activeRel.Peek()
-	if d, ok := a.bufs.Get(active); ok && d.External() {
-		active = "" // never persist an external key as the session's active file
+	if d, ok := a.bufs.Get(active); ok && (d.External() || d.Untitled()) {
+		active = "" // never persist an external/untitled key as the session's active file
 	}
 	splitSecond := a.pane2Rel.Peek()
-	if d, ok := a.bufs.Get(splitSecond); !ok || d.External() || splitSecond == active {
+	if d, ok := a.bufs.Get(splitSecond); !ok || d.External() || d.Untitled() || splitSecond == active {
 		splitSecond = ""
+	}
+	langs := maps.Clone(a.langOverrides)
+	for rel := range langs {
+		if buffers.IsUntitledKey(rel) {
+			delete(langs, rel)
+		}
 	}
 	a.settings.Sessions[a.projectKey] = Session{
 		OpenFiles:   files,
@@ -211,7 +221,7 @@ func (a *App) saveSessionSoon() {
 		Activity:    a.activity.Peek(),
 		Cursors:     cursors,
 		Scrolls:     scrolls,
-		Languages:   maps.Clone(a.langOverrides),
+		Languages:   langs,
 		SplitOpen:   a.splitOpen.Peek() && splitSecond != "",
 		SplitSecond: splitSecond,
 		SplitRatio:  float64(a.splitPct.Peek()) / 100,

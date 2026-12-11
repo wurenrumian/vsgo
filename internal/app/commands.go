@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"vsgo/internal/buffers"
 	"vsgo/internal/procutil"
 )
 
@@ -179,6 +180,8 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.toggleWordWrap() }},
 		{ID: "workbench.action.files.save", Title: "Save File", Category: "File", DefaultMods: ui.Cmd, DefaultKey: ui.KeyS,
 			Run: func() { a.SaveActive() }},
+		{ID: "workbench.action.files.newUntitledFile", Title: "New Untitled File", Category: "File", DefaultMods: ui.Cmd, DefaultKey: ui.KeyN,
+			Run: func() { a.newUntitledFile() }},
 		{ID: "workbench.action.files.saveAs", Title: "Save As…", Category: "File", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyS,
 			Run: func() { a.saveAs() }},
 		{ID: "workbench.action.closeActiveEditor", Title: "Close Active Editor", Category: "File", DefaultMods: ui.Cmd, DefaultKey: ui.KeyW,
@@ -273,14 +276,23 @@ func (a *App) saveAllDocs() {
 	if a.bufs == nil {
 		return
 	}
+	var untitled *buffers.Doc
 	for _, d := range a.bufs.Docs() {
 		if d.IsImage || d.External() || !d.Buffer.Modified() {
 			continue
 		}
-		// saveDoc runs the save-time external-change guard per
+		if d.Untitled() {
+			if untitled == nil {
+				untitled = d
+			}
+			continue
+		}
 		if !a.saveDoc(d) {
 			return
 		}
+	}
+	if untitled != nil {
+		a.saveAsFor(untitled)
 	}
 }
 

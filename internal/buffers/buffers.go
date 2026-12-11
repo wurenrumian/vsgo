@@ -73,6 +73,24 @@ func KeyForExternal(abs string) string { return ExtKeyPrefix + abs }
 
 func IsExternalKey(rel string) bool { return strings.HasPrefix(rel, ExtKeyPrefix) }
 
+// UntitledKeyPrefix: synthetic Manager keys for unsaved drafts; never a disk path.
+const UntitledKeyPrefix = "untitled:"
+
+// UntitlesKeyPrefix aliases UntitledKeyPrefix (spec spelling).
+const UntitlesKeyPrefix = UntitledKeyPrefix
+
+func IsUntitledKey(rel string) bool { return strings.HasPrefix(rel, UntitledKeyPrefix) }
+
+// ErrUntitledSave: Save on a draft with no file; use SaveAs.
+var ErrUntitledSave = errors.New("untitled document has no file (save with Save As)")
+
+// Untitled reports a synthetic draft doc.
+func (d *Doc) Untitled() bool { return IsUntitledKey(d.Rel) }
+
+func untitledName(rel string) string {
+	return "Untitled-" + strings.TrimPrefix(rel, UntitledKeyPrefix)
+}
+
 type Doc struct {
 	Rel string // project-relative, slash-separated; for external docs the Manager key (ExtKeyPrefix+Abs)
 	// Abs: external doc's hosting-machine path ("" = project doc).
@@ -115,6 +133,9 @@ func (d *Doc) URI() string { return d.uri }
 func (d *Doc) External() bool { return d.Abs != "" }
 
 func (d *Doc) DisplayPath() string {
+	if d.Untitled() {
+		return untitledName(d.Rel)
+	}
 	if d.External() {
 		return d.Abs
 	}
@@ -138,6 +159,9 @@ func (d *Doc) LangOverride() string {
 func (d *Doc) LanguageID() string {
 	if ov := d.LangOverride(); ov != "" {
 		return ov
+	}
+	if d.Untitled() {
+		return ""
 	}
 	if d.External() {
 		return lsp.LanguageIDForPath(d.Abs)
@@ -163,6 +187,9 @@ func (d *Doc) SetDiagnosticCodes(codes []string) {
 
 // Name is the tab label; external names span both path separators.
 func (d *Doc) Name() string {
+	if d.Untitled() {
+		return untitledName(d.Rel)
+	}
 	if d.External() {
 		if i := strings.LastIndexAny(d.Abs, `/\`); i >= 0 {
 			return d.Abs[i+1:]
@@ -198,6 +225,15 @@ func (m *Manager) Open(rel string) (*Doc, error) {
 			return d, nil
 		}
 		return nil, fmt.Errorf("%s: external document is not open", strings.TrimPrefix(rel, ExtKeyPrefix))
+	}
+	if IsUntitledKey(rel) {
+		m.mu.RLock()
+		d, ok := m.docs[rel]
+		m.mu.RUnlock()
+		if ok {
+			return d, nil
+		}
+		return nil, fmt.Errorf("%s: untitled document is not open", untitledName(rel))
 	}
 	rel, err := transport.CleanRel(rel)
 	if err != nil {
@@ -363,6 +399,9 @@ func (m *Manager) Save(d *Doc) error {
 	if isExt {
 		return ErrExternalReadonly
 	}
+	if IsUntitledKey(rel) {
+		return ErrUntitledSave
+	}
 	if isImg || isBin {
 		return ErrImageReadOnly
 	}
@@ -402,6 +441,9 @@ func (m *Manager) SaveAs(d *Doc, newRel string) error {
 	newRel, err := transport.CleanRel(newRel)
 	if err != nil {
 		return err
+	}
+	if IsUntitledKey(newRel) {
+		return fmt.Errorf("%s: untitled keys are not file paths", newRel)
 	}
 	if newRel == oldRel {
 		return m.Save(d)
@@ -455,6 +497,9 @@ func (m *Manager) SaveAll() error {
 		if d.External() {
 			continue // read-only outside-project doc: never interrupts the batch
 		}
+		if d.Untitled() {
+			continue
+		}
 		if d.Buffer.Modified() {
 			if err := m.Save(d); err != nil {
 				return err
@@ -489,6 +534,9 @@ func (m *Manager) FetchExternal(d *Doc) (ExternalSnapshot, bool) {
 	if isExt {
 		return ExternalSnapshot{}, false
 	}
+	if IsUntitledKey(rel) {
+		return ExternalSnapshot{}, false
+	}
 	info, err := m.t.Stat(rel)
 	if err != nil {
 		return ExternalSnapshot{}, false
@@ -512,6 +560,9 @@ func (m *Manager) ApplyExternal(d *Doc, snap ExternalSnapshot) ReloadResult {
 	isExt, isImg, isBin, enc, imageData := d.External(), d.IsImage, d.IsBinary, d.encoding, d.ImageData
 	m.mu.RUnlock()
 	if isExt {
+		return ReloadNone
+	}
+	if IsUntitledKey(d.Rel) {
 		return ReloadNone
 	}
 	info, data := snap.Info, snap.Data
@@ -565,6 +616,9 @@ func (m *Manager) CheckExternal(d *Doc) ReloadResult {
 	if isExt {
 		return ReloadNone
 	}
+	if IsUntitledKey(rel) {
+		return ReloadNone
+	}
 	info, err := m.t.Stat(rel)
 	if err != nil {
 		return ReloadGone
@@ -614,6 +668,9 @@ func (m *Manager) CheckSaveConflict(d *Doc) SaveConflict {
 	if isExt || isImg || isBin {
 		return SaveOK
 	}
+	if IsUntitledKey(rel) {
+		return SaveOK
+	}
 	info, err := m.t.Stat(rel)
 	if err != nil {
 		if isNotExistErr(err) {
@@ -655,6 +712,9 @@ func (m *Manager) Reload(d *Doc) error {
 	m.mu.RUnlock()
 	if isExt {
 		return ErrExternalReadonly
+	}
+	if IsUntitledKey(rel) {
+		return ErrUntitledSave
 	}
 	if isImg || isBin {
 		return ErrImageReadOnly

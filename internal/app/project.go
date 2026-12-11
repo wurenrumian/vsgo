@@ -210,8 +210,8 @@ func (a *App) captureRemoteDocs() []remoteDocSnapshot {
 	docs := a.bufs.Docs()
 	out := make([]remoteDocSnapshot, 0, len(docs))
 	for _, d := range docs {
-		if d.External() {
-			continue // read-only outside-project docs are not snapshot/restored (T-0032③)
+		if d.External() || d.Untitled() {
+			continue // non-project docs are not snapshot/restored (T-0032③)
 		}
 		out = append(out, remoteDocSnapshot{
 			Rel:       d.Rel,
