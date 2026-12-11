@@ -7,6 +7,7 @@ import (
 	"io"
 	"path"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -31,6 +32,10 @@ type server struct {
 	// typeDefinition/implementation only, never sourceDefinition.
 	hasTypeDefinition bool
 	hasImplementation bool
+	// watchMu guards watchers: registration id -> dynamic
+	// didChangeWatchedFiles watchers (cleared on exit/shutdown).
+	watchMu  sync.RWMutex
+	watchers map[string][]watchedRegistration
 }
 
 // restartState is per-key crash backoff/breaker state (under stateMu).
@@ -167,6 +172,7 @@ func shutdownServer(s *server) {
 	if s == nil {
 		return
 	}
+	s.clearWatchedRegistrations()
 	s.failed.Store(true)
 	s.shuttingDown.Store(true)
 	if s.client != nil {
@@ -239,6 +245,7 @@ func (m *Manager) serverFor(spec Spec, docURI string) *server {
 			if !s.failed.Load() {
 				return s
 			}
+			s.clearWatchedRegistrations()
 			delete(m.servers, key)
 		}
 		return nil
@@ -306,7 +313,7 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 		m.handleNotify(s, method, params)
 	}
 	client.OnRequest = func(method string, params json.RawMessage) (any, error) {
-		return m.handleServerRequest(method, params)
+		return m.handleServerRequestFor(s, method, params)
 	}
 
 	params := map[string]any{
@@ -340,7 +347,7 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 				"workDoneProgress": false,
 			},
 			"workspace": map[string]any{
-				// registerCapability answered null by handleServerRequest.
+				// registerCapability handled by handleServerRequestFor (null ack).
 				"didChangeWatchedFiles": map[string]any{"dynamicRegistration": true},
 			},
 		},
@@ -379,6 +386,7 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 		_ = wait()
 		close(s.done)
 		s.failed.Store(true)
+		s.clearWatchedRegistrations()
 		intentional := sctx.Err() != nil || s.shuttingDown.Load()
 		m.mu.Lock()
 		for _, td := range m.docs {
