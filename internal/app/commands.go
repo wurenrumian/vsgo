@@ -196,7 +196,7 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.moveActiveTabDirection(1) }},
 		{ID: "workbench.action.toggleEditorGroupLayout", Title: "Toggle Editor Group Layout", Category: "Editor", DefaultMods: ui.Shift | ui.Alt, DefaultKey: ui.Key0,
 			Run: func() { a.toggleEditorGroupLayout() }},
-		{ID: "workbench.action.openToSide", Title: "Open Active File to the Side", Category: "Editor", DefaultMods: ui.Ctrl, DefaultKey: ui.KeyEnter,
+		{ID: "workbench.action.openToSide", Title: "Open Active File to the Side", Category: "Editor", DefaultMods: ui.Ctrl, DefaultKey: ui.KeyEnter, EditorHandled: true,
 			Run: func() { a.openActiveToSide() }},
 		{ID: "workbench.action.closeAllInGroup", Title: "Close All Editors in Group", Category: "Editor",
 			Run: func() { a.closeAllInGroup(a.focusedGroupPeek()) }},
