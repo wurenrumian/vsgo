@@ -408,6 +408,28 @@ func TestMoveDirectionUsesSpatialNeighbour(t *testing.T) {
 	if got := a.focusedGroupPeek(); got.ID != right.ID {
 		t.Fatalf("moved to group %d, want spatial right %d", got.ID, right.ID)
 	}
+
+	// The palette command must use the same spatial rule, not preorder.
+	a.focusGroup(top)
+	if !a.runCommandByID("workbench.action.moveEditorToRightGroup") {
+		t.Fatal("moveEditorToRightGroup not registered")
+	}
+	tt.Advance(100 * time.Millisecond)
+	if _, ok := top.fileTab("main.go"); !ok {
+		t.Fatal("palette Right moved the top group down into the bottom group")
+	}
+	if got := a.focusedGroupPeek().ID; got != top.ID {
+		t.Fatalf("palette Right focused %d from the top group, want no-op %d", got, top.ID)
+	}
+	a.focusGroup(right)
+	a.runCommandByID("workbench.action.moveEditorToRightGroup")
+	tt.Advance(100 * time.Millisecond)
+	if _, ok := right.fileTab("main.go"); !ok {
+		t.Fatal("palette Right wrapped the rightmost tab into another group")
+	}
+	if got := a.focusedGroupPeek().ID; got != right.ID {
+		t.Fatalf("palette Right focused %d at the right edge, want %d", got, right.ID)
+	}
 }
 
 func TestGroupChordsDispatchFromEditor(t *testing.T) {
