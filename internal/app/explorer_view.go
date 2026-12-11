@@ -281,7 +281,8 @@ func (a *App) fileTree() {
 	tree.OnKey(func(k ui.KeyEvent) bool {
 		switch k.Key {
 		case ui.KeyEnter:
-			if k.Mods&ui.Ctrl != 0 && a.openSelectedToSide() {
+			if k.Mods&ui.Ctrl != 0 {
+				a.openSelectedToSide()
 				return true
 			}
 		case ui.KeyF2:
