@@ -421,9 +421,9 @@ func TestS3RenameFolderWithCleanOpenFiles(t *testing.T) {
 	a.openRel("sub/f2.txt", nil, false)
 	a.openRel("sub/inner/f1.txt", nil, false) // active inside the folder
 
-	a.promptRename(workspace.Node{Rel: "sub", Name: "sub", IsDir: true})
-	a.promptInput.Set("sub2")
-	a.submitPrompt()
+	a.startTreeRename(workspace.Node{Rel: "sub", Name: "sub", IsDir: true})
+	a.treeRenameInput.Set("sub2")
+	a.commitTreeRename()
 
 	if _, err := os.Stat(filepath.Join(dir, "sub2", "inner", "f1.txt")); err != nil {
 		t.Fatalf("renamed folder file missing: %v", err)
@@ -445,9 +445,9 @@ func TestS3RenameFolderWithCleanOpenFiles(t *testing.T) {
 	// Dirty inside refuses: dir untouched, doc still open modified.
 	d := s3MustDoc(t, a, "sub2/inner/f1.txt")
 	d.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "x"})
-	a.promptRename(workspace.Node{Rel: "sub2", Name: "sub2", IsDir: true})
-	a.promptInput.Set("sub3")
-	a.submitPrompt()
+	a.startTreeRename(workspace.Node{Rel: "sub2", Name: "sub2", IsDir: true})
+	a.treeRenameInput.Set("sub3")
+	a.commitTreeRename()
 	if _, err := os.Stat(filepath.Join(dir, "sub3")); !os.IsNotExist(err) {
 		t.Fatalf("dirty rename should be refused, sub3 exists")
 	}

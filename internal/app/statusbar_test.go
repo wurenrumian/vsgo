@@ -3,15 +3,163 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/unicode"
 
+	"vsgo/internal/buffers"
 	"vsgo/internal/gitsvc"
 )
+
+func newStatusBarDoc(text string) *buffers.Doc {
+	buf := editor.NewBuffer(text)
+	return &buffers.Doc{Rel: "statusbar.txt", Buffer: buf, State: &editor.State{Buffer: buf}}
+}
+
+func TestStatusBarSelectionRuneCount(t *testing.T) {
+	if got := selectionRuneCount(nil); got != 0 {
+		t.Fatalf("selectionRuneCount(nil) = %d, want 0", got)
+	}
+	if got := lnColText(nil); got != "" {
+		t.Fatalf("lnColText(nil) = %q, want empty", got)
+	}
+
+	d := newStatusBarDoc("hello world")
+	if got := selectionRuneCount(d); got != 0 {
+		t.Fatalf("caret-only count = %d, want 0", got)
+	}
+	if got := lnColText(d); got != "Ln 1, Col 1" {
+		t.Fatalf("caret-only text = %q, want no selected suffix", got)
+	}
+
+	d.State.Select(0, 5)
+	if got := selectionRuneCount(d); got != 5 {
+		t.Fatalf("single selection count = %d, want 5", got)
+	}
+	if got := lnColText(d); got != "Ln 1, Col 6 (5 selected)" {
+		t.Fatalf("single selection text = %q", got)
+	}
+
+	// Reversed selection (head before anchor) counts the same runes.
+	d.State.SetSelections(editor.Selection{Anchor: 5, Head: 0})
+	if got := selectionRuneCount(d); got != 5 {
+		t.Fatalf("reversed selection count = %d, want 5", got)
+	}
+}
+
+func TestStatusBarSelectionRuneCountNonASCIIAndMultiCursor(t *testing.T) {
+	// "aébcd" is 5 runes in 6 bytes; bytes [0,4) hold "aéb" (3 runes).
+	d := newStatusBarDoc("aébcd")
+	d.State.Select(0, 4)
+	if got := selectionRuneCount(d); got != 3 {
+		t.Fatalf("non-ASCII count = %d, want 3", got)
+	}
+	d.State.Select(0, len("aébcd"))
+	if got := selectionRuneCount(d); got != 5 {
+		t.Fatalf("whole-doc count = %d, want 5 runes", got)
+	}
+
+	// Two ranges plus an empty caret: runes sum over non-empty only.
+	m := newStatusBarDoc("abcd efgh")
+	m.State.SetSelections(
+		editor.Selection{Anchor: 0, Head: 2},
+		editor.Selection{Anchor: 3, Head: 3},
+		editor.Selection{Anchor: 5, Head: 9},
+	)
+	if got := selectionRuneCount(m); got != 6 {
+		t.Fatalf("multi-cursor count = %d, want 6", got)
+	}
+	if got := lnColText(m); !strings.HasSuffix(got, "(6 selected)") {
+		t.Fatalf("multi-cursor text = %q, want (6 selected) suffix", got)
+	}
+}
+
+func TestStatusBarIndentLabel(t *testing.T) {
+	if got := indentLabel(nil); got != "Spaces: 4" {
+		t.Fatalf("indentLabel(nil) = %q, want Spaces: 4", got)
+	}
+	d := newStatusBarDoc("x")
+	if got := indentLabel(d); got != "Spaces: 4" {
+		t.Fatalf("default label = %q, want Spaces: 4 (TabSize 0 falls back)", got)
+	}
+	d.State.TabSize = 2
+	if got := indentLabel(d); got != "Spaces: 2" {
+		t.Fatalf("spaces label = %q, want Spaces: 2", got)
+	}
+	d.State.Indent = editor.IndentTabs
+	if got := indentLabel(d); got != "Tabs: 2" {
+		t.Fatalf("tabs label = %q, want Tabs: 2", got)
+	}
+	d.State.TabSize = 0
+	if got := indentLabel(d); got != "Tabs: 4" {
+		t.Fatalf("tabs default-size label = %q, want Tabs: 4", got)
+	}
+}
+
+func TestStatusBarApplyDocIndent(t *testing.T) {
+	d := newStatusBarDoc("x")
+	other := newStatusBarDoc("y")
+	d.State.Indent = editor.IndentTabs
+	d.State.TabSize = 8
+
+	applyDocIndent(d, editor.IndentSpaces, 0)
+	if d.State.Indent != editor.IndentSpaces || d.State.TabSize != 8 {
+		t.Fatalf("spaces apply = indent %v tabSize %d, want Spaces/8 (size kept)", d.State.Indent, d.State.TabSize)
+	}
+	applyDocIndent(d, editor.IndentAuto, 2)
+	if d.State.Indent != editor.IndentSpaces || d.State.TabSize != 2 {
+		t.Fatalf("tab-size apply = indent %v tabSize %d, want Spaces/2 (style kept)", d.State.Indent, d.State.TabSize)
+	}
+	applyDocIndent(d, editor.IndentTabs, 4)
+	if d.State.Indent != editor.IndentTabs || d.State.TabSize != 4 {
+		t.Fatalf("tabs apply = indent %v tabSize %d, want Tabs/4", d.State.Indent, d.State.TabSize)
+	}
+	if other.State.Indent != editor.IndentAuto || other.State.TabSize != 0 {
+		t.Fatalf("other doc mutated: indent %v tabSize %d, want untouched", other.State.Indent, other.State.TabSize)
+	}
+
+	applyDocIndent(nil, editor.IndentTabs, 2)            // no panic
+	applyDocIndent(&buffers.Doc{}, editor.IndentTabs, 2) // no State: no panic
+}
+
+func TestStatusBarIndentMenuAppliesToActiveDoc(t *testing.T) {
+	a, tt := openViewsApp(t, writeViewsFixture(t))
+	d := a.openRel("main.go", nil, false)
+	if d == nil {
+		t.Fatal("openRel main.go nil")
+	}
+	tt.Advance(200 * time.Millisecond)
+
+	label := indentLabel(d)
+	if !tt.HasText(label) {
+		t.Fatalf("indent label %q missing; texts=%q", label, tt.Texts())
+	}
+	if err := tt.Click(label); err != nil {
+		t.Fatalf("click indent label: %v (texts=%q)", err, tt.Texts())
+	}
+	tt.Advance(100 * time.Millisecond)
+	menu := tt.Menu()
+	for _, want := range []string{"Indent Using Spaces", "Indent Using Tabs", "Tab Size: 2", "Tab Size: 4", "Tab Size: 8"} {
+		if !menuHas(menu, want) {
+			t.Fatalf("indent menu = %v, want %q", menu, want)
+		}
+	}
+	if err := tt.ChooseMenuItem("Indent Using Tabs"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	if d.State.Indent != editor.IndentTabs {
+		t.Fatalf("indent after menu = %v, want Tabs", d.State.Indent)
+	}
+	if !tt.HasText(indentLabel(d)) {
+		t.Fatalf("updated indent label %q missing; texts=%q", indentLabel(d), tt.Texts())
+	}
+}
 
 // T-0049: the branch item is a real button — clicking it switches to
 // the Source Control view (setActivity("git")), it is not a label.
