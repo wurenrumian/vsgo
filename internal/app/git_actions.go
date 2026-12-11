@@ -820,7 +820,7 @@ func (a *App) refreshGit() {
 	bg.Go(func() {
 		st := git.Refresh(ctx)
 		lost := false
-		if st.NotRepo && t != nil {
+		if (st.NotRepo || st.Err != nil) && t != nil {
 			if _, err := t.Stat("."); err != nil {
 				lost = true
 			}
@@ -847,18 +847,18 @@ func (a *App) refreshGit() {
 			if !a.bundleIsActive(bundle) {
 				return
 			}
+			if lost && a.remoteHost.Peek() != "" && a.remoteState.Peek() == remoteStateConnected {
+				// Detected loss only: this entry (not the manual
+				// remoteDisconnect) starts the automatic reconnect
+				// chain for passwordless profiles.
+				a.noteRemoteConnectionLost(bundle)
+			}
 			if st.Err != nil {
 				return // transient refresh failure: keep previous status intact
 			}
 			a.gitState.status.Set(st)
 			if sel := a.gitState.sel.Peek(); sel != "" {
 				a.loadFileHunks(sel)
-			}
-			if lost && a.remoteHost.Peek() != "" && a.remoteState.Peek() == remoteStateConnected {
-				// Detected loss only: this entry (not the manual
-				// remoteDisconnect) starts the automatic reconnect
-				// chain for passwordless profiles.
-				a.noteRemoteConnectionLost(bundle)
 			}
 			if checkRev && bundle != nil {
 				bundle.setBaseHeadRev(rev, revOk)

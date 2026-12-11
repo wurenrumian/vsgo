@@ -767,8 +767,11 @@ func (a *App) consumeCrashNotice() {
 	}
 	a.pendingCrashLog = ""
 	a.postRun(func() {
-		a.toastWithAction("vsgo crashed last run; crash log: "+p, "Open Crash Log", func() { a.openExternalAbs(p + ".seen") })
-		_ = os.Rename(p, p+".seen")
+		openPath := p
+		if err := os.Rename(p, p+".seen"); err == nil {
+			openPath = p + ".seen"
+		}
+		a.toastWithAction("vsgo crashed last run; crash log: "+p, "Open Crash Log", func() { a.openExternalAbs(openPath) })
 	})
 }
 
