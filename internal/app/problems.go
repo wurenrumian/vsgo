@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 	"slices"
+	"sync"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -156,6 +157,90 @@ func (a *App) toggleProblems() {
 	a.showProblems.Set(!a.showProblems.Peek())
 }
 
+// Problems severity filter values (header toggle in problemsPanel).
+const (
+	problemFilterAll      = "all"
+	problemFilterErrors   = "errors"
+	problemFilterWarnings = "warnings"
+)
+
+// filterProblemGroups keeps only diagnostics matching filter (all keeps
+// everything; errors/warnings keep only that severity). Groups left
+// empty are dropped, so header counts stay accurate for the filter.
+func filterProblemGroups(groups []problemGroup, filter string) []problemGroup {
+	if filter == problemFilterAll || filter == "" {
+		return groups
+	}
+	var want editor.Severity
+	switch filter {
+	case problemFilterErrors:
+		want = editor.SeverityError
+	case problemFilterWarnings:
+		want = editor.SeverityWarning
+	default:
+		return groups
+	}
+	var out []problemGroup
+	for _, g := range groups {
+		var items []problemItem
+		for _, it := range g.Items {
+			if it.Diag.Severity == want {
+				items = append(items, it)
+			}
+		}
+		if len(items) > 0 {
+			out = append(out, problemGroup{Rel: g.Rel, Items: items})
+		}
+	}
+	return out
+}
+
+// problemFilterState is the per-App filter signal + filtered rows
+// memo. App has no field slot for them without touching app.go, so
+// they live keyed by App here (one entry per App).
+type problemFilterState struct {
+	sig  *ui.Signal[string]
+	memo *ui.Memo[[]problemRow]
+}
+
+var problemFilterStates sync.Map // *App -> *problemFilterState
+
+func (a *App) problemFilterState() *problemFilterState {
+	if v, ok := problemFilterStates.Load(a); ok {
+		return v.(*problemFilterState)
+	}
+	st := &problemFilterState{sig: ui.NewSignal(problemFilterAll)}
+	st.memo = ui.NewMemoFunc(func() []problemRow {
+		filter := st.sig.Get()
+		_ = a.problemsVer.Get()
+		_ = a.diagCount.Get()
+		return buildProblemRows(filterProblemGroups(a.problemGroups(), filter))
+	}, func(x, y []problemRow) bool { return slices.Equal(x, y) })
+	actual, _ := problemFilterStates.LoadOrStore(a, st)
+	return actual.(*problemFilterState)
+}
+
+func (a *App) problemFilterButton(st *problemFilterState, label, value string) {
+	ui.Button(label).Style(s.Height(20), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+		s.Background(func() s.Color {
+			if st.sig.Get() == value {
+				return s.Palette.Accent
+			}
+			return s.Transparent
+		}),
+		s.TextColor(func() s.Color {
+			if st.sig.Get() == value {
+				return s.Palette.AccentText
+			}
+			return colChromeMuted
+		}),
+		s.Hover(s.Background(colChromeHover)),
+		s.FontSize(11)).
+		Checked(func() bool { return st.sig.Get() == value }).
+		Tooltip("Show " + label + " problems").
+		OnClick(func() { st.sig.Set(value) })
+}
+
 // jumpToProblem permanently opens the diagnostic's file and lands the
 // caret on it — the same landing jumpToLocation uses (openRel plus
 // pendingGoto, with an immediate GoTo).
@@ -171,6 +256,7 @@ func (a *App) jumpToProblem(it problemItem) {
 // problemsPanel is the VS Code-style bottom panel: header with a close
 // button over a scrolling, file-grouped diagnostics list.
 func (a *App) problemsPanel() {
+	st := a.problemFilterState()
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Background(colSidebarBG),
 		s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {
 		ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -181,6 +267,9 @@ func (a *App) problemsPanel() {
 				}
 				return ""
 			}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+			a.problemFilterButton(st, "All", problemFilterAll)
+			a.problemFilterButton(st, "Errors", problemFilterErrors)
+			a.problemFilterButton(st, "Warnings", problemFilterWarnings)
 			ui.Box().Style(s.Grow(1))
 			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
@@ -189,11 +278,11 @@ func (a *App) problemsPanel() {
 				OnClick(func() { a.showProblems.Set(false) })
 		})
 		ui.Show(func() bool {
-			return len(a.problemRowsMemo.Get()) == 0
+			return len(st.memo.Get()) == 0
 		}, func() {
 			ui.Text("No problems found").Style(mutedText, s.Padding(6, 12))
 		})
-		list := ui.List(a.problemRowsMemo,
+		list := ui.List(st.memo,
 			func(row problemRow) string { return row.ID },
 			func(row problemRow, r ui.ListRow) {
 				a.armRowReclick(r.Element(), func() string {

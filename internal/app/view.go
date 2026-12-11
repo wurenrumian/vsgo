@@ -667,7 +667,12 @@ func (a *App) fileTree() {
 			// text): a right-click anywhere in the row — not just on
 			// the glyphs — must find it.
 			row := ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))
-			row.ContextMenu(func(m *ui.Menu) { a.fileContextMenu(m, n) })
+			row.ContextMenu(func(m *ui.Menu) {
+				a.fileContextMenu(m, n)
+				if n.IsDir {
+					m.Item("Find in Folder…").OnClick(func() { a.openSearchInFolder(n.Rel) })
+				}
+			})
 			row.Tooltip(n.Rel)
 			if n.IsDir {
 				// Whole-row toggle (T-0054): a press anywhere in
@@ -861,6 +866,7 @@ func (a *App) searchView() {
 							ui.Text("•").Style(s.FontSize(11), s.TextColor(colChromeMuted)).
 								Tooltip("Unsaved buffer: matches from editor memory")
 						}
+						a.searchFileReplaceButton(row.Rel)
 					})
 					return
 				}
@@ -1714,15 +1720,23 @@ func (a *App) tabBar() {
 	// Batch25 W1: Markdown preview tabs (keyed by source rel) ride
 	// directly after their source tab in this one shared bar.
 	ui.Row().Style(s.Background(colFrameBG), s.Padding(4, 8, 4, 12), s.Gap(6), s.Align(s.Center)).Children(func() {
-		ui.Dynamic(func() {
-			docs := a.tabs.Get()
-			previews := a.mdPreviewTabs.Get()
-			for _, d := range docs {
-				a.tabChip(d, "")
-				if idx := indexOfString(previews, d.Rel); idx >= 0 {
-					a.tabChip(d, d.Rel)
-				}
-			}
+		// Horizontal scroll: many tabs stay reachable instead of
+		// overflowing the editor header (Overflow ScrollX on the
+		// ScrollView; chip height 28 + the strip's 4px padding
+		// keeps the bar's previous height).
+		ui.ScrollView().Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(28)).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Dynamic(func() {
+					docs := a.tabs.Get()
+					previews := a.mdPreviewTabs.Get()
+					for _, d := range docs {
+						a.tabChip(d, "")
+						if idx := indexOfString(previews, d.Rel); idx >= 0 {
+							a.tabChip(d, d.Rel)
+						}
+					}
+				})
+			})
 		})
 	})
 }
@@ -1775,6 +1789,8 @@ func (a *App) tabChip(d *buffers.Doc, previewOf string) {
 		}
 		m.Item("Close").OnClick(func() { a.CloseDoc(d.Rel) })
 		m.Item("Close Others").OnClick(func() { a.closeOthers(d.Rel) })
+		m.Item("Close to the Right").OnClick(func() { a.closeEditorsToTheRight(d.Rel) })
+		m.Item("Close Saved").OnClick(func() { a.closeSavedEditors() })
 		m.Item("Close All").OnClick(func() { a.closeAllDocs() })
 		m.Separator()
 		saveCmd, _ := a.commandByID("workbench.action.files.save")
@@ -1851,6 +1867,40 @@ func (a *App) tabChip(d *buffers.Doc, previewOf string) {
 			s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 			s.FontSize(13), s.TextColor(colChromeMuted)).OnClick(closeEntry)
 	})
+}
+
+// closeEditorsToTheRight closes every tab after rel in tab order;
+// dirty docs prompt via CloseDoc, exactly like closeOthers.
+func (a *App) closeEditorsToTheRight(rel string) {
+	if a.bufs == nil {
+		return
+	}
+	docs := a.bufs.Docs()
+	idx := -1
+	for i, doc := range docs {
+		if doc.Rel == rel {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return
+	}
+	for _, doc := range docs[idx+1:] {
+		a.CloseDoc(doc.Rel)
+	}
+}
+
+// closeSavedEditors closes only unmodified tabs; dirty tabs stay.
+func (a *App) closeSavedEditors() {
+	if a.bufs == nil {
+		return
+	}
+	for _, doc := range a.bufs.Docs() {
+		if !doc.Buffer.Modified() {
+			a.CloseDoc(doc.Rel)
+		}
+	}
 }
 
 // remoteBannerVisible reports whether the disconnect banner belongs
@@ -1938,6 +1988,9 @@ func (a *App) openLinePicker() {
 // confirmAction asks a destructive-action question; true when the
 // user picked the (destructive) confirm button.
 func confirmAction(a *App, message, okLabel string) bool {
+	if a.confirmDialog != nil {
+		return a.confirmDialog(message, okLabel)
+	}
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Type:               mygo.MessageWarning,
 		Message:            message,
@@ -1948,6 +2001,12 @@ func confirmAction(a *App, message, okLabel string) bool {
 }
 
 func confirmClose(a *App, d *buffers.Doc) (int, error) {
+	if a.confirmDialog != nil {
+		if a.confirmDialog(d.DisplayPath()+" has unsaved changes.", "Close without saving") {
+			return 1, nil
+		}
+		return 0, nil
+	}
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Type:               mygo.MessageWarning,
 		Message:            d.DisplayPath() + " has unsaved changes.",

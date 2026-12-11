@@ -3,6 +3,7 @@
 package workspace
 
 import (
+	"context"
 	"sort"
 	"strings"
 	"sync"
@@ -149,24 +150,53 @@ func (p *Project) Prefetch(rel string) {
 	}
 }
 
-// WalkAll returns every file under the root (for the file finder when git
-// is unavailable), pruning heavy directories. Best-effort: listing
-// errors skip the subtree.
+// WalkAll returns every file under the root (for the file finder when
+// git is unavailable), pruning heavy directories. Best-effort: listing
+// errors skip the subtree. Bounded by WalkAllCtx(16, 20000).
 func (p *Project) WalkAll() []string {
+	return p.WalkAllCtx(context.Background(), 16, 20000)
+}
+
+// WalkAllCtx is WalkAll with cancellation and bounds: it stops when
+// ctx is done (returning what it has), when a directory would sit
+// deeper than maxDepth (only when maxDepth > 0; root "." is depth 0,
+// so maxDepth 1 lists files in the root and its immediate
+// subdirectories), and once maxFiles files are collected (only when
+// maxFiles > 0). A nil ctx means Background.
+func (p *Project) WalkAllCtx(ctx context.Context, maxDepth, maxFiles int) []string {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	prune := map[string]bool{".git": true, "node_modules": true, "target": true, ".mygo": true, "build": true, "vendor": true}
 	var out []string
-	var walk func(rel string)
-	walk = func(rel string) {
+	var walk func(rel string, depth int)
+	walk = func(rel string, depth int) {
+		if ctx.Err() != nil {
+			return
+		}
+		if maxFiles > 0 && len(out) >= maxFiles {
+			return
+		}
 		for _, kid := range p.Children(rel) {
+			if ctx.Err() != nil {
+				return
+			}
+			if maxFiles > 0 && len(out) >= maxFiles {
+				return
+			}
 			if kid.IsDir {
-				if !prune[kid.Name] {
-					walk(kid.Rel)
+				if prune[kid.Name] {
+					continue
 				}
+				if maxDepth > 0 && depth >= maxDepth {
+					continue
+				}
+				walk(kid.Rel, depth+1)
 			} else {
 				out = append(out, kid.Rel)
 			}
 		}
 	}
-	walk(".")
+	walk(".", 0)
 	return out
 }
