@@ -401,6 +401,60 @@ func (m *Manager) Close(rel string) {
 	}
 }
 
+// Rekey moves a project doc to newRel in place: the same Doc, Buffer
+// and State (text, undo, cursor, scroll, diagnostics, language
+// override) survive; only the registry key, Rel, URI and label
+// change. The caller has already renamed the file on disk, so no
+// I/O happens here and DiskMod/DiskSize stay valid.
+func (m *Manager) Rekey(oldRel, newRel string) (*Doc, error) {
+	if IsExternalKey(oldRel) || IsUntitledKey(oldRel) {
+		return nil, fmt.Errorf("%s: not a project file", oldRel)
+	}
+	if IsExternalKey(newRel) || IsUntitledKey(newRel) {
+		return nil, fmt.Errorf("%s: not a project file path", newRel)
+	}
+	clean, err := transport.CleanRel(newRel)
+	if err != nil {
+		return nil, err
+	}
+	if clean == "." || clean == "" {
+		return nil, fmt.Errorf("%s: not a file path", newRel)
+	}
+	if IsImagePath(clean) != IsImagePath(oldRel) || IsBinaryPath(clean) != IsBinaryPath(oldRel) {
+		return nil, fmt.Errorf("%s: cannot rename between text and preview files", clean)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	d, ok := m.docs[oldRel]
+	if !ok {
+		return nil, fmt.Errorf("%s is not open", oldRel)
+	}
+	if clean == oldRel {
+		return d, nil
+	}
+	if _, taken := m.docs[clean]; taken {
+		return nil, fmt.Errorf("%s is already open", clean)
+	}
+	uri := m.t.RelURI(clean)
+	delete(m.docs, oldRel)
+	m.docs[clean] = d
+	for i, rel := range m.order {
+		if rel == oldRel {
+			m.order[i] = clean
+			break
+		}
+	}
+	d.Rel = clean
+	d.uri = uri
+	if d.State != nil {
+		d.State.Label = clean
+	}
+	if d.Buffer != nil && d.LangOverride() == "" {
+		d.Buffer.SetLanguage(editor.LanguageFor(clean))
+	}
+	return d, nil
+}
+
 func (m *Manager) Save(d *Doc) error {
 	m.mu.RLock()
 	rel, enc, isExt, isImg, isBin, truncated := d.Rel, d.encoding, d.External(), d.IsImage, d.IsBinary, d.Truncated
