@@ -200,7 +200,11 @@ func mermaidCacheKey(dark, preview bool, srcText string) string {
 // showing the source in that case.
 func (a *App) mermaidImageSource(srcText string) (ui.ImageSource, float64, float64, error) {
 	dark := a.effectiveDark()
-	key := mermaidCacheKey(dark, a.effectivePreviewMermaid(), srcText)
+	// Width bucket: the preview column is fixed (~640px), so one
+	// bucket suffices today; keying it keeps a future resizable
+	// preview from serving a render sized for another width.
+	const widthBucket = 640
+	key := mermaidCacheKey(dark, a.effectivePreviewMermaid(), srcText) + fmt.Sprintf("/w%d", widthBucket)
 	if a.mermaidCache == nil {
 		a.mermaidCache = map[string]mermaidCacheEntry{}
 	}
@@ -223,7 +227,9 @@ func (a *App) mermaidImageSource(srcText string) (ui.ImageSource, float64, float
 			entry.src, entry.width, entry.height = decoded, res.Width, res.Height
 		}
 	}
-	if len(a.mermaidCache) > 64 {
+	// Bounded: never exceed 64 entries — clear wholesale before
+	// inserting a 65th distinct diagram rather than drifting past.
+	if len(a.mermaidCache) >= 64 {
 		a.mermaidCache = map[string]mermaidCacheEntry{}
 	}
 	a.mermaidCache[key] = entry

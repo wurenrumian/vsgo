@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,12 +32,23 @@ type jumpEntry struct {
 	pos editor.Pos
 }
 
-// imageCacheEntry is one decoded picture-preview source, keyed by the
-// doc's rel+size+modtime so an external reload decodes afresh.
+// imageCacheEntry is one decoded picture-preview source.
 type imageCacheEntry struct {
 	src ui.ImageSource
-	key string
 }
+
+// imageCacheKey scopes a decoded image to one project and one exact
+// byte version: two projects serving the same rel (logo.png) never
+// collide, and an external edit (new bytes) decodes afresh.
+type imageCacheKey struct {
+	projKey string
+	rel     string
+	hash    [32]byte
+}
+
+// maxDecodedImages bounds decoded preview bitmaps kept alive for the
+// session; past it an arbitrary entry is evicted.
+const maxDecodedImages = 32
 
 // imageSourceFor decodes (once per imported bytes version) the picture
 // in d.ImageData: ui.DecodeImage covers PNG/JPEG/GIF bitmaps and SVG
@@ -47,16 +59,46 @@ func (a *App) imageSourceFor(d *buffers.Doc) ui.ImageSource {
 	if d == nil || !d.IsImage {
 		return nil
 	}
-	key := fmt.Sprintf("%s|%d|%d", d.Rel, d.DiskSize, d.DiskMod.UnixNano())
-	if a.imageCache == nil {
-		a.imageCache = map[string]imageCacheEntry{}
+	pk := a.projectKey
+	if pk == "" && a.activeBundle != nil {
+		pk = a.activeBundle.key
 	}
-	if e, ok := a.imageCache[d.Rel]; ok && e.key == key {
+	key := imageCacheKey{projKey: pk, rel: d.Rel, hash: sha256.Sum256(d.ImageData)}
+	if a.imageCache == nil {
+		a.imageCache = map[imageCacheKey]imageCacheEntry{}
+	}
+	if e, ok := a.imageCache[key]; ok {
 		return e.src
 	}
 	src, _ := ui.DecodeImage(d.ImageData)
-	a.imageCache[d.Rel] = imageCacheEntry{src: src, key: key}
+	if len(a.imageCache) >= maxDecodedImages {
+		for k := range a.imageCache {
+			delete(a.imageCache, k)
+			break
+		}
+	}
+	a.imageCache[key] = imageCacheEntry{src: src}
 	return src
+}
+
+// evictImageCacheRel drops every decoded variant of rel (doc close):
+// preview bitmaps must not outlive their tab or leak across projects.
+func (a *App) evictImageCacheRel(rel string) {
+	for k := range a.imageCache {
+		if k.rel == rel {
+			delete(a.imageCache, k)
+		}
+	}
+}
+
+// notifyTabs repaints tab chips after an in-place doc mutation
+// (Transient pin, Conflict flip). tabs.Set with an equal slice is
+// suppressed by the signal equality, so in-place changes go through
+// Notify, which wakes exactly the readers of the same value.
+func (a *App) notifyTabs() {
+	if a.tabs != nil {
+		a.tabs.Notify()
+	}
 }
 
 // isMarkdownPath reports whether rel is a Markdown document.
@@ -561,8 +603,10 @@ type App struct {
 	// selection from re-opening the active file as a preview.
 	mdPreview    *ui.Signal[bool]
 	imageVer     *ui.Signal[int]
-	imageCache   map[string]imageCacheEntry
+	imageCache   map[imageCacheKey]imageCacheEntry
 	mermaidCache map[string]mermaidCacheEntry
+	baseFlightMu sync.Mutex
+	baseInFlight map[baseFlightKey]bool
 	treeEl       *ui.TreeElement[workspace.Node, string]
 	revealGuard  bool
 	// Per-instance registries formerly keyed by *App in package-level
@@ -652,7 +696,7 @@ func New() *App {
 		docSymsVer:      ui.NewSignal(0),
 		mdPreview:       ui.NewSignal(false),
 		imageVer:        ui.NewSignal(0),
-		imageCache:      map[string]imageCacheEntry{},
+		imageCache:      map[imageCacheKey]imageCacheEntry{},
 		pickerLoading:   ui.NewSignal(false),
 	}
 	// Search/SCM sub-state (T-0064①): constructed here, with the
@@ -1031,6 +1075,7 @@ func (a *App) pollExternalRound(ctx context.Context, bufs *buffers.Manager, bund
 			switch bufs.ApplyExternal(doc, snap) {
 			case buffers.Reloaded, buffers.ReloadConflict:
 				a.rootsVersion.Update(func(v int) int { return v + 1 })
+				a.notifyTabs()
 				if doc.IsImage {
 					a.imageVer.Update(func(v int) int { return v + 1 })
 				}
@@ -1131,7 +1176,7 @@ func (a *App) refreshGit() {
 					if missingOnly && d.State != nil && d.State.DiffBase != nil {
 						continue
 					}
-					a.attachBase(d)
+					a.attachBaseAsync(d)
 				}
 			}
 		})
@@ -1334,49 +1379,41 @@ func (a *App) prewarmBundleBase(b *projectBundle, rels []string) {
 	})
 }
 
-// attachBase fetches the HEAD text for a doc and installs it as DiffBase.
-//
-// Local projects install synchronously: a local `git show` is a few
-// milliseconds, and installing before the first frame paints keeps
-// the framework editor's gutter slot constant — its gutterWidth
-// grows 6px once DiffBase lands, so the async install visibly
-// shifted the text right on open. Session restore opens files in a
-// batch, so local restore pays one synchronous git show per file —
-// the same few-ms magnitude each, accepted for zero shift.
-//
-// Remote (SSH) projects (T-0074): the per-bundle cache is checked
-// first — prewarm at materialize/activate fills it for the files
-// session restore is about to open, so the common remote open
-// installs synchronously at first frame with zero added latency.
-// A miss makes one bounded synchronous attempt
-// (defaultRemoteBaseSyncBudget); on timeout it falls back to the
-// old background fetch, and the bundle stops attempting sync
-// until a prewarm succeeds (one bounded stall per slow episode,
-// not one per file). Every install is generation-guarded
-// (bundle.baseGen): a landing for superseded services or a
-// destroyed bundle is dropped; a parked bundle's own docs may
-// still receive their base (invisible, and warm for reactivation).
-//
-// A constant gutter reservation in the framework would avoid the
-// shift without this, but the framework is an external dependency
-// with no clean vs-go-side hook, and an empty placeholder buffer as
-// DiffBase would mark every line as added — a fabricated diff.
-func (a *App) attachBase(d *buffers.Doc) {
-	if d.External() {
-		return // no git base outside the project (T-0032③)
+// baseFlightKey identifies one in-flight async DiffBase fetch:
+// bundle + rel + generation, so a superseded generation never
+// suppresses a fresh fetch and repeated refreshGit rounds coalesce.
+type baseFlightKey struct {
+	bundle *projectBundle
+	rel    string
+	gen    int32
+}
+
+func (a *App) claimBaseFlight(k baseFlightKey) bool {
+	a.baseFlightMu.Lock()
+	defer a.baseFlightMu.Unlock()
+	if a.baseInFlight == nil {
+		a.baseInFlight = map[baseFlightKey]bool{}
 	}
-	bundle := a.activeBundle
-	git := a.git
-	if git == nil {
-		return
+	if a.baseInFlight[k] {
+		return false
 	}
-	ctx := a.gitCtx()
-	var gen int32
-	if bundle != nil {
-		gen = bundle.baseGen.Load()
-	}
-	install := func(base string, ok bool) {
+	a.baseInFlight[k] = true
+	return true
+}
+
+func (a *App) releaseBaseFlight(k baseFlightKey) {
+	a.baseFlightMu.Lock()
+	delete(a.baseInFlight, k)
+	a.baseFlightMu.Unlock()
+}
+
+// baseInstaller builds the generation-guarded DiffBase install for d.
+func (a *App) baseInstaller(bundle *projectBundle, gen int32, d *buffers.Doc) func(string, bool) {
+	return func(base string, ok bool) {
 		if bundle != nil && (bundle.destroyed || bundle.baseGen.Load() != gen) {
+			return
+		}
+		if d == nil || d.State == nil {
 			return
 		}
 		if !ok {
@@ -1390,6 +1427,51 @@ func (a *App) attachBase(d *buffers.Doc) {
 			d.State.DiffBase = baseBuf
 		}
 		d.State.Refresh()
+	}
+}
+
+// attachBase fetches the HEAD text for a doc and installs it as DiffBase.
+// First-open fast path (openRel/saveAsToDoc): cache hit installs
+// instantly; a local miss installs synchronously ONCE for the newly
+// opened doc only — installing before the first frame paints keeps
+// the framework editor's gutter slot constant (its gutterWidth grows
+// 6px once DiffBase lands, so a late install visibly shifted text).
+// Batch refreshes (refreshGit after every save, N open tabs) must NOT
+// use this path: they go through attachBaseAsync, which never runs
+// git show on the UI thread.
+//
+// Remote (SSH) projects (T-0074): the per-bundle cache is checked
+// first — prewarm at materialize/activate fills it for the files
+// session restore is about to open, so the common remote open
+// installs synchronously at first frame with zero added latency.
+// A miss makes one bounded synchronous attempt
+// (defaultRemoteBaseSyncBudget); on timeout it falls back to the
+// old background fetch, and the bundle stops attempting sync
+// until a prewarm succeeds (one bounded stall per slow episode,
+// not one per file). Every install is generation-guarded
+// (bundle.baseGen): a landing for superseded services or a
+// destroyed bundle is dropped; a parked bundle's own docs may
+// still receive their base (invisible, and warm for reactivation).
+func (a *App) attachBase(d *buffers.Doc) {
+	if d == nil || d.State == nil || d.External() {
+		return // no git base outside the project (T-0032③)
+	}
+	bundle := a.activeBundle
+	git := a.git
+	if git == nil {
+		return
+	}
+	ctx := a.gitCtx()
+	var gen int32
+	if bundle != nil {
+		gen = bundle.baseGen.Load()
+	}
+	install := a.baseInstaller(bundle, gen, d)
+	if bundle != nil {
+		if text, ok, hit := bundle.cachedBase(d.Rel); hit {
+			install(text, ok)
+			return
+		}
 	}
 	// Local predicate along the existing convention
 	// (project_bundle.go, fileops.go): bundle.t, falling back to
@@ -1407,25 +1489,19 @@ func (a *App) attachBase(d *buffers.Doc) {
 		install(git.BaseText(ctx, d.Rel))
 		return
 	}
-	if bundle != nil {
-		if text, ok, hit := bundle.cachedBase(d.Rel); hit {
+	if bundle != nil && !bundle.baseSyncSlow.Load() {
+		cctx, cancel := context.WithTimeout(ctx, a.remoteBaseSyncBudget())
+		text, ok := git.BaseText(cctx, d.Rel)
+		timedOut := cctx.Err() != nil
+		cancel()
+		if !timedOut {
+			if bundle.baseRevIsKnown() {
+				bundle.storeBase(d.Rel, text, ok)
+			}
 			install(text, ok)
 			return
 		}
-		if !bundle.baseSyncSlow.Load() {
-			cctx, cancel := context.WithTimeout(ctx, a.remoteBaseSyncBudget())
-			text, ok := git.BaseText(cctx, d.Rel)
-			timedOut := cctx.Err() != nil
-			cancel()
-			if !timedOut {
-				if bundle.baseRevIsKnown() {
-					bundle.storeBase(d.Rel, text, ok)
-				}
-				install(text, ok)
-				return
-			}
-			bundle.baseSyncSlow.Store(true)
-		}
+		bundle.baseSyncSlow.Store(true)
 	}
 	bg.Go(func() {
 		base, ok := git.BaseText(ctx, d.Rel)
@@ -1433,6 +1509,63 @@ func (a *App) attachBase(d *buffers.Doc) {
 			bundle.storeBase(d.Rel, base, ok)
 		}
 		a.postRun(func() { install(base, ok) })
+	})
+}
+
+// attachBaseAsync is the refreshGit batch path: a cache hit installs
+// instantly on the UI thread; a miss spawns ONE background git show
+// per (bundle, rel, generation) — repeated refreshGit rounds while
+// it is in flight coalesce instead of stacking subprocesses — and
+// installs in postRun only if the bundle is still active, the
+// generation still matches, and the doc is still the open one.
+func (a *App) attachBaseAsync(d *buffers.Doc) {
+	if d == nil || d.State == nil || d.External() {
+		return
+	}
+	bundle := a.activeBundle
+	git := a.git
+	if git == nil {
+		return
+	}
+	ctx := a.gitCtx()
+	var gen int32
+	if bundle != nil {
+		gen = bundle.baseGen.Load()
+		if text, ok, hit := bundle.cachedBase(d.Rel); hit {
+			a.baseInstaller(bundle, gen, d)(text, ok)
+			return
+		}
+	}
+	flight := baseFlightKey{bundle: bundle, rel: d.Rel, gen: gen}
+	if !a.claimBaseFlight(flight) {
+		return
+	}
+	install := a.baseInstaller(bundle, gen, d)
+	rel := d.Rel
+	bg.Go(func() {
+		defer a.releaseBaseFlight(flight)
+		base, ok := git.BaseText(ctx, rel)
+		if bundle != nil && bundle.baseGen.Load() == gen {
+			bundle.storeBase(rel, base, ok)
+		}
+		a.postRun(func() {
+			if bundle != nil && (bundle.destroyed || bundle.baseGen.Load() != gen) {
+				return
+			}
+			if !a.bundleIsActive(bundle) {
+				return
+			}
+			mgr := a.bufs
+			if bundle != nil && bundle.bufs != nil {
+				mgr = bundle.bufs
+			}
+			if mgr != nil {
+				if cur, open := mgr.Get(rel); !open || cur != d {
+					return
+				}
+			}
+			install(base, ok)
+		})
 	})
 }
 
@@ -2228,6 +2361,7 @@ func (a *App) closeDocNow(rel string) {
 	a.lspm.Untrack(a.bufsPathURI(rel))
 	a.bufs.Close(rel)
 	delete(a.wired, rel)
+	a.evictImageCacheRel(rel)
 	// Closing-path audit (T-0071): closing the preview tab frees
 	// the slot here, so no dangling previewRel survives
 	// CloseDoc/closeOthers/closeAll (all funnel through here).

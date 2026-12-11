@@ -90,7 +90,7 @@ func (a *App) treeTargetDir() string {
 
 func (a *App) promptNewFile(dir string) {
 	a.openPrompt("New File", "", func(name string) {
-		if name == "" {
+		if name == "" || a.proj == nil || a.proj.T == nil {
 			return
 		}
 		rel, err := joinRel(dir, name)
@@ -98,17 +98,52 @@ func (a *App) promptNewFile(dir string) {
 			a.toastMsg(err.Error())
 			return
 		}
-		if _, err := a.proj.T.Stat(rel); err == nil {
+		t, bundle := a.proj.T, a.activeBundle
+		// Remote transports run Stat/MkdirAll/Write off the UI
+		// thread (SSH SFTP round trips); local stays synchronous.
+		if _, isLocal := t.(*transport.Local); !isLocal {
+			bg.Go(func() {
+				msg, ok := "", true
+				if _, err := t.Stat(rel); err == nil {
+					msg, ok = rel+" already exists", false
+				} else if p := path.Dir(rel); p != "." {
+					if err := t.MkdirAll(p); err != nil {
+						msg, ok = err.Error(), false
+					}
+				}
+				if ok {
+					if err := t.Write(rel, []byte{}); err != nil {
+						msg, ok = err.Error(), false
+					}
+				}
+				a.postRun(func() {
+					if !a.bundleIsActive(bundle) || a.proj == nil || a.proj.T != t {
+						return
+					}
+					if !ok {
+						a.toastMsg(msg)
+						return
+					}
+					a.invalidateTree()
+					if dir != "." {
+						a.treeOpen.Add(dir)
+					}
+					a.openRel(rel, nil, false)
+				})
+			})
+			return
+		}
+		if _, err := t.Stat(rel); err == nil {
 			a.toastMsg(rel + " already exists")
 			return
 		}
 		if p := path.Dir(rel); p != "." {
-			if err := a.proj.T.MkdirAll(p); err != nil {
+			if err := t.MkdirAll(p); err != nil {
 				a.toastMsg(err.Error())
 				return
 			}
 		}
-		if err := a.proj.T.Write(rel, []byte{}); err != nil {
+		if err := t.Write(rel, []byte{}); err != nil {
 			a.toastMsg(err.Error())
 			return
 		}
@@ -122,7 +157,7 @@ func (a *App) promptNewFile(dir string) {
 
 func (a *App) promptNewFolder(dir string) {
 	a.openPrompt("New Folder", "", func(name string) {
-		if name == "" {
+		if name == "" || a.proj == nil || a.proj.T == nil {
 			return
 		}
 		rel, err := joinRel(dir, name)
@@ -130,7 +165,29 @@ func (a *App) promptNewFolder(dir string) {
 			a.toastMsg(err.Error())
 			return
 		}
-		if err := a.proj.T.MkdirAll(rel); err != nil {
+		t, bundle := a.proj.T, a.activeBundle
+		if _, isLocal := t.(*transport.Local); !isLocal {
+			bg.Go(func() {
+				err := t.MkdirAll(rel)
+				a.postRun(func() {
+					if !a.bundleIsActive(bundle) || a.proj == nil || a.proj.T != t {
+						return
+					}
+					if err != nil {
+						a.toastMsg(err.Error())
+						return
+					}
+					a.invalidateTree()
+					if dir != "." {
+						a.treeOpen.Add(dir)
+					}
+					a.treeOpen.Add(rel)
+					a.saveSessionSoon()
+				})
+			})
+			return
+		}
+		if err := t.MkdirAll(rel); err != nil {
 			a.toastMsg(err.Error())
 			return
 		}
@@ -145,7 +202,7 @@ func (a *App) promptNewFolder(dir string) {
 
 func (a *App) promptRename(n workspace.Node) {
 	a.openPrompt("Rename", n.Name, func(name string) {
-		if name == "" || name == n.Name {
+		if name == "" || name == n.Name || a.proj == nil || a.proj.T == nil {
 			return
 		}
 		newRel, err := joinRel(path.Dir(n.Rel), name)
@@ -175,18 +232,44 @@ func (a *App) promptRename(n workspace.Node) {
 		if wasOpen {
 			a.closeDocNow(n.Rel)
 		}
-		if err := a.proj.T.Rename(n.Rel, newRel); err != nil {
+		// Windows: fsnotify holds an open handle on every watched
+		// dir — release the subtree watch before the OS rename, or
+		// it fails with Access is denied.
+		if a.watcher != nil {
+			a.watcher.unwatchSubtree(n.Rel)
+		}
+		t, bundle := a.proj.T, a.activeBundle
+		applyRename := func() {
+			a.invalidateTree()
+			if p := path.Dir(newRel); p != "." {
+				a.treeOpen.Add(p)
+			}
+			a.saveSessionSoon()
+			if wasOpen {
+				a.openRel(newRel, nil, false)
+			}
+		}
+		if _, isLocal := t.(*transport.Local); !isLocal {
+			bg.Go(func() {
+				rerr := t.Rename(n.Rel, newRel)
+				a.postRun(func() {
+					if !a.bundleIsActive(bundle) || a.proj == nil || a.proj.T != t {
+						return
+					}
+					if rerr != nil {
+						a.toastMsg("rename: " + rerr.Error())
+						return
+					}
+					applyRename()
+				})
+			})
+			return
+		}
+		if err := t.Rename(n.Rel, newRel); err != nil {
 			a.toastMsg("rename: " + err.Error())
 			return
 		}
-		a.invalidateTree()
-		if p := path.Dir(newRel); p != "." {
-			a.treeOpen.Add(p)
-		}
-		a.saveSessionSoon()
-		if wasOpen {
-			a.openRel(newRel, nil, false)
-		}
+		applyRename()
 	})
 }
 
@@ -231,6 +314,13 @@ func (a *App) deleteNode(n workspace.Node) {
 			}
 		}
 	}
+	// Windows: release watched-dir handles under the node before
+	// the background remove/recycle, or it fails Access is denied.
+	if bundle != nil && bundle.watcher != nil {
+		bundle.watcher.unwatchSubtree(n.Rel)
+	} else if a.watcher != nil {
+		a.watcher.unwatchSubtree(n.Rel)
+	}
 	bg.Go(func() { a.performDeleteCaptured(t, bundle, n.Rel, n.IsDir, isLocal, canRecycle) })
 }
 
@@ -253,6 +343,11 @@ func (a *App) performDelete(rel string, isDir, isLocal bool) {
 // confirmation already said so. postRun is bundle-guarded: after a
 // project switch it must not touch the new project's tree/git.
 func (a *App) performDeleteCaptured(t transport.Transport, bundle *projectBundle, rel string, isDir, isLocal, canRecycle bool) {
+	if isDir && bundle != nil && bundle.watcher != nil {
+		bundle.watcher.unwatchSubtree(rel)
+	} else if isDir && a.watcher != nil && (bundle == nil || a.bundleIsActive(bundle)) {
+		a.watcher.unwatchSubtree(rel)
+	}
 	var err error
 	var note string
 	if t == nil {
