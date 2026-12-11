@@ -19,11 +19,11 @@ func TestDocLanguageIDOverride(t *testing.T) {
 	if got := d.LanguageID(); got != "" {
 		t.Fatalf("auto .txt LanguageID = %q, want empty", got)
 	}
-	d.LangOverride = "go"
+	d.SetLangOverride("go")
 	if got := d.LanguageID(); got != "go" {
 		t.Fatalf("override LanguageID = %q, want go", got)
 	}
-	d.LangOverride = ""
+	d.SetLangOverride("")
 	if got := d.LanguageID(); got != "" {
 		t.Fatalf("cleared LanguageID = %q, want empty (extension-derived)", got)
 	}
@@ -200,7 +200,7 @@ func TestLanguageOverrideSessionRoundTrip(t *testing.T) {
 
 	// Simulate a cold reopen: forget in-memory state, restore.
 	a.langOverrides = nil
-	d.LangOverride = ""
+	d.SetLangOverride("")
 	d.Buffer.SetLanguage(editor.LanguageFor(rel))
 	a.restoreSession()
 	tt.Advance(100 * time.Millisecond)

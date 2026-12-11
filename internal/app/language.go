@@ -58,7 +58,7 @@ func (a *App) applyStoredLanguage(d *buffers.Doc) {
 		return
 	}
 	if ov := a.langOverrides[d.Rel]; ov != "" {
-		d.LangOverride = ov
+		d.SetLangOverride(ov)
 		if d.Buffer != nil {
 			d.Buffer.SetLanguage(syntaxLanguageForID(ov))
 		}
@@ -84,7 +84,7 @@ func (a *App) setLanguageOverride(rel, id string) {
 	}
 	if a.bufs != nil {
 		if d, ok := a.bufs.Get(rel); ok && !d.IsImage {
-			d.LangOverride = id
+			d.SetLangOverride(id)
 			if d.Buffer != nil {
 				if id == "" {
 					d.Buffer.SetLanguage(editor.LanguageFor(rel))
