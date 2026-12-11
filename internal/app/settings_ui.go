@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -28,11 +27,13 @@ import (
 // scope a folder-overridden row shows the effective value with a
 // "folder" badge and a disabled control, as before.
 //
-// Panel-local UI state (scope, category, control signals) lives in a
-// per-App registry in this file rather than on the App struct: the
-// struct is owned by app.go, and the registry keeps every panel
-// signal together with the panel that reads them. Entries are never
-// evicted; an App outlives its panel state in practice.
+// Panel-local UI state (scope, category, control signals) lives in
+// a per-App field rather than a package registry (T-0050 A4
+// tranche 1; was a sync.Map keyed by *App, which retained every
+// closed App forever): the struct field keeps every panel signal
+// together with the panel that reads them, and a second App in the
+// same process shares none of it. Lazy-initialized by panelState
+// (App literals in tests bypass New).
 
 const (
 	panelScopeUser   = "user"
@@ -78,22 +79,18 @@ type settingsPanelState struct {
 	editing string // texts-map id of the text field being edited ("" = none)
 }
 
-var settingsPanelStates sync.Map // *App -> *settingsPanelState
-
 func (a *App) panelState() *settingsPanelState {
-	if v, ok := settingsPanelStates.Load(a); ok {
-		return v.(*settingsPanelState)
+	if a.panelSt == nil {
+		a.panelSt = &settingsPanelState{
+			scope: ui.NewSignal(0),
+			cat:   ui.NewSignal(""),
+			ver:   ui.NewSignal(0),
+			bools: map[string]*ui.Signal[bool]{},
+			enums: map[string]*ui.Signal[string]{},
+			texts: map[string]*ui.Signal[string]{},
+		}
 	}
-	st := &settingsPanelState{
-		scope: ui.NewSignal(0),
-		cat:   ui.NewSignal(""),
-		ver:   ui.NewSignal(0),
-		bools: map[string]*ui.Signal[bool]{},
-		enums: map[string]*ui.Signal[string]{},
-		texts: map[string]*ui.Signal[string]{},
-	}
-	actual, _ := settingsPanelStates.LoadOrStore(a, st)
-	return actual.(*settingsPanelState)
+	return a.panelSt
 }
 
 // Control signal getters take the value to seed a just-created

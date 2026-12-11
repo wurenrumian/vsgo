@@ -255,8 +255,16 @@ func main() {
 	// flags+paths to this process (see OnSecondInstance below) and
 	// exits here. Escape hatches: VSGO_SHOT (screenshot runs must
 	// not be hijacked by a live editor) and VSGO_NEW_INSTANCE=1
-	// (user asked for a second editor). -version/-help already
-	// returned above, so they never reach the lock.
+	// (user asked for a second editor PROCESS). -version/-help
+	// already returned above, so they never reach the lock.
+	//
+	// A4 定版 (T-0050, window_orchestrator.go): the in-process
+	// multi-window path (workbench.action.newWindow, one App per
+	// window) is the formal way to open another editor window.
+	// VSGO_NEW_INSTANCE=1 keeps its process-level escape semantics
+	// (own lock bypass, own watcher set, A2 merge over the files)
+	// for the cases a second process is actually wanted; it is no
+	// longer the second-window mechanism.
 	if os.Getenv("VSGO_SHOT") == "" && os.Getenv("VSGO_NEW_INSTANCE") != "1" {
 		if !mygo.App.RequestSingleInstanceLock() {
 			return // forwarded; the running instance opens/focuses
@@ -282,7 +290,7 @@ func main() {
 		a.OpenLaunchPaths(target.ProjectDir, target.Files)
 	}
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{
+		w := mygo.NewWindow(mygo.WindowOptions{
 			Title:     "vsgo",
 			Width:     1280,
 			Height:    800,
@@ -295,6 +303,11 @@ func main() {
 			TitleBarStyle: mygo.TitleBarHidden,
 			Content:       ui.View(a.View),
 		})
+		// Register the main window with the multi-window
+		// orchestrator (T-0050 A4 tranche 1): quit-confirm/focus
+		// wiring funnels through its wired-window set from here
+		// and from View's wireQuitConfirm, whichever runs first.
+		a.AttachWindow(w)
 	})
 	// Second launches land here on the main thread (framework:
 	// WhenReady + activation token). The framework forwards

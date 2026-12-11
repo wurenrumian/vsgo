@@ -76,6 +76,22 @@ func (a *App) noteSettingsWritten() {
 	}
 }
 
+// stopSettingsWatch stops this instance's settings watcher and its
+// pending debounced save (idempotent; nil-safe). Window close via
+// the orchestrator calls it so a closed skeleton window's watcher
+// cannot post into a dead App (T-0050 A4 tranche 1). Production
+// process exit never calls it — the OS reclaims the watcher.
+func (a *App) stopSettingsWatch() {
+	if a.settingsWatchStop != nil {
+		a.settingsWatchStop()
+		a.settingsWatchStop = nil
+	}
+	if a.saveTimer != nil {
+		a.saveTimer.Stop()
+		a.saveTimer = nil
+	}
+}
+
 // startSettingsWatch starts watching the directory of a.settingsFile
 // for external edits. It is a no-op when settings are disabled
 // (a.settingsFile == "", e.g. under bare `go test`) and when a watcher

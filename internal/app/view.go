@@ -1870,11 +1870,25 @@ func quitNeedsExtraConfirm(confirmBeforeQuit bool, dirtyCount int) bool {
 // us its handle: mygo.Windows()). Window.OnClose is a true veto —
 // PreventDefault keeps the window open — except on OS session end,
 // where the framework ignores prevention by design.
+//
+// Multi-window (T-0050 A4 tranche 1): every New()-built App owns an
+// orchestrator, and this funnels through its wired-window set so a
+// window never carries two quit handlers (View's pass and
+// AttachWindow/openWindow's pass are the same registration). The
+// handler itself is the orchestrator's per-window verdict
+// (confirmCloseFor); Apps bypassing New keep the legacy direct
+// registration on every live window.
 func (a *App) wireQuitConfirm() {
 	if a.quitWired {
 		return
 	}
 	a.quitWired = true
+	if a.orchestrator != nil {
+		for _, w := range mygo.Windows() {
+			a.orchestrator.wireWindow(w, a)
+		}
+		return
+	}
 	for _, w := range mygo.Windows() {
 		w.OnClose(a.handleWindowClose)
 	}
@@ -1886,11 +1900,10 @@ func (a *App) handleWindowClose(e *mygo.CloseEvent) {
 	}
 }
 
-// confirmQuit decides a window close: dirty documents run the
-// existing per-document discard flow (any cancel aborts the quit,
-// no second total confirm after they all pass); a clean tree asks
-// once more only when confirmBeforeQuit asks.
-func (a *App) confirmQuit() bool {
+// dirtyDocs lists this App's modified open documents (the quit
+// paths' shared scan; the orchestrator's confirmAllQuit aggregates
+// it across windows).
+func (a *App) dirtyDocs() []*buffers.Doc {
 	var dirty []*buffers.Doc
 	if a.bufs != nil {
 		for _, d := range a.bufs.Docs() {
@@ -1899,6 +1912,15 @@ func (a *App) confirmQuit() bool {
 			}
 		}
 	}
+	return dirty
+}
+
+// confirmQuit decides a window close: dirty documents run the
+// existing per-document discard flow (any cancel aborts the quit,
+// no second total confirm after they all pass); a clean tree asks
+// once more only when confirmBeforeQuit asks.
+func (a *App) confirmQuit() bool {
+	dirty := a.dirtyDocs()
 	if len(dirty) > 0 {
 		for _, d := range dirty {
 			if !a.confirmDiscardDoc(d) {
