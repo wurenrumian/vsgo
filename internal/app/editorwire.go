@@ -24,9 +24,6 @@ func (a *App) wireEditor(d *buffers.Doc) {
 	if d.State.Theme == nil {
 		d.State.Theme = classicEditorTheme
 	}
-	// Effective editor preferences: folder .vsgo/settings.json (when it
-	// set the field) over the user settings; nil/0 keep the framework
-	// defaults (State.SoftWrap off, TabSize per language).
 	if p := a.effectiveSoftWrapPtr(); p != nil {
 		d.State.SoftWrap = *p
 	}
@@ -37,10 +34,6 @@ func (a *App) wireEditor(d *buffers.Doc) {
 		d.State.Font.Size = float32(fs)
 	}
 	a.applyFontPrefsToState(d.State)
-	// External docs (T-0032③): theme/prefs above apply, but no LSP
-	// wiring — no wired flag, no completion/hover/definition
-	// callbacks, no didOpen (the caller also skips Track). The
-	// editor surface is read-only at the State layer.
 	if d.External() {
 		d.State.ReadOnly = true
 		return
@@ -73,12 +66,6 @@ func (a *App) wireEditor(d *buffers.Doc) {
 		a.gotoDefinition(d, offset)
 	}
 	d.State.ContextMenu = func(m *ui.Menu) {
-		// Find/Replace have no registry entry: they are framework
-		// editor commands (editor.Find/FindReplace via State.Run)
-		// whose chords live in the editor's DefaultBindings, so
-		// their menu accelerators stay literal here (B4 owns the
-		// editor command group). The rest take their chords from
-		// the command registry — the single source View registers.
 		m.Item("Find").Shortcut(ui.Cmd, ui.KeyF).OnClick(func() { d.State.Run(editor.Find) })
 		m.Item("Replace").Shortcut(ui.Cmd, ui.KeyH).OnClick(func() { d.State.Run(editor.FindReplace) })
 		m.Separator()
@@ -94,19 +81,7 @@ func (a *App) wireEditor(d *buffers.Doc) {
 		saveCmd, _ := a.commandByID("workbench.action.files.save")
 		m.Item("Save").Shortcut(saveCmd.DefaultMods, saveCmd.DefaultKey).OnClick(func() { a.saveDoc(d) })
 	}
-	// Editor overlay: built-in reservations (Cmd+P for the file
-	// finder; Alt+Z off macOS so the window toggle is the single
-	// wrap flip) plus the keybindings.json editor.* translation.
-	// A user editor row on a reserved chord makes the reservation
-	// yield (translateEditorModel). See commands.go.
 	d.State.Bindings = a.editorBindings()
-	// Blame trailing inlays are committed-version annotations: any
-	// edit to the blamed doc invalidates them. OnInput runs before
-	// the editor applies the event, so record the buffer version
-	// and clear on the UI queue if it moved (covers typing,
-	// backspace, undo, paste — every input path). The panel note
-	// flips to its dirty form alongside (blameDirty). The same
-	// version-move observation pins an edited preview (T-0071).
 	blameBundle := a.activeBundle
 	d.State.OnInput = func(ev editor.InputEvent) bool {
 		a.notePaneInputFocus(d)
@@ -120,38 +95,28 @@ func (a *App) wireEditor(d *buffers.Doc) {
 							a.gitState.blameDirty.Set(true)
 						}
 					}
-					// T-0071 rule 4: editing a preview tab pins it
-					// the moment the buffer version moves.
 					a.pinEditedPreview(d)
 				}
 			})
 		}
 		return false
 	}
-	// Breadcrumb symbol segments (T-0063): pull the outline once,
-	// in the background, at activation.
 	a.fetchDocSymbols(d)
 }
 
 // toggleSoftWrap flips word wrap for an open doc (editor context
 // menu). The flip is folder-override aware: when the current folder
-// sets wrap, the negated effective value is written to the folder
-// file (toggleWordWrapSetting), so menu, Alt+Z and the palette all
-// land in the same place.
 func (a *App) toggleSoftWrap(d *buffers.Doc) {
 	a.toggleWordWrap()
 }
 
 // toggleWordWrap is the Alt+Z / menu / palette flip with no doc in
-// hand. It delegates to toggleWordWrapSetting (settings_ui.go), the
-// single folder-aware writer.
 func (a *App) toggleWordWrap() {
 	a.toggleWordWrapSetting()
 }
 
 // toggleMarkdownPreview flips the read-only Markdown preview of the
-// active .md/.markdown document (editor.action.markdownPreview).
-// Other files say so instead of going blank.
+// active.md/.markdown document (editor.action.markdownPreview).
 func (a *App) toggleMarkdownPreview() {
 	d := a.activeDoc()
 	if d == nil {
@@ -180,8 +145,6 @@ func (a *App) openRel(rel string, pos *editor.Pos, pushJump bool) *buffers.Doc {
 }
 
 // openRelMode is openRel with a quiet flag: session restore opens
-// best-effort (a file deleted since last session must vanish
-// silently, not toast an error per missing tab).
 func (a *App) openRelMode(rel string, pos *editor.Pos, pushJump, quiet bool) *buffers.Doc {
 	if a.bufs == nil {
 		return nil
@@ -194,11 +157,7 @@ func (a *App) openRelMode(rel string, pos *editor.Pos, pushJump, quiet bool) *bu
 		return nil
 	}
 	a.applyStoredLanguage(d)
-	// Large-file advisory (T-0027): DiskSize came from the Stat
 	// buffers.Open already did — no extra Stat here. Warns once
-	// per rel per project, then opens normally. There is no
-	// progress bar to show instead: Transport.Read is a whole-file
-	// read and the framework has no streaming/progress primitive.
 	if d.DiskSize > largeFileToastBytes && !a.warnedLarge[d.Rel] {
 		if a.warnedLarge == nil {
 			a.warnedLarge = map[string]bool{}
@@ -209,14 +168,9 @@ func (a *App) openRelMode(rel string, pos *editor.Pos, pushJump, quiet bool) *bu
 	if pushJump {
 		a.pushCurrent()
 	}
-	// Picture previews are not text: no editor wiring, no LSP track,
-	// no diff base, no goto landing. The tab/preview semantics are
-	// the same as text files.
 	if !d.IsImage {
 		// Track BEFORE wireEditor: wireEditor's tail fetches
-		// breadcrumb symbols, and DocumentSymbols against an
 		// untracked doc fails "lsp: no server" — on first open that
-		// left breadcrumbs empty until the next save.
 		if a.lspm != nil && !d.IsBinary && !d.External() {
 			a.lspm.Track(d) // external docs are never LSP-tracked (T-0032③)
 		}
@@ -230,8 +184,6 @@ func (a *App) openRelMode(rel string, pos *editor.Pos, pushJump, quiet bool) *bu
 	if pos != nil && !d.IsImage {
 		a.pendingGoto[rel] = *pos
 	}
-	// A permanent open pins the tab (preview replacement goes through
-	// openPreviewRel, which re-marks it after this).
 	d.Transient = false
 	if a.previewRel == rel {
 		a.previewRel = ""
@@ -244,12 +196,6 @@ func (a *App) openRelMode(rel string, pos *editor.Pos, pushJump, quiet bool) *bu
 }
 
 // pinEditedPreview pins a preview tab whose content was just edited
-// (T-0071 rule 4): Transient clears, and the preview slot frees so
-// the next single-click opens a new preview instead of replacing
-// this now-permanent tab. Programmatic edits that bypass editor
-// input (applyEdits, search Replace All) call this explicitly;
-// applyEdits already lands here via openRel's pin, Replace All does
-// not open the doc and needs the call.
 func (a *App) pinEditedPreview(d *buffers.Doc) {
 	if d == nil || !d.Transient {
 		return
@@ -262,14 +208,8 @@ func (a *App) pinEditedPreview(d *buffers.Doc) {
 	a.saveSessionSoon()
 }
 
-// openPreviewRel opens rel in the floating preview tab (T-0071
 // rule 1): an existing clean preview is closed and its slot reused;
 // a dirty preview is pinned and kept instead (rule 6 below). A
-// target that is already open pinned stays pinned — a preview entry
-// only activates it, never demotes it or duplicates it. Single
-// clicks (tree/search), the picker on Enter, and every jump through
-// jumpToLocation land here; double-click/Enter tree activation,
-// editing, and saveAs pin through openRel/pinEditedPreview.
 func (a *App) openPreviewRel(rel string, pos *editor.Pos) *buffers.Doc {
 	if a.bufs == nil {
 		return nil
@@ -281,10 +221,6 @@ func (a *App) openPreviewRel(rel string, pos *editor.Pos) *buffers.Doc {
 		if pd, ok := a.bufs.Get(a.previewRel); ok {
 			if pd.Buffer.Modified() {
 				// T-0071 rule 6: a dirty preview is pinned and
-				// kept, never replaced. With edit-pins-it
-				// (rule 4) a live dirty preview is normally
-				// already pinned; this guard covers restored
-				// dirty transients and direct buffer edits.
 				pd.Transient = false
 			} else {
 				a.closeDocNow(pd.Rel)
@@ -346,7 +282,6 @@ func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
 
 // navigationKind selects one of the T-0036 navigation requests;
 // dispatch, guards and result handling are shared with
-// gotoDefinition's shape (bg.Go + postRun, locations picker).
 type navigationKind int
 
 const (
@@ -368,12 +303,6 @@ func (a *App) gotoSourceDefinition(d *buffers.Doc, offset int) {
 }
 
 // gotoNavigation resolves a type/implementation/source definition
-// at offset and jumps to it, exactly like gotoDefinition. Guards
-// (codeActionActive's pattern): bundle still active and the buffer
-// version unchanged when the answer lands. A doc no server can
-// serve (no Spec for its language, e.g. .md) is a silent no-op;
-// an unadvertised provider (ErrUnsupportedNavigation) or a server
-// method-not-found reply toasts the matching "does not support".
 func (a *App) gotoNavigation(d *buffers.Doc, offset int, kind navigationKind) {
 	if a.lspBlocked() {
 		return
@@ -441,30 +370,17 @@ func (a *App) gotoNavigation(d *buffers.Doc, offset int, kind navigationKind) {
 }
 
 // jumpToLocation is the single landing for every LSP jump family
-// (definition/type/implementation/source, references, document and
-// breadcrumb symbols, picker location rows): T-0071 rule 5 sends
-// them all through the floating preview reuse instead of pinning.
-// jumpToLocationPinned is the picker's double-click variant.
 func (a *App) jumpToLocation(loc lsp.Location) { a.jumpToLocationMode(loc, false) }
 
 func (a *App) jumpToLocationPinned(loc lsp.Location) { a.jumpToLocationMode(loc, true) }
 
 // jumpToLocationMode opens the target of an LSP location, converting
-// its UTF-16 character column through the target file's line text.
-// Three-way (T-0032③): inside the project → preview reuse (pin only
-// on the picker's double-click path); outside but on this
-// machine/connection → read-only external doc (unchanged either
-// mode: external docs carry no Transient semantics — see
-// openExternalAbs); neither → the historical refusal toast (kept
-// verbatim).
 func (a *App) jumpToLocationMode(loc lsp.Location, pin bool) {
 	if rel, ok := a.proj.T.URIToRel(loc.URI); ok {
 		var d *buffers.Doc
 		if pin {
 			d = a.openRel(rel, nil, true)
 		} else {
-			// pushCurrent is openRel(pushJump=true)'s half;
-			// openPreviewRel has no pushJump parameter.
 			a.pushCurrent()
 			d = a.openPreviewRel(rel, nil)
 		}
@@ -484,9 +400,6 @@ func (a *App) jumpToLocationMode(loc lsp.Location, pin bool) {
 }
 
 // gotoLocation lands d's caret on loc, converting its UTF-16 column
-// through the target line's text and recording the pending goto
-// under d.Rel (the Manager key — the view consumes it by doc.Rel,
-// which is also the external key).
 func (a *App) gotoLocation(d *buffers.Doc, loc lsp.Location) {
 	snap := d.Snapshot()
 	byteCol := 0
@@ -510,15 +423,6 @@ func (a *App) gotoLocation(d *buffers.Doc, loc lsp.Location) {
 }
 
 // openExternalAbs opens (or focuses) the read-only external doc at
-// abs — the outside-project landing for LSP locations (T-0032③).
-// The picker rows and single-result jumps both reach it through
-// jumpToLocation, so this is the only external entry. Mirrors
-// openRel's tab/activation bookkeeping minus everything project-
-// bound: no LSP track, no git base, no MRU (noteRecentFile and
-// saveSessionSoon skip external keys themselves).
-// External docs have no Transient semantics (T-0071 audit): they
-// are read-only, never edited (so rule 4 can never fire) and never
-// preview-replaced, so Transient stays false in both jump modes.
 func (a *App) openExternalAbs(abs string) *buffers.Doc {
 	if a.bufs == nil || a.proj == nil || a.proj.T == nil {
 		return nil
@@ -612,7 +516,6 @@ func (a *App) SaveActive() {
 
 // saveStepTimeout bounds one save-chain step (forced sync +
 // request + apply handoff). A var so tests can shrink the
-// apply-handoff timeout instead of waiting real seconds.
 var saveStepTimeout = 5 * time.Second
 
 // saveChainStep is one save-chain action: a display name for
@@ -623,20 +526,12 @@ type saveChainStep struct {
 }
 
 // saveDoc saves d through the guarded entry: a dirty doc whose
-// on-disk file changed (or vanished) since its snapshot is
-// intercepted at the head of the save chain — before any
-// format/organize/fix step runs — with the Overwrite/Reload/
-// Save As confirm (A3/T-0080). It reports whether the save
-// proceeded (saveAll stops its batch on false).
 func (a *App) saveDoc(d *buffers.Doc) bool {
 	return a.saveDocMode(d, false)
 }
 
 // saveDocMode is saveDoc with the guard optionally forced off:
 // the Overwrite resolution and the Save-As-to-same-name landing
-// re-enter with force=true (the user already decided to write
-// this path; re-checking would re-dialog forever, since the disk
-// only matches the snapshot after the write lands).
 func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 	if d.External() {
 		a.toastMsg("This file is outside the project and read-only")
@@ -654,15 +549,10 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 			}
 			switch a.askSaveConflict(msg) {
 			case saveConflictOverwrite:
-				// Fall through with force: the chain head is
-				// passed exactly once, format steps then run
-				// in their original order.
 				return a.saveDocMode(d, true)
 			case saveConflictReload:
 				if kind == buffers.SaveGone {
 					// Nothing to reload: close the tab
-					// through the ordinary close chain
-					// (pane fallback incl. split panes,
 					// LSP untrack, tabs/session refresh).
 					a.closeDocNow(d.Rel)
 					a.pushClosed(d.Rel)
@@ -693,18 +583,9 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 	if a.effectiveFormatOnSave() {
 		steps = append(steps, saveChainStep{"Format Document", ""})
 	}
-	// All switches off, no manager, untrusted project, or no
-	// language server serves this language: the historical
-	// synchronous path, verbatim. The trust gate matters: a
-	// restricted project has no running servers, so entering the
-	// LSP chain would stall on WaitSynced until the step timeout
-	// (5s) and toast a failure for every save.
 	if len(steps) == 0 || a.lspm == nil || !a.activeTrusted() || len(lsp.SpecsForLanguage(d.LanguageID())) == 0 {
 		return a.saveDocPlain(d)
 	}
-	// A chain is already running for this doc: merge this save
-	// into it. The chain's final plain save snapshots the buffer
-	// as it then stands, so edits made since are still written.
 	if a.saveChainInFlight[d] {
 		return true
 	}
@@ -719,15 +600,7 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 	tabSize := docTabSize(d)
 	bg.Go(func() {
 		// finish lands the save exactly once on every exit path:
-		// a rate-limited toast naming the failed step (if any),
-		// then the plain save of the current buffer — against the
-		// active bundle normally, or against the captured bundle
-		// when the user has since switched projects (the active
 		// bundle's UI state must not be touched for a doc that no
-		// longer belongs to it).
-		// aborted stops a late applyEdits handoff: once a step
-		// times out, the queued postRun must never apply edits
-		// after finish() has already plain-saved the doc.
 		var aborted atomic.Bool
 		finish := func(stepName string, stepErr error) {
 			a.postRun(func() {
@@ -743,13 +616,10 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 					return
 				}
 				// Closed mid-chain: never write a doc that is no
-				// longer open in its owning manager.
 				if cur, open := owner.Get(d.Rel); !open || cur != d {
 					return
 				}
 				// The chain ran async (seconds): disk may have
-				// moved since the head check — re-check before
-				// writing instead of blindly overwriting.
 				if !force && a.bundleIsActive(bundle) && d.Buffer.Modified() {
 					if kind := owner.CheckSaveConflict(d); kind != buffers.SaveOK {
 						msg := d.DisplayPath() + " changed on disk since it was opened."
@@ -758,7 +628,6 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 						}
 						switch a.askSaveConflict(msg) {
 						case saveConflictOverwrite:
-							// fall through to the plain save
 						case saveConflictReload:
 							if kind == buffers.SaveGone {
 								a.closeDocNow(d.Rel)
@@ -824,11 +693,6 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 				continue
 			}
 			// Apply on the UI thread and wait for it before the
-			// next step (done-channel form of the postRun chain):
-			// the next step force-syncs, so it must see the
-			// applied text. Rejection paths (project switched,
-			// buffer edited meanwhile) abort to the plain save,
-			// which still writes the current buffer.
 			done := make(chan bool, 1)
 			a.postRun(func() {
 				if aborted.Load() || !a.bundleIsActive(bundle) || d.Buffer.Version() != ver {
@@ -857,7 +721,6 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 
 // saveDocPlain is the historical synchronous save: write the
 // buffer, tell the server, refresh symbols/git/search. Must run
-// on the UI thread against the active bundle.
 func (a *App) saveDocPlain(d *buffers.Doc) bool {
 	if err := a.bufs.Save(d); err != nil {
 		a.toastError("save: " + err.Error())
@@ -877,11 +740,6 @@ func (a *App) saveDocPlain(d *buffers.Doc) bool {
 
 // saveDocBundlePlain is the inactive-bundle fallback: write the
 // doc through its own bundle's buffers/transport and notify its
-// own bundle's language server. The active bundle's symbol/git/
-// search state is deliberately untouched (it belongs to another
-// project now). A destroyed bundle has no live transport left —
-// its dirty docs were settled (confirmed or discarded) before
-// destruction, so there is nothing to write.
 func (a *App) saveDocBundlePlain(b *projectBundle, d *buffers.Doc) {
 	if b == nil || b.destroyed || b.bufs == nil || d == nil {
 		return

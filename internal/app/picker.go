@@ -23,8 +23,6 @@ import (
 
 // pickItem is one picker row: a file, an LSP location, a symbol, a
 // line, a command (commands mode), or a recent project (recent
-// mode). CmdID/Keybinding/Search serve commands; Search, when set,
-// joins Title as fallback fuzzy text.
 type pickItem struct {
 	ID         string
 	Title      string
@@ -95,7 +93,6 @@ func (a *App) beginPickerLoad() int {
 }
 
 // setPickerFilesCancel stores the in-flight files-picker walk cancel
-// on App (superseding any previous load).
 func (a *App) setPickerFilesCancel(cancel context.CancelFunc) {
 	a.cancelPickerFilesLoad()
 	a.pickerFilesCancel = cancel
@@ -115,8 +112,6 @@ func (a *App) endPickerLoad(gen int) {
 }
 
 // pickerShowLoading reports the loading empty-state: a load is in
-// flight (files or symbols mode) and no candidate has arrived yet.
-// A finished load with no matches keeps the "No matching…" texts.
 func (a *App) pickerShowLoading() bool {
 	if !a.pickerLoading.Get() {
 		return false
@@ -216,8 +211,6 @@ func (a *App) openLocationsPicker(locs []lsp.Location) {
 }
 
 // openReferencesPicker shows reference results: every row carries
-// its column, so same-line hits stay tellable apart (Mayoi's
-// locationsAt shape, T-0032①).
 func (a *App) openReferencesPicker(locs []lsp.Location) {
 	a.openLocationPicker(locs, true)
 }
@@ -236,8 +229,6 @@ func (a *App) openLocationPicker(locs []lsp.Location, references bool) {
 }
 
 // openStashPicker shows the stash entries ("stash" mode): one row
-// per entry, titled with its ref and message. The chosen entry runs
-// act (bundle-guarded: a project switch parks the picker, and a
 // stale callback must not fire into the new project).
 func (a *App) openStashPicker(entries []gitsvc.StashEntry, act func(gitsvc.StashEntry)) {
 	a.gitState.stashEntries = entries
@@ -257,7 +248,6 @@ func (a *App) openStashPicker(entries []gitsvc.StashEntry, act func(gitsvc.Stash
 
 // stashPickItems adapts stash entries to picker rows: the ref is
 // the row ID (choosePick matches it back), the title carries ref
-// plus message.
 func stashPickItems(entries []gitsvc.StashEntry) []pickItem {
 	items := make([]pickItem, 0, len(entries))
 	for _, e := range entries {
@@ -271,14 +261,6 @@ func stashPickItems(entries []gitsvc.StashEntry) []pickItem {
 }
 
 // locationPickItems builds the picker rows for LSP locations
-// (T-0032①): deduped by (path, line, column), titled
-// "basename:line" — with ":col" appended for every row of a
-// references result and for rows sharing a file and line — and
-// subtitled with the directory: the project-relative directory
-// inside the project, the absolute directory outside it. The full
-// file:// URI never reaches the title. Search keeps the whole
-// display path, so filtering by directory or file name still
-// works after the title shrank to the basename.
 func locationPickItems(locs []lsp.Location, references bool, uriToRel func(string) (string, bool)) []pickItem {
 	type place struct {
 		loc  lsp.Location
@@ -308,8 +290,6 @@ func locationPickItems(locs []lsp.Location, references bool, uriToRel func(strin
 			abs := uriAbsSlash(loc.URI)
 			p.base = path.Base(abs)
 			if p.base == "." || p.base == "/" {
-				// Unparseable URI: fall back to the URI's own tail
-				// rather than showing "." as a file name.
 				p.base = path.Base(loc.URI)
 			}
 			p.dir = path.Dir(abs)
@@ -323,7 +303,6 @@ func locationPickItems(locs []lsp.Location, references bool, uriToRel func(strin
 		seen[id] = true
 		places = append(places, p)
 	}
-	// Places on one line are told apart by their column.
 	onLine := make(map[string]int, len(places))
 	for _, p := range places {
 		onLine[fmt.Sprintf("%s\x00%d", p.key, p.loc.Line)]++
@@ -349,11 +328,6 @@ func locationPickItems(locs []lsp.Location, references bool, uriToRel func(strin
 
 // uriAbsSlash is the absolute slash path a file:// URI names, for
 // display only (the Sub of an outside-project location): percent
-// escapes decoded by url.Parse, a Windows drive's leading slash
-// dropped ("C:/…"), POSIX roots kept ("/usr/…", also for a remote
-// POSIX host seen from a Windows window). A non-file or
-// unparseable URI is returned as-is; the caller derives its
-// base/dir from that string.
 func uriAbsSlash(uri string) string {
 	u, err := url.Parse(uri)
 	if err != nil || u.Scheme != "file" {
@@ -379,9 +353,7 @@ func (a *App) openCommandsPicker() {
 	a.focusPickerInput()
 }
 
-// openRecentPicker shows the recent-projects picker (T-0060): the
 // persisted recents as pickable rows, most recent first. The
-// title-bar capsule (T-0061) reuses this mode and data source.
 func (a *App) openRecentPicker() {
 	a.pickerMode.Set("recent")
 	a.pickerQuery.Set("")
@@ -391,9 +363,6 @@ func (a *App) openRecentPicker() {
 }
 
 // addProjectPickItems is the title-bar [+] picker's fixed two rows
-// (T-0061): a local folder through the local dialog (never
-// openFolder, which dispatches to the remote browser in a remote
-// session) or the SSH connect panel.
 func addProjectPickItems() []pickItem {
 	return []pickItem{
 		{ID: "addproject-local", Title: "Open Local Folder…"},
@@ -411,11 +380,6 @@ func (a *App) openAddProjectPicker() {
 }
 
 // pickItemsFromRecents adapts settings.Recent to picker rows in
-// storage order (most recent first): a local entry titles its
-// directory base with the full path as Sub; an SSH entry titles
-// the remote root's base with sshRecentLabel (user@host[:port] +
-// root, the panel/welcome row shape) as Sub. Search covers
-// path/host/user/port/root so any of them filters.
 func pickItemsFromRecents(recents []RecentProject) []pickItem {
 	items := make([]pickItem, 0, len(recents))
 	for i := range recents {
@@ -451,9 +415,6 @@ func pickItemsFromRecents(recents []RecentProject) []pickItem {
 
 // pickerModeAndQuery resolves the effective mode: in files mode a
 // leading ">" means commands, "@" the active document's symbols and
-// ":" a line number (the prefix is stripped for filtering; the View
-// watch also switches the mode and strips the signal itself, this
-// covers the interim).
 func pickerModeAndQuery(mode, query string) (string, string) {
 	if mode != "files" || query == "" {
 		return mode, query
@@ -470,15 +431,12 @@ func pickerModeAndQuery(mode, query string) (string, string) {
 }
 
 // pickerEffectiveMode is pickerModeAndQuery's mode for bindings that
-// read the picker signals.
 func (a *App) pickerEffectiveMode() string {
 	mode, _ := pickerModeAndQuery(a.pickerMode.Get(), a.pickerQuery.Get())
 	return mode
 }
 
 // resetPickerSelection chooses the first current item (or none).
-// Called on open and whenever the query/mode/candidates change, so
-// the first row is the default selection, VS Code style.
 func (a *App) resetPickerSelection() {
 	items := a.pickerItems.Peek()
 	if len(items) == 0 {
@@ -489,7 +447,6 @@ func (a *App) resetPickerSelection() {
 }
 
 // pickerSelectedIndex is the index of the chosen row: the matching
-// pickerSel ID, else 0 (first row) when there is none.
 func (a *App) pickerSelectedIndex(items []pickItem) int {
 	if len(items) == 0 {
 		return -1
@@ -534,9 +491,6 @@ func (a *App) closePicker() {
 
 // choosePick is the keyboard path (Enter in the picker field):
 // file/line/location choices land in the floating preview
-// (T-0071 rules 1+5). choosePickMode with pin=true is the mouse
-// double-click path (the list's OnActivate — framework double-click,
-// or Enter if the list itself is focused): those choices pin.
 func (a *App) choosePick(it pickItem) { a.choosePickMode(it, false) }
 
 func (a *App) choosePickMode(it pickItem, pin bool) {
@@ -559,8 +513,6 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 			d = a.openPreviewRel(it.Rel, &pos)
 		}
 		if d != nil {
-			// The document may already be active (no rebuild to apply
-			// pendingGoto): move its caret directly too.
 			d.State.GoTo(pos)
 		}
 		return
@@ -571,8 +523,6 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 		return
 	}
 	if it.CmdID != "" {
-		// Close (refocusing the editor) before running: the command
-		// may itself open a picker, e.g. Quick Open.
 		a.closePicker()
 		a.runCommandByID(it.CmdID)
 		return
@@ -588,9 +538,6 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 		return
 	}
 	if it.Recent != nil {
-		// Close before switching, like the command branch: the
-		// switch tears down the row's project (and, over SSH,
-		// settles inside openRecentSSH/dialPanelSSH).
 		a.closePicker()
 		if it.Recent.Kind == "ssh" {
 			a.openRecentSSH(*it.Recent)
@@ -631,8 +578,6 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 	}
 }
 
-// (Picker rows are derived by the pickerItems memo in New.)
-
 func filterPickItems(all []pickItem, query string) []pickItem {
 	if strings.TrimSpace(query) == "" {
 		out := make([]pickItem, len(all))
@@ -663,7 +608,6 @@ func filterPickItems(all []pickItem, query string) []pickItem {
 
 // fuzzyScore scores query as a case-insensitive subsequence of text:
 // matches at the start, after separators/camel bumps, and consecutive
-// matches score higher. Mirrors the editor's completion ranking spirit.
 func fuzzyScore(text, query string) (int, bool) {
 	tr := []rune(text)
 	qr := []rune(query)
@@ -715,35 +659,12 @@ func isBoundary(prev, c rune) bool {
 }
 
 // pickerPanel renders the quick-pick as a centered floating card
-// under the tab bar (VS Code's quick input), not a full-width strip.
-// It is absolutely positioned (see mainArea, where it renders last):
-// an overlay in the framework's absolute layer, so opening it does
-// not take layout space or squeeze the editor down (user complaint).
-// The wrapper spans the whole mainArea (Top/Bottom 0) so its
-// scrim can take outside clicks; the wrapper's top padding
-// (72 = 36 tab + 4 pane margin + 22 breadcrumb + 10 clear of
-// the path row — user request 2026-12-10) places the card.
 func (a *App) pickerPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(50),
 		s.Padding(72, 24, 0), s.Justify(s.Center)).Children(func() {
-		// Click-outside scrim (T-0055, the settings panel's
 		// pattern): a transparent full-area layer under the
-		// card. The wrapper spans mainArea (the picker's
-		// absolute parent), so editor/tab-bar/bottom-panel
-		// clicks land here and close the picker; the card
-		// paints and hit-tests above it, so clicks inside
-		// (search field, list scroll/selection) are unchanged.
-		// Transparent, not dimmed: VS Code's quick input just
-		// closes on an outside click without darkening.
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
 			s.Background(s.Transparent)).OnClick(func() { a.closePicker() })
-		// Global Esc (T-0032②): the framework's overlay shortcut
-		// takes Esc wherever the focus is, after the focused
-		// Filter's own OnKey (arrows/Enter/Esc there are unchanged)
-		// and before the window shortcuts, so Esc closes the card
-		// even when focus has left the input. closePicker returns
-		// focus to the editor. Signed per ui/inputmore.go:
-		// OverlayShortcut(mods, key, fn).
 		ui.Column().Style(
 			s.Dynamic(func() s.Attr {
 				return s.Of(s.Width(a.cardWidth(620, 32, 300)), s.Height(a.cardHeight(340, 96, 200)))
@@ -810,28 +731,9 @@ func (a *App) pickerPanel() {
 			list := ui.List(a.pickerItems,
 				func(it pickItem) string { return it.ID },
 				func(it pickItem, r ui.ListRow) {
-					// Single click enters (T-0073): the press chooses
-					// the row; this release runs the field's Enter
-					// path (choosePick — floating for files) IMMEDIATELY.
-					// Batch30 W1 (b) tradeoff, deliberate: that
-					// immediacy (no 250ms double-click confirmation
-					// delay — the user already reports double-click
-					// lag) means a physical double-click on the row
-					// cannot pin here: release1 executes and closes
-					// the picker, so press2 lands on the editor, not
-					// the row. The deterministic pin path after
-					// landing is the tab double-press (a), wired in
-					// tabChip/view.go and hinted by the transient
-					// tab's tooltip. The list's OnActivate below
-					// still pins on list-focused Enter (and any
-					// framework double-click that reaches it before
-					// release1 closes the picker).
 					r.Element().OnClick(func() { a.choosePick(it) })
 					ui.Row().Style(s.Gap(8), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
 						if it.File {
-							// Icon, then the file name and its directory in
-							// two tones (VS Code's quick open); the full
-							// path stays the row label/tooltip.
 							a.fileIcon(path.Base(it.Rel))
 							ui.Text(path.Base(it.Rel)).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))
 							if dir := path.Dir(it.Rel); dir != "." {
@@ -843,11 +745,6 @@ func (a *App) pickerPanel() {
 						}
 						if it.Loc != nil {
 							// Location/symbol rows in the files
-							// mode's two-tone shape (T-0032①):
-							// the basename:line[:col] title in
-							// the main ink, the directory (Sub)
-							// muted behind it. The title never
-							// shrinks; the directory truncates.
 							ui.Text(it.Title).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))
 							if it.Sub != "" {
 								ui.Text(it.Sub).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
@@ -864,18 +761,11 @@ func (a *App) pickerPanel() {
 						}
 					})
 				})
-			// Select+KeepFocus: the field keeps keyboard focus and
-			// moves the choice with its own keys (above); the list
-			// only paints the chosen row (SelectionColor) and takes
-			// mouse clicks. This is the framework's palette shape.
 			list.Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer)).
 				Select(a.pickerSel).
 				SelectionColor(colSelection).
 				RowHeight(24).
 				RowLabel(func(it pickItem) string { return it.Title }).
-				// ^ Double-click pins (T-0071 rule 2 via the
-				// framework's OnActivate); the field's Enter
-				// above floats.
 				OnActivate(func(it pickItem) { a.choosePickMode(it, true) })
 			list.KeepFocus()
 			ui.Show(func() bool { return len(a.pickerItems.Get()) == 0 }, func() {
@@ -910,8 +800,6 @@ func (a *App) pickerPanel() {
 
 // openLinePicker opens the picker in ":" line mode (the same mode a
 // leading ":" in the files picker switches to): typing a number and
-// Enter on the row lands the caret there via choosePick. No active
-// document, no picker.
 func (a *App) openLinePicker() {
 	if a.activeDoc() == nil {
 		return
@@ -924,9 +812,6 @@ func (a *App) openLinePicker() {
 }
 
 // openFilesPickerAt opens the files picker prefilled with a directory
-// prefix (a breadcrumb segment click, T-0022). A prefix starting with
-// a picker mode sigil (>, @, :) cannot be prefilled — the picker's own
-// query watch would switch modes — so it opens unprefilled instead.
 func (a *App) openFilesPickerAt(prefix string) {
 	a.openFilesPicker()
 	if prefix == "" || strings.ContainsRune(">@:", rune(prefix[0])) {
@@ -937,8 +822,6 @@ func (a *App) openFilesPickerAt(prefix string) {
 }
 
 // openSymbolsPicker opens the picker's "@" symbols mode for the active
-// document (a breadcrumb file-segment click, T-0022), reusing the
-// batch-2 mode entry: mode + loadSymbols, same as typing "@".
 func (a *App) openSymbolsPicker() {
 	d := a.activeDoc()
 	if d == nil {

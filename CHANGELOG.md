@@ -5,6 +5,26 @@
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-11
+
+### 新增
+
+- **分屏双窗格与 Markdown 标签页预览**：左右双编辑器窗格共享标签栏（`Cmd/Ctrl+\` 开关、焦点路由统一、窄窗 `<900px` 自动单窗格、会话与项目束快照持久化）；Markdown 支持独立预览标签页（`Open Preview in New Tab`），`Ctrl+W` 优先关闭预览标签。
+- **Trust Mode 安全边界（策略 A）**：本机显式打开默认受信并持久化标记，启动恢复与一切 SSH 远程打开默认受限；受限仅关闭三道门（不启 LSP、不加载 `.vsgo/settings.json`、禁止 Git 写命令），编辑/保存/搜索/文件树照常可用；标题栏新增 Trust 按钮与受限提示，受限 Toast 附带 `Trust Project` 一键操作按钮。
+- **保存前外部变更保护**：保存脏文档前比对磁盘快照与基线内容，发现外部修改或删除时弹出三分支确认（覆盖 / 重载 / 另存为 / 取消），避免静默覆盖。
+- **编辑器命令组与快捷键补齐**：快捷键设置页纳入框架全部 125 条编辑器命令（支持首键录制、重置与冲突分级提示）；修复重置快捷键破坏默认键的问题。
+- **应用图标运行时切换**：设置外观页支持 11 款候选图标实时切换窗口/任务栏图标并持久化。
+- **多窗口编排骨架**：新增 `Open New Window` 命令与窗口编排器，跨窗汇总退出确认，第二实例转发精确路由到活跃窗口。
+- **日常体验打磨**：标签栏横向滚动、右键新增「Close to the Right / Close Saved」及对应命令；状态栏语言项可点击切换语言模式；Errors 面板支持悬浮完整提示、单条复制与 Copy All；Problems 面板新增 All / Errors / Warnings 过滤；文件树右键新增「Find in Folder…」与搜索结果单文件替换；SCM 新增 Stage All / Unstage All、多行提交输入框（`Cmd/Ctrl+Enter` 提交）与可滚动 Hunks；快速打开改用限深限量可取消 `WalkAllCtx`。
+- **架构与契约文档**：新增 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 与 [docs/CONTRACTS.md](docs/CONTRACTS.md)，抽离独立的纯标准库 `internal/settings` 包并完成全仓模块化拆分与注释精简。
+
+### 加固与修复
+
+- **生命周期与崩溃安全**：关窗前先同步落盘会话与设置且保留 `OpenProjects`/`ActiveProject`；退出确认扫描所有常驻/停放项目束中的脏文档；背景 goroutine panic 经 `bg.SetPanicHandler` 落盘崩溃日志，下次启动弹带 `Open Crash Log` 按钮的提示；未信任项目保存直接跳过 LSP 保存链避免卡顿。
+- **并发、编码与替换**：`buffers.Manager` 改用 `RWMutex`（不持锁跨 I/O），导出 `DecodeText`/`EncodeText`；全文替换严格遵守大小写与整词开关并保留 GBK/UTF-16/BOM/CRLF，自动跳过不可解码文件；`Local`/`SSH` 删除操作硬拒根路径与逃逸路径；CI 开启 Ubuntu `go test -race`（零数据竞争）与发布工作流 `verify` 门禁及三平台 `SHA256SUMS`。
+- **UI 响应流畅度**：多项目胶囊、分屏区、侧栏/底栏与设置/快捷键面板全面改用细粒度 `DynamicOn` 与单挂载外壳，消除缩放重挂与输入失焦；Git base/目录监视/远端文件夹设置/符号刷新全面异步化，Mermaid 与图片缓存设上限并随关标签释放；双击固定浮动标签改为确定性按压手势。
+- **LSP / SSH / Git 后端可靠性**：LSP 支持可取消强杀、指数退避与 2 分钟 5 次熔断、60s 负 `LookPath` 缓存、字符串 RPC ID、64 MiB 帧上限与 Full/Incremental/None 同步；SSH 补齐原子 `ConnState`、保活断线即时回调与先拨号再采样重连（防丢脏编辑）、IPv6、`KeyboardInteractive`、哈希 `known_hosts` 移除与符号链接目录；Git 写操作可取消、60s 网络超时、`Status.Err` 与 `NotRepo` 分离、安全参数分级（保留受信仓库 hooks 与 HTTPS 凭据助手）及 Windows 8.3 短路径兼容。
+
 ## [0.6.0] - 2026-12-10
 
 ### 新增

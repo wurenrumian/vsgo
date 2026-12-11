@@ -40,6 +40,25 @@
 8. **Windows 子进程必须 `procutil.NoWindow`**：在本机拉 gopls/git/rg 等
    控制台程序时，一律走 `internal/procutil`，避免闪窗。
 
+## 命名与文档规则
+
+- **包名（`internal/*`）**：简短全小写单词（无下划线/驼峰），按职责单向分层（`transport`/`bg`/`procutil` → `workspace`/`buffers`/`settings`/`gitsvc`/`lsp` → `app`）。
+- **Go 文件**：全小写蛇形（`snake_case.go`），单文件建议 **≤ 900 行**，按职责后缀清晰区分：
+  - `*_view.go`：纯 UI 渲染（如 `explorer_view.go`、`search_view.go`、`tabs_view.go`、`sshpanel_view.go`）
+  - `*_actions.go`：用户动作与异步编排（如 `git_actions.go`、`git_diff_actions.go`、`search_actions.go`、`lsp_actions.go`）
+  - `*_ui.go` / `*_rows.go`：独立浮层面板与行控件（如 `settings_ui.go`、`settings_rows.go`、`keybindings_ui.go`）
+  - `*_windows.go` / `*_unix.go` / `*_other.go`：平台构建标签文件
+- **测试文件与用例**：对应源文件的单测放在同目录 `<name>_test.go`；专题回归按功能主题命名（如 `saveconflict_test.go`、`ssh_state_test.go`），**禁止**再新增以临时批次号/阶段号命名的测试文件（`batchXX_test.go`、`s0_*_test.go` 仅作历史保留）。测试函数用 `Test<主题><行为>`，不夹带任务号 `T00xx`。
+- **Go 标识符与路径语义**：遵循标准 Go 驼峰（导出 `PascalCase`、包内 `camelCase`，常见缩写全大写：`SSH`/`LSP`/`URI`/`ID`/`URL`/`EOL`/`BOM`/`UTF8`/`UTF16`）。项目内相对正斜杠路径一律命名为 `rel`，宿主机绝对路径命名为 `abs`，避免无语义的 `path` 混用。
+- **注释与三层文档边界**：
+  - **源码（`*.go`）**：自解释优先，注释率控制在 **≤ 8%**；只留导出符号 1 行 Go doc 与反直觉的 Why / 并发不变量 / 坑点提醒，**禁止**写任务号考古（`T-00xx`/`batchXX`）、"旧代码曾经……"演进史或复述函数名的长段落。
+  - **`docs/`（进 git）**：全大写英文名（`docs/ARCHITECTURE.md`、`docs/CONTRACTS.md`），**只暴露契约、公开接口与硬不变量**。
+  - **`tmp/`（不进 git）**：过程记忆、决策取舍、调研与实验记录（文档用 `kebab-case-YYYY-MM-DD.md`）。
+- **Git 提交、版本与工作区**：
+  - 提交信息走 Conventional Commits：`feat|fix|refactor|test|docs|chore|ci(scope): 简短说明`。
+  - 发版标签 `vX.Y.Z` 必须与 `mygo.json` `"version"`、`main.go` `appVersion` 三处严格一致。
+  - 并行临时工作区统一 `vsgo-b<批次>-w<工号>`（分支 `wurenrumian/vsgo-b<批次>-w<工号>`），合入后立即清理。
+
 ## 常用命令
 
 ```powershell

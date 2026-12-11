@@ -9,19 +9,9 @@ import (
 	"vsgo/internal/lsp"
 )
 
-// Per-file language override (T-0037 余项): a Doc's LSP languageID
 // (and, where the framework has a syntax for it, its highlighting)
-// can be re-decided by the user — for no-suffix scripts or a .txt
-// holding Go. The override lives in the bundle mirror
-// (App.langOverrides, rel -> languageID), is copied onto
-// Doc.LangOverride when a doc is opened, and persists in the
-// session's Languages. "" is never stored: absence means auto.
 
 // syntaxLanguageForID maps an LSP languageID to the framework's
-// syntax language for highlighting: LanguageNamed first (it knows
-// the aliases: csharp -> C#, cpp -> C++, ...), then by the ID's
-// first registered extension (typescriptreact -> .tsx -> TypeScript).
-// "plaintext" and unmapped IDs get nil (plain text).
 func syntaxLanguageForID(id string) *editor.Language {
 	if id == "" || id == "plaintext" {
 		return nil
@@ -50,9 +40,6 @@ func languageDisplayName(id string) string {
 }
 
 // applyStoredLanguage copies the bundle override for d.Rel onto d
-// (and its buffer's syntax) when a stored one exists. Called right
-// after bufs.Open, before wireEditor/Track, so the first didOpen
-// already carries the override languageId.
 func (a *App) applyStoredLanguage(d *buffers.Doc) {
 	if d == nil {
 		return
@@ -67,9 +54,6 @@ func (a *App) applyStoredLanguage(d *buffers.Doc) {
 
 // setLanguageOverride records (id != "") or clears (id == "") the
 // override for rel, persists the session, and — for an open doc —
-// switches its syntax and rewires LSP through the same
-// untrack/track sequence closeDocNow/openRel use (didClose for the
-// old language, didOpen with the new languageId from the sync loop).
 func (a *App) setLanguageOverride(rel, id string) {
 	if rel == "" {
 		return
@@ -117,9 +101,6 @@ func (a *App) languageMenuLabel(rel string) string {
 }
 
 // languagePickItems is the "language" picker mode's rows: Auto
-// Detect first (clears the override), then one row per languageID
-// the LSP registry serves, then Plain Text. Search covers each
-// row's ID and extensions.
 func (a *App) languagePickItems() []pickItem {
 	rel := a.langTargetRel
 	items := []pickItem{{
@@ -151,8 +132,6 @@ func (a *App) languagePickItems() []pickItem {
 }
 
 // openLanguagePicker opens the picker in "language" mode for rel
-// (file tree context menu; the line-mode picker is the template).
-// Esc cancels without touching any state: items only act on Enter.
 func (a *App) openLanguagePicker(rel string) {
 	if rel == "" {
 		return
