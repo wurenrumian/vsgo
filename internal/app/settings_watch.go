@@ -200,6 +200,7 @@ func (a *App) applyWatchedSettings(loaded Settings, hash [sha256.Size]byte) {
 		return
 	}
 	a.mergePrefsFromLoaded(loaded)
+	a.applySettingsKey("autoSave")
 	a.settingsMod = settingsFileModTime(a.settingsFile)
 	a.setSidebarWidth(a.settings.SidebarWidth)
 	a.setBottomPanelHeight(a.settings.BottomPanelHeight)
@@ -225,6 +226,7 @@ func (a *App) mergePrefsFromLoaded(loaded Settings) {
 	a.settings.FormatOnSave = loaded.FormatOnSave
 	a.settings.OrganizeImportsOnSave = loaded.OrganizeImportsOnSave
 	a.settings.FixAllOnSave = loaded.FixAllOnSave
+	a.settings.AutoSave = loaded.AutoSave
 	a.settings.ConfirmBeforeQuit = loaded.ConfirmBeforeQuit
 	a.settings.RestoreLastProject = loaded.RestoreLastProject
 	a.settings.ScmAllBranches = loaded.ScmAllBranches

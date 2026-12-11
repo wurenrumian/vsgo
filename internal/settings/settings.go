@@ -84,6 +84,7 @@ type Settings struct {
 	OrganizeImportsOnSave *bool   `json:"organizeImportsOnSave,omitempty"` // nil = off; save-chain organize-imports step
 	FixAllOnSave          *bool   `json:"fixAllOnSave,omitempty"`          // nil = off; save-chain fix-all step
 	ConfirmBeforeQuit     bool    `json:"confirmBeforeQuit,omitempty"`
+	AutoSave              string  `json:"autoSave,omitempty"`           // ""/"off" (default) | "afterDelay" | "onFocusChange"
 	RestoreLastProject    *bool   `json:"restoreLastProject,omitempty"` // nil = restore last project on startup
 	ScmAllBranches        bool    `json:"scmAllBranches,omitempty"`
 	UiFontSize            int     `json:"uiFontSize,omitempty"`    // window UI font size, 0 = framework default (13); window-level like Zoom, no folder override
@@ -191,6 +192,16 @@ func NormalizeColumnGuides(guides []int) []int {
 	return clean
 }
 
+// NormalizeAutoSave keeps known modes; unknown values collapse to "" (off).
+func NormalizeAutoSave(v string) string {
+	switch v {
+	case "", "off", "afterDelay", "onFocusChange":
+		return v
+	default:
+		return ""
+	}
+}
+
 // StatePathFor returns the sibling state.json paired with a settings path.
 func StatePathFor(path string) string {
 	return filepath.Join(filepath.Dir(path), "state.json")
@@ -268,6 +279,7 @@ func Load(path string, prefsKeys, stateKeys []string) Settings {
 	loaded.EditorLineHeight = NormalizeEditorLineHeight(loaded.EditorLineHeight)
 	loaded.ColumnGuides = NormalizeColumnGuides(loaded.ColumnGuides)
 	loaded.AppIcon = normalizeAppIcon(loaded.AppIcon)
+	loaded.AutoSave = NormalizeAutoSave(loaded.AutoSave)
 	switch loaded.ThemeMode {
 	case "", "dark", "light", "system":
 	default:

@@ -217,7 +217,10 @@ func (a *App) fileTree() {
 				})
 			}
 			row.Children(func() {
-				if a.treeRenameRel != nil && a.treeRenameRel.Get() == n.Rel {
+				renaming := func() bool {
+					return a.treeRenameRel != nil && a.treeRenameRel.Get() == n.Rel
+				}
+				ui.Show(renaming, func() {
 					input := ui.TextInput(a.treeRenameInput)
 					input.Style(s.Grow(1), s.MinWidth(0), s.Height(22), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG), s.FontSize(13), s.TextColor(colChromeText))
 					wasFocused := input.Focused()
@@ -234,31 +237,32 @@ func (a *App) fileTree() {
 						}
 						return false
 					})
-					return
-				}
-				if n.IsDir {
-					a.folderIcon(n.Rel)
-				} else {
-					a.fileIcon(n.Name)
-				}
-				ui.Text(n.Name).Style(s.FontSize(13), s.TextColor(func() s.Color {
-					if a.ignoredAt(n.Rel) {
-						return colChromeMuted
+				})
+				ui.Show(func() bool { return !renaming() }, func() {
+					if n.IsDir {
+						a.folderIcon(n.Rel)
+					} else {
+						a.fileIcon(n.Name)
 					}
-					return a.gitColor(n.Rel)
-				}))
-				if n.IsDir {
-					ui.Show(func() bool { return a.dirDirty(n.Rel) }, func() {
-						ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(colorModified))
-					})
-				} else {
-					ui.Show(func() bool { return a.gitFileBadge(n.Rel) != "" }, func() {
-						ui.Text(func() string { return a.gitFileBadge(n.Rel) }).Style(
-							s.FontSize(11), s.FontWeight(s.Bold), s.Padding(0, 2),
-							s.TextColor(func() s.Color { return a.gitFileBadgeColor(n.Rel) }),
-						)
-					})
-				}
+					ui.Text(n.Name).Style(s.FontSize(13), s.TextColor(func() s.Color {
+						if a.ignoredAt(n.Rel) {
+							return colChromeMuted
+						}
+						return a.gitColor(n.Rel)
+					}))
+					if n.IsDir {
+						ui.Show(func() bool { return a.dirDirty(n.Rel) }, func() {
+							ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(colorModified))
+						})
+					} else {
+						ui.Show(func() bool { return a.gitFileBadge(n.Rel) != "" }, func() {
+							ui.Text(func() string { return a.gitFileBadge(n.Rel) }).Style(
+								s.FontSize(11), s.FontWeight(s.Bold), s.Padding(0, 2),
+								s.TextColor(func() s.Color { return a.gitFileBadgeColor(n.Rel) }),
+							)
+						})
+					}
+				})
 			})
 		})
 	tree.SelectionColor(colSelection)

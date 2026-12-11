@@ -241,6 +241,9 @@ func (a *App) cancelTreeRename() {
 	if a.treeRenameRel != nil {
 		a.treeRenameRel.Set("")
 	}
+	if a.treeEl != nil {
+		a.treeEl.Focus()
+	}
 }
 
 // commitTreeRename applies the inline input to the renaming node.

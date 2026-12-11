@@ -261,6 +261,10 @@ type App struct {
 	settingsFile      string
 	settingsMod       time.Time // mtime recorded at load/save (external-change check)
 	saveTimer         *bg.Timer
+	autoSaveTimer     *bg.Timer
+	autoSaveDoc       *buffers.Doc
+	autoSaveRel       string
+	autoSaveBundle    *projectBundle
 	settingsMergeMu   sync.Mutex
 	settingsSnapPrefs map[string]json.RawMessage
 	settingsSnapState map[string]json.RawMessage
