@@ -97,7 +97,7 @@ func TestLaunchRoutingFileExternalReadonly(t *testing.T) {
 
 	extDir := t.TempDir()
 	extFile := writeLaunchFile(t, extDir, "ext.txt")
-	a.OpenLaunchPaths(extDir, []string{extFile})
+	a.OpenLaunchPaths("", []string{extFile})
 	if a.bufs == nil {
 		t.Fatal("active window has no buffers")
 	}

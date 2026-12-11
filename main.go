@@ -86,8 +86,10 @@ type launchTarget struct {
 }
 
 // classifyLaunchPaths (pure apart from statFn): explicit -project/VSGO_PROJECT
-// wins verbatim; else first existing dir; files join Files; no dir => first
-// file's parent. Nonexistent paths are Ignored, never created.
+// wins verbatim; else first existing dir; files join Files. A file-only
+// launch leaves ProjectDir empty so a running instance opens it as an
+// external read-only doc instead of claiming its parent as a project.
+// Nonexistent paths are Ignored, never created.
 func classifyLaunchPaths(lf launchFlags, cwd string, statFn func(path string) (isDir, ok bool)) launchTarget {
 	abs := func(p string) string {
 		if !filepath.IsAbs(p) {
@@ -115,9 +117,6 @@ func classifyLaunchPaths(lf launchFlags, cwd string, statFn func(path string) (i
 			continue
 		}
 		out.Files = append(out.Files, a)
-	}
-	if out.ProjectDir == "" && len(out.Files) > 0 {
-		out.ProjectDir = filepath.Dir(out.Files[0])
 	}
 	return out
 }

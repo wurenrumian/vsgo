@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"vsgo/internal/buffers"
 )
 
 // T-0057/A1: a launch hand-off before the first View queues the
@@ -64,8 +66,9 @@ func TestOpenLaunchPathsBeatsLastSessionRestore(t *testing.T) {
 }
 
 // Running instance (the OnSecondInstance path): a same-root launch
-// opens files without reopening the project; an out-of-project
-// file is skipped; a different root replaces the project.
+// opens files without reopening the project; an out-of-project file
+// opens read-only in the active window (D-17); a different root
+// replaces the project.
 func TestOpenLaunchPathsRunningInstance(t *testing.T) {
 	dir := writeTreeFixture(t)
 	a := New()
@@ -84,8 +87,11 @@ func TestOpenLaunchPathsRunningInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.OpenLaunchPaths("", []string{outside})
-	if got := a.activeRel.Peek(); got != "src/sub/deep.go" {
-		t.Fatalf("out-of-project file changed activeRel to %q", got)
+	if _, ok := a.bufs.Get(buffers.KeyForExternal(outside)); !ok {
+		t.Fatalf("out-of-project file not opened read-only: %v", a.bufs.Docs())
+	}
+	if got := a.projectName.Peek(); got != filepath.Clean(dir) {
+		t.Fatalf("out-of-project file changed project to %q, want %q", got, filepath.Clean(dir))
 	}
 
 	other := writeTreeFixture(t)

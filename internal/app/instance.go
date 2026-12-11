@@ -59,7 +59,7 @@ func (a *App) openLaunchRouted(projectDir string, files []string, newWindow bool
 			break
 		}
 	}
-	if len(files) > 0 && !contained && target.proj != nil {
+	if projectDir == "" && len(files) > 0 && !contained && target.proj != nil {
 		for _, f := range files {
 			target.openExternalAbs(f)
 		}
@@ -112,6 +112,9 @@ func pathContainsAbs(root, abs string) bool {
 // fresh app, else open/activate the project in this window.
 func (a *App) openLaunchPathsLocal(projectDir string, files []string) {
 	if a.proj == nil && !a.restoredLast {
+		if projectDir == "" && len(files) > 0 {
+			projectDir = filepath.Dir(files[0])
+		}
 		if projectDir != "" {
 			if lt, err := transport.NewLocal(projectDir); err == nil {
 				a.pendingRoot = lt
