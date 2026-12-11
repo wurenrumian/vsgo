@@ -193,7 +193,7 @@ func (a *App) buildCommandList() []Command {
 		{ID: "workbench.action.moveEditorToLeftGroup", Title: "Move Editor to Left Group", Category: "Editor",
 			Run: func() { a.moveActiveTabDirection(-1) }},
 		{ID: "workbench.action.moveEditorToRightGroup", Title: "Move Editor to Right Group", Category: "Editor",
-			Run: func() { a.moveActiveTabByGroup(1) }},
+			Run: func() { a.moveActiveTabDirection(1) }},
 		{ID: "workbench.action.toggleEditorGroupLayout", Title: "Toggle Editor Group Layout", Category: "Editor", DefaultMods: ui.Shift | ui.Alt, DefaultKey: ui.Key0,
 			Run: func() { a.toggleEditorGroupLayout() }},
 		{ID: "workbench.action.openToSide", Title: "Open Active File to the Side", Category: "Editor", DefaultMods: ui.Ctrl, DefaultKey: ui.KeyEnter,

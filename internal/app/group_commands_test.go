@@ -332,6 +332,16 @@ func TestMoveDirectionStopsAtEdges(t *testing.T) {
 	if _, ok := right.fileTab("main.go"); !ok {
 		t.Fatal("edge-right move removed the tab")
 	}
+	if !a.runCommandByID("workbench.action.moveEditorToRightGroup") {
+		t.Fatal("moveEditorToRightGroup not registered")
+	}
+	tt.Advance(100 * time.Millisecond)
+	if _, ok := right.fileTab("main.go"); !ok {
+		t.Fatal("Move Editor to Right Group wrapped the tab off the right edge")
+	}
+	if got := a.focusedGroupPeek().ID; got != right.ID {
+		t.Fatalf("edge-right command focused %d, want rightmost %d", got, right.ID)
+	}
 }
 
 func TestSplitCopiesActivePreviewAndDiffTabs(t *testing.T) {
