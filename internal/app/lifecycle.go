@@ -132,10 +132,14 @@ func (a *App) coldActivate(b *projectBundle) {
 	a.docSyms = nil
 	a.docSymsRequested = map[string]bool{}
 	a.langOverrides = nil // restoreSession repopulates from the session
+	a.dirPrefetching = nil
 	a.rootsVersion.Update(func(v int) int { return v + 1 })
 	a.restoreSession()
 	a.syncWatches()
 	a.prefetchTree(b.ctx, b.proj)
+	if a.gitState != nil && a.gitState.loading != nil {
+		a.gitState.loading.Set(true)
+	}
 	a.refreshGit()
 	if a.activity.Peek() == "git" {
 		a.refreshCommits()
@@ -150,6 +154,7 @@ func (a *App) activateBundle(b *projectBundle) bool {
 	}
 	// Any activation is the newest user intent: supersede handled
 	a.dialSeq++
+	a.endRemoteDial(0)
 	if a.activeBundle == b {
 		a.bundleSeq++
 		b.lastUsed = a.bundleSeq
@@ -241,11 +246,13 @@ func (a *App) activateSSHStub(b *projectBundle, after func(*projectBundle)) {
 	}
 	cfg = a.applySSHConfigAlias(cfg)
 	quiet := a.activeBundle != nil && a.activeBundle != b
+	dialSeq := a.beginRemoteDial(remoteHostLabel(cfg.User, b.desc.Host))
 	if !quiet {
 		a.serverText.Set("connecting to " + b.desc.Host + "…")
 		a.remoteState.Set(remoteStateConnecting)
 	}
 	a.dialSSHHandled(cfg, func(t transport.Transport) {
+		a.endRemoteDial(dialSeq)
 		if b.destroyed {
 			// Destroyed/evicted while dialing: never resurrect
 			_ = t.Close()
@@ -264,6 +271,7 @@ func (a *App) activateSSHStub(b *projectBundle, after func(*projectBundle)) {
 			after(b)
 		}
 	}, func(err error) {
+		a.endRemoteDial(dialSeq)
 		if b.destroyed {
 			return
 		}
@@ -577,6 +585,9 @@ func (a *App) resetToWelcome() {
 	a.problemsVer.Update(func(v int) int { return v + 1 })
 	a.problemSel.Set("")
 	a.gitState.status.Set(gitsvcEmpty())
+	if a.gitState.loading != nil {
+		a.gitState.loading.Set(false)
+	}
 	a.gitState.sel.Set("")
 	a.gitState.busy.Set("")
 	a.gitState.branches.Set(nil)
@@ -586,6 +597,11 @@ func (a *App) resetToWelcome() {
 	a.gitState.hunks.Set(nil)
 	a.closeCommitStat()
 	a.activeBundle = nil
+	a.dirPrefetching = nil
+	if a.treeLoading != nil {
+		a.treeLoading.Set(false)
+	}
+	a.endRemoteDial(0)
 	a.resetRemoteSession()
 	a.bumpBundlesVer()
 }

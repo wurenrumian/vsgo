@@ -64,11 +64,14 @@
 ```powershell
 go tool mygo build          # 正式构建（产物见上）
 go tool mygo dev            # 开发构建热重载
-go test ./... -count=1
-go test ./... -short -count=1   # 快速模式：跳过最慢的夹具重测试（CI 仍跑全量）
+go test ./internal/<pkg> -run '<Pattern>' -count=1   # 日常改动优先跑受影响包与局部用例
+go test ./... -short -count=1                        # 跨包回归（全量与 -race 由 CI 覆盖）
 go vet ./... ; go tool mygo vet . ; go tool staticcheck ./...
 gofmt -l .                  # 必须为空
 ```
+
+> 本地开发与小步改动**优先跑局部测试**（受影响包 + `-run` 过滤相关用例）加 `vet`/`staticcheck`/`gofmt`；
+> 除非涉及底层跨包重构或发版前收口，不要动辄在本地拉全量 `./internal/app` 套件。
 
 环境变量：`VSGO_PROJECT` / `VSGO_THEME` / `VSGO_SETTINGS` / `VSGO_SHOT`
 说明见 README.md 环境变量表。

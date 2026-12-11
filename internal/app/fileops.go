@@ -52,8 +52,12 @@ func (a *App) copyText(text string) {
 
 // invalidateTree drops cached listings and re-renders the tree.
 func (a *App) invalidateTree() {
+	a.dirPrefetching = nil
 	if a.proj != nil {
 		a.proj.Invalidate()
+		if a.remoteHost != nil && a.remoteHost.Peek() != "" {
+			a.prefetchTree(a.gitCtx(), a.proj)
+		}
 	}
 	a.rootsVersion.Update(func(v int) int { return v + 1 })
 }

@@ -368,27 +368,49 @@ func (a *App) panelBoolControl(row settingsRow, scope string, overridden bool) {
 	})
 }
 
-// panelThemeControl keeps the cycle-button precedent: it shows the
-// effective value; folder scope cycles from the displayed value
 func (a *App) panelThemeControl(row settingsRow, scope string, overridden bool) {
-	display := func() string { return decodeStringRaw(a.panelScopeRaw(row.Key(), scope)) }
-	btn := ui.Button(func() string { return themeModeLabel(display()) }).
-		Style(styleBoxButton).
-		Tooltip("Cycle: follow system → dark → light").
-		Label(row.Title + " cycle")
-	if overridden {
-		btn.Disabled(true).Tooltip("Overridden by this folder's .vsgo/settings.json")
+	choices := []struct {
+		mode  string
+		label string
+	}{
+		{"system", "Follow System"},
+		{"dark", "Dark"},
+		{"light", "Light"},
 	}
-	btn.OnClick(func() {
-		if overridden {
-			return
-		}
+	cur := func() string {
 		if scope == panelScopeFolder {
-			next := nextThemeCycle(display())
-			_ = a.panelWriteScoped(row.Key(), jsonStringRaw(next), scope)
-			return
+			if m := decodeStringRaw(a.panelScopeRaw(row.Key(), scope)); m != "" {
+				return m
+			}
+			return "system"
 		}
-		a.cycleThemeSetting()
+		if m := a.effectiveThemeModeBound(); m != "" {
+			return m
+		}
+		return "system"
+	}
+	ui.Row().Style(s.Height(30), s.Padding(3), s.Gap(3), s.Radius(15), s.Background(colButtonHover)).Children(func() {
+		for _, ch := range choices {
+			ch := ch
+			btn := ui.Button(ch.label).Style(
+				s.Radius(12), s.Padding(0, 12), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.FontSize(12),
+				s.Dynamic(func() s.Attr {
+					if cur() == ch.mode {
+						return s.Of(s.Background(colEditorBG), s.TextColor(colChromeText), s.FontWeight(s.Semibold))
+					}
+					return s.Of(s.Background(s.Transparent), s.TextColor(colChromeMuted), s.Hover(s.Background(colChromeHover)))
+				}),
+			).Label(ch.label)
+			if overridden {
+				btn.Disabled(true).Tooltip("Overridden by this folder's .vsgo/settings.json")
+			}
+			btn.OnClick(func() {
+				if overridden || cur() == ch.mode {
+					return
+				}
+				_ = a.panelWriteScoped(row.Key(), jsonStringRaw(ch.mode), scope)
+			})
+		}
 	})
 }
 
@@ -668,17 +690,6 @@ func (a *App) panelFontFamilyControl(row settingsRow, scope string, overridden b
 			el.Disabled(true)
 		}
 	})
-}
-
-func themeModeLabel(mode string) string {
-	switch mode {
-	case "dark":
-		return "Dark"
-	case "light":
-		return "Light"
-	default:
-		return "Follow System"
-	}
 }
 
 func onOffLabel(on bool) string {

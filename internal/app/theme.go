@@ -146,12 +146,28 @@ func themeAppearanceDark(mode string, systemDark bool) bool {
 	return systemDark
 }
 
-// themeStateIcon is the theme buttons' state glyph
-func themeStateIcon(dark bool) *ui.SVG {
-	if dark {
+// themeModeIcon picks the 3-state theme glyph: monitor for follow-system,
+// moon for dark, sun for light.
+func themeModeIcon(mode string) *ui.SVG {
+	switch mode {
+	case "dark":
 		return iconMoon
+	case "light":
+		return iconSun
+	default:
+		return iconMonitor
 	}
-	return iconSun
+}
+
+func themeShortLabel(mode string) string {
+	switch mode {
+	case "dark":
+		return "Dark"
+	case "light":
+		return "Light"
+	default:
+		return "System"
+	}
 }
 
 // themeButtonTip is the theme buttons' tooltip for one state: the
@@ -172,7 +188,10 @@ func (a *App) effectiveDarkMode(mode string) bool {
 	case "light":
 		return false
 	}
-	return ui.Current().Theme().Dark
+	if a.viewCtx != nil {
+		return a.viewCtx.Theme().Dark
+	}
+	return false
 }
 
 // effectiveDark reports the theme the window currently shows: the
@@ -181,8 +200,12 @@ func (a *App) effectiveDark() bool {
 	return a.effectiveDarkMode(a.effectiveThemeMode())
 }
 
-// effectiveDarkBound is effectiveDark for bindings: the mode read
+// effectiveDarkBound is effectiveDark for bindings: subscribes to both
+// themeMode and the window's live Theme signal (OS changes and folder overrides).
 func (a *App) effectiveDarkBound() bool {
+	if a.viewCtx != nil {
+		_ = a.viewCtx.Theme()
+	}
 	return a.effectiveDarkMode(a.effectiveThemeModeBound())
 }
 

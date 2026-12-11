@@ -194,12 +194,17 @@ func (a *App) effectiveThemeMode() string {
 	return a.themeMode.Peek()
 }
 
-// effectiveThemeModeBound is effectiveThemeMode for bindings: it reads
+// effectiveThemeModeBound is effectiveThemeMode for bindings: subscribes
+// to themeMode and the window Theme signal so folder overrides repaint too.
 func (a *App) effectiveThemeModeBound() string {
+	_ = a.themeMode.Get()
+	if a.viewCtx != nil {
+		_ = a.viewCtx.Theme()
+	}
 	if f := a.folderEffective(); f.hasTheme {
 		return f.ThemeMode
 	}
-	return a.themeMode.Get()
+	return a.themeMode.Peek()
 }
 
 // effectiveSoftWrapPtr is the persisted wrap preference in force, or
