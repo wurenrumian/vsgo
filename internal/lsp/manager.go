@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -237,16 +238,28 @@ type trackedDoc struct {
 	sentText    string
 	pendingVer  uint64
 	pendingAt   time.Time
+	// openMu serialises didOpen sends (sync loop vs ensureOpened on
+	// the request path) so a document is opened exactly once.
+	openMu sync.Mutex
 }
 
 type server struct {
-	spec    Spec
-	rootURI string
-	client  *rpcClient
-	mu      sync.Mutex
-	failed  bool
-	stdin   io.Closer
-	done    chan struct{}
+	spec         Spec
+	rootURI      string
+	client       *rpcClient
+	failed       atomic.Bool
+	shuttingDown atomic.Bool
+	stdin        io.Closer
+	done         chan struct{}
+	// ctx/cancel own the child process: cancelling kills it (local
+	// exec.CommandContext / SSH session) — the force-kill path.
+	ctx    context.Context
+	cancel context.CancelFunc
+	// syncKind is the server's advertised textDocumentSync change
+	// kind: 0 None, 1 Full (default), 2 Incremental. Written once
+	// during startServer before the server is published.
+	syncKind  int
+	startedAt time.Time
 	// encoding is the negotiated position encoding: "utf-8" when the
 	// server accepted it (byte columns = editor columns, conversion is
 	// the identity), else "utf-16".
@@ -258,6 +271,15 @@ type server struct {
 	// never gated on these (see navigate).
 	hasTypeDefinition bool
 	hasImplementation bool
+}
+
+// restartState is the per-server-key crash backoff / circuit-breaker
+// state (guarded by Manager.stateMu).
+type restartState struct {
+	failures     []time.Time
+	backoffUntil time.Time
+	tripped      bool
+	lastStart    time.Time
 }
 
 // ErrUnsupportedNavigation marks a navigation method whose provider
@@ -299,8 +321,14 @@ type Manager struct {
 	disabled bool
 	// closed is set by Close (under mu) so no server starts after it:
 	// a start racing Close used to leak a live gopls holding the
-	// project directory.
 	closed bool
+	// stateMu guards restarts + lookMissing (kept off mu: startServer
+	// runs under startMu and the exit goroutine must record failures
+	// without contending the docs lock).
+	stateMu     sync.Mutex
+	restarts    map[string]*restartState // server key -> crash state
+	lookMissing map[string]time.Time     // command -> negative-cache deadline
+	lookMissTTL time.Duration            // test seam; 0 = 60s default
 
 	CommandOverride map[string]string // spec name -> command path (settings)
 
@@ -350,9 +378,14 @@ func (m *Manager) Untrack(uri string) {
 	m.mu.Lock()
 	td, ok := m.docs[uri]
 	delete(m.docs, uri)
+	var srv *server
+	opened := false
+	if ok {
+		srv, opened = td.server, td.opened
+	}
 	m.mu.Unlock()
-	if ok && td.opened && td.server != nil && td.server.client != nil {
-		_ = td.server.client.Notify("textDocument/didClose", map[string]any{
+	if ok && opened && srv != nil && srv.client != nil {
+		_ = srv.client.Notify("textDocument/didClose", map[string]any{
 			"textDocument": map[string]any{"uri": uri},
 		})
 	}
@@ -362,6 +395,207 @@ func (m *Manager) doc(uri string) *trackedDoc {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.docs[uri]
+}
+
+// --- crash backoff / circuit breaker + LookPath negative cache ---
+
+func restartBackoff(failures int) time.Duration {
+	switch {
+	case failures <= 1:
+		return 1 * time.Second
+	case failures == 2:
+		return 2 * time.Second
+	case failures == 3:
+		return 5 * time.Second
+	default:
+		return 15 * time.Second
+	}
+}
+
+func (m *Manager) restartStateFor(key string) *restartState {
+	if m.restarts == nil {
+		m.restarts = map[string]*restartState{}
+	}
+	st := m.restarts[key]
+	if st == nil {
+		st = &restartState{}
+		m.restarts[key] = st
+	}
+	return st
+}
+
+// pruneFailures drops failures older than the 2-minute window. Caller holds stateMu.
+func pruneFailures(st *restartState, now time.Time) {
+	cutoff := now.Add(-2 * time.Minute)
+	kept := st.failures[:0]
+	for _, f := range st.failures {
+		if f.After(cutoff) {
+			kept = append(kept, f)
+		}
+	}
+	st.failures = kept
+}
+
+func (m *Manager) recordServerStarted(key string, at time.Time) {
+	m.stateMu.Lock()
+	m.restartStateFor(key).lastStart = at
+	m.stateMu.Unlock()
+}
+
+// recordStartFailure notes a crash/initialize failure: exponential
+// backoff, and >=5 failures within 2 minutes trips the breaker.
+func (m *Manager) recordStartFailure(key string) {
+	now := time.Now()
+	m.stateMu.Lock()
+	st := m.restartStateFor(key)
+	if !st.lastStart.IsZero() && now.Sub(st.lastStart) > 60*time.Second {
+		st.failures = nil
+		st.tripped = false
+	}
+	pruneFailures(st, now)
+	st.failures = append(st.failures, now)
+	st.backoffUntil = now.Add(restartBackoff(len(st.failures)))
+	trippedNow := false
+	if len(st.failures) >= 5 && !st.tripped {
+		st.tripped = true
+		trippedNow = true
+	}
+	m.stateMu.Unlock()
+	if trippedNow {
+		m.logf("lsp: %s crashed repeatedly; stopped restarting", key)
+	}
+}
+
+// canStartServer reports whether a (re)start is allowed now.
+func (m *Manager) canStartServer(key string) bool {
+	m.stateMu.Lock()
+	defer m.stateMu.Unlock()
+	st := m.restarts[key]
+	if st == nil {
+		return true
+	}
+	if st.tripped {
+		return false
+	}
+	pruneFailures(st, time.Now())
+	return !time.Now().Before(st.backoffUntil)
+}
+
+func (m *Manager) breakerTripped(key string) bool {
+	m.stateMu.Lock()
+	defer m.stateMu.Unlock()
+	st := m.restarts[key]
+	return st != nil && st.tripped
+}
+
+// clearRestartState resets the breaker/backoff and the LookPath
+// negative cache (StopServers / re-enable are the manual restart).
+func (m *Manager) clearRestartState() {
+	m.stateMu.Lock()
+	m.restarts = nil
+	m.lookMissing = nil
+	m.stateMu.Unlock()
+}
+
+// lookPathOK is transport LookPath with a 60s negative cache keyed by
+// the resolved command string (a CommandOverride change therefore
+// misses the cache naturally). Positive results are never cached.
+func (m *Manager) lookPathOK(command string) bool {
+	ttl := m.lookMissTTL
+	if ttl == 0 {
+		ttl = 60 * time.Second
+	}
+	m.stateMu.Lock()
+	if until, ok := m.lookMissing[command]; ok && time.Now().Before(until) {
+		m.stateMu.Unlock()
+		return false
+	}
+	m.stateMu.Unlock()
+	if m.t == nil {
+		return false
+	}
+	ok := m.t.LookPath(command)
+	if !ok {
+		m.stateMu.Lock()
+		if m.lookMissing == nil {
+			m.lookMissing = map[string]time.Time{}
+		}
+		m.lookMissing[command] = time.Now().Add(ttl)
+		m.stateMu.Unlock()
+	}
+	return ok
+}
+
+// shutdownServer runs the LSP shutdown handshake on s, then forces
+// the process down: shutdown Request (1s) -> exit -> close stdin ->
+// wait up to 2s -> cancel() (kills local process / SSH session).
+func shutdownServer(s *server) {
+	if s == nil {
+		return
+	}
+	s.failed.Store(true)
+	s.shuttingDown.Store(true)
+	if s.client != nil {
+		shutCtx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
+		_, _ = s.client.Call(shutCtx, "shutdown", nil)
+		cancel()
+		_ = s.client.Notify("exit", nil)
+	}
+	if s.stdin != nil {
+		_ = s.stdin.Close()
+	}
+	if s.done != nil {
+		select {
+		case <-s.done:
+		case <-time.After(2 * time.Second):
+			if s.cancel != nil {
+				s.cancel()
+			}
+			select {
+			case <-s.done:
+			case <-time.After(2 * time.Second):
+			}
+		}
+	} else if s.cancel != nil {
+		s.cancel()
+	}
+}
+
+// ensureOpened sends didOpen synchronously (once per server) so a
+// request-triggered start never races the sync loop's didOpen.
+func (m *Manager) ensureOpened(td *trackedDoc, srv *server) bool {
+	if td == nil || srv == nil || srv.client == nil {
+		return false
+	}
+	td.openMu.Lock()
+	defer td.openMu.Unlock()
+	m.mu.Lock()
+	if td.opened && td.server == srv {
+		m.mu.Unlock()
+		return true
+	}
+	uri, lang := td.src.URI(), td.src.LanguageID()
+	m.mu.Unlock()
+	snap := td.src.Snapshot()
+	version, text := snap.Version(), snap.String()
+	if err := srv.client.Notify("textDocument/didOpen", map[string]any{
+		"textDocument": map[string]any{
+			"uri": uri, "languageId": lang,
+			"version": int(version), "text": text,
+		},
+	}); err != nil {
+		m.logf("lsp: didOpen %s: %v", uri, err)
+		return false
+	}
+	m.mu.Lock()
+	if td.server == srv {
+		td.opened = true
+		td.sentVersion = version
+		td.sentText = text
+		td.pendingVer = 0
+	}
+	m.mu.Unlock()
+	return true
 }
 
 // SyncLoop starts servers and pushes document changes. It is meant to run
@@ -419,21 +653,7 @@ func (m *Manager) syncOnce() {
 		pendingVer, pendingAt := td.pendingVer, td.pendingAt
 		m.mu.Unlock()
 		if !opened {
-			text := snap.String()
-			if err := srv.client.Notify("textDocument/didOpen", map[string]any{
-				"textDocument": map[string]any{
-					"uri": uri, "languageId": td.src.LanguageID(),
-					"version": int(version), "text": text,
-				},
-			}); err != nil {
-				m.logf("lsp: didOpen %s: %v", uri, err)
-				continue
-			}
-			m.mu.Lock()
-			td.opened = true
-			td.sentVersion = version
-			td.sentText = text
-			m.mu.Unlock()
+			m.ensureOpened(td, srv)
 			continue
 		}
 		if version == sentVersion {
@@ -454,13 +674,18 @@ func (m *Manager) syncOnce() {
 		}
 		text := snap.String()
 		change := map[string]any{"text": text}
-		if startLine, endLine, endChar, repl, ok := lineDiff(sentText, text, srv.encoding); ok {
-			change = map[string]any{
-				"range": map[string]any{
-					"start": map[string]any{"line": startLine, "character": 0},
-					"end":   map[string]any{"line": endLine, "character": endChar},
-				},
-				"text": repl,
+		// Incremental range edits only when the server advertised
+		// TextDocumentSyncKind.Incremental (2); Full (1, the default)
+		// and None (0) always send the whole document.
+		if srv.syncKind == 2 {
+			if startLine, endLine, endChar, repl, ok := lineDiff(sentText, text, srv.encoding); ok {
+				change = map[string]any{
+					"range": map[string]any{
+						"start": map[string]any{"line": startLine, "character": 0},
+						"end":   map[string]any{"line": endLine, "character": endChar},
+					},
+					"text": repl,
+				}
 			}
 		}
 		if err := srv.client.Notify("textDocument/didChange", map[string]any{
@@ -501,7 +726,7 @@ func (m *Manager) WaitSynced(ctx context.Context, uri string, version uint64) bo
 		td := m.doc(uri)
 		if td != nil {
 			m.mu.Lock()
-			ok := td.opened && td.sentVersion == version
+			ok := td.opened && td.sentVersion >= version
 			m.mu.Unlock()
 			if ok {
 				return true
@@ -531,10 +756,16 @@ func (m *Manager) sentVersionOf(uri string) (uint64, bool) {
 // DidSave tells the server a document was saved to disk.
 func (m *Manager) DidSave(uri string) {
 	td := m.doc(uri)
-	if td == nil || td.server == nil || !td.opened {
+	if td == nil {
 		return
 	}
-	_ = td.server.client.Notify("textDocument/didSave", map[string]any{
+	m.mu.Lock()
+	srv, opened := td.server, td.opened
+	m.mu.Unlock()
+	if srv == nil || !opened || srv.client == nil {
+		return
+	}
+	_ = srv.client.Notify("textDocument/didSave", map[string]any{
 		"textDocument": map[string]any{"uri": uri},
 	})
 }
@@ -553,7 +784,7 @@ func (m *Manager) commandFor(spec Spec) string {
 func (m *Manager) serverForLanguage(languageID, docURI string) *server {
 	specs := SpecsForLanguage(languageID)
 	for _, spec := range specs {
-		if !m.t.LookPath(m.commandFor(spec)) {
+		if !m.lookPathOK(m.commandFor(spec)) {
 			continue
 		}
 		if s := m.serverFor(spec, docURI); s != nil {
@@ -582,7 +813,7 @@ func (m *Manager) serverFor(spec Spec, docURI string) *server {
 			return nil
 		}
 		if s, ok := m.servers[key]; ok {
-			if !s.failed {
+			if !s.failed.Load() {
 				return s
 			}
 			delete(m.servers, key)
@@ -606,6 +837,12 @@ func (m *Manager) serverFor(spec Spec, docURI string) *server {
 	}
 	if s := lookup(); s != nil {
 		return s
+	}
+	if !m.canStartServer(key) {
+		if m.breakerTripped(key) {
+			m.logf("lsp: %s crashed repeatedly; stopped restarting", spec.Name)
+		}
+		return nil
 	}
 	s := m.startServer(spec, rootRel, rootURI)
 	if s == nil {
@@ -653,18 +890,22 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 			args = append(append([]string{}, args...), "-data", m.t.RelToAbs(dataRel))
 		}
 	}
-	// Background context: a timeout context here would kill the server
-	// process when it expires (exec.CommandContext semantics).
-	stdin, stdout, wait, err := m.t.Launch(context.Background(), rootRel, command, args...)
+	// Per-server cancellable ctx: Launch ties the child process / SSH
+	// session to it, so cancel() force-kills a hung server.
+	sctx, scancel := context.WithCancel(context.Background())
+	key := spec.Name + "|" + rootURI
+	stdin, stdout, wait, err := m.t.Launch(sctx, rootRel, command, args...)
 	if err != nil {
+		scancel()
 		m.logf("lsp: starting %s: %v", spec.Name, err)
+		m.recordStartFailure(key)
 		if m.OnServerState != nil {
 			m.OnServerState(spec.Name, false, err)
 		}
 		return nil
 	}
 	client := newRPCClient(stdout, stdin)
-	s := &server{spec: spec, rootURI: rootURI, client: client, stdin: stdin, done: make(chan struct{}), encoding: "utf-16"}
+	s := &server{spec: spec, rootURI: rootURI, client: client, stdin: stdin, done: make(chan struct{}), encoding: "utf-16", ctx: sctx, cancel: scancel, syncKind: 1, startedAt: time.Now()}
 	client.OnNotify = func(method string, params json.RawMessage) {
 		m.handleNotify(s, method, params)
 	}
@@ -720,20 +961,24 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 	if spec.InitOptions != nil {
 		params["initializationOptions"] = spec.InitOptions
 	}
-	initCtx, cancelInit := context.WithTimeout(context.Background(), 30*time.Second)
+	initCtx, cancelInit := context.WithTimeout(sctx, 30*time.Second)
 	defer cancelInit()
 	initResult, err := client.Call(initCtx, "initialize", params)
 	if err == nil {
-		enc, hasType, hasImpl := parseInitCapabilities(initResult)
+		enc, syncKind, hasType, hasImpl := parseInitCapabilities(initResult)
 		if enc != "" {
 			s.encoding = enc
 		}
+		s.syncKind = syncKind
 		s.hasTypeDefinition = hasType
 		s.hasImplementation = hasImpl
+		m.recordServerStarted(key, s.startedAt)
 		m.logf("lsp: %s position encoding %s", spec.Name, s.encoding)
 	}
 	if err != nil {
 		m.logf("lsp: %s initialize: %v", spec.Name, err)
+		m.recordStartFailure(key)
+		scancel()
 		_ = stdin.Close()
 		go func() { _ = wait() }()
 		if m.OnServerState != nil {
@@ -745,9 +990,8 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 	go func() {
 		_ = wait()
 		close(s.done)
-		s.mu.Lock()
-		s.failed = true
-		s.mu.Unlock()
+		s.failed.Store(true)
+		intentional := sctx.Err() != nil || s.shuttingDown.Load()
 		m.mu.Lock()
 		for _, td := range m.docs {
 			if td.server == s {
@@ -757,6 +1001,9 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 			}
 		}
 		m.mu.Unlock()
+		if !intentional {
+			m.recordStartFailure(key)
+		}
 		m.logf("lsp: %s exited", spec.Name)
 		if m.OnServerState != nil {
 			m.OnServerState(spec.Name, false, fmt.Errorf("%s exited", spec.Name))
@@ -774,20 +1021,49 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 // provider counts as present when its key carries bool true or any
 // object; absent, false and null count as absent. Pure — unit
 // tested without a server.
-func parseInitCapabilities(result json.RawMessage) (encoding string, hasTypeDefinition, hasImplementation bool) {
+func parseInitCapabilities(result json.RawMessage) (encoding string, syncKind int, hasTypeDefinition, hasImplementation bool) {
 	var parsed struct {
 		Capabilities struct {
 			PositionEncoding string          `json:"positionEncoding"`
+			TextDocumentSync json.RawMessage `json:"textDocumentSync"`
 			TypeDefinition   json.RawMessage `json:"typeDefinitionProvider"`
 			Implementation   json.RawMessage `json:"implementationProvider"`
 		} `json:"capabilities"`
 	}
 	if json.Unmarshal(result, &parsed) != nil {
-		return "", false, false
+		return "", 1, false, false
 	}
 	return parsed.Capabilities.PositionEncoding,
+		parseSyncKind(parsed.Capabilities.TextDocumentSync),
 		providerPresent(parsed.Capabilities.TypeDefinition),
 		providerPresent(parsed.Capabilities.Implementation)
+}
+
+// parseSyncKind reads textDocumentSync in either LSP shape: integer
+// 0|1|2, or object {"openClose":..., "change":0|1|2}. Default Full (1).
+func parseSyncKind(raw json.RawMessage) int {
+	s := strings.TrimSpace(string(raw))
+	if s == "" || s == "null" {
+		return 1
+	}
+	var n int
+	if json.Unmarshal(raw, &n) == nil {
+		return clampSyncKind(n)
+	}
+	var obj struct {
+		Change *int `json:"change"`
+	}
+	if json.Unmarshal(raw, &obj) == nil && obj.Change != nil {
+		return clampSyncKind(*obj.Change)
+	}
+	return 1
+}
+
+func clampSyncKind(n int) int {
+	if n < 0 || n > 2 {
+		return 1
+	}
+	return n
 }
 
 func providerPresent(raw json.RawMessage) bool {
@@ -907,7 +1183,9 @@ func lspPosFromOffset(snap editor.Snapshot, offset int, encoding string) lspPosi
 
 func offsetFromLSPPos(snap editor.Snapshot, pos lspPosition, encoding string) int {
 	line := 0
-	if pos.Line >= 0 && pos.Line < snap.LineCount() {
+	if pos.Line < 0 {
+		line = 0
+	} else if pos.Line < snap.LineCount() {
 		line = pos.Line
 	} else if snap.LineCount() > 0 {
 		line = snap.LineCount() - 1
@@ -968,10 +1246,14 @@ func wordRangeAt(snap editor.Snapshot, offset int) (int, int) {
 func isWordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 func firstRune(s string) (rune, int) {
-	for _, r := range s {
-		return r, len(string(r))
+	if s == "" {
+		return 0, 0
 	}
-	return 0, 0
+	r, size := utf8.DecodeRuneInString(s)
+	if size == 0 {
+		return 0, 0
+	}
+	return r, size
 }
 
 func lastRune(s string) (rune, int) {
@@ -1004,6 +1286,7 @@ func (m *Manager) serverForURI(uri string) (*trackedDoc, *server) {
 		td.server = s
 		m.mu.Unlock()
 	}
+	m.ensureOpened(td, s)
 	return td, s
 }
 
@@ -1291,7 +1574,44 @@ func (m *Manager) DocumentSymbols(ctx context.Context, uri string) ([]Symbol, er
 	if len(res) == 0 || string(res) == "null" {
 		return nil, nil
 	}
-	// DocumentSymbol[] (hierarchical) — flatten one level of nesting.
+	return parseDocumentSymbols(res, s.encoding)
+}
+
+// parseDocumentSymbols decodes both LSP outline shapes. The probe
+// distinguishes them: hierarchical DocumentSymbol carries "range",
+// flat SymbolInformation carries "location" instead (plain
+// unmarshal into []docSym would silently zero flat ranges).
+func parseDocumentSymbols(res json.RawMessage, encoding string) ([]Symbol, error) {
+	type probe struct {
+		Range    *rawRange `json:"range"`
+		Location *struct {
+			Range rawRange `json:"range"`
+		} `json:"location"`
+	}
+	var probes []probe
+	if err := json.Unmarshal(res, &probes); err != nil {
+		return nil, err
+	}
+	flat := len(probes) > 0 && probes[0].Range == nil && probes[0].Location != nil
+	if flat {
+		type flatSym struct {
+			Name     string `json:"name"`
+			Kind     int    `json:"kind"`
+			Location struct {
+				Range rawRange `json:"range"`
+			} `json:"location"`
+		}
+		var syms []flatSym
+		if err := json.Unmarshal(res, &syms); err != nil {
+			return nil, err
+		}
+		out := make([]Symbol, 0, len(syms))
+		for _, sy := range syms {
+			r := sy.Location.Range
+			out = append(out, Symbol{Name: sy.Name, Line: r.Start.Line, Character: r.Start.Character, EndLine: r.End.Line, EndCharacter: r.End.Character, Encoding: encoding})
+		}
+		return out, nil
+	}
 	type docSym struct {
 		Name     string   `json:"name"`
 		Kind     int      `json:"kind"`
@@ -1299,34 +1619,18 @@ func (m *Manager) DocumentSymbols(ctx context.Context, uri string) ([]Symbol, er
 		Children []docSym `json:"children,omitempty"`
 	}
 	var syms []docSym
-	if json.Unmarshal(res, &syms) == nil && len(syms) > 0 {
-		var out []Symbol
-		var walk func(list []docSym, depth int)
-		walk = func(list []docSym, depth int) {
-			for _, sy := range list {
-				out = append(out, Symbol{Name: sy.Name, Line: sy.Range.Start.Line, Character: sy.Range.Start.Character, EndLine: sy.Range.End.Line, EndCharacter: sy.Range.End.Character, Depth: depth, Encoding: s.encoding})
-				walk(sy.Children, depth+1)
-			}
-		}
-		walk(syms, 0)
-		return out, nil
-	}
-	// SymbolInformation[] (flat, with location).
-	type flatSym struct {
-		Name     string `json:"name"`
-		Kind     int    `json:"kind"`
-		Location struct {
-			Range rawRange `json:"range"`
-		} `json:"location"`
-	}
-	var flat []flatSym
-	if err := json.Unmarshal(res, &flat); err != nil {
+	if err := json.Unmarshal(res, &syms); err != nil {
 		return nil, err
 	}
-	out := make([]Symbol, 0, len(flat))
-	for _, sy := range flat {
-		out = append(out, Symbol{Name: sy.Name, Line: sy.Location.Range.Start.Line, Character: sy.Location.Range.Start.Character, EndLine: sy.Location.Range.End.Line, EndCharacter: sy.Location.Range.End.Character, Encoding: s.encoding})
+	var out []Symbol
+	var walk func(list []docSym, depth int)
+	walk = func(list []docSym, depth int) {
+		for _, sy := range list {
+			out = append(out, Symbol{Name: sy.Name, Line: sy.Range.Start.Line, Character: sy.Range.Start.Character, EndLine: sy.Range.End.Line, EndCharacter: sy.Range.End.Character, Depth: depth, Encoding: encoding})
+			walk(sy.Children, depth+1)
+		}
 	}
+	walk(syms, 0)
 	return out, nil
 }
 
@@ -1580,13 +1884,13 @@ func parseWorkspaceEditFiltered(res json.RawMessage, encoding, onlyURI string, e
 		}
 	}
 	for _, dc := range we.DocumentChanges {
-		if checkVersion && dc.TextDocument.Version != nil && uint64(*dc.TextDocument.Version) != expectVersion {
-			stats.VersionMismatch = true
-			return nil, stats, nil
-		}
 		if onlyURI != "" && dc.TextDocument.URI != onlyURI {
 			stats.DroppedOtherDoc += len(dc.Edits)
 			continue
+		}
+		if checkVersion && dc.TextDocument.Version != nil && uint64(*dc.TextDocument.Version) != expectVersion {
+			stats.VersionMismatch = true
+			return nil, stats, nil
 		}
 		for _, e := range dc.Edits {
 			out = append(out, Edit{URI: dc.TextDocument.URI, StartLine: e.Range.Start.Line, StartChar: e.Range.Start.Character, EndLine: e.Range.End.Line, EndChar: e.Range.End.Character, NewText: e.NewText, Encoding: encoding})
@@ -1738,6 +2042,9 @@ func (m *Manager) SetDisabled(disabled bool) {
 	m.mu.Lock()
 	m.disabled = disabled
 	m.mu.Unlock()
+	if !disabled {
+		m.clearRestartState()
+	}
 }
 
 // Disabled reports the trust gate state (test seam; production
@@ -1770,21 +2077,9 @@ func (m *Manager) StopServers() {
 		td.pendingVer = 0
 	}
 	m.mu.Unlock()
+	m.clearRestartState()
 	for _, s := range servers {
-		s.mu.Lock()
-		s.failed = true
-		s.mu.Unlock()
-		_ = s.client.Notify("shutdown", nil)
-		_ = s.client.Notify("exit", nil)
-		if s.stdin != nil {
-			_ = s.stdin.Close()
-		}
-		if s.done != nil {
-			select {
-			case <-s.done:
-			case <-time.After(3 * time.Second):
-			}
-		}
+		shutdownServer(s)
 	}
 }
 
@@ -1805,19 +2100,6 @@ func (m *Manager) Close() {
 	m.servers = map[string]*server{}
 	m.mu.Unlock()
 	for _, s := range servers {
-		s.mu.Lock()
-		s.failed = true
-		s.mu.Unlock()
-		_ = s.client.Notify("shutdown", nil)
-		_ = s.client.Notify("exit", nil)
-		if s.stdin != nil {
-			_ = s.stdin.Close()
-		}
-		if s.done != nil {
-			select {
-			case <-s.done:
-			case <-time.After(3 * time.Second):
-			}
-		}
+		shutdownServer(s)
 	}
 }

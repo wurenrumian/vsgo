@@ -23,6 +23,14 @@ func (a *App) fetchDocSymbols(d *buffers.Doc) {
 	if d == nil || d.IsImage || d.IsBinary {
 		return
 	}
+	// Capture the symbol source + manager on the UI thread: the
+	// background fetch must not read a.lspm/a.symbolSource raced
+	// against a bundle switch or teardown.
+	symSrc := a.symbolSource
+	lspm := a.lspm
+	if symSrc == nil && lspm == nil {
+		return
+	}
 	if a.docSymsRequested == nil {
 		a.docSymsRequested = map[string]bool{}
 	}
@@ -33,19 +41,22 @@ func (a *App) fetchDocSymbols(d *buffers.Doc) {
 	if a.docSyms == nil {
 		a.docSyms = map[string][]lsp.Symbol{}
 	}
-	// Capture this bundle's maps: activation swaps the App fields
-	// by reference, so writes through them land in the right bundle
-	// even if it parked while the fetch was in flight.
 	symsMap, reqMap := a.docSyms, a.docSymsRequested
 	uri, rel := d.URI(), d.Rel
 	ctx := a.lspCtx
 	bundle := a.activeBundle
 	active := a.bundleIsActive(bundle)
 	bg.Go(func() {
-		syms, err := a.documentSymbols(ctx, uri)
+		var syms []lsp.Symbol
+		var err error
+		if symSrc != nil {
+			syms, err = symSrc(ctx, uri)
+		} else {
+			syms, err = lspm.DocumentSymbols(ctx, uri)
+		}
 		a.postRun(func() {
 			if err != nil {
-				delete(reqMap, rel) // a later save/activation may retry
+				delete(reqMap, rel)
 				return
 			}
 			symsMap[rel] = syms
