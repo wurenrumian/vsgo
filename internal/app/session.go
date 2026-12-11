@@ -44,7 +44,13 @@ func localSessionKey(root string) string {
 }
 
 // recordRecent folds r into the persisted recents (and Last) and saves.
+// Skeleton windows never write recents/Last: the main window owns
+// persisted project state (see recordOpenProjects in
+// project_bundle.go and saveSessionSoon below).
 func (a *App) recordRecent(r RecentProject) {
+	if a.skeletonWindow {
+		return
+	}
 	a.settings.recordRecent(r)
 	a.saveSettings()
 }
@@ -262,4 +268,30 @@ func (a *App) saveSessionSoon() {
 		SplitRatio:  float64(a.splitPct.Peek()) / 100,
 	}
 	a.saveSettingsSoon()
+}
+
+// flushSessionAndSettings synchronously snapshots the active
+// session (unless this is a skeleton window, which never owns
+// Sessions) and flushes any pending debounced settings save, so a
+// window close cannot lose the last 400ms of session/pref writes
+// when stopSettingsWatch stops the timer. Idempotent: a second
+// call after teardown (bufs nil, timer nil) writes nothing new —
+// saveSessionSoon early-returns and there is no timer to flush.
+func (a *App) flushSessionAndSettings() {
+	if !a.skeletonWindow {
+		a.saveSessionSoon()
+	}
+	if a.saveTimer != nil {
+		// Stop first so the debounced callback cannot race the
+		// synchronous write; save unconditionally (the merge
+		// layer serializes it) so even a timer whose callback
+		// already fired cannot leave the newest snapshot unwritten.
+		a.saveTimer.Stop()
+		a.saveTimer = nil
+		a.saveSettings()
+	}
+	// saveSessionSoon snapshotted but scheduled no timer only when
+	// it early-returned (nothing to write); if it did snapshot, a
+	// timer exists and the branch above flushed it. Nothing else
+	// pending means nothing to do.
 }

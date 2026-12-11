@@ -190,7 +190,18 @@ func (a *App) promptRename(n workspace.Node) {
 	})
 }
 
+func supportsRecycleBinOn(isLocal bool, goos string) bool {
+	return isLocal && goos == "windows"
+}
+
+func supportsRecycleBin(isLocal bool) bool {
+	return supportsRecycleBinOn(isLocal, runtime.GOOS)
+}
+
 func (a *App) deleteNode(n workspace.Node) {
+	if a.proj == nil {
+		return
+	}
 	if a.bufs != nil {
 		for _, d := range a.bufs.Docs() {
 			if (d.Rel == n.Rel || strings.HasPrefix(d.Rel, n.Rel+"/")) && d.Buffer.Modified() {
@@ -199,9 +210,15 @@ func (a *App) deleteNode(n workspace.Node) {
 			}
 		}
 	}
-	_, isLocal := a.proj.T.(*transport.Local)
+	// Capture transport + bundle on the UI thread: the delete runs
+	// in the background, and the user may switch projects before it
+	// lands — reading a.proj there would target the new project.
+	t := a.proj.T
+	bundle := a.activeBundle
+	_, isLocal := t.(*transport.Local)
+	canRecycle := supportsRecycleBin(isLocal)
 	confirmMsg := fmt.Sprintf("Delete %s permanently? This cannot be undone.", n.Rel)
-	if isLocal {
+	if canRecycle {
 		confirmMsg = fmt.Sprintf("Delete %s? It will be moved to the Recycle Bin.", n.Rel)
 	}
 	if !confirmAction(a, confirmMsg, "Delete") {
@@ -214,19 +231,33 @@ func (a *App) deleteNode(n workspace.Node) {
 			}
 		}
 	}
-	bg.Go(func() { a.performDelete(n.Rel, n.IsDir, isLocal) })
+	bg.Go(func() { a.performDeleteCaptured(t, bundle, n.Rel, n.IsDir, isLocal, canRecycle) })
 }
 
-// performDelete is deleteNode's execution half (after confirmation):
-// local projects recycle first and fall back to a permanent delete
-// with a toast saying so; remote projects delete permanently (the
-// confirm text already said so). Split out so tests can drive the
-// fallback without a dialog.
+// performDelete is the direct-call seam (tests drive the
+// recycle/fallback paths without a dialog): it captures the current
+// transport/bundle and attempts the recycle path for local projects
+// (recycleBin itself reports Windows-only and the fallback toasts).
+// Production deletes go through deleteNode -> performDeleteCaptured.
 func (a *App) performDelete(rel string, isDir, isLocal bool) {
-	t := a.proj.T
+	var t transport.Transport
+	if a.proj != nil {
+		t = a.proj.T
+	}
+	a.performDeleteCaptured(t, a.activeBundle, rel, isDir, isLocal, isLocal)
+}
+
+// performDeleteCaptured is performDelete's execution half against
+// captured transport/bundle. canRecycle decides the recycle attempt:
+// false (remote, or non-Windows local) deletes permanently — the
+// confirmation already said so. postRun is bundle-guarded: after a
+// project switch it must not touch the new project's tree/git.
+func (a *App) performDeleteCaptured(t transport.Transport, bundle *projectBundle, rel string, isDir, isLocal, canRecycle bool) {
 	var err error
 	var note string
-	if isLocal {
+	if t == nil {
+		err = fmt.Errorf("no project transport")
+	} else if canRecycle {
 		if rerr := recycleBin(t.RelToAbs(rel), isDir); rerr != nil {
 			if rmErr := t.Remove(rel); rmErr != nil {
 				err = rmErr
@@ -238,6 +269,9 @@ func (a *App) performDelete(rel string, isDir, isLocal bool) {
 		err = t.Remove(rel)
 	}
 	a.postRun(func() {
+		if !a.bundleIsActive(bundle) {
+			return
+		}
 		if err != nil {
 			a.toastMsg("delete: " + err.Error())
 			return

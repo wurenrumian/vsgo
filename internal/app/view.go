@@ -1902,17 +1902,35 @@ func (a *App) handleWindowClose(e *mygo.CloseEvent) {
 	}
 }
 
-// dirtyDocs lists this App's modified open documents (the quit
-// paths' shared scan; the orchestrator's confirmAllQuit aggregates
-// it across windows).
+// dirtyDocs lists every modified open document across ALL bundles
+// (active mirrored in a.bufs plus every parked bundle), deduplicated
+// by Doc pointer so the active bundle's docs are not listed twice.
+// The quit paths' shared scan; the orchestrator's confirmAllQuit
+// aggregates it across windows. Scanning only a.bufs would silently
+// destroy a parked project's unsaved edits on window close.
 func (a *App) dirtyDocs() []*buffers.Doc {
 	var dirty []*buffers.Doc
-	if a.bufs != nil {
-		for _, d := range a.bufs.Docs() {
+	seen := map[*buffers.Doc]bool{}
+	add := func(mgr *buffers.Manager) {
+		if mgr == nil {
+			return
+		}
+		for _, d := range mgr.Docs() {
+			if seen[d] {
+				continue
+			}
+			seen[d] = true
 			if d.Buffer.Modified() {
 				dirty = append(dirty, d)
 			}
 		}
+	}
+	add(a.bufs)
+	for _, b := range a.bundles {
+		if b == nil || b.destroyed {
+			continue
+		}
+		add(b.bufs)
 	}
 	return dirty
 }

@@ -100,3 +100,67 @@ func TestAfterFuncStopAfterFiringDoesNotDecrement(t *testing.T) {
 		t.Fatalf("Running() after late Stop = %d, want 0", got)
 	}
 }
+
+// Panic-handler contract (Fix 8): the handler registered via
+// SetPanicHandler fires with the recovered value and a stack when a
+// guarded function panics, and the original panic still propagates
+// (Go/AfterFunc use callGuarded, so a production panic crashes the
+// process only AFTER the handler — main's crash log — has run).
+// A panicking handler is swallowed and the original value wins.
+// callGuarded is exercised directly because a real Go panic would
+// crash the test process by design.
+func TestPanicHandlerFiresAndRepanics(t *testing.T) {
+	var calls int
+	var got any
+	var stack []byte
+	SetPanicHandler(func(r any, s []byte) {
+		calls++
+		got = r
+		stack = s
+	})
+	t.Cleanup(func() { SetPanicHandler(nil) })
+
+	var recovered any
+	func() {
+		defer func() { recovered = recover() }()
+		callGuarded(func() { panic("boom") })
+	}()
+	if recovered != "boom" {
+		t.Fatalf("re-panicked value = %v, want the original boom", recovered)
+	}
+	if calls != 1 || got != "boom" {
+		t.Fatalf("handler calls=%d got=%v, want 1/boom", calls, got)
+	}
+	if len(stack) == 0 {
+		t.Fatal("handler stack empty, want a goroutine stack")
+	}
+
+	// Non-panicking functions never touch the handler.
+	calls = 0
+	callGuarded(func() {})
+	if calls != 0 {
+		t.Fatalf("handler fired %d times for a clean run, want 0", calls)
+	}
+
+	// A panicking handler must not replace the original panic.
+	SetPanicHandler(func(any, []byte) { panic("handler boom") })
+	recovered = nil
+	func() {
+		defer func() { recovered = recover() }()
+		callGuarded(func() { panic("orig") })
+	}()
+	if recovered != "orig" {
+		t.Fatalf("recovered = %v, want orig (handler panic swallowed)", recovered)
+	}
+
+	// Clearing the handler restores bare panic propagation.
+	SetPanicHandler(nil)
+	recovered = nil
+	func() {
+		defer func() { recovered = recover() }()
+		callGuarded(func() { panic("bare") })
+	}()
+	if recovered != "bare" {
+		t.Fatalf("recovered = %v, want bare", recovered)
+	}
+}

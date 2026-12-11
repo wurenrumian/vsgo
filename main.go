@@ -17,6 +17,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vsgo/internal/app"
+	"vsgo/internal/bg"
 )
 
 // appVersion is `-version`'s output. mygo.json's version is not
@@ -236,6 +237,12 @@ func main() {
 			panic(r)
 		}
 	}()
+	// Background-goroutine panics (bg.Go/AfterFunc) never reach the
+	// defer above; the bg hook writes the same crash log before the
+	// re-panic crashes the process, so no crash goes unlogged.
+	bg.SetPanicHandler(func(r any, stack []byte) {
+		_ = writeCrashLog(app.CrashLogDir(), r, stack)
+	})
 
 	launch, err := parseLaunchFlags(os.Args[1:], os.Getenv)
 	if errors.Is(err, flag.ErrHelp) {
@@ -318,6 +325,11 @@ func main() {
 	// its flags is not forwarded; os.Getenv here is this
 	// process's env. An empty launch just focuses the window.
 	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
+		// Route to the ACTIVE live window's App, not the captured
+		// first-window App: Window 1 may be closed while Window 2
+		// is live. ActiveOrSelf falls back to a when no entry is
+		// registered yet (launch racing startup).
+		target := a.ActiveOrSelf()
 		lf, err := parseLaunchFlags(args, os.Getenv)
 		if err == nil && !lf.Version {
 			if workingDir == "" {
@@ -328,10 +340,12 @@ func main() {
 				log.Printf("vsgo: ignoring forwarded launch paths %q", t.Ignored)
 			}
 			if t.ProjectDir != "" || len(t.Files) > 0 {
-				a.OpenLaunchPaths(t.ProjectDir, t.Files)
+				target.OpenLaunchPaths(t.ProjectDir, t.Files)
 			}
 		}
-		focusFirstWindow()
+		if !a.FocusActiveWindow() {
+			focusFirstWindow()
+		}
 	})
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
