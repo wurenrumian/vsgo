@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path"
 	"regexp"
@@ -80,15 +81,24 @@ func (a *App) FormatActive() {
 	}
 	uri := d.URI()
 	ctx := a.lspCtx
+	lspm := a.lspm
+	if lspm == nil {
+		return
+	}
+	wantVer := d.Buffer.Version()
 	tabSize := 4
 	if d.State.TabSize > 0 {
 		tabSize = d.State.TabSize
 	}
 	bundle := a.activeBundle
 	bg.Go(func() {
-		edits, err := a.lspm.Format(ctx, uri, tabSize, true)
+		edits, err := lspm.Format(ctx, uri, tabSize, true)
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
+				return
+			}
+			if d.Buffer.Version() != wantVer {
+				a.toastMsg("Document changed while formatting; skipped.")
 				return
 			}
 			if err != nil {
@@ -279,12 +289,21 @@ func (a *App) ApplyRenamePanel() {
 		return
 	}
 	ctx := a.lspCtx
+	lspm := a.lspm
+	if lspm == nil {
+		return
+	}
 	uri, off := doc.URI(), a.renameOff
+	wantVer := doc.Buffer.Version()
 	bundle := a.activeBundle
 	bg.Go(func() {
-		edits, err := a.lspm.Rename(ctx, uri, off, name)
+		edits, err := lspm.Rename(ctx, uri, off, name)
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
+				return
+			}
+			if doc.Buffer.Version() != wantVer {
+				a.toastMsg("Document changed while renaming; skipped.")
 				return
 			}
 			if err != nil {
@@ -575,8 +594,17 @@ func (a *App) runSearch(gen int) {
 	a.search.running.Set(true)
 	t := a.proj.T
 	bundle := a.activeBundle
+	// Cancel any previous in-flight rg so typing never stacks
+	// uncancellable subprocesses; the new search runs on a child of
+	// the project ctx (also killed at teardown).
+	if a.search.cancel != nil {
+		a.search.cancel()
+	}
+	ctx, cancel := context.WithCancel(a.gitCtx())
+	a.search.cancel = cancel
 	bg.Go(func() {
-		out, err := t.Run(context.Background(), ".", "rg", args...)
+		defer cancel()
+		out, err := t.Run(ctx, ".", "rg", args...)
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
 				return
@@ -591,6 +619,10 @@ func (a *App) runSearch(gen int) {
 func (a *App) deliverSearch(gen int, out []byte, err error, dirty []searchHit, dirtyRels []string, m *searchMatcher) bool {
 	if !a.searchCurrent(gen) {
 		return false
+	}
+	if errors.Is(err, context.Canceled) {
+		a.search.running.Set(false)
+		return false // superseded/teardown cancel: never toast it
 	}
 	a.search.running.Set(false)
 	a.search.ran.Set(true)
@@ -1013,23 +1045,53 @@ func compileReplaceRegex(o searchOptions) (*regexp.Regexp, error) {
 	return regexp.Compile(pat)
 }
 
-// regexReplaceTextLF replaces re per line in LF-normalized text
+// compileLiteralReplaceRegex compiles a literal (non-regex) query
+// with exactly compileReplaceRegex's MatchCase/Word mapping: the
+// query is QuoteMeta'd, whole-word wraps it in \b(?:…)\b, and
+// match-case off adds (?i). The compiled pattern is matched
+// literally; callers must replace with expand=false so $ sequences
+// in the replacement stay verbatim.
+func compileLiteralReplaceRegex(o searchOptions) (*regexp.Regexp, error) {
+	pat := regexp.QuoteMeta(o.Query)
+	if o.Word {
+		pat = `\b(?:` + pat + `)\b`
+	}
+	if !o.MatchCase {
+		pat = "(?i)" + pat
+	}
+	return regexp.Compile(pat)
+}
+
+// regexReplaceTextLFMode replaces re per line in LF-normalized text
 // (multiline mode is off, so a match never spans lines — the same
-// line-by-line shape rg search reports). Returns the new text and
-// the number of matches replaced.
-func regexReplaceTextLF(text string, re *regexp.Regexp, with string) (string, int) {
+// line-by-line shape rg search reports), expanding $ in with when
+// expand is true (regex mode) and inserting it verbatim when false
+// (literal search mode). Returns the new text and match count.
+func regexReplaceTextLFMode(text string, re *regexp.Regexp, with string, expand bool) (string, int) {
 	lines := strings.Split(text, "\n")
 	total := 0
 	for i, line := range lines {
 		total += len(re.FindAllStringIndex(line, -1))
-		lines[i] = re.ReplaceAllString(line, with)
+		if expand {
+			lines[i] = re.ReplaceAllString(line, with)
+		} else {
+			lines[i] = re.ReplaceAllLiteralString(line, with)
+		}
 	}
 	return strings.Join(lines, "\n"), total
 }
 
 // replaceRegexInBuffer replaces all (per-line) regex matches in d as
-// one undo step. Must run on the UI thread.
+// one undo step, expanding $ in with. Must run on the UI thread.
 func replaceRegexInBuffer(d *buffers.Doc, re *regexp.Regexp, with string) int {
+	return replaceMatchesInBuffer(d, re, with, true)
+}
+
+// replaceMatchesInBuffer is the shared per-line replace engine:
+// expand=true expands $ groups (regex mode); expand=false inserts
+// with verbatim (literal mode, whose re came from
+// compileLiteralReplaceRegex).
+func replaceMatchesInBuffer(d *buffers.Doc, re *regexp.Regexp, with string, expand bool) int {
 	text := d.Buffer.String()
 	type repl struct {
 		start, end int
@@ -1047,8 +1109,11 @@ func replaceRegexInBuffer(d *buffers.Doc, re *regexp.Regexp, with string) int {
 		}
 		line := text[start:coreEnd]
 		for _, loc := range re.FindAllStringSubmatchIndex(line, -1) {
-			expanded := re.ExpandString(nil, with, line, loc)
-			edits = append(edits, repl{start + loc[0], start + loc[1], string(expanded)})
+			replText := with
+			if expand {
+				replText = string(re.ExpandString(nil, with, line, loc))
+			}
+			edits = append(edits, repl{start + loc[0], start + loc[1], replText})
 		}
 		if lineEnd == len(text) {
 			break
@@ -1072,13 +1137,19 @@ func replaceRegexInBuffer(d *buffers.Doc, re *regexp.Regexp, with string) int {
 // the way the original literal path did: normalize to LF, replace,
 // restore CRLF when the file used it.
 func replaceClosedText(text, q, with string, re *regexp.Regexp) (string, int) {
+	return replaceClosedTextMode(text, q, with, re, true)
+}
+
+// replaceClosedTextMode is replaceClosedText with literal
+// ($-verbatim) replacement when expand is false.
+func replaceClosedTextMode(text, q, with string, re *regexp.Regexp, expand bool) (string, int) {
 	crlf := strings.Contains(text, "\r\n")
 	if crlf {
 		text = strings.ReplaceAll(text, "\r\n", "\n")
 	}
 	var n int
 	if re != nil {
-		text, n = regexReplaceTextLF(text, re, with)
+		text, n = regexReplaceTextLFMode(text, re, with, expand)
 	} else {
 		n = strings.Count(text, q)
 		if n > 0 {
@@ -1106,9 +1177,22 @@ func (a *App) ReplaceAllInSearch() {
 	}
 	opts := a.searchOptions()
 	opts.Query = q
+	// Compile the matcher up front in both modes: regex mode expands
+	// $ in the replacement; literal mode goes through
+	// compileLiteralReplaceRegex so MatchCase/Word are honored
+	// identically for open buffers and closed files, and replaces
+	// $-verbatim.
 	var re *regexp.Regexp
+	expand := opts.Regex
 	if opts.Regex {
 		compiled, err := compileReplaceRegex(opts)
+		if err != nil {
+			a.toastError("replace: invalid regex: " + err.Error())
+			return
+		}
+		re = compiled
+	} else {
+		compiled, err := compileLiteralReplaceRegex(opts)
 		if err != nil {
 			a.toastError("replace: invalid regex: " + err.Error())
 			return
@@ -1123,7 +1207,7 @@ func (a *App) ReplaceAllInSearch() {
 		}
 	}
 	msg := fmt.Sprintf("Replace %d matches in %d files with %q?", len(hits), len(rels), with)
-	if re != nil {
+	if opts.Regex {
 		msg += "\nRegex mode: RE2 syntax (search uses rg's PCRE); $1/${name} expand in the replacement. Matching is per line."
 	}
 	if closed := countClosed(a, rels); closed > 0 {
@@ -1141,10 +1225,10 @@ func (a *App) ReplaceAllInSearch() {
 	for _, rel := range rels {
 		if d, ok := a.bufs.Get(rel); ok {
 			n := 0
-			if re != nil {
+			if expand {
 				n = replaceRegexInBuffer(d, re, with)
 			} else {
-				n = replaceInBuffer(d, q, with)
+				n = replaceInBuffer(d, re, with)
 			}
 			if n > 0 {
 				// T-0071 rule 4: Replace All bypasses editor
@@ -1164,6 +1248,7 @@ func (a *App) ReplaceAllInSearch() {
 		return
 	}
 	t := a.proj.T
+	bundle := a.activeBundle
 	bg.Go(func() {
 		firstErr := ""
 		for _, rel := range closed {
@@ -1174,11 +1259,18 @@ func (a *App) ReplaceAllInSearch() {
 				}
 				continue
 			}
-			text, n := replaceClosedText(string(data), q, with, re)
+			if int64(len(data)) > buffers.MaxOpenSize {
+				if firstErr == "" {
+					firstErr = "replace: " + rel + ": file too large"
+				}
+				continue
+			}
+			text, meta := buffers.DecodeText(data)
+			newText, n := replaceClosedTextMode(text, q, with, re, expand)
 			if n == 0 {
 				continue
 			}
-			if err := t.Write(rel, []byte(text)); err == nil {
+			if err := t.Write(rel, buffers.EncodeText(newText, meta)); err == nil {
 				total += n
 				files++
 			} else if firstErr == "" {
@@ -1186,6 +1278,9 @@ func (a *App) ReplaceAllInSearch() {
 			}
 		}
 		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
 			if firstErr != "" {
 				a.toastError(firstErr)
 			}
@@ -1218,29 +1313,11 @@ func (a *App) toldReplaced(n, files int) {
 	}
 }
 
-// replaceInBuffer replaces all literal occurrences of q in d as one
-// undo step. Must run on the UI thread.
-func replaceInBuffer(d *buffers.Doc, q, with string) int {
-	text := d.Buffer.String()
-	var starts []int
-	for at := 0; ; {
-		i := strings.Index(text[at:], q)
-		if i < 0 {
-			break
-		}
-		starts = append(starts, at+i)
-		at += i + len(q)
-	}
-	if len(starts) == 0 {
-		return 0
-	}
-	d.Buffer.Transact(func() {
-		for i := len(starts) - 1; i >= 0; i-- {
-			s := starts[i]
-			d.Buffer.Edit(editor.Edit{Start: s, End: s + len(q), Text: with})
-		}
-	})
-	return len(starts)
+// replaceInBuffer replaces all literal matches of re (from
+// compileLiteralReplaceRegex, so MatchCase/Word are honored) in d
+// as one undo step; with is inserted verbatim. UI thread.
+func replaceInBuffer(d *buffers.Doc, re *regexp.Regexp, with string) int {
+	return replaceMatchesInBuffer(d, re, with, false)
 }
 
 func parseRgOutput(out string, limit int) []searchHit {

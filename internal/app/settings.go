@@ -426,10 +426,19 @@ func (a *App) saveSettings() {
 		return
 	}
 	a.saveSettingsMerged()
+	// UI thread (saveSettingsSoon posts here): refresh the LSP
+	// snapshot and the active bundle's snapshot (a trust flip lands
+	// here via its debounced save) before any notify.
+	a.refreshLSPUserSnapshot()
+	a.refreshLSPBundleSnapshot(a.activeBundle)
 	// T-0036: after the write lands, tell the active bundle's
-	// servers to re-pull workspace/configuration (settings: nil in
-	// lsp.NotifyDidChangeConfiguration). The notify only writes to
-	// the RPC client; it never calls back into a save (no re-entry).
+	// servers to re-pull workspace/configuration — but ONLY when
+	// the Prefs partition changed. State-only saves (tab clicks,
+	// session saves, sidebar drags) must not spam every server on
+	// every switch.
+	if !a.prefsChangedSinceNotified() {
+		return
+	}
 	mgr := a.lspm
 	if a.activeBundle != nil && a.activeBundle.lspm != nil {
 		mgr = a.activeBundle.lspm
@@ -445,7 +454,12 @@ func (a *App) saveSettingsSoon() {
 	if a.saveTimer != nil {
 		a.saveTimer.Stop()
 	}
-	a.saveTimer = bg.AfterFunc(400*time.Millisecond, func() { a.saveSettings() })
+	// The timer fires off-UI-thread: never touch a.settings, signals
+	// or LSP state there. postRun lands the save on the UI thread
+	// (inline only when no post func is wired, i.e. headless tests).
+	a.saveTimer = bg.AfterFunc(400*time.Millisecond, func() {
+		a.postRun(func() { a.saveSettings() })
+	})
 }
 
 // settingsFileModTime is the settings (Prefs) file's mtime, zero when
@@ -978,6 +992,7 @@ func (a *App) setUserPref(key string, raw json.RawMessage) error {
 		return fmt.Errorf("unknown setting key %q", key)
 	}
 	a.normalizeUserPref(key)
+	a.refreshLSPUserSnapshot()
 	a.saveSettingsSoon()
 	a.applySettingsKey(key)
 	return nil
@@ -1116,6 +1131,8 @@ func (a *App) mutateFolderPref(key string, raw json.RawMessage, clear bool) erro
 		return err
 	}
 	a.folder = loadFolderPrefs(t)
+	a.refreshLSPBundleSnapshot(a.activeBundle)
+	a.invalidateLSPFolderCache(a.activeBundle)
 	a.applySettingsKey(key)
 	return nil
 }
