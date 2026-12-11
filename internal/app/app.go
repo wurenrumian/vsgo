@@ -211,6 +211,16 @@ type gitState struct {
 	// itself rides the Doc, so it survives a bundle park.
 	blameInlayRel string
 	blameInlays   []editor.Inlay
+	// blameGen invalidates an in-flight blame fetch when a newer
+	// blameFile supersedes it (UI-thread only), so a slower older
+	// response can never overwrite the newer target's rows.
+	blameGen int
+	// dirtyDirs cache (dirty-dir index): dir -> highest-priority
+	// badge byte for the status snapshot dirtySt, built once per
+	// snapshot so Explorer rows are O(1) lookups instead of a scan
+	// of every dirty file per row.
+	dirtySt   *gitsvc.Status
+	dirtyDirs map[string]byte
 	// Stash picker ("stash" mode): rows and entries in
 	// `git stash list` order, plus the action the chosen entry runs.
 	stashItems   []pickItem
@@ -1099,6 +1109,14 @@ func (a *App) gitCtx() context.Context {
 	return context.Background()
 }
 
+// gitNetworkCtx bounds one fetch/pull/push to 60s on top of the
+// project ctx: a hung network git otherwise holds gitsvc's cmd lock
+// forever, deadlocking every later git op. Project close cancels
+// it sooner via gitCtx.
+func (a *App) gitNetworkCtx() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(a.gitCtx(), 60*time.Second)
+}
+
 // refreshGit re-reads git status in the background and publishes it.
 // On a remote project a failed status whose transport probe also fails
 // is treated as a lost connection (the gitState.timer path is the periodic
@@ -1154,6 +1172,9 @@ func (a *App) refreshGit() {
 			}
 			if !a.bundleIsActive(bundle) {
 				return
+			}
+			if st.Err != nil {
+				return // transient refresh failure: keep previous status intact
 			}
 			a.gitState.status.Set(st)
 			if sel := a.gitState.sel.Peek(); sel != "" {
@@ -1639,12 +1660,13 @@ func (a *App) gitStageRel(rel string, stage bool) {
 	}
 	git := a.git
 	bundle := a.activeBundle
+	ctx := a.gitCtx()
 	bg.Go(func() {
 		var err error
 		if stage {
-			err = git.Stage(context.Background(), rel)
+			err = git.Stage(ctx, rel)
 		} else {
-			err = git.Unstage(context.Background(), rel)
+			err = git.Unstage(ctx, rel)
 		}
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
@@ -1699,8 +1721,9 @@ func (a *App) gitDiscardRel(rel string) {
 	}
 	git := a.git
 	bundle := a.activeBundle
+	ctx := a.gitCtx()
 	bg.Go(func() {
-		err := git.Discard(context.Background(), rel)
+		err := git.Discard(ctx, rel)
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
 				return
@@ -1729,8 +1752,9 @@ func (a *App) gitCommitMessage() {
 	}
 	git := a.git
 	bundle := a.activeBundle
+	ctx := a.gitCtx()
 	bg.Go(func() {
-		err := git.Commit(context.Background(), msg)
+		err := git.Commit(ctx, msg)
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
 				return
@@ -1776,8 +1800,17 @@ func (a *App) gitOp(busy string, fn func(context.Context, *gitsvc.Service) error
 	a.gitState.busy.Set(busy)
 	git := a.git
 	bundle := a.activeBundle
+	ctx := a.gitCtx()
+	var cancel context.CancelFunc
+	switch busy {
+	case "Fetching", "Pulling", "Pushing":
+		ctx, cancel = a.gitNetworkCtx()
+	}
 	bg.Go(func() {
-		err := fn(context.Background(), git)
+		err := fn(ctx, git)
+		if cancel != nil {
+			cancel()
+		}
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
 				return
@@ -1831,6 +1864,23 @@ func (a *App) gitCheckout(branch string) {
 		a.invalidateTree()
 		a.toastMsg("Switched to " + branch)
 	})
+}
+
+// gitStageAll stages every change under the project root (the SCM
+// Changes header "+" action). Trust-gated and busy-guarded by gitOp,
+// which also supplies the cancellable project ctx.
+func (a *App) gitStageAll() {
+	a.gitOp("Staging all", func(ctx context.Context, git *gitsvc.Service) error {
+		return git.StageAll(ctx)
+	}, nil)
+}
+
+// gitUnstageAll unstages every staged change (the SCM Staged header
+// "−" action), with the same gating/ctx as gitStageAll.
+func (a *App) gitUnstageAll() {
+	a.gitOp("Unstaging all", func(ctx context.Context, git *gitsvc.Service) error {
+		return git.UnstageAll(ctx)
+	}, nil)
 }
 
 // gitStash stashes tracked changes (git.stash). Untracked files are
@@ -2136,6 +2186,8 @@ func (a *App) blameFile(rel string) {
 		}
 	}
 	a.clearBlameInlays() // a new target supersedes the old tail
+	a.gitState.blameGen++
+	gen := a.gitState.blameGen
 	a.gitState.blameRel.Set(rel)
 	a.gitState.blameLines.Set(nil)
 	a.gitState.blameErr.Set("")
@@ -2150,6 +2202,9 @@ func (a *App) blameFile(rel string) {
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
 				return
+			}
+			if a.gitState.blameGen != gen {
+				return // superseded by a newer blame fetch
 			}
 			if a.gitState.blameRel.Peek() != rel {
 				return // superseded by a newer blame target
@@ -2184,6 +2239,7 @@ func (a *App) jumpToBlame(bl gitsvc.BlameLine) {
 	pos := editor.Pos{Line: bl.Line - 1, Col: 0}
 	a.pendingGoto[rel] = pos
 	d.State.GoTo(pos)
+	a.applyBlameInlays()
 }
 
 // openCommitDiff shows the parent-vs-commit diff of one file from
@@ -2290,8 +2346,9 @@ func (a *App) gitHunkOp(op func(context.Context, *gitsvc.Service, string) error)
 	}
 	git := a.git
 	bundle := a.activeBundle
+	ctx := a.gitCtx()
 	bg.Go(func() {
-		err := op(context.Background(), git, rel)
+		err := op(ctx, git, rel)
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
 				return
@@ -2457,6 +2514,7 @@ func (a *App) activateTab(rel string) {
 	a.setFocusedPaneDoc(rel)
 	a.gitState.diffRel.Set("")
 	a.mdPreview.Set(false)
+	a.applyBlameInlays()
 }
 
 // stepEditor moves activation by delta tabs in tab-bar order

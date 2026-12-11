@@ -115,11 +115,13 @@ func (a *App) gitView() {
 			a.scmAction("Push", "Push the current branch to its upstream", a.gitPush)
 		})
 		ui.Show(func() bool { return a.gitState.branchPanel.Get() }, func() { a.branchList() })
-		// Commit box (classic position, under the branch).
+		// Commit box (classic position, under the branch). Multiline:
+		// plain Enter starts a new line, Cmd/Ctrl+Enter (TextArea's
+		// OnSubmit) commits, and the Commit button does the same.
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			msg := ui.TextInput(a.gitState.msg)
+			msg := ui.TextArea(a.gitState.msg).Lines(2, 4)
 			msg.Placeholder("Message for staged changes")
-			msg.Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+			msg.Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 			msg.OnSubmit(func() { a.gitCommitMessage() })
 			ui.Button("Commit").Style(styleBoxButton, s.Height(26)).OnClick(func() { a.gitCommitMessage() })
 		})
@@ -135,14 +137,20 @@ func (a *App) gitView() {
 					a.gitChangeList(conflictsOf, "conflicts", 132)
 				})
 				ui.Show(func() bool { return len(stagedOf()) > 0 }, func() {
-					ui.Text(func() string {
-						return fmt.Sprintf("Staged Changes (%d)", len(stagedOf()))
-					}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(4, 4, 0))
+					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(4, 4, 0)).Children(func() {
+						ui.Text(func() string {
+							return fmt.Sprintf("Staged Changes (%d)", len(stagedOf()))
+						}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Grow(1), s.MinWidth(0))
+						a.scmRowAction("-", "Unstage All", func() { a.gitUnstageAll() })
+					})
 					a.gitChangeList(stagedOf, "staged", 132)
 				})
-				ui.Text(func() string {
-					return fmt.Sprintf("Changes (%d)", len(changesOf()))
-				}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(4, 4, 0))
+				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(4, 4, 0)).Children(func() {
+					ui.Text(func() string {
+						return fmt.Sprintf("Changes (%d)", len(changesOf()))
+					}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Grow(1), s.MinWidth(0))
+					a.scmRowAction("+", "Stage All", func() { a.gitStageAll() })
+				})
 				a.gitChangeList(changesOf, "changes", 176)
 				ui.Show(func() bool { return len(untrackedOf()) > 0 }, func() {
 					ui.Text(func() string {
@@ -518,19 +526,74 @@ func (a *App) gitFileBadgeColor(rel string) s.Color {
 	return ink
 }
 
+// Dirty-directory badge priorities for buildDirtyDirs: conflict
+// beats modified beats added/untracked. The byte is the tier, so a
+// plain > keeps the highest tier seen for a directory.
+const (
+	dirtyAdded    byte = 1
+	dirtyModified byte = 2
+	dirtyConflict byte = 3
+)
+
+// dirtyRank tiers one dirty file for buildDirtyDirs.
+func dirtyRank(f gitsvc.FileStatus) byte {
+	switch {
+	case f.Conflict:
+		return dirtyConflict
+	case f.Untracked:
+		return dirtyAdded
+	case f.Worktree != ' ' && f.Worktree != '.' && f.Worktree != 0:
+		return dirtyModified
+	case f.Staged == 'M' || f.Staged == 'T' || f.Staged == 'D' || f.Staged == 'R' || f.Staged == 'C':
+		return dirtyModified
+	default:
+		return dirtyAdded
+	}
+}
+
+// buildDirtyDirs indexes every ancestor directory of every dirty
+// file in st to its highest-priority tier, once per snapshot. This
+// replaces the per-row full-map scans dirDirty/gitColor used to do
+// for every Explorer folder row.
+func buildDirtyDirs(st *gitsvc.Status) map[string]byte {
+	dirs := map[string]byte{}
+	if st == nil {
+		return dirs
+	}
+	for p, f := range st.Files {
+		if !f.Dirty() {
+			continue
+		}
+		rank := dirtyRank(f)
+		for d := path.Dir(p); d != "." && d != "/" && d != ""; d = path.Dir(d) {
+			if dirs[d] < rank {
+				dirs[d] = rank
+			}
+		}
+	}
+	return dirs
+}
+
+// dirtyDirsFor returns the index for st, rebuilding it only when the
+// status snapshot pointer changes (cached on gitState).
+func (a *App) dirtyDirsFor(st *gitsvc.Status) map[string]byte {
+	if a.gitState.dirtySt == st && a.gitState.dirtyDirs != nil {
+		return a.gitState.dirtyDirs
+	}
+	dirs := buildDirtyDirs(st)
+	a.gitState.dirtySt = st
+	a.gitState.dirtyDirs = dirs
+	return dirs
+}
+
 // dirDirty reports whether any changed file lives beneath rel.
 func (a *App) dirDirty(rel string) bool {
 	st := a.gitState.status.Get()
 	if st == nil || st.NotRepo {
 		return false
 	}
-	prefix := rel + "/"
-	for p, f := range st.Files {
-		if strings.HasPrefix(p, prefix) && f.Dirty() {
-			return true
-		}
-	}
-	return false
+	_, ok := a.dirtyDirsFor(st)[rel]
+	return ok
 }
 
 // ignoredAt reports whether rel is ignored, or lives under an ignored
@@ -586,14 +649,12 @@ func (a *App) gitColor(rel string) s.Color {
 	}
 	fs, ok := st.Files[rel]
 	if !ok {
-		// Directory rows: dirty when anything beneath them changed. A
-		// file path cannot prefix another path with "/", so this loop is
-		// a no-op for files.
-		prefix := rel + "/"
-		for p, f := range st.Files {
-			if strings.HasPrefix(p, prefix) && f.Dirty() {
-				return colorModified
-			}
+		// Directory rows: dirty when anything beneath them changed
+		// (the dirtyDirs index — O(1), no per-row scan). The color
+		// stays colorModified for any dirty directory, matching the
+		// pre-index behavior for every tier.
+		if _, dirty := a.dirtyDirsFor(st)[rel]; dirty {
+			return colorModified
 		}
 		return s.Palette.Text
 	}

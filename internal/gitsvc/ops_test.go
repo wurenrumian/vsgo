@@ -3,10 +3,12 @@ package gitsvc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"vsgo/internal/transport"
@@ -37,19 +39,67 @@ func gitTry(dir string, args ...string) error {
 	return cmd.Run()
 }
 
+// opsRepoTemplate is built once per test binary: the init/config/
+// add/commit exec chain dominated gitsvc fixture setup when every
+// test rebuilt its repo from scratch. Each test gets a CopyFS copy,
+// so mutations never leak between tests (same pattern as the app
+// package's git fixture template).
+var opsRepoTemplate = sync.OnceValues(buildOpsRepoTemplate)
+
+func buildOpsRepoTemplate() (string, error) {
+	dir, err := os.MkdirTemp("", "vsgo-gitsvc-template-*")
+	if err != nil {
+		return "", err
+	}
+	run := func(args ...string) error {
+		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd.Env = append(os.Environ(),
+			"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
+			"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=t@example.com",
+			"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=t@example.com")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("git %v: %w\n%s", args, err, out)
+		}
+		return nil
+	}
+	for _, args := range [][]string{
+		{"init", "-q", "-b", "main"},
+		{"config", "user.email", "t@example.com"},
+		{"config", "user.name", "Test"},
+		{"config", "core.autocrlf", "false"},
+		// No detached auto-maintenance: its transient lock file
+		// vanishes mid-CopyFS and fails the copy (the app fixture
+		// hit the same flake). Persisted into every copy.
+		{"config", "gc.auto", "0"},
+		{"config", "maintenance.auto", "false"},
+	} {
+		if err := run(args...); err != nil {
+			return "", err
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+		return "", err
+	}
+	if err := run("add", "."); err != nil {
+		return "", err
+	}
+	if err := run("commit", "-qm", "init"); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
 // newOpsRepo makes a committed local repository and a Service for it.
 func newOpsRepo(t *testing.T) (*Service, string) {
 	t.Helper()
-	dir := t.TempDir()
-	gitRun(t, dir, "init", "-q", "-b", "main")
-	gitRun(t, dir, "config", "user.email", "t@example.com")
-	gitRun(t, dir, "config", "user.name", "Test")
-	gitRun(t, dir, "config", "core.autocrlf", "false")
-	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n"), 0o644); err != nil {
+	tpl, err := opsRepoTemplate()
+	if err != nil {
 		t.Fatal(err)
 	}
-	gitRun(t, dir, "add", ".")
-	gitRun(t, dir, "commit", "-qm", "init")
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(tpl)); err != nil {
+		t.Fatal(err)
+	}
 	lt, err := transport.NewLocal(dir)
 	if err != nil {
 		t.Fatal(err)
