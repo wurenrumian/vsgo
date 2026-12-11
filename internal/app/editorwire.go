@@ -34,7 +34,7 @@ func (a *App) wireEditor(d *buffers.Doc) {
 		d.State.Font.Size = float32(fs)
 	}
 	a.applyFontPrefsToState(d.State)
-	if d.External() {
+	if d.External() || d.Truncated {
 		d.State.ReadOnly = true
 		return
 	}
@@ -151,14 +151,30 @@ func (a *App) openRelMode(rel string, pos *editor.Pos, pushJump, quiet bool) *bu
 	}
 	d, err := a.bufs.Open(rel)
 	if err != nil {
-		if !quiet {
-			a.toastError(err.Error())
+		if errors.Is(err, buffers.ErrTooLarge) {
+			pd, perr := a.bufs.OpenPreview(rel)
+			if perr == nil {
+				d = pd
+				if pd.Truncated {
+					a.toastMsg(fmt.Sprintf("%s is large; showing a read-only preview of the first 2 MiB.", rel))
+				}
+			} else if perr != nil {
+				if !quiet {
+					a.toastError(perr.Error())
+				}
+				return nil
+			}
 		}
-		return nil
+		if d == nil {
+			if !quiet {
+				a.toastError(err.Error())
+			}
+			return nil
+		}
 	}
 	a.applyStoredLanguage(d)
 	// buffers.Open already did — no extra Stat here. Warns once
-	if d.DiskSize > largeFileToastBytes && !a.warnedLarge[d.Rel] {
+	if d.DiskSize > largeFileToastBytes && !d.Truncated && !a.warnedLarge[d.Rel] {
 		if a.warnedLarge == nil {
 			a.warnedLarge = map[string]bool{}
 		}
@@ -171,7 +187,7 @@ func (a *App) openRelMode(rel string, pos *editor.Pos, pushJump, quiet bool) *bu
 	if !d.IsImage {
 		// Track BEFORE wireEditor: wireEditor's tail fetches
 		// untracked doc fails "lsp: no server" — on first open that
-		if a.lspm != nil && !d.IsBinary && !d.External() {
+		if a.lspm != nil && !d.IsBinary && !d.External() && !d.Truncated {
 			a.lspm.Track(d) // external docs are never LSP-tracked (T-0032③)
 		}
 		a.wireEditor(d)
@@ -188,7 +204,7 @@ func (a *App) openRelMode(rel string, pos *editor.Pos, pushJump, quiet bool) *bu
 	if a.previewRel == rel {
 		a.previewRel = ""
 	}
-	if !d.IsImage {
+	if !d.IsImage && !d.Truncated {
 		a.attachBase(d)
 	}
 	a.saveSessionSoon()
@@ -572,6 +588,10 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 	}
 	if d.IsImage || d.IsBinary {
 		a.toastMsg("binary file, read-only preview")
+		return false
+	}
+	if d.Truncated {
+		a.toastMsg("truncated preview is read-only")
 		return false
 	}
 	if !force && a.bufs != nil && d.Buffer.Modified() {

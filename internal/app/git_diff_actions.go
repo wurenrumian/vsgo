@@ -511,7 +511,7 @@ func (a *App) baseInstaller(bundle *projectBundle, gen int32, d *buffers.Doc) fu
 // attachBase fetches the HEAD text for a doc and installs it as DiffBase.
 // Batch refreshes (refreshGit after every save, N open tabs) must NOT
 func (a *App) attachBase(d *buffers.Doc) {
-	if d == nil || d.State == nil || d.External() {
+	if d == nil || d.State == nil || d.External() || d.Truncated {
 		return // no git base outside the project (T-0032③)
 	}
 	bundle := a.activeBundle
@@ -567,7 +567,7 @@ func (a *App) attachBase(d *buffers.Doc) {
 
 // attachBaseAsync is the refreshGit batch path: a cache hit installs
 func (a *App) attachBaseAsync(d *buffers.Doc) {
-	if d == nil || d.State == nil || d.External() {
+	if d == nil || d.State == nil || d.External() || d.Truncated {
 		return
 	}
 	bundle := a.activeBundle
