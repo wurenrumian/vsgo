@@ -263,3 +263,29 @@ func TestApplyExternalUnchangedCRLFIsNone(t *testing.T) {
 		t.Fatalf("EOL = %v, want CRLF", d.EOL())
 	}
 }
+
+func TestSetEOLFlipsSaveEncoding(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a\nb\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := NewManager(lt).Open("a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.SetEOL(EOLLF) // unchanged: no-op
+	if d.EOL() != EOLLF {
+		t.Fatalf("EOL = %v, want LF", d.EOL())
+	}
+	d.SetEOL(EOLCRLF)
+	if got := d.EncodingStatusLabel(); got != "UTF-8 · CRLF" {
+		t.Fatalf("label = %q, want UTF-8 · CRLF", got)
+	}
+	if !bytes.Equal(encodeText(d.Buffer.String(), d.encoding), []byte("a\r\nb\r\n")) {
+		t.Fatal("encode after SetEOL(CRLF) is not CRLF")
+	}
+}

@@ -49,6 +49,13 @@ var (
 	colorRenamed  = s.RGB(0x4c, 0x7d, 0xa8) // blue renamed / copied
 )
 
+// ThemedView is the window content: menus drawn in-window follow the theme.
+// Exported for main.go's window.
+func (a *App) ThemedView() {
+	ui.Current().SetMenuPresentation(ui.PopoverMenus)
+	a.View()
+}
+
 // View is the window's interface. It runs once when the window opens.
 // Layout follows VS Code: activity bar | primary sidebar | editor area
 func (a *App) View() {
@@ -652,23 +659,35 @@ func confirmAction(a *App, message, okLabel string) bool {
 	return err == nil && res.Button == 1
 }
 
-func confirmClose(a *App, d *buffers.Doc) (int, error) {
-	if a.confirmDialog != nil {
-		if a.confirmDialog(d.DisplayPath()+" has unsaved changes.", "Close without saving") {
-			return 1, nil
-		}
-		return 0, nil
+// closeChoice is the answer to closing a modified tab.
+type closeChoice int
+
+const (
+	closeCancel closeChoice = iota
+	closeSave
+	closeDiscard
+)
+
+func confirmClose(a *App, d *buffers.Doc) closeChoice {
+	if a.closeDialog != nil {
+		return a.closeDialog(d)
 	}
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Type:               mygo.MessageWarning,
 		Message:            d.DisplayPath() + " has unsaved changes.",
-		Buttons:            []string{"Cancel", "Close without saving"},
-		DestructiveButtons: []int{1},
+		Buttons:            []string{"Cancel", "Save", "Don't Save"},
+		DefaultButton:      int(closeCancel),
+		CancelButton:       int(closeCancel),
+		DestructiveButtons: []int{int(closeDiscard)},
 	})
 	if err != nil {
-		return -1, err
+		return closeCancel
 	}
-	return res.Button, nil
+	switch closeChoice(res.Button) {
+	case closeSave, closeDiscard:
+		return closeChoice(res.Button)
+	}
+	return closeCancel
 }
 
 // Save-conflict dialog button indexes: the production
@@ -773,12 +792,8 @@ func (a *App) confirmQuit() bool {
 	return a.confirmCloseRemote("Quit vsgo?", "Quit")
 }
 
-// confirmDiscardDoc is confirmClose for the quit path, honoring the
-// confirmDialog test seam like confirmCloseRemote does.
+// confirmDiscardDoc is the two-way discard confirm for the quit
+// path; it stays on the confirmDialog seam, unlike confirmClose.
 func (a *App) confirmDiscardDoc(d *buffers.Doc) bool {
-	if a.confirmDialog != nil {
-		return a.confirmDialog(d.DisplayPath()+" has unsaved changes.", "Close without saving")
-	}
-	res, err := confirmClose(a, d)
-	return err == nil && res == 1
+	return confirmAction(a, d.DisplayPath()+" has unsaved changes.", "Close without saving")
 }

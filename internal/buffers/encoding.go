@@ -81,6 +81,14 @@ func (d *Doc) EncodingLabel() string { return d.encoding.label() }
 
 func (d *Doc) EOL() EOLKind { return d.encoding.eol }
 
+// SetEOL changes the recorded on-disk line ending (UI thread only,
+// like applyReloaded); the next Save writes it. No-op if unchanged.
+func (d *Doc) SetEOL(kind EOLKind) {
+	if d.encoding.eol != kind {
+		d.encoding.eol = kind
+	}
+}
+
 // TextMeta is the opaque remembered coding (charset/BOM/EOL): only
 // round-trip it between DecodeText and EncodeText.
 type TextMeta = docEncoding

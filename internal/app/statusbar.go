@@ -133,8 +133,24 @@ func (a *App) statusBar() {
 				if d == nil {
 					return "UTF-8"
 				}
-				return d.EncodingStatusLabel()
+				return d.EncodingLabel()
 			}).Style(fg, small)
+			ui.Show(func() bool { return a.activeDocPeek() != nil }, func() {
+				ui.Button(func() string {
+					if a.tabs != nil {
+						_ = a.tabs.Get() // repaint after toggleActiveEOL's notifyTabs
+					}
+					d := a.activeDocPeek()
+					if d == nil {
+						return ""
+					}
+					return d.EOL().String()
+				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+					s.FontSize(12), s.TextColor(colChromeText)).
+					Tooltip("Change End of Line Sequence").
+					OnClick(func() { a.toggleActiveEOL() })
+			})
 			ui.Button(func() string {
 				d := a.activeDocPeek()
 				if d == nil {
@@ -191,6 +207,27 @@ func (a *App) changeLanguageMode() {
 		return
 	}
 	a.openLanguagePicker(d.Rel)
+}
+
+// toggleActiveEOL flips the active doc's line ending; a clean doc is
+// written back at once, a dirty one picks it up on the next save.
+func (a *App) toggleActiveEOL() {
+	d := a.activeDoc()
+	if d == nil || d.IsImage || d.IsBinary || d.External() {
+		return
+	}
+	prev := d.EOL()
+	next := buffers.EOLCRLF
+	if prev == buffers.EOLCRLF {
+		next = buffers.EOLLF
+	}
+	d.SetEOL(next)
+	if !d.Buffer.Modified() && !a.saveDocPlain(d) {
+		d.SetEOL(prev) // saveDocPlain already toasted the failure
+		return
+	}
+	a.notifyTabs()
+	a.saveSessionSoon()
 }
 
 // activeDocPeek is activeDoc for bindings: it subscribes to the

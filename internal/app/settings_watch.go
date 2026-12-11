@@ -45,65 +45,105 @@ func (a *App) stopSettingsWatch() {
 	}
 }
 
-// startSettingsWatch starts watching the directory of a.settingsFile
+// startSettingsWatch starts watching the directories of a.settingsFile
 func (a *App) startSettingsWatch() {
-	if a.settingsFile == "" || a.settingsWatchStop != nil {
+	kbPath := keybindingsPath()
+	if (a.settingsFile == "" && kbPath == "") || a.settingsWatchStop != nil {
 		return
 	}
 	if a.settingsHash == nil {
 		a.settingsHash = &settingsHashState{}
-	}
-	dir := filepath.Dir(a.settingsFile)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		log.Printf("settings watch: create dir: %v", err)
-		return
 	}
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
 		log.Printf("settings watch: %v", err)
 		return
 	}
-	// Watch the directory, not the file: rename-replace saves would drop a file watch.
-	if err := w.Add(dir); err != nil {
+	// Watch directories, not the files: rename-replace saves would drop a file watch.
+	seen := map[string]bool{}
+	added := 0
+	watchDir := func(file string, required bool) bool {
+		if file == "" {
+			return true
+		}
+		dir := filepath.Dir(file)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			log.Printf("settings watch: create dir: %v", err)
+			return !required
+		}
+		key := filepath.Clean(dir)
+		if runtime.GOOS == "windows" {
+			key = strings.ToLower(key)
+		}
+		if seen[key] {
+			return true
+		}
+		seen[key] = true
+		if err := w.Add(dir); err != nil {
+			log.Printf("settings watch: %v", err)
+			return !required
+		}
+		added++
+		return true
+	}
+	if !watchDir(a.settingsFile, true) || !watchDir(kbPath, false) || added == 0 {
 		w.Close()
-		log.Printf("settings watch: %v", err)
 		return
 	}
-	if data, err := os.ReadFile(a.settingsFile); err == nil {
-		a.settingsHash.Store(data)
+	if a.settingsFile != "" {
+		if data, err := os.ReadFile(a.settingsFile); err == nil {
+			a.settingsHash.Store(data)
+		}
 	}
 	var stopOnce sync.Once
 	a.settingsWatchStop = func() {
 		stopOnce.Do(func() { w.Close() })
 	}
-	go a.settingsWatchLoop(w)
+	go a.settingsWatchLoop(w, kbPath)
 }
 
 // settingsWatchLoop consumes fsnotify events until the watcher
-func (a *App) settingsWatchLoop(w *fsnotify.Watcher) {
+func (a *App) settingsWatchLoop(w *fsnotify.Watcher, kbPath string) {
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("settings watch: panic: %v", r)
 		}
 		_ = w.Close()
 	}()
-	cleanPath := filepath.Clean(a.settingsFile)
-	pathMatches := func(name string) bool {
+	cleanTarget := func(p string) string {
+		if p == "" {
+			return ""
+		}
+		return filepath.Clean(p)
+	}
+	settingsClean := cleanTarget(a.settingsFile)
+	kbClean := cleanTarget(kbPath)
+	pathMatches := func(name, target string) bool {
+		if target == "" {
+			return false
+		}
 		cleaned := filepath.Clean(name)
 		if runtime.GOOS == "windows" {
-			return strings.EqualFold(cleaned, cleanPath)
+			return strings.EqualFold(cleaned, target)
 		}
-		return cleaned == cleanPath
+		return cleaned == target
 	}
 	var settle <-chan time.Time
+	settingsDirty, kbDirty := false, false
 	for {
 		select {
 		case ev, ok := <-w.Events:
 			if !ok {
 				return
 			}
-			if pathMatches(ev.Name) && ev.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Rename) != 0 {
-				settle = time.After(settingsWatchSettle)
+			if ev.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Rename) != 0 {
+				s := pathMatches(ev.Name, settingsClean)
+				k := pathMatches(ev.Name, kbClean)
+				if s || k {
+					settingsDirty = settingsDirty || s
+					kbDirty = kbDirty || k
+					settle = time.After(settingsWatchSettle)
+				}
 			}
 		case err, ok := <-w.Errors:
 			if !ok {
@@ -112,7 +152,14 @@ func (a *App) settingsWatchLoop(w *fsnotify.Watcher) {
 			log.Printf("settings watch: %v", err)
 		case <-settle:
 			settle = nil
-			a.settingsWatchEdited()
+			s, k := settingsDirty, kbDirty
+			settingsDirty, kbDirty = false, false
+			if s {
+				a.settingsWatchEdited()
+			}
+			if k {
+				a.keybindingsWatchEdited()
+			}
 		}
 	}
 }
@@ -134,6 +181,11 @@ func (a *App) settingsWatchEdited() {
 	a.settingsHash.Store(data)
 	loaded := loadSettings(a.settingsFile)
 	a.postRun(func() { a.applyWatchedSettings(loaded, hash) })
+}
+
+// keybindingsWatchEdited runs on the watcher goroutine after the quiet
+func (a *App) keybindingsWatchEdited() {
+	a.postRun(func() { a.requestKeybindingsReload() })
 }
 
 // applyWatchedSettings runs on the UI thread (via postRun) with the

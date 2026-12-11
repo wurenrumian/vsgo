@@ -212,6 +212,13 @@ func (a *App) tabChip(d *buffers.Doc, previewOf string) {
 			m.Item("Close Preview").OnClick(closeEntry)
 			return
 		}
+		if d.Transient {
+			m.Item("Keep Open").OnClick(func() { a.toggleTabPreview(d.Rel) })
+			m.Separator()
+		} else if !d.Buffer.Modified() {
+			m.Item("Make Preview").OnClick(func() { a.toggleTabPreview(d.Rel) })
+			m.Separator()
+		}
 		m.Item("Close").OnClick(func() { a.CloseDoc(d.Rel) })
 		m.Item("Close Others").OnClick(func() { a.closeOthers(d.Rel) })
 		m.Item("Close to the Right").OnClick(func() { a.closeEditorsToTheRight(d.Rel) })
