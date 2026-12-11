@@ -18,21 +18,21 @@ import (
 
 // T-0036: initialize-result capability parsing, both shapes.
 func TestParseInitCapabilitiesBatch19(t *testing.T) {
-	enc, hasType, hasImpl := parseInitCapabilities(json.RawMessage(
+	enc, _, hasType, hasImpl := parseInitCapabilities(json.RawMessage(
 		`{"capabilities":{"positionEncoding":"utf-8","typeDefinitionProvider":true,"implementationProvider":{"resolveSupport":true}}}`))
 	if enc != "utf-8" || !hasType || !hasImpl {
 		t.Fatalf("got enc=%q type=%v impl=%v, want utf-8/true/true", enc, hasType, hasImpl)
 	}
-	enc, hasType, hasImpl = parseInitCapabilities(json.RawMessage(
+	enc, _, hasType, hasImpl = parseInitCapabilities(json.RawMessage(
 		`{"capabilities":{"positionEncoding":"utf-16","typeDefinitionProvider":false,"implementationProvider":null}}`))
 	if enc != "utf-16" || hasType || hasImpl {
 		t.Fatalf("got enc=%q type=%v impl=%v, want utf-16/false/false", enc, hasType, hasImpl)
 	}
-	enc, hasType, hasImpl = parseInitCapabilities(json.RawMessage(`{"capabilities":{}}`))
+	enc, _, hasType, hasImpl = parseInitCapabilities(json.RawMessage(`{"capabilities":{}}`))
 	if enc != "" || hasType || hasImpl {
 		t.Fatalf("absent providers: got enc=%q type=%v impl=%v, want empty/false/false", enc, hasType, hasImpl)
 	}
-	if enc, _, _ = parseInitCapabilities(json.RawMessage(`not json`)); enc != "" {
+	if enc, _, _, _ = parseInitCapabilities(json.RawMessage(`not json`)); enc != "" {
 		t.Fatalf("garbage result enc=%q, want empty", enc)
 	}
 }

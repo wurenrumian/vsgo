@@ -27,8 +27,12 @@ func ByteColToUTF16(line string, byteCol int) int {
 		byteCol = len(line)
 	}
 	units := 0
-	for i, r := range line {
-		if i+utf8.RuneLen(r) > byteCol {
+	for i := 0; i < byteCol && i < len(line); {
+		r, size := utf8.DecodeRuneInString(line[i:])
+		if size == 0 {
+			break
+		}
+		if i+size > byteCol {
 			break
 		}
 		if r > 0xFFFF {
@@ -36,6 +40,7 @@ func ByteColToUTF16(line string, byteCol int) int {
 		} else {
 			units++
 		}
+		i += size
 	}
 	return units
 }
@@ -48,7 +53,11 @@ func UTF16ColToByteCol(line string, u16 int) int {
 		return 0
 	}
 	units := 0
-	for i, r := range line {
+	for i := 0; i < len(line); {
+		r, size := utf8.DecodeRuneInString(line[i:])
+		if size == 0 {
+			break
+		}
 		n := 1
 		if r > 0xFFFF {
 			n = 2
@@ -58,8 +67,13 @@ func UTF16ColToByteCol(line string, u16 int) int {
 		}
 		units += n
 		if units == u16 {
-			return i + utf8.RuneLen(r)
+			end := i + size
+			if end > len(line) {
+				end = len(line)
+			}
+			return end
 		}
+		i += size
 	}
 	return len(line)
 }

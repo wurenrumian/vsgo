@@ -23,13 +23,24 @@ type rpcError struct {
 
 func (e *rpcError) Error() string { return fmt.Sprintf("lsp error %d: %s", e.Code, e.Message) }
 
+// maxRPCMessageBytes bounds a single LSP frame. A corrupt or malicious
+// Content-Length must not drive an unbounded allocation.
+const maxRPCMessageBytes = 64 << 20
+
 type rpcMessage struct {
 	JSONRPC string          `json:"jsonrpc"`
-	ID      *int            `json:"id,omitempty"`
+	ID      json.RawMessage `json:"id,omitempty"`
 	Method  string          `json:"method,omitempty"`
 	Params  json.RawMessage `json:"params,omitempty"`
 	Result  json.RawMessage `json:"result,omitempty"`
 	Error   *rpcError       `json:"error,omitempty"`
+}
+
+// hasID reports whether ID carries a real JSON-RPC id (absent/null are
+// notifications). The raw bytes are preserved so string ids (jdtls/lsp4j)
+// echo verbatim in replies.
+func (m *rpcMessage) hasID() bool {
+	return len(m.ID) > 0 && string(m.ID) != "null"
 }
 
 type rpcResult struct {
@@ -110,7 +121,7 @@ func (c *rpcClient) Call(ctx context.Context, method string, params any) (json.R
 	c.pending[id] = ch
 	c.mu.Unlock()
 
-	if err := c.writeMessage(rpcMessage{JSONRPC: "2.0", ID: &id, Method: method, Params: raw}); err != nil {
+	if err := c.writeMessage(rpcMessage{JSONRPC: "2.0", ID: json.RawMessage(strconv.Itoa(id)), Method: method, Params: raw}); err != nil {
 		c.mu.Lock()
 		delete(c.pending, id)
 		c.mu.Unlock()
@@ -165,7 +176,10 @@ func (c *rpcClient) readLoopErr(br *bufio.Reader) error {
 				contentLength = n
 			}
 		}
-		if contentLength <= 0 {
+		if contentLength < 0 || contentLength > maxRPCMessageBytes {
+			return fmt.Errorf("lsp: Content-Length %d exceeds limit %d", contentLength, maxRPCMessageBytes)
+		}
+		if contentLength == 0 {
 			continue
 		}
 		payload := make([]byte, contentLength)
@@ -177,17 +191,21 @@ func (c *rpcClient) readLoopErr(br *bufio.Reader) error {
 			continue
 		}
 		switch {
-		case msg.Method != "" && msg.ID != nil: // request from server
-			go c.answerRequest(*msg.ID, msg.Method, msg.Params)
+		case msg.Method != "" && msg.hasID(): // request from server
+			go c.answerRequest(append(json.RawMessage(nil), msg.ID...), msg.Method, msg.Params)
 		case msg.Method != "": // notification
 			if c.OnNotify != nil {
 				c.OnNotify(msg.Method, msg.Params)
 			}
-		case msg.ID != nil: // response
+		case msg.hasID(): // response
+			id, ok := responseID(msg.ID)
+			if !ok {
+				continue
+			}
 			c.mu.Lock()
-			ch, ok := c.pending[*msg.ID]
+			ch, ok := c.pending[id]
 			if ok {
-				delete(c.pending, *msg.ID)
+				delete(c.pending, id)
 			}
 			c.mu.Unlock()
 			if !ok {
@@ -202,13 +220,29 @@ func (c *rpcClient) readLoopErr(br *bufio.Reader) error {
 	}
 }
 
-func (c *rpcClient) answerRequest(id int, method string, params json.RawMessage) {
+// responseID maps a response id (integer, or a numeric string) to the
+// pending-call key. Non-numeric string ids never match a client call.
+func responseID(raw json.RawMessage) (int, bool) {
+	var id int
+	if json.Unmarshal(raw, &id) == nil {
+		return id, true
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		if n, err := strconv.Atoi(s); err == nil {
+			return n, true
+		}
+	}
+	return 0, false
+}
+
+func (c *rpcClient) answerRequest(id json.RawMessage, method string, params json.RawMessage) {
 	var result any
 	var err error
 	if c.OnRequest != nil {
 		result, err = c.OnRequest(method, params)
 	}
-	msg := rpcMessage{JSONRPC: "2.0", ID: &id}
+	msg := rpcMessage{JSONRPC: "2.0", ID: append(json.RawMessage(nil), id...)}
 	if err != nil {
 		msg.Error = &rpcError{Code: -32603, Message: err.Error()}
 	} else {

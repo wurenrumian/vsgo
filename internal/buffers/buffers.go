@@ -121,11 +121,11 @@ type Doc struct {
 	IsBinary  bool // read-only non-image binary preview; bytes in ImageData
 	ImageData []byte
 
-	// LangOverride, when set, is the LSP languageID the user picked
-	// for this file (T-0037 余项): it wins over the extension-derived
-	// LanguageID. "" means auto-detect by Rel. Owned by the app
-	// layer (bundle map + session); this field is its per-doc copy.
-	LangOverride string
+	// langMu guards langOverride: the UI thread writes it on
+	// language-picker override while background LSP goroutines read
+	// it through LanguageID().
+	langMu       sync.RWMutex
+	langOverride string
 
 	encoding docEncoding
 
@@ -179,6 +179,23 @@ func (d *Doc) DisplayPath() string {
 	return d.Rel
 }
 
+// SetLangOverride sets (id != "") or clears (id == "") the per-doc
+// LSP languageID override. Safe concurrently with LanguageID().
+func (d *Doc) SetLangOverride(id string) {
+	d.langMu.Lock()
+	d.langOverride = id
+	d.langMu.Unlock()
+}
+
+// LangOverride returns the current per-doc languageID override (""
+// for auto-detect). Safe concurrently with SetLangOverride.
+func (d *Doc) LangOverride() string {
+	d.langMu.RLock()
+	id := d.langOverride
+	d.langMu.RUnlock()
+	return id
+}
+
 // LanguageID is the doc's LSP languageID: the user override when
 // set, else the one derived from Rel's extension ("" when no server
 // serves the extension and no override applies).
@@ -186,8 +203,8 @@ func (d *Doc) LanguageID() string {
 	if d.External() {
 		return lsp.LanguageIDForPath(d.Abs)
 	}
-	if d.LangOverride != "" {
-		return d.LangOverride
+	if ov := d.LangOverride(); ov != "" {
+		return ov
 	}
 	return lsp.LanguageIDForPath(d.Rel)
 }

@@ -15,9 +15,13 @@ import (
 // (rowH-textH)/2 above center.
 func TestCommitAndChangeRowTextsCenteredInSlot(t *testing.T) {
 	a, tt := openTreeApp(t)
-	a.gitState.commits.Set([]gitsvc.LogCommit{{Hash: "abc1234full", Short: "abc1234", Subject: "fix the thing", Author: "x", Date: "2026-01-01"}})
+	// Neutralise background git refresh before planting synthetic
+	// commits/status so async refreshCommits on the temp dir cannot
+	// overwrite the planted list mid-frame.
+	a.git = nil
 	a.setActivity("git")
-	tt.Advance(300 * time.Millisecond)
+	a.gitState.commits.Set([]gitsvc.LogCommit{{Hash: "abc1234full", Short: "abc1234", Subject: "fix the thing", Author: "x", Date: "2026-01-01"}})
+	tt.Advance(100 * time.Millisecond)
 	row, ok := tt.Find("abc1234 fix the thing")
 	if !ok {
 		t.Fatal("commit row not found")

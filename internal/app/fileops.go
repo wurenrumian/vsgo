@@ -334,6 +334,9 @@ func (a *App) performDelete(rel string, isDir, isLocal bool) {
 	if a.proj != nil {
 		t = a.proj.T
 	}
+	if isDir && a.watcher != nil {
+		a.watcher.unwatchSubtree(rel)
+	}
 	a.performDeleteCaptured(t, a.activeBundle, rel, isDir, isLocal, isLocal)
 }
 
@@ -342,12 +345,9 @@ func (a *App) performDelete(rel string, isDir, isLocal bool) {
 // false (remote, or non-Windows local) deletes permanently — the
 // confirmation already said so. postRun is bundle-guarded: after a
 // project switch it must not touch the new project's tree/git.
+// Watch handles are released on the UI thread before bg.Go spawns
+// this function, so it never reads App fields off the UI thread.
 func (a *App) performDeleteCaptured(t transport.Transport, bundle *projectBundle, rel string, isDir, isLocal, canRecycle bool) {
-	if isDir && bundle != nil && bundle.watcher != nil {
-		bundle.watcher.unwatchSubtree(rel)
-	} else if isDir && a.watcher != nil && (bundle == nil || a.bundleIsActive(bundle)) {
-		a.watcher.unwatchSubtree(rel)
-	}
 	var err error
 	var note string
 	if t == nil {
@@ -564,7 +564,7 @@ func (a *App) saveAsToDoc(d *buffers.Doc, target string) {
 		return
 	}
 	delete(a.langOverrides, oldRel)
-	d.LangOverride = ""
+	d.SetLangOverride("")
 	d.Buffer.SetLanguage(editor.LanguageFor(target))
 	if a.lspm != nil {
 		a.lspm.Untrack(oldURI)

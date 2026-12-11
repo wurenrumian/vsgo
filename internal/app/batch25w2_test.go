@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -74,8 +75,10 @@ func addSSHStub(a *App, host, root string) *projectBundle {
 
 // gatedDial returns a dial seam whose per-host completion waits on
 // gates[host] (closed by the test), counting dials per host and
-// handing out a fresh counting transport per dial.
-func gatedDial(gates map[string]chan struct{}, dirs map[string]string, dials *atomic.Int32, made map[string]*closeCountingTransport) func(transport.SSHConfig) (transport.Transport, error) {
+// handing out a fresh counting transport per dial. made is guarded by
+// a sync.Map so concurrent dial goroutines and test polling stay
+// race-free under -race.
+func gatedDial(gates map[string]chan struct{}, dirs map[string]string, dials *atomic.Int32, made *sync.Map) func(transport.SSHConfig) (transport.Transport, error) {
 	return func(cfg transport.SSHConfig) (transport.Transport, error) {
 		dials.Add(1)
 		if gate, ok := gates[cfg.Host]; ok {
@@ -83,10 +86,18 @@ func gatedDial(gates map[string]chan struct{}, dirs map[string]string, dials *at
 		}
 		ct := localTransportNoT(dirs[cfg.Host])
 		if made != nil {
-			made[cfg.Host] = ct
+			made.Store(cfg.Host, ct)
 		}
 		return ct, nil
 	}
+}
+
+func madeTransport(made *sync.Map, host string) *closeCountingTransport {
+	v, ok := made.Load(host)
+	if !ok {
+		return nil
+	}
+	return v.(*closeCountingTransport)
 }
 
 func localTransportNoT(dir string) *closeCountingTransport {
@@ -113,8 +124,8 @@ func TestSSHStubRapidSwitchABA(t *testing.T) {
 	gates := map[string]chan struct{}{"host-a": make(chan struct{}), "host-b": make(chan struct{})}
 	dirs := map[string]string{"host-a": dirA, "host-b": dirB}
 	var dials atomic.Int32
-	made := map[string]*closeCountingTransport{}
-	a.dialTransport = gatedDial(gates, dirs, &dials, made)
+	var made sync.Map
+	a.dialTransport = gatedDial(gates, dirs, &dials, &made)
 
 	if a.activateBundle(stubA) {
 		t.Fatal("stub A activated synchronously despite gated dial")
@@ -124,7 +135,10 @@ func TestSSHStubRapidSwitchABA(t *testing.T) {
 
 	// B lands first, out of order.
 	close(gates["host-b"])
-	if !pollUntil(tt, func() bool { return made["host-b"] != nil && made["host-b"].closes.Load() == 1 }) {
+	if !pollUntil(tt, func() bool {
+		ct := madeTransport(&made, "host-b")
+		return ct != nil && ct.closes.Load() == 1
+	}) {
 		t.Fatalf("superseded B transport never closed (dials=%d)", dials.Load())
 	}
 	if a.activeBundle != home {
@@ -141,7 +155,7 @@ func TestSSHStubRapidSwitchABA(t *testing.T) {
 	if got := dials.Load(); got != 2 {
 		t.Fatalf("dials = %d, want 2 (one per host, A shared)", got)
 	}
-	if made["host-a"].closes.Load() != 0 {
+	if madeTransport(&made, "host-a").closes.Load() != 0 {
 		t.Fatal("active A transport was closed")
 	}
 	tt.Advance(50 * time.Millisecond)
@@ -158,15 +172,18 @@ func TestSSHStubDestroyedDuringDial(t *testing.T) {
 	gates := map[string]chan struct{}{"host-d": make(chan struct{})}
 	dirs := map[string]string{"host-d": dirD}
 	var dials atomic.Int32
-	made := map[string]*closeCountingTransport{}
-	a.dialTransport = gatedDial(gates, dirs, &dials, made)
+	var made sync.Map
+	a.dialTransport = gatedDial(gates, dirs, &dials, &made)
 
 	a.activateBundle(stubD)
 	if !a.destroyBundle(stubD) {
 		t.Fatal("destroyBundle refused the dialing stub")
 	}
 	close(gates["host-d"])
-	if !pollUntil(tt, func() bool { return made["host-d"] != nil && made["host-d"].closes.Load() == 1 }) {
+	if !pollUntil(tt, func() bool {
+		ct := madeTransport(&made, "host-d")
+		return ct != nil && ct.closes.Load() == 1
+	}) {
 		t.Fatal("late transport for destroyed stub never closed")
 	}
 	if stubD.built {
