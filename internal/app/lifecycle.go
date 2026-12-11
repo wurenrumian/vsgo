@@ -83,6 +83,7 @@ func (a *App) coldActivate(b *projectBundle) {
 	a.closeCommitStat()
 	a.treeSel.Set("")
 	a.previewRel = ""
+	a.setMarkdownPreview(false)
 	a.diffState = nil
 	a.gitState.commitDiff.Set("")
 	a.diagCount.Set(0)
@@ -110,15 +111,9 @@ func (a *App) coldActivate(b *projectBundle) {
 	a.gitState.blameSel.Set("")
 	a.gitState.blameOpen.Set(false)
 	a.clearBlameInlays()
-	a.activeRel.Set("")
-	a.pane2Rel.Set("")
-	a.paneFocus.Set(0)
-	a.splitOpen.Set(false)
-	a.splitPct.Set(50)
-	a.leftPreviewRel.Set("")
-	a.rightPreviewRel.Set("")
-	a.mdPreviewTabs.Set(nil)
+	a.resetLayout()
 	a.gitState.diffRel.Set("")
+	a.gitState.commitDiff.Set("")
 	a.serverText.Set("")
 	a.lspStates.Set(nil)
 	a.mru = nil
@@ -545,19 +540,11 @@ func (a *App) resetToWelcome() {
 	a.treeOpen.Clear()
 	a.rootsVersion.Update(func(v int) int { return v + 1 })
 	a.tabs.Set(nil)
-	a.activeRel.Set("")
-	a.pane2Rel.Set("")
-	a.paneFocus.Set(0)
-	a.splitOpen.Set(false)
-	a.splitPct.Set(50)
-	a.leftPreviewRel.Set("")
-	a.rightPreviewRel.Set("")
-	a.mdPreviewTabs.Set(nil)
-	if a.mdPreview != nil {
-		a.mdPreview.Set(false)
-	}
+	a.resetLayout()
+	a.setMarkdownPreview(false)
 	a.closeTransientPrompts()
 	a.gitState.diffRel.Set("")
+	a.gitState.commitDiff.Set("")
 	a.diffState = nil
 	a.serverText.Set("")
 	a.lspStates.Set(nil)

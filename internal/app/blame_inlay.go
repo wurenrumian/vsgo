@@ -89,7 +89,7 @@ func blameInlaysFor(lines []gitsvc.BlameLine, snap editor.Snapshot, now time.Tim
 // applyBlameInlays sets the editor trailing inlays from the loaded
 func (a *App) applyBlameInlays() {
 	rel := a.gitState.blameRel.Peek()
-	if !a.gitState.blameOpen.Peek() || rel == "" || rel != a.activeRel.Peek() || a.bufs == nil {
+	if !a.gitState.blameOpen.Peek() || rel == "" || rel != a.focusedFileRel() || a.bufs == nil {
 		a.clearBlameInlays()
 		return
 	}

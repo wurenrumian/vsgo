@@ -137,7 +137,7 @@ func (a *App) toggleMarkdownPreview() {
 		a.toastMsg("Not a Markdown file: " + d.Rel)
 		return
 	}
-	a.mdPreview.Set(!a.mdPreview.Peek())
+	a.setMarkdownPreview(!a.mdPreview.Peek())
 }
 
 // setWordWrapSetting writes the user-level wrap preference (not a
@@ -206,7 +206,7 @@ func (a *App) openRelMode(rel string, pos *editor.Pos, pushJump, quiet bool) *bu
 	a.tabs.Set(a.bufs.Docs())
 	a.setFocusedPaneDoc(rel)
 	a.gitState.diffRel.Set("")
-	a.mdPreview.Set(false)
+	a.clearMarkdownPreviewInGroup(a.focusedGroupPeek().ID)
 	if pos != nil && !d.IsImage {
 		a.pendingGoto[rel] = *pos
 	}
@@ -232,7 +232,7 @@ func (a *App) newUntitledFile() {
 	a.tabs.Set(a.bufs.Docs())
 	a.setFocusedPaneDoc(d.Rel)
 	a.gitState.diffRel.Set("")
-	a.mdPreview.Set(false)
+	a.clearMarkdownPreviewInGroup(a.focusedGroupPeek().ID)
 	a.saveSessionSoon()
 }
 
@@ -523,7 +523,7 @@ func (a *App) openExternalAbs(abs string) *buffers.Doc {
 	a.tabs.Set(a.bufs.Docs())
 	a.setFocusedPaneDoc(key)
 	a.gitState.diffRel.Set("")
-	a.mdPreview.Set(false)
+	a.clearMarkdownPreviewInGroup(a.focusedGroupPeek().ID)
 	d.Transient = false
 	if a.previewRel == key {
 		a.previewRel = ""

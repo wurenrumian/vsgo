@@ -20,32 +20,92 @@ func (a *App) OpenDiff() {
 	}
 }
 
-// openDiff shows the HEAD diff of rel (opening the file first if needed).
+// openDiff opens the HEAD diff of rel as a tab in the focused group.
 func (a *App) openDiff(rel string) {
 	d := a.openRel(rel, nil, false)
 	if d == nil {
 		return
 	}
-	ctx := a.gitCtx()
+	g := a.focusedGroupPeek()
+	if g == nil {
+		return
+	}
+	t := diffGroupTab(rel)
+	a.openTabInGroup(g, t)
+	a.activateTabInGroup(g, t.ID)
+	a.ensureGroupDiff(g, t)
+}
+
+// ensureGroupDiff fetches a diff tab's DiffState once and stores it on
+// the owning group (D-12: no App-level singleton).
+func (a *App) ensureGroupDiff(g *editorGroup, t groupTab) {
+	if g == nil || a.git == nil || a.bufs == nil {
+		return
+	}
+	if g.Diffs[t.ID] != nil || g.Loading[t.ID] {
+		return
+	}
+	if t.Kind != tabDiff && t.Kind != tabCommitDiff {
+		return
+	}
+	var newBuf *editor.Buffer
+	if t.Kind == tabDiff {
+		d, ok := a.bufs.Get(t.Rel)
+		if !ok {
+			return
+		}
+		newBuf = d.Buffer
+	}
+	g.DiffGen[t.ID]++
+	gen := g.DiffGen[t.ID]
+	g.Loading[t.ID] = true
 	git := a.git
 	bundle := a.activeBundle
+	ctx := a.gitCtx()
 	bg.Go(func() {
-		base, ok := git.BaseText(ctx, d.Rel)
-		if !ok {
-			// No HEAD version (untracked/new file): diff against the
-			base = ""
+		var before, after string
+		var err error
+		switch t.Kind {
+		case tabDiff:
+			before, _ = git.BaseText(ctx, t.Rel) // untracked: empty base
+		case tabCommitDiff:
+			before, after, err = git.CommitTextPair(ctx, t.Commit, t.Rel)
 		}
 		a.postRun(func() {
+			if g.DiffGen[t.ID] != gen || !g.hasTab(t.ID) {
+				return
+			}
+			delete(g.Loading, t.ID)
 			if !a.bundleIsActive(bundle) {
 				return
 			}
-			baseBuf := editor.NewBuffer(base)
-			baseBuf.SetLanguage(editor.LanguageFor(d.Rel))
-			ds := &editor.DiffState{Old: baseBuf, New: d.Buffer, Editable: true, Bindings: a.editorBindings()}
+			if err != nil {
+				if g.Diffs[t.ID] != nil {
+					return // a restored DiffState won the race
+				}
+				if errors.Is(err, gitsvc.ErrBinaryFile) {
+					a.toastMsg("Binary file - diff not supported: " + t.Rel)
+				} else {
+					a.toastMsg("diff: " + err.Error())
+				}
+				g.removeTab(t.ID)
+				a.groupTabsChanged()
+				return
+			}
+			oldBuf := editor.NewBuffer(before)
+			oldBuf.SetLanguage(editor.LanguageFor(t.Rel))
+			if newBuf == nil {
+				newBuf = editor.NewBuffer(after)
+				newBuf.SetLanguage(editor.LanguageFor(t.Rel))
+			}
+			ds := &editor.DiffState{Old: oldBuf, New: newBuf, Bindings: a.editorBindings()}
+			if t.Kind == tabDiff {
+				ds.Editable = true
+			}
 			a.applyEditorFontToDiffState(ds)
-			a.diffState = ds
-			a.gitState.commitDiff.Set("")
-			a.gitState.diffRel.Set(d.Rel)
+			g.Diffs[t.ID] = ds
+			g.bump()
+			a.syncLayoutSignals()
 		})
 	})
 }
@@ -266,35 +326,15 @@ func (a *App) openCommitDiff(hash, rel string) {
 	if a.git == nil || hash == "" || rel == "" {
 		return
 	}
-	git := a.git
-	bundle := a.activeBundle
-	ctx := a.gitCtx()
-	bg.Go(func() {
-		before, after, err := git.CommitTextPair(ctx, hash, rel)
-		a.postRun(func() {
-			if !a.bundleIsActive(bundle) {
-				return
-			}
-			if err != nil {
-				if errors.Is(err, gitsvc.ErrBinaryFile) {
-					a.toastMsg("Binary file - diff not supported: " + rel)
-					return
-				}
-				a.toastMsg("commit diff: " + err.Error())
-				return
-			}
-			oldBuf := editor.NewBuffer(before)
-			oldBuf.SetLanguage(editor.LanguageFor(rel))
-			newBuf := editor.NewBuffer(after)
-			newBuf.SetLanguage(editor.LanguageFor(rel))
-			ds := &editor.DiffState{Old: oldBuf, New: newBuf, Bindings: a.editorBindings()}
-			a.applyEditorFontToDiffState(ds)
-			a.diffState = ds
-			a.gitState.diffRel.Set("")
-			a.closeCommitStat()
-			a.gitState.commitDiff.Set(rel)
-		})
-	})
+	g := a.focusedGroupPeek()
+	if g == nil {
+		return
+	}
+	t := commitDiffGroupTab(hash, rel)
+	a.openTabInGroup(g, t)
+	a.activateTabInGroup(g, t.ID)
+	a.closeCommitStat()
+	a.ensureGroupDiff(g, t)
 }
 
 // loadFileHunks refreshes the Hunks section for the SCM selection.

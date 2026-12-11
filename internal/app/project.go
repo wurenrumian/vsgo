@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"vsgo/internal/settings"
 	"vsgo/internal/transport"
 )
 
@@ -314,10 +315,14 @@ func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []
 				// Capture AFTER the dial succeeded, on the UI
 				docs, active = a.captureRemoteDocs(), a.activeRel.Peek()
 			}
+			layout := a.captureLayoutSnapshot()
 			if b := a.activeBundle; b != nil {
 				// swap in place, documents/snapshots survive.
 				a.rebuildBundleTransport(b, t)
 				a.restoreRemoteDocs(docs, active)
+				if layout != nil {
+					a.applySessionLayout(settings.Session{Layout: layout})
+				}
 				var rels []string
 				for _, s := range docs {
 					rels = append(rels, s.Rel)
@@ -340,15 +345,22 @@ func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []
 		}
 		oldB := a.activeBundle
 		var nb *projectBundle
+		conn := t
 		if existing := a.bundleByKey(projectKeyFor(t)); existing != nil {
 			// Target root already resident (switch to "." or a
+			// subfolder): reuse its services and documents. Rebuilding
+			// its transport would discard resident docs, so keep it
+			// and close the redundant dialed connection.
+			usedDial := false
 			if !existing.built {
 				a.materializeBundle(existing, t)
+				usedDial = true
 			}
 			nb = existing
 			a.activateBundle(nb)
-			if existing.t != t {
-				a.rebuildBundleTransport(existing, t)
+			if !usedDial {
+				_ = t.Close()
+				conn = existing.t // nil while disconnected: let auto-reconnect run
 			}
 		} else {
 			nb = a.buildBundle(t, descForTransport(t))
@@ -359,7 +371,9 @@ func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []
 			a.destroyBundle(oldB)
 		}
 		a.restoreRemoteDocs(docs, active)
-		a.markRemoteConnected(cfg, label, t)
+		if conn != nil {
+			a.markRemoteConnected(cfg, label, conn)
+		}
 		a.serverText.Set("SSH " + a.remoteHost.Peek())
 		if successToast != nil {
 			a.toastMsg(successToast(a.remoteHost.Peek()))

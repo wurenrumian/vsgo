@@ -98,6 +98,24 @@ func TestLayoutMigrationV3SplitSession(t *testing.T) {
 	}
 }
 
+func TestLayoutMigrationV3SplitSecondDeduplicated(t *testing.T) {
+	path := writeLayoutPair(t, `{"schemaVersion":3}`,
+		`{"sessions":{"k":{"openFiles":["a.go","b.go"],"active":"a.go",`+
+			`"splitOpen":true,"splitSecond":"b.go","splitRatio":0.5}}}`)
+	out := Load(path, testPrefsKeys, testStateKeys)
+	ses := out.Sessions["k"]
+	if ses.Layout == nil || ses.Layout.First == nil || ses.Layout.Second == nil {
+		t.Fatalf("layout = %+v", ses.Layout)
+	}
+	left, right := ses.Layout.First.Group, ses.Layout.Second.Group
+	if len(left.Tabs) != 1 || left.Tabs[0].Rel != "a.go" {
+		t.Fatalf("left tabs = %+v, want only a.go", left.Tabs)
+	}
+	if len(right.Tabs) != 1 || right.Tabs[0].Rel != "b.go" {
+		t.Fatalf("right tabs = %+v, want only b.go", right.Tabs)
+	}
+}
+
 func TestLayoutMigrationV3NonSplitSession(t *testing.T) {
 	path := writeLayoutPair(t, `{"schemaVersion":3}`,
 		`{"sessions":{"k":{"openFiles":["x.go"],"active":"x.go"}}}`)

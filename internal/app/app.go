@@ -93,6 +93,14 @@ type App struct {
 	rootsVersion    *ui.Signal[int]
 	tabs            *ui.Signal[[]*buffers.Doc]
 	activeRel       *ui.Signal[string]
+	// Editor groups (D-09/D-11). The legacy split signals below are
+	// compatibility mirrors kept in sync by syncLayoutSignals.
+	layout         *splitNode
+	layoutVer      *ui.Signal[int]
+	focusedGroupID *ui.Signal[int]
+	groupSeq       int
+	primaryGroup   map[string]int
+	editorEls      map[int]ui.Element
 	// Split panes: left pane activeRel, right pane pane2Rel.
 	// Invariant: activeRel != pane2Rel when both non-empty.
 	pane2Rel          *ui.Signal[string]
@@ -287,6 +295,7 @@ type App struct {
 	viewCtx           *ui.Context
 
 	mdPreview      *ui.Signal[bool]
+	mdPreviewGroup int // group owning the whole-pane preview; 0 = legacy/global
 	imageVer       *ui.Signal[int]
 	imageCache     map[imageCacheKey]imageCacheEntry
 	mermaidCache   map[string]mermaidCacheEntry
@@ -417,6 +426,10 @@ func New() *App {
 		blameDirty:  ui.NewSignal(false),
 		blameSel:    ui.NewSignal(""),
 	}
+	a.layoutVer = ui.NewSignal(0)
+	a.focusedGroupID = ui.NewSignal(0)
+	a.editorEls = map[int]ui.Element{}
+	a.resetLayout()
 	a.settingsMod = settingsFileModTime(settingsFile)
 	a.captureSyncSnapshot(st)  // merge-layer sync point 1: initial load (settings_merge.go)
 	a.refreshLSPUserSnapshot() // LSP config snapshot + initial Prefs hash (lsp_configuration.go)
@@ -580,9 +593,17 @@ func (a *App) consumeCrashNotice() {
 	})
 }
 
-// activeDoc returns the focused pane's effective doc, or nil.
+// activeDoc returns the focused group's active doc, or nil.
 func (a *App) activeDoc() *buffers.Doc {
-	return a.docForPanePeek(a.focusedPanePeek())
+	g := a.focusedGroupPeek()
+	if g == nil || a.bufs == nil {
+		return nil
+	}
+	if t, ok := g.activeTab(); ok {
+		d, _ := a.bufs.Get(t.Rel)
+		return d
+	}
+	return nil
 }
 
 // postRun runs fn on the UI thread when a post func is known.
