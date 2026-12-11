@@ -9,19 +9,14 @@ import (
 	"strings"
 )
 
-// maxSSHConfigListHosts caps ListSSHConfigHosts: a pathological
-// config with thousands of Host blocks must not flood the panel.
+// maxSSHConfigListHosts caps ListSSHConfigHosts against huge configs.
 const maxSSHConfigListHosts = 100
 
-// maxSSHIncludeDepth bounds Include nesting (OpenSSH itself imposes
-// no limit; the visited set below stops cycles, this stops absurd
-// chains).
+// maxSSHIncludeDepth bounds Include nesting (visited set stops cycles).
 const maxSSHIncludeDepth = 5
 
-// SSHConfigHost is the subset of one ~/.ssh/config resolution we use:
-// the effective HostName/User/Port/IdentityFile for an alias after
-// ssh_config's "first obtained value wins" merging. Port 0 means unset
-// (ssh defaults to 22).
+// SSHConfigHost is one alias resolution: first obtained value wins
+// per directive. Port 0 = unset (ssh defaults to 22).
 type SSHConfigHost struct {
 	HostName     string
 	User         string
@@ -29,7 +24,6 @@ type SSHConfigHost struct {
 	IdentityFile string
 }
 
-// DefaultSSHConfigPath returns ~/.ssh/config.
 func DefaultSSHConfigPath() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -47,21 +41,15 @@ type sshConfigBlock struct {
 	setIdent bool
 }
 
-// SSHConfigHostEntry is one concrete host alias listed from an
-// ssh_config file together with its effective resolution.
+// SSHConfigHostEntry is one concrete alias with its resolution.
 type SSHConfigHostEntry struct {
 	Alias string
 	Host  SSHConfigHost
 }
 
-// ResolveSSHConfig parses the ssh_config file at path (following
-// Include directives, see loadSSHConfigBlocks) and resolves alias.
-// A missing file resolves to (zero, false, nil): the config is
-// optional. found reports whether any block — a matching Host block or
-// the pre-Host global section — matched; HostName may still be empty
-// (e.g. only global defaults matched), so callers should apply fields
-// individually. Directives may use whitespace or '=' separators and
-// keys are case-insensitive. Match blocks never match.
+// ResolveSSHConfig resolves alias (missing file = zero, false, nil;
+// Match blocks never match). Apply fields individually: HostName
+// may be empty when only global defaults matched.
 func ResolveSSHConfig(path string, alias string) (SSHConfigHost, bool, error) {
 	alias = strings.TrimSpace(alias)
 	if alias == "" || path == "" {
@@ -75,21 +63,8 @@ func ResolveSSHConfig(path string, alias string) (SSHConfigHost, bool, error) {
 	return out, matched, nil
 }
 
-// ListSSHConfigHosts enumerates the concrete host aliases defined by
-// the ssh_config file at path (following Include like
-// ResolveSSHConfig). Candidates are the positive, wildcard-free
-// patterns of every Host block, in first-appearance order, deduped
-// by alias (matching is case-insensitive, so dedup is too; the first
-// spelling wins). Pure-wildcard blocks (Host *, Host *.corp) and
-// negated patterns list nothing, but their values still join every
-// entry's resolution. Each entry's Host comes from resolveFromBlocks,
-// so a repeated alias's later blocks still contribute unset fields
-// (first obtained value wins). The result is capped at
-// maxSSHConfigListHosts entries. A missing file (or empty path)
-// yields an empty list and nil error, mirroring ResolveSSHConfig.
-// IdentityFile values keep their raw form (e.g. "~/..."): the auth
-// layer (expandHome in ssh.go) already expands ~ when reading the
-// key, exactly as for the alias-fill fields.
+// ListSSHConfigHosts lists concrete aliases in first-appearance
+// order, capped at maxSSHConfigListHosts; missing file = empty, nil.
 func ListSSHConfigHosts(path string) ([]SSHConfigHostEntry, error) {
 	if strings.TrimSpace(path) == "" {
 		return nil, nil
@@ -120,9 +95,7 @@ func ListSSHConfigHosts(path string) ([]SSHConfigHostEntry, error) {
 	return out, nil
 }
 
-// resolveFromBlocks merges every block matching alias in file order,
-// first obtained value winning per directive (the global section is
-// first). Shared by ResolveSSHConfig and ListSSHConfigHosts.
+// resolveFromBlocks merges matching blocks in order, first value wins.
 func resolveFromBlocks(blocks []*sshConfigBlock, alias string) (SSHConfigHost, bool) {
 	var out SSHConfigHost
 	var setHN, setUser, setPort, setIdent bool
@@ -148,11 +121,8 @@ func resolveFromBlocks(blocks []*sshConfigBlock, alias string) (SSHConfigHost, b
 	return out, matched
 }
 
-// loadSSHConfigBlocks reads path and splices any Include targets
-// into the block stream at the position of the Include line
-// (OpenSSH semantics: as if inlined there). A missing top-level file
-// yields (nil, nil); other read errors are reported. Unreadable or
-// nonexistent include targets are silently skipped.
+// loadSSHConfigBlocks splices Include targets at their Include line;
+// missing top-level file = (nil, nil); bad includes are skipped.
 func loadSSHConfigBlocks(path string) ([]*sshConfigBlock, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -166,8 +136,6 @@ func loadSSHConfigBlocks(path string) ([]*sshConfigBlock, error) {
 	return parseSSHConfig(content), nil
 }
 
-// canonicalConfigPath normalizes p for the include visited set:
-// absolute, cleaned, symlinks resolved when the target exists.
 func canonicalConfigPath(p string) string {
 	abs, err := filepath.Abs(p)
 	if err != nil {
@@ -179,13 +147,8 @@ func canonicalConfigPath(p string) string {
 	return abs
 }
 
-// expandSSHIncludes returns content with each Include directive
-// replaced by the (recursively expanded) contents of its targets.
-// Patterns are space-separated; a leading ~ expands to the user's
-// home directory, relative patterns are rooted at dir (the directory
-// of the file containing the Include), and each pattern is globbed
-// in lexicographic order. Targets already visited (canonical absolute
-// paths) are skipped, as is expansion beyond maxSSHIncludeDepth.
+// expandSSHIncludes inlines Include targets (globbed, ~ expanded,
+// relative to the including file); visited/depth-capped.
 func expandSSHIncludes(content, dir string, depth int, visited map[string]bool) string {
 	var out []string
 	for _, raw := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
@@ -199,8 +162,7 @@ func expandSSHIncludes(content, dir string, depth int, visited map[string]bool) 
 			continue
 		}
 		for _, pattern := range strings.Fields(value) {
-			// expandHome (ssh.go) handles ~ and ~/; normalize a
-			// Windows-style ~\ to ~/ first.
+			// Normalize Windows-style ~\ to ~/ for expandHome.
 			if strings.HasPrefix(pattern, "~\\") {
 				pattern = "~/" + pattern[2:]
 			}
@@ -233,9 +195,7 @@ func expandSSHIncludes(content, dir string, depth int, visited map[string]bool) 
 
 func parseSSHConfig(content string) []*sshConfigBlock {
 	var blocks []*sshConfigBlock
-	// The global section (everything before the first Host) behaves
-	// like a leading `Host *` block. It only joins the block list
-	// once it has at least one directive.
+	// Pre-Host section behaves as a leading Host * block.
 	cur := &sshConfigBlock{patterns: []string{"*"}}
 	curIn := false
 	ensure := func() {
@@ -258,15 +218,11 @@ func parseSSHConfig(content string) []*sshConfigBlock {
 			cur = &sshConfigBlock{patterns: splitHostPatterns(value)}
 			curIn = false
 		case "match":
-			// Conditional blocks are unsupported this round: a
-			// Match block must never contribute alias values.
+			// Match blocks never contribute alias values.
 			cur = &sshConfigBlock{patterns: nil}
 			curIn = false
 		case "include":
-			// Normally consumed by expandSSHIncludes before
-			// parsing; any Include reaching here (past the depth
-			// cap) is ignored and does not affect the current
-			// block.
+			// Includes past the depth cap are ignored here.
 			continue
 		default:
 			ensure()
@@ -284,8 +240,6 @@ func parseSSHConfig(content string) []*sshConfigBlock {
 					if n, err := strconv.Atoi(firstField(value)); err == nil && n >= 1 && n <= 65535 {
 						cur.values.Port, cur.setPort = n, true
 					}
-					// An unparsable port is ignored (left
-					// unset) rather than failing resolution.
 				}
 			case "identityfile":
 				if !cur.setIdent {
@@ -301,8 +255,6 @@ func parseSSHConfig(content string) []*sshConfigBlock {
 	return blocks
 }
 
-// splitSSHConfigDirective splits `Key value`, `Key=value`, and
-// `Key = value` forms.
 func splitSSHConfigDirective(line string) (key, value string, ok bool) {
 	idx := strings.IndexFunc(line, func(r rune) bool {
 		return r == '=' || r == ' ' || r == '\t'
@@ -338,9 +290,7 @@ func splitHostPatterns(value string) []string {
 	return out
 }
 
-// matchHostPatterns implements ssh_config Host matching: a block
-// matches when at least one positive pattern matches the (lowercased)
-// alias and no negated (!) pattern does.
+// matchHostPatterns: some positive pattern matches and no negated does.
 func matchHostPatterns(patterns []string, alias string) bool {
 	if len(patterns) == 0 {
 		return false
@@ -360,8 +310,7 @@ func matchHostPatterns(patterns []string, alias string) bool {
 	return matched
 }
 
-// wildcardMatch matches '*' (any run) and '?' (one rune); every other
-// byte is literal. Classic greedy scan with star backtracking.
+// wildcardMatch matches '*' (any run) and '?' (one rune); rest literal.
 func wildcardMatch(pattern, s string) bool {
 	p, str := []rune(pattern), []rune(s)
 	pi, si := 0, 0

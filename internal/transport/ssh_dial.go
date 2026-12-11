@@ -20,9 +20,7 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 )
 
-// agentDial opens the SSH agent connection (platform impl in
-// ssh_agent_*.go). A var seam so tests can substitute a tracking
-// fake and prove the connection is closed (it leaked before).
+// agentDial opens the SSH agent connection (test seam: var).
 var agentDial = dialAgent
 
 func (c SSHConfig) logf(format string, args ...any) {
@@ -39,11 +37,7 @@ func userCurrent() (string, error) {
 	return u.Username, nil
 }
 
-// agentSigner wraps an agent-provided signer so a signing failure
-// (hardware-key touch declined, agent confirm denied, agent gone
-// mid-auth) is logged instead of vanishing into x/crypto/ssh's
-// per-method error handling, which tries the next method silently.
-// The log line carries "failed" so the app's sshLogf surfaces it.
+// agentSigner logs signing failures x/crypto/ssh would swallow per-method.
 type agentSigner struct {
 	ssh.Signer
 	logf func(format string, args ...any)
@@ -57,9 +51,7 @@ func (s agentSigner) Sign(rnd io.Reader, challenge []byte) (*ssh.Signature, erro
 	return sig, err
 }
 
-// SignWithAlgorithm keeps algorithm negotiation (x/crypto/ssh calls
-// this when the signer supports it, e.g. RSA SHA-2) while preserving
-// the failure logging above.
+// SignWithAlgorithm preserves failure logging across algorithm negotiation.
 func (s agentSigner) SignWithAlgorithm(rnd io.Reader, challenge []byte, algo string) (*ssh.Signature, error) {
 	if as, ok := s.Signer.(ssh.AlgorithmSigner); ok {
 		sig, err := as.SignWithAlgorithm(rnd, challenge, algo)
@@ -79,14 +71,8 @@ func wrapAgentSigners(signers []ssh.Signer, logf func(format string, args ...any
 	return out
 }
 
-// isSKIdentityFile reports whether an identity file is a FIDO2
-// security-key key (ssh-keygen -t ed25519-sk/-ecdsa-sk): such files
-// can never be parsed as plain private keys — the key material
-// lives on the device and the file only works through an agent
-// (ssh-add -K). Detection is by file name (sk-* prefix, _sk
-// suffix, .sk suffix) or by content: the public section of an
-// openssh-key-v1 blob is plaintext even for encrypted keys and
-// names the sk-* type verbatim.
+// isSKIdentityFile detects FIDO2 sk-* keys: never parseable as plain
+// keys; usable only via agent (ssh-add -K). By name or blob type.
 func isSKIdentityFile(filePath string, keyBytes []byte) bool {
 	base := strings.ToLower(filepath.Base(filePath))
 	if strings.HasPrefix(base, "sk-") || strings.HasSuffix(base, "_sk") || strings.HasSuffix(base, ".sk") {
@@ -99,13 +85,8 @@ func isSKIdentityFile(filePath string, keyBytes []byte) bool {
 	return bytes.Contains(block.Bytes, []byte("sk-ed25519")) || bytes.Contains(block.Bytes, []byte("sk-ecdsa"))
 }
 
-// keyboardInteractiveAuth answers keyboard-interactive prompts with
-// the password: servers with PasswordAuthentication no +
-// KbdInteractiveAuthentication yes (PAM: most Ubuntu/macOS sshd
-// defaults) reject ssh.Password but accept this. Non-echo prompts
-// (passwords) get the password; echo prompts (one-time codes the
-// user never typed) get an empty answer rather than leaking the
-// password into them. No questions -> no answers, immediately.
+// keyboardInteractiveAuth answers password prompts only; echo prompts
+// (one-time codes) get "" so the password never leaks into them.
 func keyboardInteractiveAuth(password string) ssh.AuthMethod {
 	return ssh.KeyboardInteractive(func(name, instructions string, questions []string, echos []bool) ([]string, error) {
 		answers := make([]string, len(questions))
@@ -118,19 +99,9 @@ func keyboardInteractiveAuth(password string) ssh.AuthMethod {
 	})
 }
 
-// sshAuthMethods builds the auth chain. The returned hint (possibly
-// "") explains a security-key identity file that could not be used
-// directly; the caller merges it into any dial error so the remedy
-// (ssh-add -K) reaches the connection error surface, not only the
-// log. A hint never aborts the dial by itself: agent/password
-// methods may still succeed (the key may already be loaded in the
-// agent), in which case the hint is dropped.
-//
-// The returned closer owns the agent socket/pipe connection (nil
-// when no agent answered): the caller must store it on the SSH
-// transport and close it with the transport, or close it itself
-// on any dial failure. On error returns any opened agent
-// connection is already closed here and the closer is nil.
+// sshAuthMethods builds the auth chain. The hint explains an unusable
+// security-key file (never aborts alone). Returned closer owns the
+// agent connection: caller stores it or closes it on any failure.
 func sshAuthMethods(cfg SSHConfig) ([]ssh.AuthMethod, io.Closer, string, error) {
 	var methods []ssh.AuthMethod
 	var agentConn io.Closer
@@ -141,8 +112,6 @@ func sshAuthMethods(cfg SSHConfig) ([]ssh.AuthMethod, io.Closer, string, error) 
 		}
 		return nil, nil, "", err
 	}
-	// Agent first where available (unix socket, or the Windows OpenSSH
-	// agent named pipe).
 	if conn, err := agentDial(); err == nil && conn != nil {
 		agentConn = conn
 		ag := agent.NewClient(conn)
@@ -170,20 +139,14 @@ func sshAuthMethods(cfg SSHConfig) ([]ssh.AuthMethod, io.Closer, string, error) 
 				skHint = fmt.Sprintf("identity file %s is a security-key (sk-*) key and cannot be used directly; load it into your SSH agent first (ssh-add -K %s)", cfg.IdentityFile, cfg.IdentityFile)
 				cfg.logf("ssh: %s; trying other auth methods", skHint)
 			} else {
-				// A passphrase-protected key we cannot unlock must not
-				// abort the whole dial: agent/default-key/password
-				// methods may still succeed.
+				// Unusable key must not abort: other methods may succeed.
 				cfg.logf("ssh: identity file unusable (%v); trying other auth methods", err)
 			}
 		} else {
 			methods = append(methods, ssh.PublicKeys(signer))
 		}
 	} else {
-		// Default key files, best effort: collect EVERY parseable
-		// key into one PublicKeys method (no early break — the
-		// first key on disk may belong to a different host).
-		// Encrypted keys get one passphrase try with the login
-		// password when present.
+		// Collect EVERY parseable default key (first may be for another host).
 		var signers []ssh.Signer
 		for _, candidate := range []string{"~/.ssh/id_ed25519", "~/.ssh/id_ecdsa", "~/.ssh/id_rsa"} {
 			keyBytes, err := os.ReadFile(expandHome(candidate))
@@ -229,16 +192,13 @@ func expandHome(p string) string {
 	return p
 }
 
-// NewSSH dials with a background context (see NewSSHContext).
+// NewSSH dials with a background context.
 func NewSSH(cfg SSHConfig) (*SSH, error) {
 	return NewSSHContext(context.Background(), cfg)
 }
 
-// NewSSHContext is NewSSH with a cancellable dial: x/crypto/ssh has
-// no package-level DialContext, so (like ssh.Dial's own recipe) the
-// TCP leg runs through net.Dialer.DialContext and the handshake
-// through ssh.NewClientConn. Cancelling ctx aborts a hung connect
-// (the app's SSH panel Cancel); ctx is not retained by the result.
+// NewSSHContext dials with cancellable ctx (TCP via DialContext,
+// handshake via NewClientConn); ctx is not retained by the result.
 func NewSSHContext(ctx context.Context, cfg SSHConfig) (*SSH, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -258,17 +218,13 @@ func NewSSHContext(ctx context.Context, cfg SSHConfig) (*SSH, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The agent connection is owned by the returned transport on
-	// success; every failure path below closes it (it leaked an
-	// OS handle per dial before).
+	// Transport owns agentConn on success; failure paths close it.
 	agentKept := false
 	defer func() {
 		if !agentKept && agentConn != nil {
 			_ = agentConn.Close()
 		}
 	}()
-	// Merge the security-key remedy into connect-phase failures so
-	// it surfaces on the error the panel shows; dropped on success.
 	withHint := func(err error) error {
 		if authHint == "" {
 			return err
@@ -299,14 +255,8 @@ func NewSSHContext(ctx context.Context, cfg SSHConfig) (*SSH, error) {
 		}
 		return nil, withHint(fmt.Errorf("ssh: dial %s: %w", addr, err))
 	}
-	// Bound every connect phase after TCP dial. clientCfg.Timeout
-	// covers only the TCP leg (x/crypto/ssh ClientConfig.Timeout);
-	// the handshake (server banner, host-key check, auth incl. an
-	// agent touch wait), the SFTP open and the root probe could
-	// otherwise hang forever on a stalled-but-accepting server.
-	// Each phase gets a 15s deadline; ctx cancellation closes the
-	// raw conn at any phase (AfterFunc parks no goroutine and is
-	// stopped on return — ctx is not retained by the result).
+	// ClientConfig.Timeout covers only TCP; bound handshake/SFTP/
+	// root-probe phases (15s each) and close raw conn on ctx cancel.
 	stopCtx := context.AfterFunc(ctx, func() { _ = rawConn.Close() })
 	defer stopCtx()
 	_ = rawConn.SetDeadline(time.Now().Add(clientCfg.Timeout))
@@ -317,9 +267,7 @@ func NewSSHContext(ctx context.Context, cfg SSHConfig) (*SSH, error) {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, fmt.Errorf("ssh: dial %s: %w", addr, ctxErr)
 		}
-		// Prefer the callback's own typed error so errors.As finds
-		// UnknownHostKeyError/HostKeyMismatchError even if the
-		// handshake wrapped the callback error opaquely.
+		// Prefer the callback's typed error so errors.As finds it.
 		if typed := hkRec.recorded(); typed != nil {
 			return nil, fmt.Errorf("ssh: dial %s: %w", addr, typed)
 		}
@@ -359,7 +307,6 @@ func NewSSHContext(ctx context.Context, cfg SSHConfig) (*SSH, error) {
 	return s, nil
 }
 
-// resolveRoot normalizes cfg.Root to an absolute remote POSIX path.
 func (s *SSH) resolveRoot(root string) (string, error) {
 	wd, err := s.sftp.Getwd()
 	if err != nil {
@@ -376,11 +323,8 @@ func (s *SSH) resolveRoot(root string) (string, error) {
 	case strings.HasPrefix(root, "~/"):
 		return path.Clean(wd + "/" + strings.TrimPrefix(root, "~/")), nil
 	case strings.HasPrefix(root, "/"), len(root) > 2 && root[1] == ':':
-		// POSIX absolute, or a Windows-form absolute path (a Windows
-		// OpenSSH server's repo path typed into the connect dialog).
 		return path.Clean(strings.ReplaceAll(root, "\\", "/")), nil
 	default:
-		// Relative to the login directory.
 		return path.Clean(wd + "/" + root), nil
 	}
 }

@@ -13,51 +13,16 @@ import (
 	"sync"
 )
 
-// Lightweight settings merge layer (T-0058 / design A2): diff-splice
-// saves so two instances (or an instance and a hand editor) sharing
-// the same settings files no longer overwrite each other's unrelated
-// changes. The mechanism is data-driven at the JSON-map level: the
-// App keeps the last-synced partition snapshot (prefs/state raw maps),
-// each save splices only the keys this instance changed relative to
-// that snapshot into the current on-disk maps, and three keys whose
-// values are collections (recent/last, sessions, serverOverrides)
-// get per-entry merge semantics instead of whole-value replacement.
-//
-// The snapshot is updated at exactly three points:
-//   - initial load (App.New, from the loaded Settings),
-//   - after this instance successfully writes (snapshot := this
-//     instance's current partitions, NOT the merged-out partitions:
-//     the written files may carry another writer's values for keys
-//     this instance holds stale, and snapshotting those would mark
-//     the stale in-memory values "dirty" on the next save and
-//     overwrite the other writer — the exact loss this layer
-//     exists to prevent. Invariant: the snapshot always equals
-//     a.settings as of the last load/save/watcher-replace),
-//   - when the watcher actually replaces a.settings
-//     (applyWatchedSettings' main path — never its Prefs-equal
-//     short-circuit, see settings_watch.go for why State-only
-//     external edits must stay "dirty-free" against the old snapshot
-//     so the next save preserves the disk value instead of
-//     overwriting it with the stale in-memory one).
-//
-// saveSettingsFile (whole-table write) is unchanged as the test and
-// fallback path; only App.saveSettings goes through the merge.
-// The project folder file (.vsgo/settings.json) is deliberately out
-// of scope: its multi-instance race is recorded, not solved, here.
+// Merge layer: diff-splice saves against the last-synced snapshot so
+// instances sharing files keep each other's unrelated changes. The
+// snapshot is this instance's own partitions at last load/save —
+// never the merged-out partitions (that would mark stale values dirty).
 
-// ErrFutureVersion marks a disk settings file written by a
-// newer build (schemaVersion > SchemaVersion). The merge
-// save refuses to touch such a file (writing would silently
-// downgrade it); any other disk read/parse failure falls back to
-// the historical whole-table write instead.
+// ErrFutureVersion: disk schemaVersion > SchemaVersion. Merge save
+// refuses to touch it (writing would downgrade); other failures fall back.
 var ErrFutureVersion = errors.New("settings file is from a newer version")
 
-// PartitionMaps splits s into the two on-disk partitions as
-// raw per-key values: prefs (settings.json: Prefs keys +
-// schemaVersion stamped at the current version) and state
-// (state.json: every State key). Shared by SaveFile
-// (whole-table write) and the merge save, so both write partitions
-// built by exactly the same rule.
+// PartitionMaps splits s into prefs (settings.json) and state (state.json) raw maps.
 func PartitionMaps(s Settings, prefsKeys, stateKeys []string) (prefs, state map[string]json.RawMessage) {
 	s.SchemaVersion = SchemaVersion
 	full := JSONMap(s)
@@ -76,9 +41,7 @@ func PartitionMaps(s Settings, prefsKeys, stateKeys []string) (prefs, state map[
 	return prefs, state
 }
 
-// WritePartitions writes both partitions atomically (temp
-// file + rename in the same directory), creating the config
-// directory when needed. Prefs first, then state.
+// WritePartitions writes both partitions atomically, prefs first.
 func WritePartitions(path string, prefs, state map[string]json.RawMessage) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
@@ -97,7 +60,6 @@ func WritePartitions(path string, prefs, state map[string]json.RawMessage) error
 	return WriteFileAtomic(StatePathFor(path), stateData, "state-*.tmp")
 }
 
-// CloneRawMap deep-copies a raw partition map.
 func CloneRawMap(m map[string]json.RawMessage) map[string]json.RawMessage {
 	out := make(map[string]json.RawMessage, len(m))
 	for k, v := range m {
@@ -108,11 +70,8 @@ func CloneRawMap(m map[string]json.RawMessage) map[string]json.RawMessage {
 	return out
 }
 
-// CanonicalRaw normalizes a raw JSON value for semantic comparison:
-// disk values come from MarshalIndent files (pretty whitespace)
-// while snapshot/current values come from compact partition
-// marshals, so byte equality would over-report changes. Numbers go
-// through json.Number so large integers survive the round trip.
+// CanonicalRaw renders raw JSON canonically for semantic comparison
+// (whitespace-insensitive; json.Number keeps large integers exact).
 func CanonicalRaw(raw json.RawMessage) string {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
@@ -127,8 +86,6 @@ func CanonicalRaw(raw json.RawMessage) string {
 	return string(out)
 }
 
-// MapKeyEqual reports whether key k has the same semantic presence
-// and value in both raw partitions (absent == absent).
 func MapKeyEqual(x, y map[string]json.RawMessage, k string) bool {
 	xv, xok := x[k]
 	yv, yok := y[k]
@@ -141,11 +98,8 @@ func MapKeyEqual(x, y map[string]json.RawMessage, k string) bool {
 	return CanonicalRaw(xv) == CanonicalRaw(yv)
 }
 
-// SpliceRawPartition overlays this instance's dirty keys (current
-// vs snapshot: added, changed, or deleted) onto a clone of the disk
-// partition. Keys this instance did not touch keep their disk
-// value — including keys a newer/older build or a hand edit put
-// there that the snapshot never knew about.
+// SpliceRawPartition overlays only dirty keys (cur vs snap, incl.
+// deletions) on disk; untouched/unknown disk keys survive.
 func SpliceRawPartition(disk, cur, snap map[string]json.RawMessage) map[string]json.RawMessage {
 	out := CloneRawMap(disk)
 	keys := make(map[string]bool, len(cur)+len(snap))
@@ -171,11 +125,7 @@ func SpliceRawPartition(disk, cur, snap map[string]json.RawMessage) map[string]j
 	return out
 }
 
-// decodeKeyedRaw decodes partition[key] as a per-entry raw map
-// (sessions by projectKey, serverOverrides by host). An absent or
-// null value decodes to an empty map; a malformed value errors so
-// the caller can fall back to a whole-table write rather than
-// guessing.
+// decodeKeyedRaw: absent/null = empty; malformed errors (caller falls back).
 func decodeKeyedRaw(part map[string]json.RawMessage, key string) (map[string]json.RawMessage, error) {
 	raw, ok := part[key]
 	if !ok {
@@ -191,9 +141,7 @@ func decodeKeyedRaw(part map[string]json.RawMessage, key string) (map[string]jso
 	return m, nil
 }
 
-// mergeKeyedEntries splices per-entry changes: cur-vs-snap entry
-// differences (changed/added/deleted per entry key) are applied
-// onto the disk entries, so entries only one side touched survive.
+// mergeKeyedEntries splices per-entry changes onto disk entries.
 func mergeKeyedEntries(disk, cur, snap map[string]json.RawMessage) map[string]json.RawMessage {
 	out := CloneRawMap(disk)
 	keys := make(map[string]bool, len(cur)+len(snap))
@@ -216,23 +164,9 @@ func mergeKeyedEntries(disk, cur, snap map[string]json.RawMessage) map[string]js
 	return out
 }
 
-// mergeRecentInto resolves the recent+last pair in out (already a
-// disk-based clone). Trigger rule, chosen to be provably equivalent
-// to a plain splice whenever only one side diverged from the
-// snapshot:
-//
-//   - neither side changed: leave disk (== snapshot == current);
-//   - only current changed: take current wholesale, deletions
-//     included (a union here would resurrect entries this instance
-//     dropped — e.g. fell off the cap — from the snapshot);
-//   - only disk changed: keep disk wholesale (the other writer's
-//     recents stand; this instance did not touch the list);
-//   - BOTH changed: union by RecentProject.Key(), newest
-//     LastOpened wins per key, sorted most-recent-first, capped at
-//     8, last = union head (both keys removed when empty).
-//
-// The both-changed case is the only one where neither wholesale
-// choice can represent both writers' additions, hence the union.
+// mergeRecentInto: one-sided change takes that side wholesale
+// (deletions included); both changed => union by IdentityKey, capped
+// at 8, last = head. Disk-only/no change keeps disk (already in out).
 func mergeRecentInto(out, disk, cur, snap map[string]json.RawMessage) error {
 	curChanged := !MapKeyEqual(cur, snap, "recent") || !MapKeyEqual(cur, snap, "last")
 	diskChanged := !MapKeyEqual(disk, snap, "recent") || !MapKeyEqual(disk, snap, "last")
@@ -266,7 +200,6 @@ func mergeRecentInto(out, disk, cur, snap map[string]json.RawMessage) error {
 			}
 		}
 	default:
-		// Disk-only change or no change: disk values already in out.
 	}
 	return nil
 }
@@ -321,14 +254,8 @@ func unionRecent(disk, cur map[string]json.RawMessage) ([]RecentProject, error) 
 	return merged, nil
 }
 
-// mergeOpenProjectsInto resolves openProjects when both writers
-// changed it since the snapshot (T-0061): union by
-// RecentProject.IdentityKey(), cur entries first in cur order (the latest
-// writer's order wins), then disk-only entries in disk order.
-// One-sided changes are already handled by the scalar splice in
-// MergePartitions (cur-only takes cur wholesale, disk-only
-// keeps disk), and activeProject rides that same scalar splice —
-// the later save wins, mirroring how "last" resolves one-sidedly.
+// mergeOpenProjectsInto: both changed => union by IdentityKey, cur
+// order first, then disk-only. One-sided handled by scalar splice.
 func mergeOpenProjectsInto(out, disk, cur, snap map[string]json.RawMessage) error {
 	curChanged := !MapKeyEqual(cur, snap, "openProjects")
 	diskChanged := !MapKeyEqual(disk, snap, "openProjects")
@@ -380,15 +307,9 @@ func mergeOpenProjectsInto(out, disk, cur, snap map[string]json.RawMessage) erro
 	return nil
 }
 
-// MergePartitions is the pure merge: disk partitions (just
-// read) + this instance's current partitions + the last-synced
-// snapshot partitions -> the partitions to write. Scalar keys are
-// dirty-spliced (same key changed on both sides: the later save —
-// this one — wins, which is the accepted semantics); sessions and
-// serverOverrides merge per entry key; recent/last follow
-// mergeRecentInto's rule. schemaVersion is always stamped at this
-// build's version. A typed-decode failure on a special key returns
-// an error so the caller falls back to a whole-table write.
+// MergePartitions (pure): scalar keys dirty-spliced (later save wins
+// ties); sessions/serverOverrides/trustedProjects per-entry; recent/last
+// and openProjects special-cased; schemaVersion always stamped current.
 func MergePartitions(diskPrefs, diskState, curPrefs, curState, snapPrefs, snapState map[string]json.RawMessage) (prefs, state map[string]json.RawMessage, err error) {
 	prefs = SpliceRawPartition(diskPrefs, curPrefs, snapPrefs)
 	if v, ok := curPrefs["schemaVersion"]; ok {
@@ -431,11 +352,7 @@ func MergePartitions(diskPrefs, diskState, curPrefs, curState, snapPrefs, snapSt
 	return prefs, state, nil
 }
 
-// readPartitionFile reads one partition file as raw key/value
-// pairs. A missing file reports exists=false with an empty map (the
-// normal first-launch case, and the v2-migration case for
-// state.json); any other read error or malformed JSON errors so
-// the caller falls back to a whole-table write.
+// readPartitionFile: missing = empty map, exists=false; other errors propagate.
 func readPartitionFile(path string) (m map[string]json.RawMessage, exists bool, err error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -454,13 +371,8 @@ func readPartitionFile(path string) (m map[string]json.RawMessage, exists bool, 
 	return obj, true, nil
 }
 
-// ReadDiskPartitions reads both on-disk partitions for a merge
-// save. A state.json that does not exist while settings.json does
-// (a pre-v3 single file) seeds the disk state from the State keys
-// embedded in settings.json — mirroring Load's fallback —
-// so untouched State keys survive the split-completing save instead
-// of being dropped against an empty base map. A disk schemaVersion
-// newer than this build returns ErrFutureVersion.
+// ReadDiskPartitions: missing state.json with present settings.json seeds
+// state from embedded State keys (pre-v3 files); future version errors.
 func ReadDiskPartitions(path string, prefsKeys, stateKeys []string) (prefs, state map[string]json.RawMessage, err error) {
 	_ = prefsKeys
 	prefs, prefsExists, err := readPartitionFile(path)
@@ -490,17 +402,13 @@ func ReadDiskPartitions(path string, prefsKeys, stateKeys []string) (prefs, stat
 	return prefs, state, nil
 }
 
-// HashState is the shared record of the settings file bytes last
-// written (or last fully processed) by this process: the
-// self-write suppression key. The mutex guards the timer/UI-thread
-// stores against the watcher goroutine's loads.
+// HashState records bytes last written/processed by this process (self-write suppression).
 type HashState struct {
 	mu    sync.Mutex
 	hash  [sha256.Size]byte
 	valid bool
 }
 
-// Store records the hash of data.
 func (s *HashState) Store(data []byte) {
 	s.mu.Lock()
 	s.hash = sha256.Sum256(data)
@@ -508,7 +416,6 @@ func (s *HashState) Store(data []byte) {
 	s.mu.Unlock()
 }
 
-// Load returns the stored hash and whether one was stored.
 func (s *HashState) Load() ([sha256.Size]byte, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
