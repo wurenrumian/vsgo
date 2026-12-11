@@ -67,7 +67,7 @@ func (a *App) FormatActive() {
 		return
 	}
 	d := a.activeDoc()
-	if d == nil {
+	if d == nil || d.External() || d.IsImage || d.Untitled() {
 		return
 	}
 	uri := d.URI()
@@ -152,7 +152,7 @@ func (a *App) codeActionActive(kind, title string) {
 		return
 	}
 	d := a.activeDoc()
-	if d == nil || d.External() || d.IsImage {
+	if d == nil || d.External() || d.IsImage || d.Untitled() {
 		return
 	}
 	uri := d.URI()
@@ -253,7 +253,7 @@ func (a *App) BeginRename() {
 		return
 	}
 	d := a.activeDoc()
-	if d == nil {
+	if d == nil || d.External() || d.IsImage || d.Untitled() {
 		return
 	}
 	a.renameDoc = d
@@ -267,7 +267,7 @@ func (a *App) ApplyRenamePanel() {
 	name := strings.TrimSpace(a.renameInput.Peek())
 	doc := a.renameDoc
 	a.renameOpen.Set(false)
-	if name == "" || doc == nil {
+	if name == "" || doc == nil || doc.External() || doc.IsImage || doc.Untitled() {
 		return
 	}
 	ctx := a.lspCtx

@@ -44,6 +44,8 @@ type Transport interface {
 	List(rel string) ([]DirEntry, error)
 	Stat(rel string) (Info, error)
 	Read(rel string) ([]byte, error)
+	// ReadPrefix reads at most n bytes from the start of rel.
+	ReadPrefix(rel string, n int64) ([]byte, error)
 	// Write creates/truncates rel; atomic (temp+rename) where possible.
 	Write(rel string, data []byte) error
 	MkdirAll(rel string) error

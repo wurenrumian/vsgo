@@ -153,6 +153,19 @@ func (l *Local) Read(rel string) ([]byte, error) {
 	return os.ReadFile(l.RelToAbs(rel))
 }
 
+// ReadPrefix reads at most n bytes from the start of rel.
+func (l *Local) ReadPrefix(rel string, n int64) ([]byte, error) {
+	if n <= 0 {
+		return nil, nil
+	}
+	f, err := os.Open(l.RelToAbs(rel))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, n))
+}
+
 func (l *Local) Write(rel string, data []byte) error {
 	abs := l.RelToAbs(rel)
 	dir := filepath.Dir(abs)

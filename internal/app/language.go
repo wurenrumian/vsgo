@@ -76,7 +76,7 @@ func (a *App) setLanguageOverride(rel, id string) {
 					d.Buffer.SetLanguage(syntaxLanguageForID(id))
 				}
 			}
-			if a.lspm != nil {
+			if a.lspm != nil && !d.Untitled() {
 				a.lspm.Untrack(d.URI())
 				a.lspm.Track(d)
 			}

@@ -75,11 +75,12 @@ func (f *fakeTransport) ReadAbs(string) ([]byte, error)   { return nil, errors.N
 func (f *fakeTransport) Stat(string) (transport.Info, error) {
 	return transport.Info{}, errors.New("unused")
 }
-func (f *fakeTransport) Read(string) ([]byte, error) { return nil, errors.New("unused") }
-func (f *fakeTransport) Write(string, []byte) error  { return errors.New("unused") }
-func (f *fakeTransport) MkdirAll(string) error       { return errors.New("unused") }
-func (f *fakeTransport) Remove(string) error         { return errors.New("unused") }
-func (f *fakeTransport) Rename(string, string) error { return errors.New("unused") }
+func (f *fakeTransport) Read(string) ([]byte, error)              { return nil, errors.New("unused") }
+func (f *fakeTransport) ReadPrefix(string, int64) ([]byte, error) { return nil, errors.New("unused") }
+func (f *fakeTransport) Write(string, []byte) error               { return errors.New("unused") }
+func (f *fakeTransport) MkdirAll(string) error                    { return errors.New("unused") }
+func (f *fakeTransport) Remove(string) error                      { return errors.New("unused") }
+func (f *fakeTransport) Rename(string, string) error              { return errors.New("unused") }
 func (f *fakeTransport) Run(context.Context, string, string, ...string) ([]byte, error) {
 	return nil, errors.New("unused")
 }

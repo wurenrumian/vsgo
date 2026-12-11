@@ -472,8 +472,12 @@ func (a *App) saveAsFor(d *buffers.Doc) {
 	if d == nil || d.External() || d.IsImage || d.IsBinary || a.proj == nil || a.proj.T == nil {
 		return
 	}
+	initialRel := d.Rel
+	if d.Untitled() {
+		initialRel = "untitled.txt"
+	}
 	if _, isLocal := a.proj.T.(*transport.Local); isLocal {
-		chosen, ok := a.pickSaveAs(a.proj.T.RelToAbs(d.Rel))
+		chosen, ok := a.pickSaveAs(a.proj.T.RelToAbs(initialRel))
 		if !ok || chosen == "" {
 			return
 		}
@@ -485,7 +489,7 @@ func (a *App) saveAsFor(d *buffers.Doc) {
 		a.saveAsToDoc(d, rel)
 		return
 	}
-	a.openPrompt("Save As", d.Rel, func(s string) {
+	a.openPrompt("Save As", initialRel, func(s string) {
 		if s != "" {
 			a.saveAsToDoc(d, s)
 		}
@@ -512,7 +516,7 @@ func (a *App) saveAsTo(target string) {
 
 // saveAsToDoc is saveAsTo for an explicit doc.
 func (a *App) saveAsToDoc(d *buffers.Doc, target string) {
-	if d == nil || d.External() || d.IsImage || d.IsBinary || a.bufs == nil || a.proj == nil || a.proj.T == nil {
+	if d == nil || d.External() || d.IsImage || d.IsBinary || d.Truncated || a.bufs == nil || a.proj == nil || a.proj.T == nil {
 		return
 	}
 	target, err := transport.CleanRel(strings.ReplaceAll(strings.TrimSpace(target), "\\", "/"))

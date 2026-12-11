@@ -229,11 +229,12 @@ func (t *s2Transport) List(rel string) ([]transport.DirEntry, error) {
 func (t *s2Transport) Stat(rel string) (transport.Info, error) {
 	return transport.Info{}, fmt.Errorf("not exist")
 }
-func (t *s2Transport) Read(rel string) ([]byte, error)  { return nil, fmt.Errorf("nope") }
-func (t *s2Transport) Write(rel string, b []byte) error { return nil }
-func (t *s2Transport) MkdirAll(rel string) error        { return nil }
-func (t *s2Transport) Remove(rel string) error          { return nil }
-func (t *s2Transport) Rename(o, n string) error         { return nil }
+func (t *s2Transport) Read(rel string) ([]byte, error)                { return nil, fmt.Errorf("nope") }
+func (t *s2Transport) ReadPrefix(rel string, n int64) ([]byte, error) { return nil, fmt.Errorf("nope") }
+func (t *s2Transport) Write(rel string, b []byte) error               { return nil }
+func (t *s2Transport) MkdirAll(rel string) error                      { return nil }
+func (t *s2Transport) Remove(rel string) error                        { return nil }
+func (t *s2Transport) Rename(o, n string) error                       { return nil }
 func (t *s2Transport) Run(ctx context.Context, d, name string, args ...string) ([]byte, error) {
 	return nil, fmt.Errorf("nope")
 }
