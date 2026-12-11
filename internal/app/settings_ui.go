@@ -145,9 +145,7 @@ func (a *App) openSettings() {
 
 func (a *App) closeSettings() {
 	a.settingsOpen.Set(false)
-	if a.editorEl.Valid() {
-		a.editorEl.Focus()
-	}
+	a.focusActiveEditor()
 }
 
 func (a *App) toggleSettings() {
@@ -196,6 +194,7 @@ func (a *App) reloadSettingsIfChanged() {
 	a.applyEditorPrefs()
 	a.applyThemeNow()
 	a.applyAppIcon()
+	a.panelSyncSignals()
 	a.panelBump()
 }
 
@@ -553,6 +552,7 @@ func (a *App) panelReset(row settingsRow, scope string) {
 			if err := a.setFolderPref(key, prev); err != nil {
 				a.toastError(fmt.Sprintf("Settings: %s: %v", key, err))
 			}
+			a.panelSyncSignals()
 			a.panelBump()
 		}
 	} else {
@@ -565,9 +565,11 @@ func (a *App) panelReset(row settingsRow, scope string) {
 			if err := a.setUserPref(key, prev); err != nil {
 				a.toastError(fmt.Sprintf("Settings: %s: %v", key, err))
 			}
+			a.panelSyncSignals()
 			a.panelBump()
 		}
 	}
+	a.panelSyncSignals()
 	a.panelBump()
 	a.panelUndoToast(fmt.Sprintf("Reset %s (%s)", row.Title, key), undo)
 }
@@ -756,34 +758,44 @@ func (a *App) settingsPanel() {
 		// above it.
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
 			s.Background(s.RGBA(0, 0, 0, 0.22))).OnClick(func() { a.closeSettings() })
-		ui.Dynamic(func() { a.settingsCard() })
+		a.settingsCard()
 	})
 }
 
 func (a *App) settingsCard() {
-	// Global Esc (T-0032②, same pattern as the picker): takes Esc
-	// wherever the focus is after the search field's own OnKey,
-	// so the panel closes even after focus leaves the field —
-	// closeSettings returns focus to the editor.
-	_ = a.panelState().ver.Get()    // rebuild on every panel write
-	cat := a.panelState().cat.Get() // tracked here (Dynamic body); helpers take it as a parameter
-	scope := a.panelScopeBound()
+	// The card chrome (header, search field, scope switch, footer)
+	// is built ONCE here; only the rows body and the category rail
+	// live in ui.Dynamic below. The old whole-card Dynamic rebuilt
+	// the SearchField on every keystroke (killing cursor/IME) and
+	// called panelSyncSignals() — signal mutation — inside the
+	// Dynamic body. Sync now runs from explicit sites: openSettings,
+	// this scope Watch, panelReset, and reloadSettingsIfChanged
+	// (batch34 W1, T-0084A fix 3).
 	st := a.panelState()
-	a.panelSyncSignals()
-	query := strings.TrimSpace(a.settingsQuery.Get())
-	filtered := a.panelFilteredRows(scope)
-	headerCat := cat
-	if query == "" {
-		rows := a.rowsForScope(scope)
-		if headerCat == "" || !slices.ContainsFunc(rows, func(r settingsRow) bool { return r.Category() == headerCat }) {
-			headerCat = a.panelFirstCategory(scope)
-		}
-	}
-
-	card := ui.Row().Style(s.Width(880), s.Height(600), s.Padding(10), s.Gap(10),
+	ui.Watch(func() int { return st.scope.Get() }, func(_, _ int) {
+		a.panelSyncSignals()
+	})
+	card := ui.Row().Style(
+		s.Dynamic(func() s.Attr {
+			return s.Of(s.Width(a.cardWidth(880, 32, 360)), s.Height(a.cardHeight(600, 32, 280)))
+		}), s.Padding(10), s.Gap(10),
 		s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
 		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}))
+	// Global Esc (T-0032②, same pattern as the picker): takes Esc
+	// wherever the focus is after the search field's own OnKey,
+	// so the panel closes even after focus leaves the field.
 	card.OverlayShortcut(0, ui.KeyEscape, func() { a.closeSettings() })
+	// Card-level OnKey Esc fallback (the keybindings card's T-0030
+	// pattern): a focused regular button inside the card takes
+	// Escape through this before any shadowed global registration,
+	// so Esc closes the panel cleanly from anywhere in the card.
+	card.OnKey(func(k ui.KeyEvent) bool {
+		if k.Key == ui.KeyEscape && k.Mods == 0 {
+			a.closeSettings()
+			return true
+		}
+		return false
+	})
 	card.Children(func() {
 		// Sidebar: title, search, category navigation, scope switch.
 		// It is its own rounded pane on the card background — the
@@ -796,8 +808,9 @@ func (a *App) settingsCard() {
 			field.Ref(&a.settingsInputEl)
 			search := field.Style(s.Width(s.Fill), s.Height(28), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Background(colInputBG))
-			// Focus every build (the picker does the same): the field
-			// keeps the keyboard while rows re-render after an edit.
+			// Focused once at mount: the field now stays mounted
+			// while typing (only the rows body rebuilds), so no
+			// per-build refocus is needed or wanted.
 			search.Focus()
 			search.OnKey(func(k ui.KeyEvent) bool {
 				if k.Key == ui.KeyEscape {
@@ -806,7 +819,16 @@ func (a *App) settingsCard() {
 				}
 				return false
 			})
-			a.panelNavEl(scope, cat, query != "")
+			// Category rail: small enough to rebuild on
+			// ver/cat/scope/query changes; the SearchField above
+			// is its stable sibling and never remounts.
+			ui.Dynamic(func() {
+				_ = st.ver.Get()
+				cat := st.cat.Get()
+				scope := a.panelScopeBound()
+				searching := strings.TrimSpace(a.settingsQuery.Get()) != ""
+				a.panelNavEl(scope, cat, searching)
+			})
 			ui.Column().Style(s.Grow(1))
 			// Scope switch: User always; Folder only with a project.
 			// One-pill look matching the steppers: the track is a
@@ -843,7 +865,7 @@ func (a *App) settingsCard() {
 					s.Background(colButtonBG), s.Padding(4, 10), s.Radius(radiusControl))
 			}
 			ui.Text(func() string {
-				if scope == panelScopeFolder {
+				if a.panelScopeBound() == panelScopeFolder {
 					if !a.activeTrusted() {
 						return "Folder scope: locked — project not trusted, folder settings are not applied"
 					}
@@ -855,33 +877,51 @@ func (a *App) settingsCard() {
 		// Main pane: current category (or search results) + rows.
 		ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Padding(6, 6, 6, 2), s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				title := "Search Results"
-				if query == "" {
-					title = panelCategoryLabel(headerCat)
-				}
-				ui.Text(title).Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Grow(1))
-				ui.Text(fmt.Sprintf("%d settings", len(filtered))).
-					Style(s.FontSize(12), s.TextColor(colChromeMuted))
+				ui.Text(func() string {
+					if strings.TrimSpace(a.settingsQuery.Get()) != "" {
+						return "Search Results"
+					}
+					cat := st.cat.Get()
+					scope := a.panelScopeBound()
+					rows := a.rowsForScope(scope)
+					if cat == "" || !slices.ContainsFunc(rows, func(r settingsRow) bool { return r.Category() == cat }) {
+						cat = a.panelFirstCategory(scope)
+					}
+					return panelCategoryLabel(cat)
+				}).Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Grow(1))
+				ui.Text(func() string {
+					return fmt.Sprintf("%d settings", len(a.panelFilteredRows(a.panelScopeBound())))
+				}).Style(s.FontSize(12), s.TextColor(colChromeMuted))
 				ui.Text(a.commandKeyText("workbench.action.openSettings")).Style(s.FontSize(12), s.TextColor(colChromeMuted))
 				ui.Button("×").Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(radiusControl),
 					s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
 					s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).
 					FocusRing(false).OnClick(func() { a.closeSettings() })
 			})
+			// Rows body: the ONLY region that rebuilds on
+			// ver/cat/scope/query changes — header, search field
+			// and footer above/below stay mounted.
 			ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-					if query != "" {
-						a.panelSearchResultsEl(filtered)
-					} else {
-						a.panelCategoryRowsEl(scope, cat)
-					}
-					if len(filtered) == 0 {
-						ui.Text("No matching settings").Style(mutedText, s.Padding(0, 10, 0, 4))
-					}
+					ui.Dynamic(func() {
+						_ = st.ver.Get() // rebuild on every panel write
+						cat := st.cat.Get()
+						scope := a.panelScopeBound()
+						query := strings.TrimSpace(a.settingsQuery.Get())
+						filtered := a.panelFilteredRows(scope)
+						if query != "" {
+							a.panelSearchResultsEl(filtered)
+						} else {
+							a.panelCategoryRowsEl(scope, cat)
+						}
+						if len(filtered) == 0 {
+							ui.Text("No matching settings").Style(mutedText, s.Padding(0, 10, 0, 4))
+						}
+					})
 				})
 			})
 			ui.Text(func() string {
-				if scope == panelScopeFolder {
+				if a.panelScopeBound() == panelScopeFolder {
 					return "Changes save to this project's .vsgo/settings.json via its Transport (a remote project's file stays on the remote machine)."
 				}
 				return "Changes save to your user settings.json; a folder's .vsgo/settings.json can override Folder-enabled keys."

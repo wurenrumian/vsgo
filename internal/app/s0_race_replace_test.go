@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf16"
 
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/buffers"
@@ -250,6 +251,7 @@ func TestRunSearchCancelsPrevious(t *testing.T) {
 	}
 	a := New()
 	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1280, 800)
 	a.proj = workspace.NewProject(lt)
 	a.bufs = buffers.NewManager(lt)
 	prevCancelled := false
@@ -262,10 +264,11 @@ func TestRunSearchCancelsPrevious(t *testing.T) {
 	if a.search.cancel == nil {
 		t.Fatal("no cancel func stored for the new search")
 	}
-	// Let the rg goroutine settle so TempDir cleanup is not raced.
-	deadline := time.Now().Add(3 * time.Second)
-	for a.search.running.Peek() && time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
+	// Let the rg goroutine settle on the UI thread (Tester post
+	// queue) so TempDir cleanup and search.running reads stay
+	// race-free under -race.
+	if !pollUntil(tt, func() bool { return !a.search.running.Peek() }) {
+		t.Fatal("search never settled")
 	}
 }
 

@@ -195,9 +195,12 @@ func (a *App) statusBar() {
 	})
 }
 
-// activeDocPeek is activeDoc for bindings: reading activeRel inside the
-// binding makes the binding follow tab switches.
+// activeDocPeek is activeDoc for bindings: it subscribes to the
+// focused pane's identity (splitOpen, paneFocus, both pane rels,
+// both preview rels via focusedDocRel) so Ln/Col, encoding,
+// language and LSP status follow pane switches — not just
+// left-pane tab switches (batch34 W1, T-0084A fix 6).
 func (a *App) activeDocPeek() *buffers.Doc {
-	_ = a.activeRel.Get()
+	_ = a.focusedDocRel()
 	return a.activeDoc()
 }

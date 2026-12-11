@@ -323,24 +323,31 @@ func (a *App) validCommandIDs() map[string]bool {
 }
 
 // reloadKeybindings re-reads keybindings.json and re-applies it:
-// tombstones for every previously registered app chord first
-// (no-op ui.Shortcuts; the framework's newest-first scan makes
-// them win over both defaults and the previous registration, so a
-// chord dropped or moved by the edit stops firing), then the new
-// app single-chord rows (a "-cmd" row is itself a no-op), then the
-// editor translation is refreshed onto all open docs. The model
-// snapshot and counters are replaced only on a successful parse.
-// Must run inside a UI element context (the View body, or the
-// reload Watch apply): ui.Shortcut requires one (see below).
+// the new app single-chord rows (a "-cmd" row is itself an
+// explicit no-op tombstone suppressing that default chord), then
+// the editor translation is refreshed onto all open docs. The
+// model snapshot and counters are replaced only on a successful
+// parse. Must run inside a UI element context (the View body, or
+// the reload Watch apply): ui.Shortcut requires one (see below).
+//
+// No manual tombstones for previously registered chords
+// (batch34 W1, T-0084A fix 5): ui.Shortcut already registers
+// reactive.OnCleanup that unregisters itself when the owning
+// DynamicOn group re-runs (ui/input.go shortcutWhen), so a chord
+// dropped/moved by an edit — or a default restored by Reset —
+// stops firing on its own. The old loop re-registered a no-op
+// for every previously bound chord AFTER View's defaults, which
+// (newest-first scan) left e.g. Ctrl+S dead until restart once
+// its unbind row was reset away. Only currently-active Remove
+// rows still register explicit no-ops, below.
 func (a *App) reloadKeybindings() {
 	m, err := loadKeybindingModel(keybindingsPath(), a.validCommandIDs())
 	if err != nil {
 		a.toastMsg("keybindings.json: " + err.Error())
 		return
 	}
-	for _, old := range a.kbRegistered {
-		ui.Shortcut(old.Mods, old.Key, func() {})
-	}
+	// (Previous round's registrations were disposed by the
+	// DynamicOn cleanup before this re-run; see fix 5 above.)
 	var entries []resolvedKeybinding
 	for _, row := range m.Rows {
 		if row.Class != kbClassAppSingle {
@@ -368,11 +375,12 @@ func (a *App) reloadKeybindings() {
 // the model. Re-runs happen only when the version bumps (reload
 // requests), inside the dynamic's group context — the one place
 // ui.Shortcut can be made outside the initial View pass: a plain
-// Context.Post runs with the engine root context (parent 0) and
+// Context.Post runs with the engine root context and
 // ui.Shortcut panics there, and a Watch apply captured the view
-// root context whose parent is 0 by apply time. The group's
-// previous registrations are disposed on re-run; reload's
-// tombstones additionally cover any registration that outlives it.
+// root context whose parent is 0 by apply time.
+// The group's previous registrations are disposed on re-run via
+// ui.Shortcut's own OnCleanup (shortcutWhen) — that disposal is
+// the whole cleanup story; no manual tombstones (fix 5).
 func (a *App) registerKeybindings() {
 	if a.kbWatchWired {
 		return
