@@ -66,12 +66,19 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 		return
 	}
 	a.wiredStates[st] = true
+	wireBundle := a.activeBundle
+	wireMgr, wireCtx := a.lspm, a.lspCtx
+	lspNow := func() (*lsp.Manager, context.Context) {
+		if a.bundleIsActive(wireBundle) {
+			return a.lspm, a.lspCtx
+		}
+		return wireMgr, wireCtx
+	}
 	st.OnCompletion = func(r editor.CompletionRequest) {
-		mgr := a.lspm
+		mgr, ctx := lspNow()
 		if mgr == nil || d.Untitled() {
 			return
 		}
-		ctx := a.lspCtx
 		uri, offset, explicit := d.URI(), r.Offset, r.Explicit
 		prefixLen := len(r.Prefix)
 		bg.Go(func() {
@@ -83,11 +90,10 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 		})
 	}
 	st.OnHover = func(r editor.HoverRequest) {
-		mgr := a.lspm
+		mgr, ctx := lspNow()
 		if mgr == nil || d.Untitled() {
 			return
 		}
-		ctx := a.lspCtx
 		uri, offset := d.URI(), r.Offset
 		bg.Go(func() {
 			text, start, end, ok := mgr.Hover(ctx, uri, offset)
