@@ -40,7 +40,7 @@ func (a *App) fileContextMenu(m *ui.Menu, n workspace.Node) {
 	m.Item("New Folder…").OnClick(func() { a.promptNewFolder(dir) })
 	if n.Rel != "." {
 		m.Separator()
-		m.Item("Rename…").OnClick(func() { a.promptRename(n) })
+		m.Item("Rename…").OnClick(func() { a.startTreeRename(n) })
 		m.Item("Delete").OnClick(func() { a.deleteNode(n) })
 	}
 }
@@ -208,91 +208,152 @@ func (a *App) promptNewFolder(dir string) {
 	})
 }
 
-func (a *App) promptRename(n workspace.Node) {
-	a.openPrompt("Rename", n.Name, func(name string) {
-		if name == "" || name == n.Name || a.proj == nil || a.proj.T == nil {
-			return
+func (a *App) ensureTreeRenameSigs() {
+	if a.treeRenameRel == nil {
+		a.treeRenameRel = ui.NewSignal("")
+	}
+	if a.treeRenameInput == nil {
+		a.treeRenameInput = ui.NewSignal("")
+	}
+	if a.treeSel == nil {
+		a.treeSel = ui.NewSignal("")
+	}
+}
+
+// startTreeRename begins an inline rename of n in the explorer row:
+// the row swaps its label for an input seeded with the base name.
+func (a *App) startTreeRename(n workspace.Node) {
+	if n.Rel == "" || n.Rel == "." {
+		return
+	}
+	a.ensureTreeRenameSigs()
+	a.revealGuard = true
+	a.treeSel.Set(n.Rel)
+	a.revealGuard = false
+	a.treeRenameInput.Set(n.Name)
+	a.treeRenameRel.Set(n.Rel)
+}
+
+func (a *App) cancelTreeRename() {
+	if a.treeRenameInput != nil {
+		a.treeRenameInput.Set("")
+	}
+	if a.treeRenameRel != nil {
+		a.treeRenameRel.Set("")
+	}
+}
+
+// commitTreeRename applies the inline input to the renaming node.
+func (a *App) commitTreeRename() {
+	if a.treeRenameRel == nil || a.treeRenameInput == nil {
+		return
+	}
+	rel := a.treeRenameRel.Peek()
+	if rel == "" || a.proj == nil {
+		a.cancelTreeRename()
+		return
+	}
+	name := a.treeRenameInput.Peek()
+	a.cancelTreeRename()
+	if n, ok := a.proj.Find(rel); ok {
+		a.applyTreeRename(n, name)
+	}
+}
+
+// applyTreeRename renames n to name in its parent directory: dirty
+// open docs refuse it, clean ones close and reopen at the new rel.
+func (a *App) applyTreeRename(n workspace.Node, name string) {
+	name = strings.TrimSpace(name)
+	if name == "" || name == n.Name || a.proj == nil || a.proj.T == nil {
+		return
+	}
+	newRel, err := joinRel(path.Dir(n.Rel), name)
+	if err != nil {
+		a.toastMsg(err.Error())
+		return
+	}
+	var reopen []string
+	wasActive := ""
+	if a.bufs != nil {
+		active := ""
+		if d := a.activeDocPeek(); d != nil {
+			active = d.Rel
 		}
-		newRel, err := joinRel(path.Dir(n.Rel), name)
-		if err != nil {
-			a.toastMsg(err.Error())
-			return
-		}
-		var reopen []string
-		wasActive := ""
-		if a.bufs != nil {
-			active := ""
-			if d := a.activeDocPeek(); d != nil {
-				active = d.Rel
-			}
-			for _, d := range a.bufs.Docs() {
-				if d.Rel == n.Rel || strings.HasPrefix(d.Rel, n.Rel+"/") {
-					if d.Buffer.Modified() {
-						a.toastMsg("Save the file before renaming it.")
-						return
-					}
-					reopen = append(reopen, d.Rel)
-					if d.Rel == active {
-						wasActive = d.Rel
-					}
+		for _, d := range a.bufs.Docs() {
+			if d.Rel == n.Rel || strings.HasPrefix(d.Rel, n.Rel+"/") {
+				if d.Buffer.Modified() {
+					a.toastMsg("Save the file before renaming it.")
+					return
+				}
+				reopen = append(reopen, d.Rel)
+				if d.Rel == active {
+					wasActive = d.Rel
 				}
 			}
 		}
-		for _, rel := range reopen {
-			a.closeDocNow(rel)
+	}
+	for _, rel := range reopen {
+		a.closeDocNow(rel)
+	}
+	newPathOf := func(old string) string {
+		if old == n.Rel {
+			return newRel
 		}
-		newPathOf := func(old string) string {
-			if old == n.Rel {
-				return newRel
-			}
-			return newRel + strings.TrimPrefix(old, n.Rel)
+		return newRel + strings.TrimPrefix(old, n.Rel)
+	}
+	if a.watcher != nil {
+		a.watcher.unwatchSubtree(n.Rel)
+	}
+	t, bundle := a.proj.T, a.activeBundle
+	applyRename := func() {
+		wasOpen := a.treeOpen != nil && a.treeOpen.Has(n.Rel)
+		a.invalidateTree()
+		if p := path.Dir(newRel); p != "." {
+			a.treeOpen.Add(p)
 		}
-		if a.watcher != nil {
-			a.watcher.unwatchSubtree(n.Rel)
+		if wasOpen {
+			a.treeOpen.Delete(n.Rel)
+			a.treeOpen.Add(newRel)
 		}
-		t, bundle := a.proj.T, a.activeBundle
-		applyRename := func() {
-			a.invalidateTree()
-			if p := path.Dir(newRel); p != "." {
-				a.treeOpen.Add(p)
-			}
-			a.saveSessionSoon()
-			ordered := reopen
-			if wasActive != "" {
-				ordered = nil
-				for _, rel := range reopen {
-					if rel != wasActive {
-						ordered = append(ordered, rel)
-					}
+		ordered := reopen
+		if wasActive != "" {
+			ordered = nil
+			for _, rel := range reopen {
+				if rel != wasActive {
+					ordered = append(ordered, rel)
 				}
-				ordered = append(ordered, wasActive)
 			}
-			for _, rel := range ordered {
-				a.openRel(newPathOf(rel), nil, false)
-			}
+			ordered = append(ordered, wasActive)
 		}
-		if _, isLocal := t.(*transport.Local); !isLocal {
-			bg.Go(func() {
-				rerr := t.Rename(n.Rel, newRel)
-				a.postRun(func() {
-					if !a.bundleIsActive(bundle) || a.proj == nil || a.proj.T != t {
-						return
-					}
-					if rerr != nil {
-						a.toastMsg("rename: " + rerr.Error())
-						return
-					}
-					applyRename()
-				})
+		for _, rel := range ordered {
+			a.openRel(newPathOf(rel), nil, false)
+		}
+		a.revealGuard = true
+		a.treeSel.Set(newRel)
+		a.revealGuard = false
+		a.saveSessionSoon()
+	}
+	if _, isLocal := t.(*transport.Local); !isLocal {
+		bg.Go(func() {
+			rerr := t.Rename(n.Rel, newRel)
+			a.postRun(func() {
+				if !a.bundleIsActive(bundle) || a.proj == nil || a.proj.T != t {
+					return
+				}
+				if rerr != nil {
+					a.toastMsg("rename: " + rerr.Error())
+					return
+				}
+				applyRename()
 			})
-			return
-		}
-		if err := t.Rename(n.Rel, newRel); err != nil {
-			a.toastMsg("rename: " + err.Error())
-			return
-		}
-		applyRename()
-	})
+		})
+		return
+	}
+	if err := t.Rename(n.Rel, newRel); err != nil {
+		a.toastMsg("rename: " + err.Error())
+		return
+	}
+	applyRename()
 }
 
 func supportsRecycleBinOn(isLocal bool, goos string) bool {
