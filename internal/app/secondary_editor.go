@@ -325,6 +325,12 @@ func (a *App) moveTabBetweenGroups(from, to *editorGroup, id string) bool {
 			}
 		}
 	}
+	if (t.Kind == tabDiff || t.Kind == tabCommitDiff) && from.Diffs[id] != nil && to.Diffs[id] == nil {
+		if to.Diffs == nil {
+			to.Diffs = map[string]*editor.DiffState{}
+		}
+		to.Diffs[id] = from.Diffs[id]
+	}
 	if !moveTab(from, to, id) {
 		return false
 	}

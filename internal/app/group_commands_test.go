@@ -224,6 +224,32 @@ func TestNarrowGroupCommandsSwitchFocusedGroup(t *testing.T) {
 	}
 }
 
+func TestGroupMoveDiffTabKeepsState(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	a.splitEditorRight()
+	tt.Advance(100 * time.Millisecond)
+	left, right := a.groupAt(0), a.groupAt(1)
+	tab := diffGroupTab("main.go")
+	ds := &editor.DiffState{}
+	left.addTab(tab)
+	left.Diffs[tab.ID] = ds
+	a.focusGroup(left)
+	if !a.moveActiveTabByGroup(1) {
+		t.Fatal("moving a diff tab failed")
+	}
+	if _, ok := left.findTab(tab.ID); ok {
+		t.Fatal("diff tab stayed in the source group")
+	}
+	if _, ok := right.findTab(tab.ID); !ok {
+		t.Fatalf("right tabs = %+v, want the moved diff tab", right.Tabs)
+	}
+	if right.Diffs[tab.ID] != ds {
+		t.Fatal("moving a diff tab dropped its DiffState")
+	}
+}
+
 func TestMoveActiveTabIgnoresSingleGroup(t *testing.T) {
 	dir := writeViewsFixture(t)
 	a, tt := openViewsApp(t, dir)
