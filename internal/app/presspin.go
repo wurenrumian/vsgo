@@ -114,6 +114,7 @@ func (a *App) pressLandedOn(rel string) bool {
 	d := a.activeDoc()
 	return d != nil && d.Rel == rel
 }
+
 // pinRelNow pins rel's tab immediately: an open transient doc clears
 // Transient and frees the preview slot only if it points at rel
 // (pinEditedPreview — the T-0071 rule-4 pin, plus saveSessionSoon).
