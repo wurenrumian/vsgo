@@ -91,6 +91,10 @@ func (a *App) wireEditor(d *buffers.Doc) {
 	blameBundle := a.activeBundle
 	d.State.OnInput = func(ev editor.InputEvent) bool {
 		a.notePaneInputFocus(d)
+		switch ev.Kind {
+		case editor.InputKeyDown, editor.InputText, editor.InputCommand:
+			a.noteAutoSaveInput(d)
+		}
 		if (a.gitState.blameInlayRel == d.Rel && a.gitState.blameInlays != nil) || d.Transient {
 			v := d.Buffer.Version()
 			a.postRun(func() {

@@ -62,6 +62,7 @@ func (a *App) CloseDoc(rel string) {
 }
 
 func (a *App) closeDocNow(rel string) {
+	a.cancelAutoSaveFor(rel)
 	a.lspm.Untrack(a.bufsPathURI(rel))
 	a.bufs.Close(rel)
 	delete(a.wired, rel)
@@ -139,6 +140,9 @@ func (a *App) reopenClosedEditor() {
 
 // activateTab makes rel the shown doc of the FOCUSED pane: the one
 func (a *App) activateTab(rel string) {
+	if prev := a.activeDoc(); prev != nil && prev.Rel != rel {
+		a.saveOnFocusChange(prev)
+	}
 	a.setFocusedPaneDoc(rel)
 	a.gitState.diffRel.Set("")
 	a.mdPreview.Set(false)
