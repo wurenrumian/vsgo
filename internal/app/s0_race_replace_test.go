@@ -55,9 +55,9 @@ func TestLiteralReplaceInBufferMatchCaseWordAndDollar(t *testing.T) {
 func TestReplaceClosedGBKPreservesEncoding(t *testing.T) {
 	// GBK bytes for "你好 deep\r\n" (你=C4E3 好=BA C3).
 	in := append([]byte{0xC4, 0xE3, 0xBA, 0xC3, ' '}, []byte("deep\r\n")...)
-	text, meta := buffers.DecodeText(in)
-	if text != "你好 deep\n" {
-		t.Fatalf("DecodeText = %q", text)
+	text, meta, okDec := buffers.DecodeText(in)
+	if !okDec || text != "你好 deep\n" {
+		t.Fatalf("DecodeText = %q ok=%v", text, okDec)
 	}
 	re, err := compileLiteralReplaceRegex(searchOptions{Query: "deep"})
 	if err != nil {
@@ -85,9 +85,9 @@ func TestReplaceClosedUTF16PreservesEncoding(t *testing.T) {
 		return out
 	}
 	in := encode16("deep hi\r\n")
-	text, meta := buffers.DecodeText(in)
-	if text != "deep hi\n" {
-		t.Fatalf("DecodeText(UTF16) = %q", text)
+	text, meta, okDec := buffers.DecodeText(in)
+	if !okDec || text != "deep hi\n" {
+		t.Fatalf("DecodeText(UTF16) = %q ok=%v", text, okDec)
 	}
 	re, err := compileLiteralReplaceRegex(searchOptions{Query: "deep", Word: true, MatchCase: true})
 	if err != nil {

@@ -217,19 +217,24 @@ func TestManagerConcurrentPollVsEditRace(t *testing.T) {
 // GBK CRLF and UTF-16LE BOM exactly (closed-file replace-all).
 func TestDecodeEncodeTextExportedRoundTrip(t *testing.T) {
 	gbk := gbkBytes(t, "你好 deep\r\n")
-	text, meta := DecodeText(gbk)
-	if text != "你好 deep\n" {
-		t.Fatalf("DecodeText(GBK) = %q, want LF-normalized", text)
+	text, meta, ok := DecodeText(gbk)
+	if !ok || text != "你好 deep\n" {
+		t.Fatalf("DecodeText(GBK) = %q ok=%v, want LF-normalized", text, ok)
 	}
 	if got := EncodeText(text, meta); !bytes.Equal(got, gbk) {
 		t.Fatalf("EncodeText round-trip = % x, want original % x", got, gbk)
 	}
 	utf16 := utf16Bytes(t, textunicode.LittleEndian, "deep hi\r\n")
-	text, meta = DecodeText(utf16)
-	if text != "deep hi\n" {
-		t.Fatalf("DecodeText(UTF16) = %q", text)
+	text, meta, ok = DecodeText(utf16)
+	if !ok || text != "deep hi\n" {
+		t.Fatalf("DecodeText(UTF16) = %q ok=%v", text, ok)
 	}
 	if got := EncodeText(text, meta); !bytes.Equal(got, utf16) {
 		t.Fatalf("EncodeText(UTF16) = % x, want % x", got, utf16)
+	}
+	// Truncated UTF-16 (odd byte count) reports ok=false so callers
+	// skip rather than replace on empty text.
+	if _, _, ok := DecodeText([]byte{0xFF, 0xFE, 'a'}); ok {
+		t.Fatal("DecodeText(truncated UTF16) ok = true, want false")
 	}
 }

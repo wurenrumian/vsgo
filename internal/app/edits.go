@@ -1265,7 +1265,13 @@ func (a *App) ReplaceAllInSearch() {
 				}
 				continue
 			}
-			text, meta := buffers.DecodeText(data)
+			text, meta, okDec := buffers.DecodeText(data)
+			if !okDec {
+				if firstErr == "" {
+					firstErr = "replace: " + rel + ": cannot decode file encoding"
+				}
+				continue
+			}
 			newText, n := replaceClosedTextMode(text, q, with, re, expand)
 			if n == 0 {
 				continue

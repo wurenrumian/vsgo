@@ -198,10 +198,12 @@ func (a *App) lspUserSnapshot() (map[string]json.RawMessage, map[string]any) {
 }
 
 // folderSettingsCached returns the folder raw map for snap,
-// re-reading through t only when the cache is stale. The transport
-// read happens WITHOUT holding the lock; concurrent misses may
-// duplicate one read, which the TTL then collapses.
-func (a *App) folderSettingsCached(snap *lspBundleSnapshot) map[string]json.RawMessage {
+// re-reading through t (captured under settingsUserRawMu by the
+// caller; snap.t itself is only written under that lock) only when
+// the cache is stale. The transport read happens WITHOUT holding
+// the lock; concurrent misses may duplicate one read, which the
+// TTL then collapses.
+func (a *App) folderSettingsCached(snap *lspBundleSnapshot, t transport.Transport) map[string]json.RawMessage {
 	a.settingsUserRawMu.RLock()
 	if snap.folderRaw != nil && time.Since(snap.folderRawAt) < lspFolderCacheTTL {
 		raw := snap.folderRaw
@@ -209,7 +211,7 @@ func (a *App) folderSettingsCached(snap *lspBundleSnapshot) map[string]json.RawM
 		return raw
 	}
 	a.settingsUserRawMu.RUnlock()
-	rawMap, err := readFolderSettingsMap(snap.t)
+	rawMap, err := readFolderSettingsMap(t)
 	if err != nil {
 		return nil
 	}
@@ -241,9 +243,10 @@ func (a *App) effectiveConfigMap(b *projectBundle) map[string]any {
 	if snap != nil {
 		a.settingsUserRawMu.RLock()
 		trusted, fp = snap.trusted, snap.folder
+		snapT := snap.t
 		a.settingsUserRawMu.RUnlock()
-		if trusted && snap.t != nil {
-			if rawMap := a.folderSettingsCached(snap); rawMap != nil {
+		if trusted && snapT != nil {
+			if rawMap := a.folderSettingsCached(snap, snapT); rawMap != nil {
 				for k, raw := range rawMap {
 					if _, known := userRaw[k]; known {
 						continue

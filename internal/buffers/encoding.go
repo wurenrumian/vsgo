@@ -122,14 +122,16 @@ type TextMeta = docEncoding
 
 // DecodeText converts on-disk bytes to internal UTF-8/LF text plus the
 // meta needed to re-encode them faithfully (GBK, Windows-1252,
-// UTF-16 LE/BE, UTF-8 BOM, CRLF). Undecodable input (truncated
-// BOM-claimed UTF-16) yields "" and the zero meta.
-func DecodeText(data []byte) (string, TextMeta) {
+// UTF-16 LE/BE, UTF-8 BOM, CRLF). ok is false for undecodable input
+// (truncated BOM-claimed UTF-16), which yields "" and the zero meta:
+// callers must skip such files rather than replace on empty text (an
+// empty-matching regex would otherwise overwrite them).
+func DecodeText(data []byte) (string, TextMeta, bool) {
 	text, meta, ok := decodeText(data)
 	if !ok {
-		return "", TextMeta{}
+		return "", TextMeta{}, false
 	}
-	return text, meta
+	return text, meta, true
 }
 
 // EncodeText converts internal UTF-8/LF text back to on-disk bytes in
