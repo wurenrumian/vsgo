@@ -326,3 +326,21 @@ func TestTabDragAutoScrollsLongStrip(t *testing.T) {
 	}
 	tt.ReleaseButton(tabBarEnd(a, g), 0)
 }
+
+func TestTabDragReorderKeepsActiveTab(t *testing.T) {
+	a, tt := openTabDragApp(t, "main.go", "note.md")
+	g := a.groupAt(0)
+	if g.Active.Peek() != fileGroupTab("note.md").ID {
+		t.Fatalf("precondition active = %q, want note.md", g.Active.Peek())
+	}
+	from := tabChipCenter(t, a, g, fileGroupTab("note.md").ID)
+	bar := a.groupTabBars[g.ID].Bounds()
+	tt.Drag(from, ui.Point{X: bar.X + 6, Y: bar.Y + bar.H/2})
+	tt.Advance(100 * time.Millisecond)
+	if g.Tabs[0].Rel != "note.md" {
+		t.Fatalf("tabs = %+v, want dragged note.md first", g.Tabs)
+	}
+	if g.Active.Peek() != fileGroupTab("note.md").ID {
+		t.Fatalf("active = %q, reorder changed it", g.Active.Peek())
+	}
+}
