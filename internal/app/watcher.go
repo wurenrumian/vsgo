@@ -364,7 +364,7 @@ func (a *App) prefetchTree(ctx context.Context, proj *workspace.Project) {
 	dirs := make([]string, 0, 8)
 	dirs = append(dirs, ".")
 	dirs = append(dirs, a.treeOpen.PeekKeys()...)
-	bg.Go(func() {
+	run := func() {
 		rootDone := false
 		finishRoot := func() {
 			if rootDone {
@@ -414,7 +414,15 @@ func (a *App) prefetchTree(ctx context.Context, proj *workspace.Project) {
 				a.rootsVersion.Update(func(v int) int { return v + 1 })
 			})
 		}
-	})
+	}
+	// Headless tests have no UI loop; postRun runs inline on the caller.
+	// Keep the whole prefetch on that goroutine so its signal writes do
+	// not race a test's direct UI actions.
+	if runningUnderTest() && a.post == nil {
+		run()
+		return
+	}
+	bg.Go(run)
 }
 
 // prefetchDirAsync loads one uncached remote directory off the UI thread
