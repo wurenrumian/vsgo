@@ -23,12 +23,15 @@ func (a *App) OpenLaunchPathsNewWindow(projectDir string, files []string) {
 }
 
 func (a *App) openLaunchRouted(projectDir string, files []string, newWindow bool) {
-	fresh := a.proj == nil && !a.restoredLast
-	if newWindow && !fresh {
+	// -n always mints a second window once this process has a live
+	// window; a fresh first launch (no orchestrator entries yet) opens
+	// normally because it is already the new window.
+	if newWindow && a.orchestrator != nil && a.orchestrator.len() > 0 {
 		na := a.Orchestrator().openWindow(a).app
 		na.OpenLaunchPaths(projectDir, files)
 		return
 	}
+	fresh := a.proj == nil && !a.restoredLast
 	if fresh {
 		a.openLaunchPathsLocal(projectDir, files)
 		return

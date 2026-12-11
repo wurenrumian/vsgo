@@ -22,7 +22,17 @@ func (a *App) openProjectIntent(t transport.Transport, intent trustIntent) {
 		_ = t.Close()
 		return
 	}
-	a.ensureHub().claimProject(a.slotID(), key)
+	if owner := a.ensureHub().claimProject(a.slotID(), key); owner != a.slotID() {
+		if app := a.ownerAppForKey(key); app != nil && app != a {
+			a.Orchestrator().activateSlot(app.slotID())
+			app.activateBundleByKey(key)
+			_ = t.Close()
+			return
+		}
+		// Stale owner (window vanished without releasing): take it.
+		a.ensureHub().releaseProject(owner, key)
+		a.ensureHub().claimProject(a.slotID(), key)
+	}
 	a.saveSessionSoon()
 	a.closedStack = nil
 	if existing := a.bundleByKey(key); existing != nil {

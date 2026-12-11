@@ -280,7 +280,7 @@ func main() {
 			if len(t.Ignored) > 0 {
 				log.Printf("vsgo: ignoring forwarded launch paths %q", t.Ignored)
 			}
-			if t.ProjectDir != "" || len(t.Files) > 0 {
+			if t.ProjectDir != "" || len(t.Files) > 0 || t.NewWindow {
 				if t.NewWindow {
 					a.OpenLaunchPathsNewWindow(t.ProjectDir, t.Files)
 				} else {
