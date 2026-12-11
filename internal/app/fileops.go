@@ -838,7 +838,13 @@ func (a *App) saveAsToDoc(d *buffers.Doc, target string) {
 	}
 	oldRel := d.Rel
 	oldURI := d.URI()
+	if a.lspm != nil {
+		a.lspm.Untrack(oldURI)
+	}
 	if err := a.bufs.SaveAs(d, target); err != nil {
+		if a.lspm != nil {
+			a.lspm.Track(d)
+		}
 		a.toastMsg(err.Error())
 		return
 	}
@@ -846,7 +852,6 @@ func (a *App) saveAsToDoc(d *buffers.Doc, target string) {
 	d.SetLangOverride("")
 	d.Buffer.SetLanguage(editor.LanguageFor(target))
 	if a.lspm != nil {
-		a.lspm.Untrack(oldURI)
 		a.lspm.Track(d)
 	}
 	delete(a.wired, oldRel)

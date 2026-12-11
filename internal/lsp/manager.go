@@ -44,7 +44,10 @@ type Manager struct {
 	mu sync.Mutex
 	// startMu single-flights starts (no duplicate servers).
 	startMu sync.Mutex
-	docs    map[string]*trackedDoc // by URI
+	// syncMu serializes the background sync pass with Track/Untrack, so
+	// a doc's Rel/URI cannot be rewritten mid-read by SaveAs/Rekey.
+	syncMu sync.Mutex
+	docs   map[string]*trackedDoc // by URI
 	// forceSync URIs skip the 120ms debounce on the next sync pass.
 	forceSync map[string]bool
 	servers   map[string]*server

@@ -334,7 +334,7 @@ func (a *App) destroyBundleMode(b *projectBundle, persist bool) bool {
 // empty OpenProjects: the test-cleanup teardown
 func (a *App) destroyAllBundles() {
 	a.cancelAutoSaveTimer()
-	if a.post == nil {
+	if a.uiPost() == nil {
 		a.headlessMu.Lock()
 		a.headlessClosed = true
 		a.headlessMu.Unlock()

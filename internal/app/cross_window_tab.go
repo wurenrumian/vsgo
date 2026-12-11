@@ -2,8 +2,11 @@ package app
 
 import (
 	"fmt"
+	"path/filepath"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
 	"vsgo/internal/buffers"
 	"vsgo/internal/transport"
 )
@@ -233,27 +236,48 @@ func (a *App) moveTabToWindow(target *App, g *editorGroup, t groupTab) bool {
 		target.applyTabViewSnapshot(t.Rel, snap)
 		a.detachTabForMove(g, t)
 	case tabMoveTransfer:
+		var pending transport.Transport
+		if target == nil {
+			if root == "" {
+				a.toastMsg("Could not resolve the project root for the new window.")
+				return false
+			}
+			lt, err := transport.NewLocal(root)
+			if err != nil {
+				a.toastMsg("Could not open the project in a new window: " + err.Error())
+				return false
+			}
+			pending = lt
+		}
 		a.detachTabForMove(g, t)
 		a.flushSessionAndSettings()
 		a.closeBundle(bundle)
 		a.flushSessionAndSettings()
 		if target == nil {
 			target = a.Orchestrator().openWindow(a).app
+			// Let the new window's first View open the project/file on its
+			// own UI thread; touching them here races its background work.
+			target.pendingRoot = pending
+			target.pendingRootIntent = trustIntentExplicitLocal
+			target.pendingFiles = []string{filepath.Join(root, filepath.FromSlash(t.Rel))}
+			target.pendingGoto[t.Rel] = pendingJumpPos{Pos: snap.Cursor}
+			target.pendingScroll[t.Rel] = snap.Scroll
+		} else {
+			if root != "" {
+				target.openProjectLocal(root)
+			}
+			if target.bundleByKey(bundle.key) == nil {
+				a.toastMsg(fmt.Sprintf("Could not open project %s in the target window.", bundleDisplayName(bundle)))
+				return false
+			}
+			pos := snap.Cursor
+			td := target.openRel(t.Rel, &pos, false)
+			if td == nil {
+				target.toastMsg(fmt.Sprintf("Could not open %s.", t.Rel))
+				return false
+			}
+			target.applyTabViewSnapshot(t.Rel, snap)
 		}
-		if root != "" {
-			target.openProjectLocal(root)
-		}
-		if target.bundleByKey(bundle.key) == nil {
-			a.toastMsg(fmt.Sprintf("Could not open project %s in the target window.", bundleDisplayName(bundle)))
-			return false
-		}
-		pos := snap.Cursor
-		td := target.openRel(t.Rel, &pos, false)
-		if td == nil {
-			target.toastMsg(fmt.Sprintf("Could not open %s.", t.Rel))
-			return false
-		}
-		target.applyTabViewSnapshot(t.Rel, snap)
 	}
 	if a.orchestrator != nil {
 		a.orchestrator.activateSlot(target.slotID())

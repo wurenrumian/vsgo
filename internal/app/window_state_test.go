@@ -89,8 +89,9 @@ func TestWindowStateLastWindowRetainsSnapshot(t *testing.T) {
 	o := a.Orchestrator()
 	o.ensureRegistered(a)
 	dir := t.TempDir()
-	a.openProjectLocal(dir)
 	tt := ui.NewTester(a.View, 1200, 800)
+	tt.Advance(150 * time.Millisecond)
+	a.openProjectLocal(dir)
 	tt.Advance(150 * time.Millisecond)
 	o.captureAllWindows()
 	if !o.closeWindow(1) {
@@ -115,8 +116,9 @@ func TestWindowStateSingleCloseDropsSlotKeepsSession(t *testing.T) {
 	na := e.app
 	closeAppOnCleanup(t, na)
 	dir := t.TempDir()
-	na.openProjectLocal(dir)
 	nt := ui.NewTester(na.View, 1200, 800)
+	nt.Advance(150 * time.Millisecond)
+	na.openProjectLocal(dir)
 	nt.Advance(150 * time.Millisecond)
 	key := na.projectKey
 	na.flushSessionAndSettings()

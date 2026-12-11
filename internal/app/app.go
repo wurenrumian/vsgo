@@ -51,7 +51,9 @@ const (
 // App is the whole editor model. All fields that the view shows are
 // signals; plain fields below are main-thread-only bookkeeping.
 type App struct {
+	postMu      sync.RWMutex
 	post        func(func())
+	pendingPost []func()
 	toast       func(string)
 	toastAction func(message, label string, action func())
 	// Headless teardown gate (post == nil only): keeps postRun callbacks from
@@ -171,11 +173,12 @@ type App struct {
 	wiredStates map[*editor.State]bool
 	// pendingGoto is keyed by the group that asked for the landing, so
 	// a same-file view in another group never steals it.
-	pendingGoto map[string]pendingJumpPos
-	diffState   *editor.DiffState
-	backStack   []jumpEntry
-	fwdStack    []jumpEntry
-	closedStack []string
+	pendingGoto   map[string]pendingJumpPos
+	pendingScroll map[string]int
+	diffState     *editor.DiffState
+	backStack     []jumpEntry
+	fwdStack      []jumpEntry
+	closedStack   []string
 
 	activity *ui.Signal[string]
 
@@ -378,6 +381,7 @@ func newApp(hub *runtimeHub) *App {
 		wired:            map[string]bool{},
 		wiredStates:      map[*editor.State]bool{},
 		pendingGoto:      map[string]pendingJumpPos{},
+		pendingScroll:    map[string]int{},
 		activity:         ui.NewSignal("explorer"),
 		sshOpen:          ui.NewSignal(false),
 		sshHost:          ui.NewSignal(""),
@@ -636,11 +640,32 @@ func (a *App) activeDoc() *buffers.Doc {
 	return nil
 }
 
-// postRun runs fn on the UI thread when a post func is known.
-// released before invoking fn so nested postRun calls never deadlock.
+// uiPost returns the current UI post hook, if the view has mounted.
+func (a *App) uiPost() func(func()) {
+	a.postMu.RLock()
+	defer a.postMu.RUnlock()
+	return a.post
+}
+
+// postRun runs fn on the UI thread when a post func is known. The hook is
+// copied and released before invoking fn so nested postRun calls never
+// deadlock. A production app queues callbacks until View mounts; tests
+// without a view keep the historical inline fallback.
 func (a *App) postRun(fn func()) {
-	if a.post != nil {
-		a.post(fn)
+	if post := a.uiPost(); post != nil {
+		post(fn)
+		return
+	}
+	if !runningUnderTest() {
+		a.postMu.Lock()
+		if a.post != nil {
+			post := a.post
+			a.postMu.Unlock()
+			post(fn)
+			return
+		}
+		a.pendingPost = append(a.pendingPost, fn)
+		a.postMu.Unlock()
 		return
 	}
 	a.headlessMu.Lock()

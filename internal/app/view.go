@@ -60,10 +60,17 @@ func (a *App) ThemedView() {
 // Layout follows VS Code: activity bar | primary sidebar | editor area
 func (a *App) View() {
 	c := ui.Current()
+	a.postMu.Lock()
 	a.post = c.Post
 	a.toast = c.Toast
 	a.toastAction = c.ToastAction
 	a.viewCtx = c
+	pending := a.pendingPost
+	a.pendingPost = nil
+	a.postMu.Unlock()
+	for _, fn := range pending {
+		c.Post(fn)
+	}
 	a.applyAppIcon()
 	a.wireQuitConfirm()
 

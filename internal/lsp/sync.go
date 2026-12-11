@@ -25,6 +25,8 @@ type trackedDoc struct {
 
 // Track registers a doc; the sync loop starts its server and didOpens it.
 func (m *Manager) Track(src DocSource) {
+	m.syncMu.Lock()
+	defer m.syncMu.Unlock()
 	m.mu.Lock()
 	if _, ok := m.docs[src.URI()]; !ok {
 		m.docs[src.URI()] = &trackedDoc{src: src}
@@ -33,6 +35,8 @@ func (m *Manager) Track(src DocSource) {
 }
 
 func (m *Manager) Untrack(uri string) {
+	m.syncMu.Lock()
+	defer m.syncMu.Unlock()
 	m.mu.Lock()
 	td, ok := m.docs[uri]
 	delete(m.docs, uri)
@@ -106,6 +110,8 @@ func (m *Manager) SyncLoop(ctx context.Context) {
 }
 
 func (m *Manager) syncOnce() {
+	m.syncMu.Lock()
+	defer m.syncMu.Unlock()
 	m.mu.Lock()
 	docs := make([]*trackedDoc, 0, len(m.docs))
 	for _, td := range m.docs {

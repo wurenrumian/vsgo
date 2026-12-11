@@ -425,7 +425,7 @@ func (a *App) prefetchTree(ctx context.Context, proj *workspace.Project) {
 	// Headless tests have no UI loop; postRun runs inline on the caller.
 	// Keep the whole prefetch on that goroutine so its signal writes do
 	// not race a test's direct UI actions.
-	if runningUnderTest() && a.post == nil {
+	if runningUnderTest() && a.uiPost() == nil {
 		run()
 		return
 	}
