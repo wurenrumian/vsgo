@@ -26,8 +26,63 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  verify:
+    name: verify (gofmt/vet/staticcheck/test)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # Tag builds must not ship a version-skewed binary: the git tag
+      # (sans leading v), mygo.json "version", and main.go appVersion
+      # are double-written and must agree before anything builds.
+      - name: Verify tag/version consistency
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          JSON_VER="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' mygo.json | head -n 1)"
+          GO_VER="$(sed -n 's/.*const appVersion = "\([^"]*\)".*/\1/p' main.go | head -n 1)"
+          echo "tag=$TAG_VER mygo.json=$JSON_VER main.go appVersion=$GO_VER"
+          if [ -z "$JSON_VER" ] || [ -z "$GO_VER" ]; then
+            echo "::error::could not read version from mygo.json/main.go"
+            exit 1
+          fi
+          if [ "$TAG_VER" != "$JSON_VER" ] || [ "$TAG_VER" != "$GO_VER" ]; then
+            echo "::error::version mismatch: tag=$TAG_VER mygo.json=$JSON_VER main.go appVersion=$GO_VER"
+            exit 1
+          fi
+
+      - name: Check gofmt (committed files)
+        shell: bash
+        run: |
+          unformatted="$(git ls-files '*.go' | xargs gofmt -l)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::gofmt needed for:"; echo "$unformatted"; exit 1
+          fi
+
+      - name: go vet
+        run: go vet . ./internal/...
+
+      - name: mygo vet
+        run: go tool mygo vet .
+
+      - name: staticcheck
+        run: go tool staticcheck . ./internal/...
+
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+
+      - name: Tests (race)
+        run: go test -race . ./internal/...
+
   build-all:
     name: build-all (ubuntu, cross-compile)
+    needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -58,7 +113,14 @@ jobs:
           path: build/darwin-arm64/
           if-no-files-found: warn
 
-      - name: Attach Windows/Linux assets to GitHub Release
+      - name: Generate Linux checksums
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          (cd build/linux-amd64 && sha256sum *.deb *.rpm *.tar.gz) > SHA256SUMS-linux.txt
+          cat SHA256SUMS-linux.txt
+
+      - name: Attach Linux assets to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
         env:
@@ -68,10 +130,10 @@ jobs:
           gh release view "$TAG" >/dev/null 2>&1 \
             || gh release create "$TAG" --title "VSGO $TAG" --generate-notes || true
           gh release upload "$TAG" \
-            build/windows-amd64/vsgo.exe \
             build/linux-amd64/*.deb \
             build/linux-amd64/*.rpm \
-            build/linux-amd64/*.tar.gz --clobber
+            build/linux-amd64/*.tar.gz \
+            SHA256SUMS-linux.txt --clobber
 
   package-macos:
     name: package macOS (.dmg/.pkg)
@@ -116,6 +178,13 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+      - name: Generate macOS checksums
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        run: |
+          (cd dist && shasum -a 256 *) > SHA256SUMS-macos.txt
+          cat SHA256SUMS-macos.txt
+
       - name: Attach macOS assets to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
@@ -125,10 +194,11 @@ jobs:
           TAG="${{ github.ref_name }}"
           gh release view "$TAG" >/dev/null 2>&1 \
             || gh release create "$TAG" --title "VSGO $TAG" --generate-notes || true
-          gh release upload "$TAG" dist/* --clobber
+          gh release upload "$TAG" dist/* SHA256SUMS-macos.txt --clobber
 
   setup-windows:
     name: windows setup.exe (NSIS)
+    needs: verify
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -153,6 +223,18 @@ jobs:
           path: build/windows-amd64/
           if-no-files-found: warn
 
+      - name: Generate Windows checksums
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: |
+          $files = @(Get-Item build/windows-amd64/vsgo.exe) + @(Get-ChildItem build/windows-amd64/vsgo-setup-*.exe)
+          $lines = foreach ($f in $files) {
+            $h = (Get-FileHash -Algorithm SHA256 -Path $f.FullName).Hash.ToLower()
+            "$h  $($f.Name)"
+          }
+          $lines | Set-Content -Encoding ascii SHA256SUMS-windows.txt
+          Get-Content SHA256SUMS-windows.txt
+
       - name: Attach Windows setup.exe to GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
         shell: bash
@@ -164,4 +246,5 @@ jobs:
             || gh release create "$TAG" --title "VSGO $TAG" --generate-notes || true
           gh release upload "$TAG" \
             build/windows-amd64/vsgo.exe \
-            build/windows-amd64/vsgo-setup-*.exe --clobber
+            build/windows-amd64/vsgo-setup-*.exe \
+            SHA256SUMS-windows.txt --clobber
