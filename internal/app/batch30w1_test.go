@@ -74,46 +74,33 @@ func TestTreeSecondPressPinsDespiteClickCountReset(t *testing.T) {
 	}
 }
 
-// Wrong-row guard: press1 on README.md, press2 lands on top.go within
-// the window — the pin must land on top.go (the pressed row), and
-// README.md must not be pinned.
-func TestTreeSecondPressWrongRowPinsPressedRow(t *testing.T) {
-	a, tt := openTreeApp(t)
-	if err := tt.Click("src"); err != nil { // expand so top.go is visible; folder press arms no gesture
-		t.Fatal(err)
+// Reflow guard: the second press of a double-press stays at the same
+// pointer position, but the first preview's reflow can put a different
+// row under it. The pin must follow the row now under the pointer (the
+// pressed rel), not the row that was there on press1. A second press
+// that moves the pointer to another row is a new single click, not this
+// gesture (covered by TestRapidTreeClicksReplacePreviewWithoutPinning).
+func TestTreeReflowSecondPressPinsPressedRow(t *testing.T) {
+	a, _ := openTreeApp(t)
+	rd := a.openPreviewRel("README.md", nil)
+	if rd == nil || !rd.Transient {
+		t.Fatalf("setup: README.md not transient: %+v", rd)
 	}
-	tt.Advance(50 * time.Millisecond)
-
-	c := centerOf(t, tt, "README.md")
-	tt.PressButton(c, 0, 1)
-	tt.ReleaseButton(c, 0)
-	tt.Advance(600 * time.Millisecond)
-	rd, ok := a.bufs.Get("README.md")
-	if !ok || !rd.Transient {
-		t.Fatalf("press1 should preview README.md transient: ok=%v doc=%+v", ok, rd)
-	}
-
-	c = centerOf(t, tt, "top.go")
-	tt.PressButton(c, 0, 1)
+	p := ui.Point{X: 120, Y: 240}
+	now := time.Now()
+	a.noteRowPressAt("README.md", ui.PointerEvent{Kind: ui.PointerPress, Button: 0, Window: p}, now)
+	a.noteRowPressAt("src/top.go", ui.PointerEvent{Kind: ui.PointerPress, Button: 0, Window: p}, now)
 	td, ok := a.bufs.Get("src/top.go")
 	if !ok {
-		t.Fatal("press2 on top.go row did not open top.go")
+		t.Fatal("press2 on the reflowed row did not open top.go")
 	}
 	if td.Transient {
-		t.Fatal("press2 on top.go did not pin top.go before release")
+		t.Fatal("press2 on the reflowed row did not pin top.go")
 	}
-	if rd.Transient != true {
+	if !rd.Transient {
 		if _, still := a.bufs.Get("README.md"); still {
 			t.Error("README.md was pinned by a press2 that landed on top.go")
 		}
-	}
-	tt.ReleaseButton(c, 0)
-	tt.Advance(150 * time.Millisecond)
-	if td.Transient {
-		t.Error("release2 demoted top.go pin")
-	}
-	if rd2, ok := a.bufs.Get("README.md"); ok && !rd2.Transient {
-		t.Error("README.md pinned after release2 (wrong-row pin)")
 	}
 }
 

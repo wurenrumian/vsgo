@@ -10,17 +10,33 @@ import (
 // this window pins immediately, ignoring PointerEvent.Clicks.
 const pressPinWindow = 1000 * time.Millisecond
 
-// noteRowPress records a primary press on the file rel (a list row or
-// a tab chip) and, when a previous press landed within
-func (a *App) noteRowPress(rel string) {
+// pressPinSlop is how far the pointer may move between the two presses
+// of a double-press. Fast single-click browsing moves the pointer to
+// another row; treating that as a double-press would pin the second
+// file and leave the first floating preview open.
+const pressPinSlop float32 = 6
+
+// noteRowPress records a primary press on a file row and pins its tab
+// when it is the second press of a double-press: same spot, same row
+// (or the row that reflowed under the pointer), within pressPinWindow.
+// A second press on another row that moved the pointer is just the next
+// single-click preview, not a double-press.
+func (a *App) noteRowPress(rel string, ev ui.PointerEvent) {
+	a.noteRowPressAt(rel, ev, ui.Current().Now())
+}
+
+func (a *App) noteRowPressAt(rel string, ev ui.PointerEvent, now time.Time) {
 	if rel == "" || a.bufs == nil {
 		return
 	}
-	now := ui.Current().Now()
-	second := !a.lastPressAt.IsZero() && now.Sub(a.lastPressAt) <= pressPinWindow
+	second := ev.Button == 0 && a.lastPressButton == 0 &&
+		!a.lastPressAt.IsZero() && now.Sub(a.lastPressAt) <= pressPinWindow &&
+		pressNear(a.lastPressPoint, ev.Window)
 	sameRow := second && rel == a.lastPressRel
 	a.lastPressRel = rel
 	a.lastPressAt = now
+	a.lastPressPoint = ev.Window
+	a.lastPressButton = ev.Button
 	if !second {
 		return
 	}
@@ -30,18 +46,34 @@ func (a *App) noteRowPress(rel string) {
 	a.pinRelNow(rel)
 }
 
-// only on a second press of the SAME tab while its first press's
-func (a *App) noteTabPress(rel string) {
+// noteTabPress pins on the second press of the same tab at nearly the
+// same spot; a click on another tab only activates it.
+func (a *App) noteTabPress(rel string, ev ui.PointerEvent) {
+	a.noteTabPressAt(rel, ev, ui.Current().Now())
+}
+
+func (a *App) noteTabPressAt(rel string, ev ui.PointerEvent, now time.Time) {
 	if rel == "" || a.bufs == nil {
 		return
 	}
-	now := ui.Current().Now()
-	second := !a.lastPressAt.IsZero() && now.Sub(a.lastPressAt) <= pressPinWindow && rel == a.lastPressRel
+	second := ev.Button == 0 && a.lastPressButton == 0 &&
+		!a.lastPressAt.IsZero() && now.Sub(a.lastPressAt) <= pressPinWindow &&
+		rel == a.lastPressRel && pressNear(a.lastPressPoint, ev.Window)
 	a.lastPressRel = rel
 	a.lastPressAt = now
+	a.lastPressPoint = ev.Window
+	a.lastPressButton = ev.Button
 	if second && a.pressLandedOn(rel) {
 		a.pinRelNow(rel)
 	}
+}
+
+// pressNear reports whether p is within the system-like double-click
+// slop of q; a moved pointer is a new single click, not a double-press.
+func pressNear(q, p ui.Point) bool {
+	dx := p.X - q.X
+	dy := p.Y - q.Y
+	return dx*dx+dy*dy <= pressPinSlop*pressPinSlop
 }
 
 // pressLandedOn reports whether rel is the currently active doc —
@@ -68,7 +100,7 @@ func (a *App) armRowReclick(el ui.Element, pinRel func() string, selected func()
 		if ev.Kind == ui.PointerPress && ev.Button == 0 {
 			was = selected()
 			if pinRel != nil {
-				a.noteRowPress(pinRel())
+				a.noteRowPress(pinRel(), ev)
 			}
 		}
 	})

@@ -87,6 +87,47 @@ func TestTreeClickPreviewsEnterPins(t *testing.T) {
 	}
 }
 
+// User report 2026-12-11: a fast single-click on another file after a
+// floating preview must replace that preview. The old press-pin gesture
+// treated any second press within its window as a double-click, so the
+// second file opened pinned while the first stayed floating.
+func TestRapidTreeClicksReplacePreviewWithoutPinning(t *testing.T) {
+	a, tt := openTreeApp(t)
+	if err := tt.Click("src"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(50 * time.Millisecond)
+	tt.Key(0, ui.KeyRight)
+	tt.Advance(50 * time.Millisecond)
+	if err := tt.Click("top.go"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(50 * time.Millisecond)
+	first, ok := a.bufs.Get("src/top.go")
+	if !ok || !first.Transient {
+		t.Fatalf("first single click should float top.go: ok=%v doc=%+v", ok, first)
+	}
+	// A different row; the pointer moved, so this is a new single click,
+	// not a double-press.
+	if err := tt.Click("README.md"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	second, ok := a.bufs.Get("README.md")
+	if !ok || !second.Transient {
+		t.Fatalf("second single click should float README.md: ok=%v doc=%+v", ok, second)
+	}
+	if _, ok := a.bufs.Get("src/top.go"); ok {
+		t.Error("the clean floating top.go should have been replaced by README.md")
+	}
+	if got := a.previewRel; got != "README.md" {
+		t.Errorf("previewRel = %q, want README.md", got)
+	}
+	if n := len(a.bufs.Docs()); n != 1 {
+		t.Errorf("open docs = %d, want exactly the one floating tab", n)
+	}
+}
+
 // T-0071 rule 1: consecutive single-click (preview) opens reuse the
 // one floating slot — the last file wins, earlier previews close.
 func TestPreviewReuseThreeSingles(t *testing.T) {
