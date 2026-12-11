@@ -38,7 +38,8 @@ var (
 // FileStatus is the worktree/staged state of one path, from
 // `git status --porcelain=v2`. Codes are git's XY letters:
 //
-//	staged/worktree: ' ' unmodified, M modified, A added, D deleted,
+//	staged/worktree: '.' unmodified (porcelain v2; v1 used ' '),
+//	                 M modified, A added, D deleted,
 //	                 R renamed, C copied, U updated-but-unmerged, ? untracked
 type FileStatus struct {
 	Staged    byte
@@ -48,10 +49,14 @@ type FileStatus struct {
 }
 
 // Dirty reports whether the file differs from HEAD in any way worth
-// decorating the tree with.
+// decorating the tree with. Unmodified codes are '.' (porcelain v2),
+// ' ' (v1 spellings in hand-built values) and 0 (the zero value), so
+// a clean or zero FileStatus is never dirty.
 func (f FileStatus) Dirty() bool {
-	return f.Untracked || f.Conflict || f.Staged != ' ' || f.Worktree != ' '
+	return f.Untracked || f.Conflict || !cleanCode(f.Staged) || !cleanCode(f.Worktree)
 }
+
+func cleanCode(c byte) bool { return c == ' ' || c == '.' || c == 0 }
 
 // Status is one refresh of the repository (project-relative paths).
 type Status struct {
@@ -96,12 +101,48 @@ type Service struct {
 // New creates a Service for a project hosted by t.
 func New(t transport.Transport) *Service { return &Service{t: t} }
 
+// safeGitArgs prepends `-c` overrides that neutralise code-execution
+// hooks an untrusted repository's .git/config could otherwise arm
+// (core.fsmonitor hook, diff.external driver, core.hooksPath scripts,
+// core.pager) for commands VSGO runs on the hosting machine. Paths are
+// already handled unquoted via -z where it matters, so quotePath is
+// left alone. Pure; tested.
+func safeGitArgs(args ...string) []string {
+	out := []string{
+		"-c", "core.fsmonitor=false",
+		"-c", "diff.external=",
+		"-c", "core.hooksPath=/dev/null",
+		"-c", "core.pager=cat",
+	}
+	return append(out, args...)
+}
+
+// safeNetworkArgs is safeGitArgs plus non-interactive credential
+// suppression for fetch/pull/push: an empty credential helper and
+// askPass program make a remote that needs credentials fail fast
+// instead of prompting on a terminal nobody owns (which would hang
+// the cmd mutex). file:// remotes need neither and are unaffected.
+func safeNetworkArgs(args ...string) []string {
+	out := []string{
+		"-c", "core.fsmonitor=false",
+		"-c", "diff.external=",
+		"-c", "core.hooksPath=/dev/null",
+		"-c", "core.pager=cat",
+		"-c", "core.askPass=",
+		"-c", "credential.helper=",
+	}
+	return append(out, args...)
+}
+
+// safeReadArgs is safeGitArgs under the name read-only call sites use.
+func safeReadArgs(args ...string) []string { return safeGitArgs(args...) }
+
 // projectPrefix is the slash path of the project root relative to the repo
 // root ("" when equal, or when not a repo — then git paths are unusable
 // anyway and every query fails soft).
 func (s *Service) projectPrefix(ctx context.Context) string {
 	s.prefixOnce.Do(func() {
-		out, err := s.t.Run(ctx, ".", "git", "rev-parse", "--show-toplevel")
+		out, err := s.t.Run(ctx, ".", "git", safeReadArgs("rev-parse", "--show-toplevel")...)
 		if err != nil {
 			return
 		}
@@ -178,8 +219,8 @@ func (s *Service) toRepo(projectRel string) string {
 func (s *Service) Refresh(ctx context.Context) *Status {
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
-	out, err := s.t.Run(ctx, ".", "git", "status", "--porcelain=v2", "-z", "--branch",
-		"--untracked-files=all", "--ignored=matching")
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("status", "--porcelain=v2", "-z", "--branch",
+		"--untracked-files=all", "--ignored=matching")...)
 	if err != nil {
 		return empty(true)
 	}
@@ -249,15 +290,18 @@ func ParseStatus(out []byte) *Status {
 				st.Files[parts[10]] = FileStatus{Staged: xyCode(xy, 0), Worktree: xyCode(xy, 1), Conflict: true}
 			}
 		case '?':
-			p := strings.TrimSpace(rec[1:])
-			st.Files[p] = FileStatus{Staged: '?', Worktree: '?', Untracked: true}
+			// "? <path>": rec[2:] verbatim — TrimSpace would eat
+			// legitimate leading/trailing spaces in filenames.
+			if len(rec) > 2 && rec[1] == ' ' {
+				st.Files[rec[2:]] = FileStatus{Staged: '?', Worktree: '?', Untracked: true}
+			}
 		case '!':
 			// Ignored (--ignored=matching). A directory comes with a
 			// trailing slash; store it without so callers can use the
 			// key as an exact path or a directory prefix. Bounded so a
 			// huge ignored tree cannot bloat every refresh.
-			if len(st.Ignored) < maxIgnored {
-				p := strings.TrimSuffix(strings.TrimSpace(rec[1:]), "/")
+			if len(st.Ignored) < maxIgnored && len(rec) > 2 && rec[1] == ' ' {
+				p := strings.TrimSuffix(rec[2:], "/")
 				if p != "" {
 					st.Ignored[p] = true
 				}
@@ -279,7 +323,7 @@ func xyCode(xy string, idx int) byte {
 // untracked file).
 func (s *Service) BaseText(ctx context.Context, rel string) (string, bool) {
 	_ = s.projectPrefix(ctx)
-	out, err := s.t.Run(ctx, ".", "git", "show", "HEAD:"+s.toRepo(rel))
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("show", "--no-ext-diff", "--no-textconv", "HEAD:"+s.toRepo(rel))...)
 	if err != nil {
 		return "", false
 	}
@@ -293,7 +337,7 @@ func (s *Service) BaseText(ctx context.Context, rel string) (string, bool) {
 // invalidates them.
 func (s *Service) HeadRev(ctx context.Context) (string, bool) {
 	_ = s.projectPrefix(ctx)
-	out, err := s.t.Run(ctx, ".", "git", "rev-parse", "--verify", "-q", "HEAD")
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("rev-parse", "--verify", "-q", "HEAD")...)
 	if err != nil {
 		return "", false
 	}
@@ -309,7 +353,7 @@ func (s *Service) HeadRev(ctx context.Context) (string, bool) {
 func (s *Service) Stage(ctx context.Context, rel string) error {
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
-	_, err := s.t.Run(ctx, ".", "git", "add", "-A", "--", rel)
+	_, err := s.t.Run(ctx, ".", "git", safeGitArgs("add", "-A", "--", rel)...)
 	return err
 }
 
@@ -319,11 +363,11 @@ func (s *Service) Stage(ctx context.Context, rel string) error {
 func (s *Service) Unstage(ctx context.Context, rel string) error {
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
-	if _, err := s.t.Run(ctx, ".", "git", "rev-parse", "--verify", "-q", "HEAD"); err != nil {
-		_, err := s.t.Run(ctx, ".", "git", "rm", "--cached", "-r", "-q", "--", rel)
+	if _, err := s.t.Run(ctx, ".", "git", safeReadArgs("rev-parse", "--verify", "-q", "HEAD")...); err != nil {
+		_, err := s.t.Run(ctx, ".", "git", safeGitArgs("rm", "--cached", "-r", "-q", "--", rel)...)
 		return err
 	}
-	_, err := s.t.Run(ctx, ".", "git", "restore", "--staged", "--", rel)
+	_, err := s.t.Run(ctx, ".", "git", safeGitArgs("restore", "--staged", "--", rel)...)
 	return err
 }
 
@@ -333,7 +377,7 @@ func (s *Service) Unstage(ctx context.Context, rel string) error {
 func (s *Service) Discard(ctx context.Context, rel string) error {
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
-	_, err := s.t.Run(ctx, ".", "git", "restore", "--worktree", "--", rel)
+	_, err := s.t.Run(ctx, ".", "git", safeGitArgs("restore", "--worktree", "--", rel)...)
 	return err
 }
 
@@ -342,14 +386,14 @@ func (s *Service) Discard(ctx context.Context, rel string) error {
 func (s *Service) Commit(ctx context.Context, message string) error {
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
-	_, err := s.t.Run(ctx, ".", "git", "commit", "-q", "-m", message)
+	_, err := s.t.Run(ctx, ".", "git", safeGitArgs("commit", "-q", "-m", message)...)
 	return err
 }
 
 // DiffText returns `git diff HEAD -- <rel>` (unified format) for DiffView.
 func (s *Service) DiffText(ctx context.Context, rel string) (string, error) {
 	_ = s.projectPrefix(ctx)
-	out, err := s.t.Run(ctx, ".", "git", "diff", "HEAD", "--no-color", "--", rel)
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("diff", "--no-ext-diff", "--no-textconv", "HEAD", "--no-color", "--", rel)...)
 	if err != nil {
 		return "", err
 	}
@@ -359,7 +403,7 @@ func (s *Service) DiffText(ctx context.Context, rel string) (string, error) {
 // FileList returns tracked + untracked (not ignored) project-relative
 // files. Used as the Ctrl+P candidate source.
 func (s *Service) FileList(ctx context.Context) ([]string, bool) {
-	out, err := s.t.Run(ctx, ".", "git", "ls-files", "-z", "--cached", "--others", "--exclude-standard")
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("ls-files", "-z", "--cached", "--others", "--exclude-standard")...)
 	if err != nil {
 		return nil, false
 	}
@@ -398,7 +442,7 @@ const branchFormat = "%(refname)%1f%(refname:short)%1f%(HEAD)%1f%(upstream:short
 // Branches lists local and remote-tracking branches (git branch -a),
 // skipping the remote's HEAD symref alias ("origin/HEAD").
 func (s *Service) Branches(ctx context.Context) ([]Branch, error) {
-	out, err := s.t.Run(ctx, ".", "git", "branch", "-a", "--no-color", "--format="+branchFormat)
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("branch", "-a", "--no-color", "--format="+branchFormat)...)
 	if err != nil {
 		return nil, err
 	}
@@ -445,13 +489,13 @@ func (s *Service) Checkout(ctx context.Context, branch string) error {
 	}
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
-	_, err := s.t.Run(ctx, ".", "git", "checkout", branch)
+	_, err := s.t.Run(ctx, ".", "git", safeGitArgs("checkout", branch)...)
 	return err
 }
 
 // remotes returns the configured remote names (`git remote`).
 func (s *Service) remotes(ctx context.Context) ([]string, error) {
-	out, err := s.t.Run(ctx, ".", "git", "remote")
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("remote")...)
 	if err != nil {
 		return nil, err
 	}
@@ -460,7 +504,7 @@ func (s *Service) remotes(ctx context.Context) ([]string, error) {
 
 // hasUpstream reports whether the current branch has an upstream.
 func (s *Service) hasUpstream(ctx context.Context) bool {
-	_, err := s.t.Run(ctx, ".", "git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+	_, err := s.t.Run(ctx, ".", "git", safeReadArgs("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")...)
 	return err == nil
 }
 
@@ -476,7 +520,7 @@ func (s *Service) Fetch(ctx context.Context) error {
 	if len(remotes) == 0 {
 		return ErrNoRemote
 	}
-	_, err = s.t.Run(ctx, ".", "git", "fetch", "--all", "--prune", "-q")
+	_, err = s.t.Run(ctx, ".", "git", safeNetworkArgs("fetch", "--all", "--prune", "-q")...)
 	return err
 }
 
@@ -496,7 +540,7 @@ func (s *Service) Pull(ctx context.Context) error {
 	if !s.hasUpstream(ctx) {
 		return ErrNoUpstream
 	}
-	_, err = s.t.Run(ctx, ".", "git", "pull", "--ff-only", "-q")
+	_, err = s.t.Run(ctx, ".", "git", safeNetworkArgs("pull", "--ff-only", "-q")...)
 	return err
 }
 
@@ -516,7 +560,7 @@ func (s *Service) Push(ctx context.Context) error {
 	if !s.hasUpstream(ctx) {
 		return ErrNoUpstream
 	}
-	_, err = s.t.Run(ctx, ".", "git", "push", "-q")
+	_, err = s.t.Run(ctx, ".", "git", safeNetworkArgs("push", "-q")...)
 	return err
 }
 
@@ -563,14 +607,14 @@ func validStashRef(ref string) (int, bool) {
 func (s *Service) StashPush(ctx context.Context) error {
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
-	_, err := s.t.Run(ctx, ".", "git", "stash", "push")
+	_, err := s.t.Run(ctx, ".", "git", safeGitArgs("stash", "push")...)
 	return err
 }
 
 // StashList returns the stash entries, newest first as git prints
 // them. An empty stash is an empty (non-nil) slice, not an error.
 func (s *Service) StashList(ctx context.Context) ([]StashEntry, error) {
-	out, err := s.t.Run(ctx, ".", "git", "stash", "list")
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("stash", "list")...)
 	if err != nil {
 		return nil, err
 	}
@@ -609,7 +653,7 @@ func (s *Service) StashApply(ctx context.Context, ref string) error {
 	}
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
-	_, err := s.t.Run(ctx, ".", "git", "stash", "apply", ref)
+	_, err := s.t.Run(ctx, ".", "git", safeGitArgs("stash", "apply", ref)...)
 	return err
 }
 
@@ -621,7 +665,7 @@ func (s *Service) StashPop(ctx context.Context, ref string) error {
 	}
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
-	_, err := s.t.Run(ctx, ".", "git", "stash", "pop", ref)
+	_, err := s.t.Run(ctx, ".", "git", safeGitArgs("stash", "pop", ref)...)
 	return err
 }
 
@@ -633,7 +677,7 @@ func (s *Service) StashDrop(ctx context.Context, ref string) error {
 	}
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
-	_, err := s.t.Run(ctx, ".", "git", "stash", "drop", ref)
+	_, err := s.t.Run(ctx, ".", "git", safeGitArgs("stash", "drop", ref)...)
 	return err
 }
 
@@ -668,9 +712,9 @@ func (s *Service) Log(ctx context.Context, n int, allBranches bool) ([]LogCommit
 	if allBranches {
 		args = append(args, "--all")
 	}
-	out, err := s.t.Run(ctx, ".", "git", args...)
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs(args...)...)
 	if err != nil {
-		if _, headErr := s.t.Run(ctx, ".", "git", "rev-parse", "--verify", "-q", "HEAD"); headErr != nil {
+		if _, headErr := s.t.Run(ctx, ".", "git", safeReadArgs("rev-parse", "--verify", "-q", "HEAD")...); headErr != nil {
 			return nil, nil // no commits yet
 		}
 		return nil, err
@@ -702,8 +746,8 @@ func (s *Service) ShowStat(ctx context.Context, rev string) (string, error) {
 	if rev == "" || strings.HasPrefix(rev, "-") {
 		return "", errors.New("invalid revision")
 	}
-	out, err := s.t.Run(ctx, ".", "git", "show", "--stat", "--no-color", "--date=short",
-		"--format=%h %s%nAuthor: %an%nDate:   %ad%n", rev)
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("show", "--no-ext-diff", "--no-textconv", "--stat", "--no-color", "--date=short",
+		"--format=%h %s%nAuthor: %an%nDate:   %ad%n", rev)...)
 	if err != nil {
 		return "", err
 	}
@@ -736,7 +780,7 @@ func (s *Service) Blame(ctx context.Context, rel string) ([]BlameLine, error) {
 		return nil, errors.New("invalid path")
 	}
 	_ = s.projectPrefix(ctx)
-	out, err := s.t.Run(ctx, ".", "git", "blame", "--porcelain", "--", rel)
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("blame", "--porcelain", "HEAD", "--", rel)...)
 	if err != nil {
 		return nil, err
 	}
@@ -846,7 +890,7 @@ func (s *Service) CommitFiles(ctx context.Context, rev string) ([]CommitFile, er
 	if rev == "" || strings.HasPrefix(rev, "-") {
 		return nil, errors.New("invalid revision")
 	}
-	out, err := s.t.Run(ctx, ".", "git", "diff-tree", "--no-commit-id", "--name-status", "-r", "-z", "--root", rev)
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("diff-tree", "--no-commit-id", "--name-status", "-r", "-z", "--root", rev)...)
 	if err != nil {
 		return nil, err
 	}
@@ -933,7 +977,7 @@ func (s *Service) CommitTextPair(ctx context.Context, rev, rel string) (string, 
 }
 
 func (s *Service) blobText(ctx context.Context, rev, repoRel string) (string, bool, error) {
-	out, err := s.t.Run(ctx, ".", "git", "show", rev+":"+repoRel)
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("show", "--no-ext-diff", "--no-textconv", rev+":"+repoRel)...)
 	if err != nil {
 		return "", false, nil
 	}
@@ -959,7 +1003,7 @@ type Hunk struct {
 // notice without @@ blocks).
 func (s *Service) FileHunks(ctx context.Context, rel string) ([]Hunk, error) {
 	_ = s.projectPrefix(ctx)
-	out, err := s.t.Run(ctx, ".", "git", "diff", "--unified=3", "--no-color", "--", rel)
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("diff", "--no-ext-diff", "--no-textconv", "--unified=3", "--no-color", "--", rel)...)
 	if err != nil {
 		return nil, err
 	}
@@ -1003,9 +1047,18 @@ func parseHunks(diff string) []Hunk {
 }
 
 func parseHunkHeader(header string, h *Hunk) {
-	// "@@ -a[,b] +c[,d] @@ ..."
+	// "@@ -a[,b] +c[,d] @@ ...": only the fields between the opening
+	// and closing @@ are ranges. Trailing function context may itself
+	// contain -foo/+bar tokens that must not overwrite the ranges.
 	fields := strings.Fields(header)
-	for _, f := range fields {
+	end := len(fields)
+	for i, f := range fields {
+		if i > 0 && strings.HasPrefix(f, "@@") {
+			end = i
+			break
+		}
+	}
+	for _, f := range fields[:end] {
 		switch {
 		case strings.HasPrefix(f, "-"):
 			h.OldStart, h.OldLines = parseRange(f[1:])
@@ -1050,7 +1103,7 @@ func (s *Service) applyHunkPatch(ctx context.Context, h Hunk, mode string) error
 		return err
 	}
 	defer func() { _ = s.t.Remove(relPath) }()
-	_, err := s.t.Run(ctx, ".", "git", "apply", mode, relPath)
+	_, err := s.t.Run(ctx, ".", "git", safeGitArgs("apply", mode, relPath)...)
 	return err
 }
 
@@ -1061,7 +1114,7 @@ func (s *Service) applyHunkPatch(ctx context.Context, h Hunk, mode string) error
 func (s *Service) hunkPatchRel(ctx context.Context) string {
 	suffix := randSuffix()
 	name := ".git/vsgo-hunk-" + suffix + ".patch"
-	out, err := s.t.Run(ctx, ".", "git", "rev-parse", "--git-dir")
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("rev-parse", "--git-dir")...)
 	if err != nil {
 		return name
 	}

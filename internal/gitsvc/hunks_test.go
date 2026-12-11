@@ -204,3 +204,18 @@ func TestStatusConflictCounts(t *testing.T) {
 		t.Fatalf("conflicts = %d, want 1 (%+v)", conflicts, st.Files)
 	}
 }
+
+// Trailing function context after the closing @@ may contain -/+
+// tokens; they must not overwrite the parsed ranges.
+func TestParseHunkHeaderTrailingContext(t *testing.T) {
+	var h Hunk
+	parseHunkHeader("@@ -10,5 +10,6 @@ // -foo +bar", &h)
+	if h.OldStart != 10 || h.OldLines != 5 || h.NewStart != 10 || h.NewLines != 6 {
+		t.Fatalf("header = %+v, want Old 10,5 New 10,6", h)
+	}
+	// No trailing context and omitted counts still parse.
+	parseHunkHeader("@@ -3 +7 @@ func", &h)
+	if h.OldStart != 3 || h.OldLines != 1 || h.NewStart != 7 || h.NewLines != 1 {
+		t.Fatalf("header = %+v, want Old 3,1 New 7,1", h)
+	}
+}

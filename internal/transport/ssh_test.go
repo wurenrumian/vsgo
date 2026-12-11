@@ -397,3 +397,77 @@ func TestSSHReadAbsAndAbsFromURI(t *testing.T) {
 		t.Error("AbsFromURI(https) ok = true, want false")
 	}
 }
+
+// Remove must never delete the remote project root: empty, root,
+// escaping and absolute rels are refused before any SFTP call, and
+// the tree stays intact. A real child still removes normally.
+func TestSSHRemoveRefusesRootAndEscapes(t *testing.T) {
+	dir := t.TempDir()
+	port := startTestSSHServer(t)
+	st := testSSHTransport(t, port, filepath.ToSlash(dir))
+	if err := st.Write("keep.txt", []byte("keep")); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.MkdirAll("sub"); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"", ".", "../escape", "/abs"} {
+		if err := st.Remove(rel); err == nil {
+			t.Errorf("Remove(%q) = nil, want refusal error", rel)
+		}
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("project root gone after refused removes: %v", err)
+	}
+	data, err := st.Read("keep.txt")
+	if err != nil || string(data) != "keep" {
+		t.Fatalf("keep.txt = %q err=%v, want intact", data, err)
+	}
+	if err := st.Remove("keep.txt"); err != nil {
+		t.Fatalf("Remove(keep.txt): %v", err)
+	}
+	if err := st.Remove("sub"); err != nil {
+		t.Fatalf("Remove(sub): %v", err)
+	}
+}
+
+// renameOver (via the public Rename/Write surface): overwriting an
+// existing destination succeeds and leaves no backup behind, and a
+// rename whose source is missing fails WITHOUT deleting the
+// destination — the old remove-then-rename fallback lost it here.
+func TestSSHRenameOverPreservesDestinationOnFailure(t *testing.T) {
+	dir := t.TempDir()
+	port := startTestSSHServer(t)
+	st := testSSHTransport(t, port, filepath.ToSlash(dir))
+
+	if err := st.Write("dest.txt", []byte("original")); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Write("src.txt", []byte("replacement")); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Rename("src.txt", "dest.txt"); err != nil {
+		t.Fatalf("Rename over existing dest: %v", err)
+	}
+	data, err := st.Read("dest.txt")
+	if err != nil || string(data) != "replacement" {
+		t.Fatalf("dest.txt = %q err=%v, want replacement (overwrite)", data, err)
+	}
+	// Atomic Write over the same path also overwrites cleanly.
+	if err := st.Write("dest.txt", []byte("written over")); err != nil {
+		t.Fatalf("Write over existing: %v", err)
+	}
+	// Failing rename (missing source) must preserve the destination.
+	if err := st.Rename("missing.txt", "dest.txt"); err == nil {
+		t.Fatal("Rename(missing -> dest) = nil, want error")
+	}
+	data, err = st.Read("dest.txt")
+	if err != nil || string(data) != "written over" {
+		t.Fatalf("dest.txt after failed rename = %q err=%v, want preserved %q", data, err, "written over")
+	}
+	// No backup siblings leaked on either path.
+	leftovers, _ := filepath.Glob(filepath.Join(dir, "dest.txt.vsgo-backup-*"))
+	if len(leftovers) > 0 {
+		t.Errorf("backup leftovers %v", leftovers)
+	}
+}

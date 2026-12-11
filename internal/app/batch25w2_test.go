@@ -40,7 +40,18 @@ type delayedShowTransport struct {
 }
 
 func (d *delayedShowTransport) Run(ctx context.Context, dirRel, name string, args ...string) ([]byte, error) {
-	if name == "git" && len(args) > 0 && args[0] == "show" {
+	// gitsvc prepends "-c k=v" config overrides before the subcommand,
+	// so skip those pairs when looking for "show".
+	subcmd := ""
+	for i := 0; i < len(args); i++ {
+		if args[i] == "-c" {
+			i++
+			continue
+		}
+		subcmd = args[i]
+		break
+	}
+	if name == "git" && subcmd == "show" {
 		d.showRuns.Add(1)
 		defer d.doneRuns.Add(1)
 		if ms := d.delayMs.Load(); ms > 0 {
@@ -304,16 +315,20 @@ func TestRemoteBasePrewarmHitInstallsSynchronously(t *testing.T) {
 // so a batch open pays at most one budget stall.
 func TestRemoteBaseBoundedSyncTimeoutFallback(t *testing.T) {
 	dir := remoteBaseRepo(t, map[string]string{"a.txt": "head a\n", "b.txt": "head b\n"})
-	a, tt, wrapped := openDelayedRemoteApp(t, dir, 2000)
-	a.remoteBaseBudget = 150 * time.Millisecond
+	// Tight delay/budget ratio (500ms delay vs 80ms budget): the async
+	// fallback lands in ~500ms, well inside pollUntil's window even
+	// under heavy parallel load — the old 2000ms delay raced that
+	// window wall-clock and flaked on master.
+	a, tt, wrapped := openDelayedRemoteApp(t, dir, 500)
+	a.remoteBaseBudget = 80 * time.Millisecond
 
 	start := time.Now()
 	d := a.openRel("a.txt", nil, false)
 	if d == nil {
 		t.Fatal("openRel nil")
 	}
-	if elapsed := time.Since(start); elapsed > 1500*time.Millisecond {
-		t.Fatalf("openRel blocked %v on a 2s-slow remote, want bounded ~150ms sync attempt", elapsed)
+	if elapsed := time.Since(start); elapsed > 400*time.Millisecond {
+		t.Fatalf("openRel blocked %v on a 500ms-slow remote, want bounded ~80ms sync attempt", elapsed)
 	}
 	if !a.activeBundle.baseSyncSlow.Load() {
 		t.Fatal("baseSyncSlow not set after sync timeout")
@@ -324,7 +339,7 @@ func TestRemoteBaseBoundedSyncTimeoutFallback(t *testing.T) {
 	if d2 == nil {
 		t.Fatal("openRel b nil")
 	}
-	if elapsed := time.Since(start); elapsed > 1000*time.Millisecond {
+	if elapsed := time.Since(start); elapsed > 300*time.Millisecond {
 		t.Fatalf("second open blocked %v, want async-only after timeout", elapsed)
 	}
 	// Async fallbacks still land the real bases.
