@@ -59,7 +59,7 @@
   - 发版标签 `vX.Y.Z` 必须与 `mygo.json` `"version"`、`main.go` `appVersion` 三处严格一致。
   - 并行临时工作区统一 `vsgo-b<批次>-w<工号>`（分支 `wurenrumian/vsgo-b<批次>-w<工号>`），合入后立即清理。
   - **推送前 squash**：每次 `git push` 前把本次待推送的提交压成约 **5 个**（3–6 个，按功能/批次分组，不按数量硬切）；需要重写已推送历史时先留备份 tag（如 `pre-squash-YYYYMMDD`），并用 `--force-with-lease`。
-  - **单日提交上限**：一天内的提交数尽量不超过 **70 个**；GitHub 热力图按默认分支的 author date/email 统计，超限时在推送前按功能压缩（必要时调整 author date）。
+  - **单日提交上限**：一天内的提交数尽量不超过 **50 个**；GitHub 热力图按默认分支的 author date/email 统计，超限时在推送前按功能压缩（必要时调整 author date）。
 
 ## 常用命令
 
