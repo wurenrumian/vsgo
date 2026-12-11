@@ -672,11 +672,22 @@ func (m *Manager) syncOnce() {
 		if !force && time.Since(pendingAt) < 120*time.Millisecond {
 			continue
 		}
+		// TextDocumentSyncKind.None (0): the server takes no sync
+		// notifications; just advance the sent markers so
+		// WaitSynced does not stall.
+		if srv.syncKind == 0 {
+			m.mu.Lock()
+			td.sentVersion = version
+			td.sentText = snap.String()
+			td.pendingVer = 0
+			m.mu.Unlock()
+			continue
+		}
 		text := snap.String()
 		change := map[string]any{"text": text}
 		// Incremental range edits only when the server advertised
 		// TextDocumentSyncKind.Incremental (2); Full (1, the default)
-		// and None (0) always send the whole document.
+		// sends the whole document.
 		if srv.syncKind == 2 {
 			if startLine, endLine, endChar, repl, ok := lineDiff(sentText, text, srv.encoding); ok {
 				change = map[string]any{
@@ -839,9 +850,8 @@ func (m *Manager) serverFor(spec Spec, docURI string) *server {
 		return s
 	}
 	if !m.canStartServer(key) {
-		if m.breakerTripped(key) {
-			m.logf("lsp: %s crashed repeatedly; stopped restarting", spec.Name)
-		}
+		// Backoff/breaker already logged once in recordStartFailure;
+		// stay silent here (this runs on every sync tick).
 		return nil
 	}
 	s := m.startServer(spec, rootRel, rootURI)

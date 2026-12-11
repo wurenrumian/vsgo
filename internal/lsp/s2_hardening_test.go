@@ -607,6 +607,27 @@ func TestS2SyncKindIncrementalSendsRange(t *testing.T) {
 	s2DidChangeChange(t, mgr, ft, doc, true)
 }
 
+func TestS2SyncKindNoneSkipsDidChange(t *testing.T) {
+	mgr, ft, doc := s2NewManager(t, s2Script{syncKindRaw: `0`})
+	defer mgr.Close()
+	mgr.syncOnce()
+	s2WaitFor(t, "didOpen", func() bool { return ft.lastProc() != nil && ft.lastProc().count("textDocument/didOpen") == 1 })
+	end := doc.buf.Snapshot().Len()
+	doc.buf.Edit(editor.Edit{Start: end, End: end, Text: "func added() {}\n"})
+	version := doc.buf.Snapshot().Version()
+	mgr.RequestSync(doc.uri)
+	mgr.syncOnce()
+	time.Sleep(200 * time.Millisecond)
+	if got := ft.lastProc().count("textDocument/didChange"); got != 0 {
+		t.Fatalf("syncKind=None sent %d didChange, want 0", got)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if !mgr.WaitSynced(ctx, doc.uri, version) {
+		t.Fatal("WaitSynced must succeed for syncKind=None (sent markers advanced)")
+	}
+}
+
 func TestS2DidOpenBeforeFirstRequest(t *testing.T) {
 	mgr, ft, doc := s2NewManager(t, s2Script{})
 	defer mgr.Close()
