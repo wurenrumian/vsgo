@@ -48,7 +48,6 @@ func (a *App) gitStageRel(rel string, stage bool) {
 
 // gitDiscardRel discards one path's worktree changes (the per-row
 // SCM action); an untracked file is deleted instead, after
-// confirmation.
 func (a *App) gitDiscardRel(rel string) {
 	if a.gitWriteBlocked() {
 		return
@@ -137,7 +136,6 @@ func (a *App) gitCommitMessage() {
 }
 
 // gitErrorText turns an operation error into a status-bar hint, naming
-// the two configuration states gitsvc reports as sentinels.
 func gitErrorText(err error) string {
 	switch {
 	case errors.Is(err, gitsvc.ErrNoRemote):
@@ -149,9 +147,6 @@ func gitErrorText(err error) string {
 }
 
 // gitOp runs one mutating git operation off the UI thread: busy names
-// it (the SCM branch buttons disable and show it), then git status and
-// the commit list refresh. Errors surface as toasts; nothing panics
-// when the repository is gone.
 func (a *App) gitOp(busy string, fn func(context.Context, *gitsvc.Service) error, done func()) {
 	if a.gitWriteBlocked() {
 		return
@@ -207,7 +202,6 @@ func (a *App) gitPull() {
 	a.gitOp("Pulling", func(ctx context.Context, git *gitsvc.Service) error {
 		return git.Pull(ctx)
 	}, func() {
-		// Pull moves the worktree: cached listings and open diffs are stale.
 		a.invalidateTree()
 	})
 }
@@ -233,7 +227,6 @@ func (a *App) gitCheckout(branch string) {
 
 // gitStageAll stages every change under the project root (the SCM
 // Changes header "+" action). Trust-gated and busy-guarded by gitOp,
-// which also supplies the cancellable project ctx.
 func (a *App) gitStageAll() {
 	a.gitOp("Staging all", func(ctx context.Context, git *gitsvc.Service) error {
 		return git.StageAll(ctx)
@@ -250,7 +243,6 @@ func (a *App) gitUnstageAll() {
 
 // gitStash stashes tracked changes (git.stash). Untracked files are
 // deliberately left alone (the gitsvc ruling): there is no
-// --include-untracked option and no message prompt.
 func (a *App) gitStash() {
 	a.gitStashOp("Stashing", func(ctx context.Context, git *gitsvc.Service) error {
 		return git.StashPush(ctx)
@@ -278,8 +270,6 @@ func (a *App) gitStashDrop(e gitsvc.StashEntry) {
 
 // gitStashOp runs one mutating stash operation off the UI thread,
 // in gitOp's shape but on the project-lifecycle ctx (gitCtx):
-// busy names it, success refreshes git status soon, failure is a
-// rate-limited toast carrying gitErrorText's first line.
 func (a *App) gitStashOp(busy string, fn func(context.Context, *gitsvc.Service) error) {
 	if a.gitWriteBlocked() {
 		return
@@ -313,9 +303,6 @@ func (a *App) gitStashOp(busy string, fn func(context.Context, *gitsvc.Service) 
 
 // gitStashPick lists the stashes in the background and opens the
 // entry picker for act; an empty stash toasts "No stashes" (the
-// chosen presentation for apply/pop/drop with nothing to pick).
-// The picker callback re-checks that its bundle is still active,
-// like every other git completion.
 func (a *App) gitStashPick(act func(gitsvc.StashEntry)) {
 	if a.git == nil {
 		return
@@ -343,7 +330,6 @@ func (a *App) gitStashPick(act func(gitsvc.StashEntry)) {
 }
 
 // toggleBranchPanel opens (loading the list) or closes the inline
-// branch picker under the SCM branch row.
 func (a *App) toggleBranchPanel() {
 	if a.gitState.branchPanel.Peek() {
 		a.gitState.branchPanel.Set(false)
@@ -380,11 +366,6 @@ func (a *App) loadBranches() {
 
 // gitCtx is the context for background git subprocesses: the
 // project lifecycle ctx (cancelled on project switch/teardown),
-// so a status refresh in flight at teardown is killed instead of
-// outliving its project — with Background it kept writing .git
-// (index refresh) after the app had moved on, which also raced
-// test TempDir cleanup on macOS CI. Falls back to Background
-// when no project ctx exists yet (pre-open calls).
 func (a *App) gitCtx() context.Context {
 	if a.lspCtx != nil {
 		return a.lspCtx
@@ -394,22 +375,11 @@ func (a *App) gitCtx() context.Context {
 
 // gitNetworkCtx bounds one fetch/pull/push to 60s on top of the
 // project ctx: a hung network git otherwise holds gitsvc's cmd lock
-// forever, deadlocking every later git op. Project close cancels
-// it sooner via gitCtx.
 func (a *App) gitNetworkCtx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(a.gitCtx(), 60*time.Second)
 }
 
 // refreshGit re-reads git status in the background and publishes it.
-// On a remote project a failed status whose transport probe also fails
-// is treated as a lost connection (the gitState.timer path is the periodic
-// heartbeat the state machine listens to); the previous state must have
-// been connected so a not-a-repo folder is not mistaken for a drop.
-// refreshGit re-reads git status in the background and publishes it.
-// On a remote project a failed status whose transport probe also fails
-// is treated as a lost connection (the gitState.timer path is the periodic
-// heartbeat the state machine listens to); the previous state must have
-// been connected so a not-a-repo folder is not mistaken for a drop.
 func (a *App) refreshGit() {
 	if a.git == nil {
 		return
@@ -434,11 +404,6 @@ func (a *App) refreshGit() {
 				lost = true
 			}
 		}
-		// HEAD version for the DiffBase cache (remote only): one
-		// rev-parse per refresh. The completion below invalidates
-		// cached bases when HEAD moved — this is the invalidation
-		// point for commits (ours reach refreshGit via
-		// refreshGitSoon after stage/commit ops) and external moves.
 		rev, revOk, checkRev := "", false, false
 		if bundle != nil && t != nil {
 			if _, isLocal := t.(*transport.Local); !isLocal {
@@ -457,9 +422,6 @@ func (a *App) refreshGit() {
 				return
 			}
 			if lost && a.remoteHost.Peek() != "" && a.remoteState.Peek() == remoteStateConnected {
-				// Detected loss only: this entry (not the manual
-				// remoteDisconnect) starts the automatic reconnect
-				// chain for passwordless profiles.
 				a.noteRemoteConnectionLost(bundle)
 			}
 			if st.Err != nil {
@@ -472,9 +434,6 @@ func (a *App) refreshGit() {
 			if checkRev && bundle != nil {
 				bundle.setBaseHeadRev(rev, revOk)
 			}
-			// bufs is nil after Close Remote / project teardown;
-			// this completion may land after that (found by the
-			// macOS CI run of TestCloseRemoteReturnsToWelcome).
 			if a.bufs != nil {
 				for _, d := range a.bufs.Docs() {
 					if missingOnly && d.State != nil && d.State.DiffBase != nil {
@@ -504,7 +463,6 @@ func (a *App) refreshGitSoon() {
 
 // remoteBaseEntry is one cached HEAD text. ok=false means HEAD has
 // no such path (untracked/new file) at rev — a real cache hit, not
-// a fabricated empty base.
 type remoteBaseEntry struct {
 	rev  string
 	text string
@@ -512,14 +470,6 @@ type remoteBaseEntry struct {
 }
 
 // defaultRemoteBaseSyncBudget bounds the synchronous remote
-// BaseText attempt on a cache miss (T-0074). Measurement basis
-// (report, batch25 W2): local `git show` measured 38ms avg and
-// `git rev-parse` 36.6ms on this workstation; a remote BaseText is
-// one exec session + the remote git show, i.e. one network RTT
-// plus the same git cost. 250ms covers LAN/VPN RTTs with margin
-// while capping the worst UI stall per episode (after one
-// timeout the bundle stops attempting sync until a prewarm
-// succeeds — see baseSyncSlow).
 const defaultRemoteBaseSyncBudget = 250 * time.Millisecond
 
 func (a *App) remoteBaseSyncBudget() time.Duration {
@@ -539,9 +489,6 @@ func (b *projectBundle) resetBaseCache() {
 }
 
 // setBaseHeadRev records the HEAD rev the cache is keyed by. A rev
-// change (commit, checkout, external move seen by refreshGit)
-// invalidates every entry and re-arms bounded sync. known=false
-// (no repo HEAD / dead transport) clears trust in existing entries.
 func (b *projectBundle) setBaseHeadRev(rev string, known bool) {
 	b.baseMu.Lock()
 	defer b.baseMu.Unlock()
@@ -564,8 +511,6 @@ func (b *projectBundle) setBaseHeadRev(rev string, known bool) {
 }
 
 // cachedBase returns a HEAD-versioned cache hit. Entries are only
-// trusted when the bundle's HEAD rev is known and the entry was
-// stored under that same rev.
 func (b *projectBundle) cachedBase(rel string) (string, bool, bool) {
 	b.baseMu.Lock()
 	defer b.baseMu.Unlock()
@@ -597,70 +542,38 @@ func (b *projectBundle) baseRevIsKnown() bool {
 	return b.baseRevKnown
 }
 
-// gitState is the Source Control (git view) state (T-0064①): repo
 // status, change/branch/commit selections, the commit summary card
-// and standalone commit diff, per-file hunks, the commit-message
-// input, the HEAD-diff view rel, the Blame panel (including its
-// trailing-inlay mirror), and the stash picker's rows/action. The
-// gitsvc.Service itself stays App.git; this holds only UI state.
-// Conflict groups are not stored: gitview.go derives them from
-// status on every render.
 type gitState struct {
-	status      *ui.Signal[*gitsvc.Status]
-	sel         *ui.Signal[string]
-	busy        *ui.Signal[string]
-	branches    *ui.Signal[[]gitsvc.Branch]
-	branchPanel *ui.Signal[bool]
-	branchSel   *ui.Signal[string]
-	commits     *ui.Signal[[]gitsvc.LogCommit]
-	commitSel   *ui.Signal[string]
-	commitStat  *ui.Signal[string]
-	// commitStatProject is the projectKey the open commitStat card
-	// belongs to ("" = none); commitStatGen invalidates an in-flight
-	// showCommitStat fetch when the card is closed, the activity
-	// view leaves git, or the project switches. UI-thread only.
+	status            *ui.Signal[*gitsvc.Status]
+	sel               *ui.Signal[string]
+	busy              *ui.Signal[string]
+	branches          *ui.Signal[[]gitsvc.Branch]
+	branchPanel       *ui.Signal[bool]
+	branchSel         *ui.Signal[string]
+	commits           *ui.Signal[[]gitsvc.LogCommit]
+	commitSel         *ui.Signal[string]
+	commitStat        *ui.Signal[string]
 	commitStatProject string
 	commitStatGen     int
 	commitFiles       *ui.Signal[[]gitsvc.CommitFile]
 	commitDiff        *ui.Signal[string]
-	// hunks is the selected SCM file's unstaged hunks (nil/empty
-	// hides the Hunks section).
-	hunks *ui.Signal[[]gitsvc.Hunk]
-	// msg is the Source Control commit-message input.
-	msg *ui.Signal[string]
-	// timer is the periodic git-status refresh heartbeat.
-	timer *bg.Timer
-	// diffRel is the rel shown in the HEAD DiffView ("" = closed).
-	diffRel *ui.Signal[string]
-	// Blame panel: visibility, the file whose committed lines are
-	// shown, its blame rows (nil while loading or on error), the
-	// fetch error text ("" = none), whether the file had unsaved
-	// changes when blame ran, and the list selection.
-	blameOpen  *ui.Signal[bool]
-	blameRel   *ui.Signal[string]
-	blameLines *ui.Signal[[]gitsvc.BlameLine]
-	blameErr   *ui.Signal[string]
-	blameDirty *ui.Signal[bool]
-	blameSel   *ui.Signal[string]
-	// Blame trailing inlays (T-0063): the rel they were set on and a
-	// mirror of the last SetInlays argument. The framework's State
-	// exposes no inlay getter, so lifecycle decisions (edit-clear,
-	// panel-close clear) and tests read this mirror; the State copy
-	// itself rides the Doc, so it survives a bundle park.
-	blameInlayRel string
-	blameInlays   []editor.Inlay
+	hunks             *ui.Signal[[]gitsvc.Hunk]
+	msg               *ui.Signal[string]
+	timer             *bg.Timer
+	diffRel           *ui.Signal[string]
+	blameOpen         *ui.Signal[bool]
+	blameRel          *ui.Signal[string]
+	blameLines        *ui.Signal[[]gitsvc.BlameLine]
+	blameErr          *ui.Signal[string]
+	blameDirty        *ui.Signal[bool]
+	blameSel          *ui.Signal[string]
+	blameInlayRel     string
+	blameInlays       []editor.Inlay
 	// blameGen invalidates an in-flight blame fetch when a newer
-	// blameFile supersedes it (UI-thread only), so a slower older
-	// response can never overwrite the newer target's rows.
 	blameGen int
 	// dirtyDirs cache (dirty-dir index): dir -> highest-priority
-	// badge byte for the status snapshot dirtySt, built once per
-	// snapshot so Explorer rows are O(1) lookups instead of a scan
-	// of every dirty file per row.
-	dirtySt   *gitsvc.Status
-	dirtyDirs map[string]byte
-	// Stash picker ("stash" mode): rows and entries in
-	// `git stash list` order, plus the action the chosen entry runs.
+	dirtySt      *gitsvc.Status
+	dirtyDirs    map[string]byte
 	stashItems   []pickItem
 	stashEntries []gitsvc.StashEntry
 	stashPick    func(gitsvc.StashEntry)

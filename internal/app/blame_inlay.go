@@ -9,20 +9,10 @@ import (
 	"vsgo/internal/gitsvc"
 )
 
-// Blame trailing inlays (T-0063): when the Blame panel loads, each
-// committed line also gets a muted "  Author, relative time • subject"
-// tail in the editor itself (framework Inlay.Trailing). The subject
-// is ellipsized by the framework to the room left on its display row
-// (Ellipsis), mirroring the framework's trailing-hover test shape.
-// maxBlameInlays caps trailing blame inlays so a huge file (tens of
-// thousands of lines) never bogs down the editor with per-line
-// inlay widgets; lines past the cap simply get no tail.
+// committed line also gets a muted " Author, relative time • subject"
 const maxBlameInlays = 4000
 
 // relativeAgo formats t as the English relative-time tail of a blame
-// inlay: just now / minutes / hours / yesterday / days / weeks /
-// months (30-day months) / years. Future timestamps (clock skew)
-// read as just now.
 func relativeAgo(t, now time.Time) string {
 	d := now.Sub(t)
 	switch {
@@ -72,11 +62,6 @@ func relativeAgo(t, now time.Time) string {
 }
 
 // blameInlaysFor builds the trailing inlays for lines over snap: one
-// per blame row whose line exists in the document and whose commit
-// has a subject. Rows without a subject (merge / not-committed-yet
-// shapes whose Summary stayed empty) are skipped. Offsets are each
-// line's end (Snapshot.LineEnd, less a CR on CRLF files) — read per
-// line from the snapshot, never by joining the whole text.
 func blameInlaysFor(lines []gitsvc.BlameLine, snap editor.Snapshot, now time.Time) []editor.Inlay {
 	var out []editor.Inlay
 	for _, bl := range lines {
@@ -102,11 +87,6 @@ func blameInlaysFor(lines []gitsvc.BlameLine, snap editor.Snapshot, now time.Tim
 }
 
 // applyBlameInlays sets the editor trailing inlays from the loaded
-// blame rows when the blame target is the active document. Called
-// when a blame fetch lands and on hot bundle activation (the parked
-// bundle's doc State kept its inlays, but recomputing from the
-// restored blameLines keeps the mirror authoritative). Anything else
-// (panel closed, no rows, another doc active) clears instead.
 func (a *App) applyBlameInlays() {
 	rel := a.gitState.blameRel.Peek()
 	if !a.gitState.blameOpen.Peek() || rel == "" || rel != a.activeRel.Peek() || a.bufs == nil {
@@ -124,9 +104,7 @@ func (a *App) applyBlameInlays() {
 	a.gitState.blameInlays = inlays
 }
 
-// clearBlameInlays empties the trailing inlays previously set (on the
 // doc blameInlayRel names, when it is still open here) and resets
-// the mirror. Safe to call when nothing is set.
 func (a *App) clearBlameInlays() {
 	if a.gitState.blameInlayRel != "" && a.bufs != nil {
 		if d, ok := a.bufs.Get(a.gitState.blameInlayRel); ok && d.State != nil {

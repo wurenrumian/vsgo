@@ -9,21 +9,6 @@ import (
 )
 
 // appicon.png is a byte copy of the default app icon
-// (resources/icon.png, candidate A3): go:embed cannot reach
-// outside the package directory, so the copy lives beside this
-// file. It is only shown at the app's own brand spots (title bar,
-// welcome page) — never on a user project row, whose icon belongs
-// to the user's project (user instruction 2026-12-10). Keep the
-// two in sync when the default icon changes.
-//
-// The user-selectable candidates (T-0031) live in appicons/ beside
-// this file for the same embed reason; the canonical copies are
-// assets/icon-candidates/ in the repo root (A3's canonical repo
-// copy is the 512px a3-slate.png there, while the embedded default
-// stays the byte-identical 1024px resources/icon.png copy above,
-// so the out-of-the-box brand is unchanged byte for byte). The
-// steel-blue-code.svg source is not embedded: the framework icon
-// APIs take PNG bytes only, so its PNG is the selectable form.
 const defaultAppIconID = "a3"
 
 //go:embed appicon.png
@@ -33,8 +18,6 @@ var appIconPNG []byte
 var appIconFS embed.FS
 
 // appIconCandidate is one selectable icon: a stable ID persisted
-// in settings (never a file path) plus its embedded file. File ""
-// means the default bytes in appIconPNG.
 type appIconCandidate struct {
 	ID   string
 	File string
@@ -83,7 +66,6 @@ func normalizeAppIcon(id string) string {
 
 // appIconBytes returns the PNG bytes for a candidate ID (unknown
 // IDs resolve to the default); nil only if an embedded file is
-// unreadable, which the embed guarantees against.
 func appIconBytes(id string) []byte {
 	id = normalizeAppIcon(id)
 	for _, c := range appIconCandidates {
@@ -105,7 +87,6 @@ func appIconBytes(id string) []byte {
 var appIconDecoded sync.Map // ID string -> ui.ImageSource (decode successes only)
 
 // decodedAppIcon decodes (once per candidate) the embedded icon
-// for in-app brand spots; nil if the framework cannot decode it.
 func decodedAppIcon(id string) ui.ImageSource {
 	id = normalizeAppIcon(id)
 	if v, ok := appIconDecoded.Load(id); ok {
@@ -121,16 +102,11 @@ func decodedAppIcon(id string) ui.ImageSource {
 
 // effectiveAppIcon is the icon in force: user-level only (no
 // folder override — the window icon is application appearance,
-// like themeMode's user value but without a folder variant).
 func (a *App) effectiveAppIcon() string {
 	return normalizeAppIcon(a.settings.AppIcon)
 }
 
 // appIconSignal is this App's brand signal: the current icon ID so
-// title bar / welcome rebuild when it changes. Per-instance field
-// (T-0050 A4 tranche 1; was a package sync.Map keyed by *App, which
-// retained every closed App forever). Lazy-initialized; callers run
-// on the UI thread (View, pref writes, watcher apply via postRun).
 func (a *App) appIconSignal() *ui.Signal[string] {
 	if a.appIconSig == nil {
 		a.appIconSig = ui.NewSignal(a.effectiveAppIcon())
@@ -139,29 +115,16 @@ func (a *App) appIconSignal() *ui.Signal[string] {
 }
 
 // appIconSource is the current icon as a brand image source.
-// Reading the signal inside makes build/Dynamic contexts track it.
 func (a *App) appIconSource() ui.ImageSource {
 	return decodedAppIcon(a.appIconSignal().Get())
 }
 
 // appIconSourcePeek is the untracked twin for build-time branch
-// checks (image vs text fallback): the branch never flips for
-// our always-decodable embeds, while the tracked closure inside
-// ui.Image still re-reads on change. A raw Get at build top level
-// trips the framework's untracked-reads test gate.
 func (a *App) appIconSourcePeek() ui.ImageSource {
 	return decodedAppIcon(a.appIconSignal().Peek())
 }
 
 // applyAppIconToWindows pushes PNG bytes to every live window
-// icon plus the platform app/Dock icon. Runtime-capable in mygo
-// (Window.SetIcon / App.Dock.SetIcon, PNG bytes in, no rebuild):
-// Windows sets WM_SETICON title/taskbar sizes, macOS windows show
-// no own icon so the Dock image carries it, Linux applies
-// _NET_WM_ICON on X11. The installed executable/desktop-entry
-// icon is build-time resources and does not change. The IsReady
-// guard keeps ui.Tester builds (no App.Run) off the native calls.
-// Tests swap this seam to observe application.
 var applyAppIconToWindows = func(png []byte) {
 	if len(png) == 0 || !mygo.App.IsReady() {
 		return
@@ -174,7 +137,6 @@ var applyAppIconToWindows = func(png []byte) {
 
 // applyAppIcon makes the effective icon live: brand spots via the
 // signal, native windows via applyAppIconToWindows. Called on
-// startup (View), on pref writes and on external settings reload.
 func (a *App) applyAppIcon() {
 	id := a.effectiveAppIcon()
 	if sig := a.appIconSignal(); sig.Peek() != id {

@@ -9,25 +9,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// Keyboard Shortcuts page (B3): a centered overlay card in the
 // settings panel's chrome (scrim click-outside closes, global Esc
-// via escShortcutOccupancy, focus returns to the editor on close).
-// It lists the application command group — every registry command —
-// with its effective chord derived from the B2 model (kbModel):
-// a user AppSingle/Editor row wins, else a "-cmd" remove row means
-// unbound, else the registry default. Below it, the Editor group
-// (B4) lists every framework editor command the same way (user
-// editor row, else "-editor.<name>" unbound, else the first
-// DefaultBindings() default; editor-row titles from
-// editor_cmds_table.go). Unrecognized rows are never edited here;
-// the footer counts them. Recording goes through
-// ui.ShortcutRecorder (single chord only): for editor commands the
-// recorder captures the FIRST key and a two-part command keeps its
-// second key (existing user row's second key first, else the
-// default's). A captured chord is written back with
-// setUserKeybinding and re-applied with requestKeybindingsReload.
-// Two-part app chords stay unregistered (framework limitation,
-// B2 spike §1) and are only noted on their row.
 
 // iconWarning is the conflict marker: a triangle with "!" in the
 // same 1.8-stroke line set as icons.go.
@@ -37,12 +19,6 @@ var iconWarning = iconSVG(
 		`<circle cx="12" cy="17" r="0.6" fill="#000"/>`)
 
 // formatChordForFile renders one recorded chord as a VS Code
-// keybindings.json key string. It delegates to renderChord so the
-// mapping is exactly B2's inverse of parseKeybindingKey:
-// ui.Ctrl -> "ctrl", ui.Super (Cmd on macOS) -> "cmd", ui.Alt ->
-// "alt", ui.Shift -> "shift", in ctrl/cmd/alt/shift order, the key
-// named via canonicalKeyName ("escape", "f12", "comma", letters…).
-// "" when the key has no file name.
 func formatChordForFile(mods ui.Modifiers, key ui.Key) string {
 	return renderChord([]chordPart{{Mods: mods, Key: key}})
 }
@@ -79,8 +55,6 @@ type kbCommandRow struct {
 }
 
 // kbRecSig returns the recorder signal for cmdID, creating it idle
-// (zero) on first use. Signals stay zero outside a capture (see
-// App.kbRecSigs); the prior value is never seeded in.
 func (a *App) kbRecSig(cmdID string) *ui.Signal[ui.KeyShortcut] {
 	if a.kbRecSigs == nil {
 		a.kbRecSigs = map[string]*ui.Signal[ui.KeyShortcut]{}
@@ -95,8 +69,6 @@ func (a *App) kbRecSig(cmdID string) *ui.Signal[ui.KeyShortcut] {
 
 // buildKbRows derives every registry command's page row from the
 // current model snapshot, in registry order. Conflict lookup is by
-// chord display text (keybindingConflicts reports chords in that
-// form).
 func (a *App) buildKbRows() []kbCommandRow {
 	conflicts := map[string]*keybindingConflict{}
 	for _, c := range a.keybindingConflicts() {
@@ -152,14 +124,8 @@ func (a *App) buildKbRows() []kbCommandRow {
 	return rows
 }
 
-// editorKbRow is one Editor-group page line (B4): a framework editor
 // command with its effective chord derived from the B2 model the
 // same way kbCommandRow derives an app row's. DefaultParts is the
-// FIRST DefaultBindings() entry for the command (commands with
-// several defaults show the first; a user rebind unbinds every
-// default chord in translateEditorModel — B2 semantics, locked by
-// TestTranslateEditorModel), nil when the command has no default on
-// this platform.
 type editorKbRow struct {
 	Cmd          editor.Command
 	Name         string // framework name, e.g. "toggleSoftWrap"
@@ -174,7 +140,6 @@ type editorKbRow struct {
 }
 
 // buildEditorKbRows derives every framework editor command's page
-// row, in framework command order.
 func (a *App) buildEditorKbRows() []editorKbRow {
 	conflicts := map[string]*keybindingConflict{}
 	for _, c := range a.keybindingConflicts() {
@@ -248,7 +213,6 @@ func editorKbRowMatches(row editorKbRow, words []string) bool {
 }
 
 // editorDefaultSecondPart returns the second part of the command's
-// first two-part default binding, if any.
 func editorDefaultSecondPart(cmd editor.Command) (chordPart, bool) {
 	for _, b := range editor.DefaultBindings() {
 		if b.Command == cmd && b.ThenKey != 0 {
@@ -259,11 +223,6 @@ func editorDefaultSecondPart(cmd editor.Command) (chordPart, bool) {
 }
 
 // editorRecordingParts is the full chord a first-key recording on
-// row writes back: the recorded first key plus, for a two-part
-// command, the kept second key — the existing user row's second
-// key when the effective chord is already two-part, else the
-// default's second key (e.g. recording Ctrl+Alt+J on toggleFold
-// writes "ctrl+alt+j ctrl+l" on Windows).
 func editorRecordingParts(row editorKbRow, first chordPart) []chordPart {
 	parts := []chordPart{first}
 	if len(row.Parts) == 2 {
@@ -277,16 +236,6 @@ func editorRecordingParts(row editorKbRow, first chordPart) []chordPart {
 
 // kbValidateEditorRecorder mirrors kbValidateRecorder for the
 // Editor group, with two differences from the app side:
-//   - a chord another editor USER row already owns (identical full
-//     chord, or — for a two-part candidate — the same first key,
-//     which the framework keymap would shadow) is refused, since
-//     the appended user row would silently lose the first match;
-//   - app-owned and editor-default collisions PASS and surface as
-//     the EditorPriority warning on the row (the same two-tier
-//     outcome the app side gets for editor collisions).
-//
-// Editor-internal default-vs-user duplicates are not conflicts
-// under keybindingConflicts rule 3 and are not flagged.
 func (a *App) kbValidateEditorRecorder(row editorKbRow) func(ui.KeyShortcut) error {
 	return func(ks ui.KeyShortcut) error {
 		if ks.Key == ui.KeyEscape && ks.Mods == 0 {
@@ -318,12 +267,6 @@ func (a *App) kbValidateEditorRecorder(row editorKbRow) func(ui.KeyShortcut) err
 }
 
 // kbCommitEditorRecording is kbCommitRecording for the Editor
-// group: the recorded first key is completed with the kept second
-// key (editorRecordingParts on a fresh row, so a model reload
-// during recording cannot stale the second key) and written back
-// as one editor user row. setUserKeybinding replaces the command's
-// earlier user rows; translateEditorModel then unbinds every
-// default chord of the command (except an identical one).
 func (a *App) kbCommitEditorRecording(row editorKbRow, sig *ui.Signal[ui.KeyShortcut]) {
 	a.kbRecordingID.Set("")
 	v := sig.Peek()
@@ -353,7 +296,6 @@ func (a *App) kbCommitEditorRecording(row editorKbRow, sig *ui.Signal[ui.KeyShor
 
 // kbRowMatches reports whether row survives the search query:
 // every query word must appear (case-folded substring) in the
-// title/ID/category/chord haystack — the settings panel's口径.
 func kbRowMatches(row kbCommandRow, words []string) bool {
 	if len(words) == 0 {
 		return true
@@ -370,8 +312,6 @@ func kbRowMatches(row kbCommandRow, words []string) bool {
 
 func (a *App) openKeybindingsPage() {
 	// Mutually exclusive with the settings panel: opening the page
-	// from the panel's Window row swaps overlays instead of
-	// stacking two scrims.
 	if a.settingsOpen != nil && a.settingsOpen.Peek() {
 		a.settingsOpen.Set(false)
 	}
@@ -387,7 +327,6 @@ func (a *App) closeKeybindingsPage() {
 }
 
 // kbConflictTooltip expands a conflict: the tier semantics plus
-// every party (ID and source).
 func kbConflictTooltip(c *keybindingConflict) string {
 	var sb strings.Builder
 	if c.Kind == conflictTrue {
@@ -406,12 +345,6 @@ func kbConflictTooltip(c *keybindingConflict) string {
 }
 
 // kbValidateRecorder refuses a captured chord that another app
-// command already effectively owns (the last registration would
-// silently win), that is plain Escape (panel-close semantics; the
-// recorder itself also treats plain Escape as cancel, so this is
-// belt-and-braces), or that has no file name. The chord's own
-// current chord and editor-default collisions pass — the latter
-// are marked on the row as EditorPriority instead of refused.
 func (a *App) kbValidateRecorder(ownID string, ownParts []chordPart) func(ui.KeyShortcut) error {
 	return func(ks ui.KeyShortcut) error {
 		if ks.Key == ui.KeyEscape && ks.Mods == 0 {
@@ -437,10 +370,6 @@ func (a *App) kbValidateRecorder(ownID string, ownParts []chordPart) func(ui.Key
 }
 
 // kbCommitRecording runs when a recorder stops: a non-zero signal
-// is exactly a captured chord (signals are zero between captures;
-// Backspace/Delete clear and Escape cancel both leave zero), so
-// it is written back and re-applied. The signal returns to zero
-// either way, restoring the placeholder display.
 func (a *App) kbCommitRecording(cmdID string, sig *ui.Signal[ui.KeyShortcut]) {
 	a.kbRecordingID.Set("")
 	v := sig.Peek()
@@ -467,8 +396,6 @@ func (a *App) kbResetRow(cmdID string) {
 	}
 	a.requestKeybindingsReload()
 }
-
-// --- page rendering ---
 
 func (a *App) keybindingsPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(60),
@@ -500,16 +427,6 @@ func (a *App) kbFilteredRows() ([]kbCommandRow, []editorKbRow) {
 
 func (a *App) keybindingsCard() {
 	// The card chrome (header, search field, footer) is built
-	// ONCE; only the scrolling rows body lives in ui.Dynamic, so
-	// typing in the search field never remounts the SearchField
-	// itself (batch34 W1, T-0084A fix 3). kbRecordingID is
-	// deliberately NOT read here: rebuilding the rows on record
-	// start would unmount the live recorder.
-	//
-	// 760x560: narrower/shorter than the settings card (880x600) —
-	// the content is one scrolling list column, so the width only
-	// needs title+ID, the 168px recorder, pill, warning and Reset.
-	// Both dimensions clamp to the window (fix 4).
 	card := ui.Column().Style(
 		s.Dynamic(func() s.Attr {
 			return s.Of(s.Width(a.cardWidth(760, 32, 360)), s.Height(a.cardHeight(560, 32, 280)))
@@ -517,12 +434,6 @@ func (a *App) keybindingsCard() {
 		s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
 		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}))
 	card.OverlayShortcut(0, ui.KeyEscape, func() { a.closeKeybindingsPage() })
-	// Ancestor-chain Esc: a focused button inside the card takes
-	// Escape through this before the overlay/global registrations
-	// (the settings panel's global entry alone is shadowed by the
-	// later markdown-preview registration). Innermost handlers
-	// still win: the search field's and a recording recorder's
-	// Escape are handled below this level first.
 	card.OnKey(func(k ui.KeyEvent) bool {
 		if k.Key == ui.KeyEscape && k.Mods == 0 {
 			a.closeKeybindingsPage()
@@ -539,8 +450,6 @@ func (a *App) keybindingsCard() {
 			field.Ref(&a.kbPageInputEl)
 			search := field.Style(s.Width(240), s.Height(28), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Background(colInputBG))
-			// Focused once at mount; the field stays mounted while
-			// typing (only the rows body below rebuilds).
 			search.Focus()
 			search.OnKey(func(k ui.KeyEvent) bool {
 				if k.Key == ui.KeyEscape {
@@ -559,8 +468,6 @@ func (a *App) keybindingsCard() {
 				s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).
 				FocusRing(false).OnClick(func() { a.closeKeybindingsPage() })
 		})
-		// Rows body: the ONLY region rebuilt on query/model
-		// changes — header, search field and footer stay mounted.
 		ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 				ui.Dynamic(func() {
@@ -665,11 +572,6 @@ func (a *App) kbRowEl(row kbCommandRow) {
 
 // kbEditorRowEl renders one Editor-group row, isomorphic to
 // kbRowEl: title + canonical editor.* ID, the first-key recorder,
-// the source pill, the conflict marker, and Reset for non-default
-// rows (resetUserKeybinding deletes the command's user rows,
-// restoring the default — a "-editor.<name>" unbind row resets the
-// same way). Two-part rows note that recording replaces only the
-// first key; the second key is kept (editorRecordingParts).
 func (a *App) kbEditorRowEl(row editorKbRow) {
 	sig := a.kbRecSig(row.ID)
 	ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center),

@@ -47,16 +47,12 @@ func (a *App) applyEdits(edits []lsp.Edit) {
 				text:  e.NewText,
 			})
 		}
-		// Descending order keeps earlier offsets valid while editing.
 		sort.Slice(rs, func(i, j int) bool { return rs[i].start > rs[j].start })
 		d.Buffer.Transact(func() {
 			for _, r := range rs {
 				d.Buffer.Edit(editor.Edit{Start: r.start, End: r.end, Text: r.text})
 			}
 		})
-		// T-0071 rule 4: programmatic edits pin a preview too.
-		// (applyEdits' openRel above already pinned the target;
-		// this keeps the rule explicit if that ever changes.)
 		a.pinEditedPreview(d)
 		if a.gitState.blameInlayRel == rel {
 			a.clearBlameInlays()
@@ -111,7 +107,6 @@ func (a *App) FormatActive() {
 
 // wholeDocRange is the LSP range covering all of d (start of the
 // last line as the end), in server encoding units — column 0 is
-// encoding-independent, so no conversion is needed.
 func wholeDocRange(d *buffers.Doc) lsp.Range {
 	last := d.Snapshot().LineCount() - 1
 	if last < 0 {
@@ -130,8 +125,6 @@ func docTabSize(d *buffers.Doc) int {
 }
 
 // firstActionEdits returns the edits of the first action that has
-// any (actions arrive edit-bearing only; an action whose edits were
-// all filtered to other documents carries none).
 func firstActionEdits(actions []lsp.CodeAction) []lsp.Edit {
 	for _, a := range actions {
 		if len(a.Edits) > 0 {
@@ -154,12 +147,6 @@ func (a *App) FixAllActive() {
 
 // codeActionActive requests the given code-action kind for the
 // active doc and applies the first matching action's edits. The
-// request runs in the background behind a forced sync (so the
-// server's copy is current); the apply is guarded like
-// FormatActive's (bundle still active) plus a buffer-version check
-// so a slow answer never lands on text the user has since edited.
-// No matching action toasts (FormatActive's "no formatting
-// changes" precedent); external and image docs are a no-op.
 func (a *App) codeActionActive(kind, title string) {
 	if a.lspBlocked() {
 		return

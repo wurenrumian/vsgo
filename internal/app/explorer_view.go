@@ -17,17 +17,12 @@ func (a *App) collapseTree() {
 }
 
 // refreshExplorer re-reads the whole tree from disk and refreshes git
-// decoration (the manual stand-in for a file watcher).
 func (a *App) refreshExplorer() {
 	a.invalidateTree()
 	a.refreshGit()
 }
 
 // revealInExplorer shows the active file in the Explorer tree
-// (workbench.action.revealInExplorer): sidebar visible, explorer
-// view, every ancestor folder expanded, the file selected and the
-// tree scrolled to its row. The treeSel watch is guarded so the
-// selection does not re-open the active file as a preview.
 func (a *App) revealInExplorer() {
 	rel := a.activeRel.Peek()
 	if rel == "" || a.proj == nil {
@@ -91,22 +86,10 @@ func (a *App) visibleTreeIndex(rel string) int {
 }
 
 func (a *App) explorerView() {
-	// The whole Explorer column is the hover group (T-0033, the
-	// Mayoi sidebar shape): its actions show while the pointer is
-	// anywhere over the Explorer or the tree holds the focus, on
-	// the project row inside it (GroupHover/GroupFocusWithin
-	// opacity below — the framework's row-actions pattern, no
-	// binding runs on hover).
 	ui.Column().Group().Style(fill).Children(func() {
 		ui.Text("EXPLORER").Style(sectionHead)
 		ui.Row().Style(s.Padding(2, 12, 6), s.Gap(4), s.Align(s.Center)).Children(func() {
 			// The whole project row (chevron + name)
-			// collapses/expands the subtree — clicking the name
-			// toggles too, not only the small chevron button
-			// (user request 2026-12-10); the tree has no "." root
-			// row of its own, so the header owns that state. The
-			// hover icon bar below stays a sibling so its buttons
-			// never trigger the toggle.
 			toggle := ui.Button("").Style(
 				s.Grow(1), s.MinWidth(0), s.Height(24), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
@@ -134,17 +117,6 @@ func (a *App) explorerView() {
 					a.saveSessionSoon()
 				})
 			// (The project name rides inside the toggle button.)
-			// Hover icon bar (T-0033): New File / New Folder /
-			// Refresh / Collapse All on the project row, shown
-			// while the Explorer group is hovered or holds the
-			// focus (the tree included). The bar keeps its room
-			// while invisible (opacity, the framework pattern),
-			// and never shrinks: at narrow widths the project
-			// name above truncates instead. Reveal is not here:
-			// it stays on its command (workbench.action.
-			// revealInExplorer, commands.go), reached from the
-			// command palette. Backgrounds alone separate the
-			// buttons from the row — no borders, as everywhere.
 			ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true),
 				s.Opacity(0),
 				s.GroupHover(s.Opacity(1)),
@@ -160,9 +132,6 @@ func (a *App) explorerView() {
 }
 
 // explorerIconAction is one flat icon-only Explorer header button
-// (T-0033): 22px, no border, hover background only, the full
-// sentence as label and tooltip so assistive tech and tests find
-// it by words, not by glyph.
 func (a *App) explorerIconAction(icon *ui.SVG, tip string, onClick func()) {
 	el := ui.Button("").Style(
 		s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0),
@@ -193,8 +162,6 @@ func (a *App) fileTree() {
 		},
 		func(n workspace.Node, r ui.TreeRow) {
 			// The menu hangs on a full-width row container (not the
-			// text): a right-click anywhere in the row — not just on
-			// the glyphs — must find it.
 			row := ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))
 			row.ContextMenu(func(m *ui.Menu) {
 				a.fileContextMenu(m, n)
@@ -204,16 +171,7 @@ func (a *App) fileTree() {
 			})
 			row.Tooltip(n.Rel)
 			if n.IsDir {
-				// Whole-row toggle (T-0054): a press anywhere in
 				// the row lands on the list's row node (the
-				// innermost clickable ancestor): its press
-				// chooses the row, its release runs this OnClick
-				// — exactly one toggle per click, including
-				// re-clicks of the already-selected folder. The
-				// chevron never reaches here: the framework's
-				// arrow box is innermost there and toggles by
-				// itself, so chevron clicks toggle exactly once
-				// too, and do not change the selection.
 				r.Element().OnClick(func() {
 					a.treeOpen.Toggle(n.Rel)
 					a.syncWatches() // watch the newly expanded dir (no-op remote)
@@ -221,9 +179,6 @@ func (a *App) fileTree() {
 				})
 			} else {
 				// Re-clicking the already-selected file re-previews
-				// it (T-0073; the watch above only fires on a change).
-				// A pinned target stays pinned (openPreviewRel never
-				// demotes), so a double-click's pin survives release.
 				a.armRowReclick(r.Element(), func() string { return n.Rel }, func() bool { return a.treeSel.Peek() == n.Rel }, func() {
 					a.openPreviewRel(n.Rel, nil)
 				})
@@ -235,22 +190,16 @@ func (a *App) fileTree() {
 					a.fileIcon(n.Name)
 				}
 				ui.Text(n.Name).Style(s.FontSize(13), s.TextColor(func() s.Color {
-					// Ignored paths (.gitignore) recede to the muted
-					// ink; changed files keep their git color.
 					if a.ignoredAt(n.Rel) {
 						return colChromeMuted
 					}
 					return a.gitColor(n.Rel)
 				}))
 				if n.IsDir {
-					// A dot marks a folder with changes beneath it
-					// (gitColor already tinted the name; the dot adds
-					// the state for the eye, VS Code's badge).
 					ui.Show(func() bool { return a.dirDirty(n.Rel) }, func() {
 						ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(colorModified))
 					})
 				} else {
-					// Same letter mapping as the SCM lists.
 					ui.Show(func() bool { return a.gitFileBadge(n.Rel) != "" }, func() {
 						ui.Text(func() string { return a.gitFileBadge(n.Rel) }).Style(
 							s.FontSize(11), s.FontWeight(s.Bold), s.Padding(0, 2),
@@ -260,13 +209,6 @@ func (a *App) fileTree() {
 				}
 			})
 		})
-	// Explorer rhythm: 26px rows, 14px per indent level — airier
-	// than the classic 22/12 (user call: more space between files;
-	// the 16px type icons need the headroom to not crowd the text).
-	// Rows sit inset from the sidebar edges (padding) and the chosen
-	// row fills in quiet slate, not the accent blue. (SelectionColor
-	// first, as a statement: it returns the base list element, which
-	// would drop the tree's own chainable methods.)
 	tree.SelectionColor(colSelection)
 	a.treeEl = tree
 	tree.Style(s.Grow(1), s.Width(s.Fill), s.Padding(2, 6), s.Cursor(s.CursorPointer)).
@@ -282,19 +224,8 @@ func (a *App) fileTree() {
 		})
 }
 
-// sidebarGrip is the sidebar divider's pill handle (T-0075, moved
 // from mainArea): 6x32, transparent until hovered, centered on the
 // split divider. Its Left is bound to sidebarW (divider x =
-// activity column 2*inset+width + sidebarW, pill centered with
-// -3), so it rides the divider whatever pane content swaps in —
-// the framework Split keeps its own grip along the whole divider;
-// this pill is the visible affordance and a second drag path over
-// the same signal (never a second mount: exactly one instance).
-// Press starts the drag, release ends it, double-click resets to
-// the default width (the Split's Reset does the same on its grip).
-// sidebarDrag is the shared pointer handler for the sidebar pill
-// and the divider strip: press captures the start, move resizes
-// through setSidebarWidth (clamped), double-click resets.
 func (a *App) sidebarDrag(ev ui.PointerEvent) {
 	switch ev.Kind {
 	case ui.PointerPress:
@@ -316,9 +247,6 @@ func (a *App) sidebarDrag(ev ui.PointerEvent) {
 
 // sidebarPane is the sidebar at its signalled width plus the
 // full-height divider drag strip on its right edge (replacing the
-// removed framework Split divider, batch34 W1): the strip covers
-// dividerX-3..+3 so drags starting just inside or outside the
-// card edge both land, exactly one drag path besides the pill.
 func (a *App) sidebarPane() {
 	ui.Box().Style(
 		s.Dynamic(func() s.Attr {
@@ -346,10 +274,6 @@ func (a *App) sidebarGrip() {
 }
 
 func (a *App) sidebar() {
-	// The sidebar as a floating card: 8px air top and bottom over
-	// the frame (the rail's right margin and the editor pane's left
-	// margin provide the side gaps), card radius clipped. Still no
-	// divider lines: background steps alone separate the cards.
 	ui.Column().Style(fill, s.Background(colSidebarBG), s.MarginY(8), s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {
 		ui.Show(func() bool { return !a.hasProject.Get() }, func() {
 			ui.Text("No project open.").Style(s.Padding(12))
