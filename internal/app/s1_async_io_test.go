@@ -103,8 +103,9 @@ func TestUnwatchSubtreeBeforeRenameAndDelete(t *testing.T) {
 		t.Error("rename left sub watched")
 	}
 
-	// Delete an expanded dir through the captured-delete seam
-	// (unwatches before Remove): dir gone, watch gone.
+	// Delete an expanded dir through performDelete (unwatches on
+	// the UI thread before Remove; isLocal=false skips Recycle Bin):
+	// dir gone, watch gone.
 	if err := os.MkdirAll(filepath.Join(dir, "gone"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +114,7 @@ func TestUnwatchSubtreeBeforeRenameAndDelete(t *testing.T) {
 	if !a.watcher.watchedRel("gone") {
 		t.Fatal("precondition: gone watched")
 	}
-	a.performDeleteCaptured(a.proj.T, a.activeBundle, "gone", true, true, false)
+	a.performDelete("gone", true, false)
 	if _, err := os.Stat(filepath.Join(dir, "gone")); !os.IsNotExist(err) {
 		t.Fatalf("delete left dir behind (stat err=%v)", err)
 	}
