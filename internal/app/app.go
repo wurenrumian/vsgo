@@ -232,6 +232,8 @@ type App struct {
 	pickerMode                  *ui.Signal[string] // "files" | "commands" | "locations" | "symbols" | "line" | "recent"
 	pickerSel                   *ui.Signal[string] // chosen row's ID (List Select)
 	pickerItems                 *ui.Memo[[]pickItem]
+	moveTabGroupID              int
+	moveTabID                   string
 	keybinds                    []resolvedKeybinding // keybindings.json rows applied in View
 	kbModel                     keybindingModel
 	kbRegistered                []resolvedKeybinding
@@ -500,6 +502,8 @@ func newApp(hub *runtimeHub) *App {
 			return filterPickItems(pickItemsFromRecents(a.settings.Recent), query)
 		case "addproject":
 			return filterPickItems(addProjectPickItems(), query)
+		case "moveTab":
+			return filterPickItems(a.moveTabWindowItems(), query)
 		case "symbols":
 			return filterPickItems(a.symItems, query)
 		case "line":

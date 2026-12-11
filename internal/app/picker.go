@@ -37,6 +37,7 @@ type pickItem struct {
 	Search     string         // extra fuzzy text (category, ID)
 	LangID     string         // language mode: languageID to apply ("" = auto)
 	LangRel    string         // language mode: file the override targets
+	WinSlot    string         // moveTab mode: target window slot
 }
 
 // mruLimit caps the session's most-recently-opened file list.
@@ -548,6 +549,11 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 		}
 		return
 	}
+	if it.WinSlot != "" {
+		a.closePicker()
+		a.chooseMoveTabWindow(it.WinSlot)
+		return
+	}
 	a.pickerOpen.Set(false)
 	if a.pickerMode.Peek() == "stash" {
 		a.closePicker()
@@ -681,6 +687,8 @@ func (a *App) pickerPanel() {
 					return "Type a project path or host"
 				case "addproject":
 					return "Open a local folder or connect SSH"
+				case "moveTab":
+					return "Select a window"
 				case "locations":
 					return "Filter results"
 				case "symbols":
@@ -785,6 +793,8 @@ func (a *App) pickerPanel() {
 						return "No recent projects"
 					case "addproject":
 						return "No matching choices"
+					case "moveTab":
+						return "No other window"
 					case "locations":
 						return "No matching results"
 					case "symbols":
