@@ -3,6 +3,7 @@ package app
 import (
 	"sort"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/transport"
 )
 
@@ -125,12 +126,41 @@ func (a *App) trustBundle(b *projectBundle) {
 		b.lspm.SetDisabled(false)
 	}
 	if b.t != nil {
-		b.folder = loadFolderPrefs(b.t)
+		if _, isLocal := b.t.(*transport.Local); !isLocal {
+			// Remote: loadFolderPrefs is SFTP I/O — keep it off
+			// the UI thread, apply on landing if still alive.
+			t := b.t
+			bg.Go(func() {
+				prefs := loadFolderPrefs(t)
+				a.postRun(func() {
+					if b.destroyed {
+						return
+					}
+					b.folder = prefs
+					if b == a.activeBundle {
+						a.folder = prefs
+						a.applyEditorPrefs()
+						a.applyThemeNow()
+					}
+				})
+			})
+		} else {
+			b.folder = loadFolderPrefs(b.t)
+		}
 	}
 	if b == a.activeBundle {
 		a.folder = b.folder
 		a.applyEditorPrefs()
 		a.applyThemeNow()
+		// Breadcrumb symbols were fetched (and failed) while
+		// restricted/no-server: refetch every open doc now that
+		// the LSP gate is open.
+		if b.bufs != nil {
+			for _, d := range b.bufs.Docs() {
+				a.evictDocSymbols(d.Rel)
+				a.fetchDocSymbols(d)
+			}
+		}
 	}
 	a.bumpBundlesVer()
 	a.saveSettingsSoon()

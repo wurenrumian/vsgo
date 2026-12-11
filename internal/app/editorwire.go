@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -175,12 +176,21 @@ func (a *App) setWordWrapSetting(on bool) {
 
 // openRel opens (or focuses) a file, optionally landing at pos.
 func (a *App) openRel(rel string, pos *editor.Pos, pushJump bool) *buffers.Doc {
+	return a.openRelMode(rel, pos, pushJump, false)
+}
+
+// openRelMode is openRel with a quiet flag: session restore opens
+// best-effort (a file deleted since last session must vanish
+// silently, not toast an error per missing tab).
+func (a *App) openRelMode(rel string, pos *editor.Pos, pushJump, quiet bool) *buffers.Doc {
 	if a.bufs == nil {
 		return nil
 	}
 	d, err := a.bufs.Open(rel)
 	if err != nil {
-		a.toastError(err.Error())
+		if !quiet {
+			a.toastError(err.Error())
+		}
 		return nil
 	}
 	a.applyStoredLanguage(d)
@@ -203,10 +213,14 @@ func (a *App) openRel(rel string, pos *editor.Pos, pushJump bool) *buffers.Doc {
 	// no diff base, no goto landing. The tab/preview semantics are
 	// the same as text files.
 	if !d.IsImage {
-		a.wireEditor(d)
-		if !d.External() {
+		// Track BEFORE wireEditor: wireEditor's tail fetches
+		// breadcrumb symbols, and DocumentSymbols against an
+		// untracked doc fails "lsp: no server" — on first open that
+		// left breadcrumbs empty until the next save.
+		if a.lspm != nil && !d.IsBinary && !d.External() {
 			a.lspm.Track(d) // external docs are never LSP-tracked (T-0032③)
 		}
+		a.wireEditor(d)
 	}
 	a.noteRecentFile(rel)
 	a.tabs.Set(a.bufs.Docs())
@@ -244,6 +258,7 @@ func (a *App) pinEditedPreview(d *buffers.Doc) {
 	if a.previewRel == d.Rel {
 		a.previewRel = ""
 	}
+	a.notifyTabs()
 	a.saveSessionSoon()
 }
 
@@ -596,8 +611,9 @@ func (a *App) SaveActive() {
 }
 
 // saveStepTimeout bounds one save-chain step (forced sync +
-// request + apply handoff).
-const saveStepTimeout = 5 * time.Second
+// request + apply handoff). A var so tests can shrink the
+// apply-handoff timeout instead of waiting real seconds.
+var saveStepTimeout = 5 * time.Second
 
 // saveChainStep is one save-chain action: a display name for
 // failure toasts and the code-action kind ("" means format).
@@ -626,7 +642,7 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 		a.toastMsg("This file is outside the project and read-only")
 		return false
 	}
-	if d.IsImage {
+	if d.IsImage || d.IsBinary {
 		a.toastMsg("binary file, read-only preview")
 		return false
 	}
@@ -709,11 +725,60 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 		// when the user has since switched projects (the active
 		// bundle's UI state must not be touched for a doc that no
 		// longer belongs to it).
+		// aborted stops a late applyEdits handoff: once a step
+		// times out, the queued postRun must never apply edits
+		// after finish() has already plain-saved the doc.
+		var aborted atomic.Bool
 		finish := func(stepName string, stepErr error) {
 			a.postRun(func() {
 				delete(a.saveChainInFlight, d)
 				if stepErr != nil {
 					a.toastRateLimited("Save: " + stepName + " failed, saved without it: " + stepErr.Error())
+				}
+				owner := a.bufs
+				if bundle != nil && !a.bundleIsActive(bundle) {
+					owner = bundle.bufs
+				}
+				if owner == nil {
+					return
+				}
+				// Closed mid-chain: never write a doc that is no
+				// longer open in its owning manager.
+				if cur, open := owner.Get(d.Rel); !open || cur != d {
+					return
+				}
+				// The chain ran async (seconds): disk may have
+				// moved since the head check — re-check before
+				// writing instead of blindly overwriting.
+				if !force && a.bundleIsActive(bundle) && d.Buffer.Modified() {
+					if kind := owner.CheckSaveConflict(d); kind != buffers.SaveOK {
+						msg := d.DisplayPath() + " changed on disk since it was opened."
+						if kind == buffers.SaveGone {
+							msg = d.DisplayPath() + " no longer exists on disk."
+						}
+						switch a.askSaveConflict(msg) {
+						case saveConflictOverwrite:
+							// fall through to the plain save
+						case saveConflictReload:
+							if kind == buffers.SaveGone {
+								a.closeDocNow(d.Rel)
+								a.pushClosed(d.Rel)
+								return
+							}
+							if err := owner.Reload(d); err != nil {
+								a.toastError("save: " + err.Error())
+								return
+							}
+							a.rootsVersion.Update(func(v int) int { return v + 1 })
+							a.refreshGitSoon()
+							return
+						case saveConflictSaveAs:
+							a.saveAsFor(d)
+							return
+						default: // Cancel: stay dirty, write nothing
+							return
+						}
+					}
 				}
 				if a.bundleIsActive(bundle) {
 					a.saveDocPlain(d)
@@ -766,7 +831,7 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 			// which still writes the current buffer.
 			done := make(chan bool, 1)
 			a.postRun(func() {
-				if !a.bundleIsActive(bundle) || d.Buffer.Version() != ver {
+				if aborted.Load() || !a.bundleIsActive(bundle) || d.Buffer.Version() != ver {
 					done <- false
 					return
 				}
@@ -780,6 +845,7 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 					return
 				}
 			case <-time.After(saveStepTimeout):
+				aborted.Store(true)
 				finish(step.name, context.DeadlineExceeded)
 				return
 			}
@@ -817,10 +883,18 @@ func (a *App) saveDocPlain(d *buffers.Doc) bool {
 // its dirty docs were settled (confirmed or discarded) before
 // destruction, so there is nothing to write.
 func (a *App) saveDocBundlePlain(b *projectBundle, d *buffers.Doc) {
-	if b == nil || b.destroyed || b.bufs == nil {
+	if b == nil || b.destroyed || b.bufs == nil || d == nil {
 		return
 	}
+	if cur, open := b.bufs.Get(d.Rel); !open || cur != d {
+		return // closed mid-chain: never write
+	}
 	if err := b.bufs.Save(d); err != nil {
+		name := b.desc.Label()
+		if name == "" {
+			name = b.key
+		}
+		a.toastError("save (" + name + "): " + err.Error())
 		return
 	}
 	if b.lspm != nil {

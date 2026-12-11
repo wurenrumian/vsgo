@@ -155,10 +155,11 @@ func (a *App) restoreSession() {
 	}
 	lastOpened := ""
 	for _, rel := range ses.OpenFiles {
-		if _, err := a.proj.T.Stat(rel); err != nil {
-			continue // deleted since: skip quietly
-		}
-		d := a.openRel(rel, nil, false)
+		// No pre-Stat: bufs.Open inside openRel stats+reads anyway,
+		// so a pre-check doubled every SFTP round trip at startup.
+		// Quiet mode: a file deleted since last session is skipped
+		// silently (best-effort restore), never an error toast.
+		d := a.openRelMode(rel, nil, false, true)
 		if d == nil {
 			continue
 		}

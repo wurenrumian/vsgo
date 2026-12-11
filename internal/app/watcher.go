@@ -83,6 +83,9 @@ type localWatcher struct {
 	// spam after a project switch). Entries are dropped when the
 	// dir leaves the expanded set, so re-expanding retries.
 	failed map[string]bool
+	// syncing coalesces background syncWatches probes (large
+	// expanded sets): at most one probe goroutine at a time.
+	syncing bool
 }
 
 // startLocalWatcher builds the watcher for a local project and
@@ -146,64 +149,131 @@ func (lw *localWatcher) addWatch(rel string) {
 	lw.mu.Unlock()
 }
 
+// unwatchSubtree drops the OS watch on rel and every watched
+// descendant dir (rel+"/..."), releasing the Windows directory
+// handles fsnotify holds — required before renaming/deleting an
+// expanded dir (Access is denied otherwise) and when a folder
+// collapses. Safe on a nil watcher or nil fsnotify watcher
+// (test literals); the root "." is only dropped when rel == ".".
+func (lw *localWatcher) unwatchSubtree(rel string) {
+	if lw == nil {
+		return
+	}
+	lw.mu.Lock()
+	var drop []string
+	for dir := range lw.watched {
+		if rel == "." || dir == rel || strings.HasPrefix(dir, rel+"/") {
+			drop = append(drop, dir)
+			delete(lw.watched, dir)
+		}
+	}
+	for dir := range lw.failed {
+		if rel == "." || dir == rel || strings.HasPrefix(dir, rel+"/") {
+			delete(lw.failed, dir)
+		}
+	}
+	lw.mu.Unlock()
+	if lw.w == nil || lw.proj == nil || lw.proj.T == nil {
+		return
+	}
+	for _, dir := range drop {
+		_ = lw.w.Remove(lw.proj.T.RelToAbs(dir))
+	}
+}
+
+// syncWatchesSyncLimit bounds the expanded-set size probed inline:
+// at most this many os.Stat calls run on the calling (UI) thread;
+// larger sets probe in bg.Go and apply back via postRun, so a huge
+// restored session can never freeze the UI with 2*N disk stats.
+const syncWatchesSyncLimit = 8
+
 // syncWatches (UI thread) makes the watched set match the tree's
 // expanded set: root always, plus every key in treeOpen. Expansion
 // arrives through several paths (mouse toggle in view.go, keyboard
 // Right inside the framework tree, session restore, reveal), so
 // this runs from each cheap hook plus once per poll round as the
-// backstop; addWatch dedupes. Watches for collapsed dirs are kept —
-// removing/re-adding on every collapse costs more than it saves at
-// this scale, and a still-watched collapsed dir only ever triggers
-// an invalidate+version bump.
+// backstop; addWatch dedupes. Watches for collapsed dirs are
+// REMOVED (unwatchSubtree): on Windows fsnotify holds an open
+// ReadDirectoryChangesW handle per watched dir forever, which
+// blocks git checkout, rm -rf and VSGO's own rename/delete.
+// os.Stat probes never run under lw.mu.
 func (a *App) syncWatches() {
 	lw := a.watcher
-	if lw == nil {
+	if lw == nil || lw.proj == nil || lw.proj.T == nil {
 		return
 	}
+	want := a.treeOpen.PeekKeys()
+	if len(want) > syncWatchesSyncLimit {
+		lw.mu.Lock()
+		if lw.syncing {
+			lw.mu.Unlock()
+			return
+		}
+		lw.syncing = true
+		lw.mu.Unlock()
+		bg.Go(func() {
+			exists := probeWatchDirs(lw, want)
+			a.postRun(func() {
+				lw.mu.Lock()
+				lw.syncing = false
+				lw.mu.Unlock()
+				if a.watcher != lw {
+					return // project switched mid-probe
+				}
+				a.applySyncWatches(lw, want, exists)
+			})
+		})
+		return
+	}
+	a.applySyncWatches(lw, want, probeWatchDirs(lw, want))
+}
+
+// probeWatchDirs stats every wanted dir (no lock held). Missing
+// dirs come back false so applySyncWatches prunes them from
+// treeOpen instead of failing addWatch (and toasting) every round.
+func probeWatchDirs(lw *localWatcher, want []string) map[string]bool {
+	exists := make(map[string]bool, len(want))
+	for _, rel := range want {
+		_, err := os.Stat(lw.proj.T.RelToAbs(rel))
+		exists[rel] = err == nil
+	}
+	return exists
+}
+
+// applySyncWatches (UI thread) installs the probed watch set:
+// root + existing expanded dirs watched, missing expanded dirs
+// pruned from treeOpen, failed-add negative cache dropped for
+// dirs no longer expanded, and watches for collapsed/vanished
+// dirs removed from the OS watcher and the watched map.
+func (a *App) applySyncWatches(lw *localWatcher, want []string, exists map[string]bool) {
 	lw.addWatch(".")
-	// Expanded dirs that no longer exist on disk (deleted
-	// externally, or left over from a previous project before the
-	// switch-clear in openProject) are pruned from the set:
-	// watching them would fail every round and toast forever.
-	var stale []string
-	for _, rel := range a.treeOpen.PeekKeys() {
-		if _, err := os.Stat(lw.proj.T.RelToAbs(rel)); err != nil {
-			stale = append(stale, rel)
+	wantSet := map[string]bool{".": true}
+	for _, rel := range want {
+		wantSet[rel] = true
+		if !exists[rel] {
+			a.treeOpen.Delete(rel)
 			continue
 		}
 		lw.addWatch(rel)
 	}
-	for _, rel := range stale {
-		a.treeOpen.Delete(rel)
-	}
-	// Failed adds stay negative-cached only while the dir remains
-	// expanded; collapsing (or the prune above) re-arms the retry.
 	lw.mu.Lock()
 	for rel := range lw.failed {
-		if !a.treeOpen.PeekHas(rel) {
+		if !wantSet[rel] {
 			delete(lw.failed, rel)
 		}
 	}
-	lw.mu.Unlock()
-	// Drop watches whose directory vanished (fsnotify usually
-	// removes them itself; the map must not believe otherwise, or
-	// a recreated dir would never be re-watched).
-	lw.mu.Lock()
-	var gone []string
+	var drop []string
 	for rel := range lw.watched {
-		if rel == "." {
-			continue
-		}
-		if _, err := os.Stat(lw.proj.T.RelToAbs(rel)); err != nil {
-			gone = append(gone, rel)
+		if rel != "." && !wantSet[rel] {
+			drop = append(drop, rel)
+			delete(lw.watched, rel)
 		}
 	}
 	lw.mu.Unlock()
-	for _, rel := range gone {
-		_ = lw.w.Remove(lw.proj.T.RelToAbs(rel))
-		lw.mu.Lock()
-		delete(lw.watched, rel)
-		lw.mu.Unlock()
+	if lw.w != nil {
+		for _, rel := range drop {
+			_ = lw.w.Remove(lw.proj.T.RelToAbs(rel))
+		}
 	}
 }
 
@@ -233,6 +303,7 @@ func (lw *localWatcher) relOf(abs string) (string, bool) {
 // then flush. It exits on ctx.Done or when the fsnotify watcher is
 // closed underneath it (Events channel closes).
 func (lw *localWatcher) loop(ctx context.Context) {
+	defer func() { _ = lw.w.Close() }()
 	dirs := map[string]bool{}  // dirty dirs: invalidate + tree version
 	files := map[string]bool{} // exact rels touched (open-doc check)
 	var timer *time.Timer
@@ -372,6 +443,7 @@ func (lw *localWatcher) flush(ctx context.Context, dirs, files map[string]bool) 
 			switch bufs.ApplyExternal(p.doc, p.snap) {
 			case buffers.Reloaded, buffers.ReloadConflict:
 				a.rootsVersion.Update(func(v int) int { return v + 1 })
+				a.notifyTabs()
 				if p.doc.IsImage {
 					a.imageVer.Update(func(v int) int { return v + 1 })
 				}
