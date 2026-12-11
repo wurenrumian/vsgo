@@ -17,22 +17,11 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// Project bundles (T-0061): one resident bundle object per open
 // project. Switching projects parks the outgoing bundle (its signal
 // values are copied into its snapshot, its services keep running)
-// and activates the incoming one by swapping its object pointers
-// into the App fields the views already read — no teardown, no
-// rebuild. At most maxBundles bundles stay resident (LRU, see
-// enforceBundleLimit); bundles rebuilt at startup beyond the active
-// one exist only as stubs (desc + key, no transport/processes).
 const maxBundles = 4
 
 // projectBundle is one project's resident state. The service
-// objects (proj/bufs/git/lspm/watcher/ctx) belong to the bundle for
-// its whole life (remoteReconnect swaps them in place); the plain
-// mirror fields below are swapped with the matching App fields on
-// park/activate so signal objects and view bindings never change
-// identity.
 type projectBundle struct {
 	key  string // session key (projectKeyFor result; stubs: desc-derived)
 	desc RecentProject
@@ -48,51 +37,27 @@ type projectBundle struct {
 	watcher *localWatcher
 	folder  folderPrefs
 
-	// Remote plain state mirrored with App.remoteCfg etc. at
-	// park/activate; disconnected marks a transport closed by
-	// remoteDisconnect (t is nil then; proj.T still points at the
-	// closed transport, exactly as before bundles).
 	remoteCfg         transport.SSHConfig
 	remoteLabel       string
 	remoteHadPassword bool
 	disconnected      bool
 	// Automatic reconnect chain (remote_reconnect.go): gen bumps
-	// invalidate stale timer callbacks/dial landings; timer is the
-	// pending backoff pause; running is the single-flight flag
-	// (timer pending or dial in flight); autoLost marks a DETECTED
-	// loss (never a manual disconnect) eligible to restart on
-	// activate. Plain fields, UI-thread only except the timer
-	// callback's postRun hop.
 	reconnectGen     int
 	reconnectTimer   *bg.Timer
 	reconnectRunning bool
 	autoLost         bool
-	// Trust state (T-0065): intent classifies the first open;
-	// trusted/trustDecided are resolved once at first
-	// materialization (decideBundleTrust) and then flipped only by
-	// trustBundle/restrictBundle.
-	intent       trustIntent
-	trusted      bool
-	trustDecided bool
+	intent           trustIntent
+	trusted          bool
+	trustDecided     bool
 
-	built         bool // services exist (false for stubs)
-	everActivated bool // cold activation already ran once
-	destroyed     bool
-	lastUsed      int
-	// attachMissingOnly makes the next refreshGit completion attach
-	// HEAD bases only to docs that do not have one yet (hot
-	// activation). It is consumed by that refreshGit call.
+	built             bool // services exist (false for stubs)
+	everActivated     bool // cold activation already ran once
+	destroyed         bool
+	lastUsed          int
 	attachMissingOnly bool
 
-	// DiffBase cache (T-0074): per-bundle HEAD texts keyed by rel,
 	// versioned by baseHeadRev so a HEAD move invalidates them.
-	// baseGen is the async-install generation: bumped whenever the
-	// bundle's services are (re)materialized or it is destroyed, so
-	// a late BaseText/prewarm landing for superseded services is
-	// dropped instead of installing into an orphaned doc. Atomic:
 	// prewarm reads it off the UI thread. Park does NOT bump it —
-	// installing into a parked bundle's own docs is safe and keeps
-	// its bases warm for reactivation.
 	baseMu       sync.Mutex
 	baseCache    map[string]remoteBaseEntry
 	baseHeadRev  string
@@ -102,7 +67,6 @@ type projectBundle struct {
 
 	snap *bundleSnapshot
 
-	// Plain per-project mirrors swapped with App fields.
 	wired            map[string]bool
 	pendingGoto      map[string]editor.Pos
 	pendingScroll    map[string]int
@@ -120,7 +84,6 @@ type projectBundle struct {
 
 // bundleSnapshot is the signal-value copy taken at park time and
 // poured back into the same signal objects at hot activation.
-// diagCount is deliberately absent: activate recounts it.
 type bundleSnapshot struct {
 	status      *gitsvc.Status
 	branches    []gitsvc.Branch
@@ -175,18 +138,11 @@ type bundleSnapshot struct {
 }
 
 // bundleIsActive reports whether b is the bundle whose state the App
-// signals currently mirror. A nil b (an operation started before any
-// project existed) counts as active: there is no other bundle it
-// could belong to.
 func (a *App) bundleIsActive(b *projectBundle) bool {
 	return b == nil || a.activeBundle == b
 }
 
 // sessionKeyForDesc derives a bundle key from a persisted
-// RecentProject shape (stubs before any transport exists). It must
-// agree with projectKeyFor for descriptors this build persisted:
-// built bundles store the transport-resolved host/port/user/root,
-// so the two derivations coincide on the next startup.
 func sessionKeyForDesc(r RecentProject) string {
 	if r.Kind == "ssh" {
 		return sshSessionKey(r.Host, r.Port, r.User, r.Root)
@@ -202,8 +158,6 @@ func descRoot(r RecentProject) string {
 }
 
 // descForTransport builds the bundle descriptor of a live
-// transport: local Path = RootAbs; SSH carries the resolved
-// host/user/port/key/root (the RecentProject shape, password never).
 func descForTransport(t transport.Transport) RecentProject {
 	if ssh, ok := t.(*transport.SSH); ok {
 		return RecentProject{
@@ -233,8 +187,6 @@ func bundleDisplayName(b *projectBundle) string {
 }
 
 // bundleIsRemote reports whether the bundle is an SSH session: by
-// descriptor, by its saved reconnect profile, or (for the active
-// bundle) by the live remote signals.
 func (a *App) bundleIsRemote(b *projectBundle) bool {
 	if b.desc.Kind == "ssh" || b.remoteCfg.Host != "" {
 		return true
@@ -301,7 +253,6 @@ func (a *App) bundlePathLabel(b *projectBundle) string {
 }
 
 // bundleTooltip is the capsule's three-line tooltip: name / full
-// path (SSH: user@host:port + root) / status (+ unsaved count).
 func (a *App) bundleTooltip(b *projectBundle) string {
 	status := a.bundleStatusText(b)
 	if n := bundleDirtyCount(b); n > 0 {
@@ -314,8 +265,6 @@ func (a *App) bundleTooltip(b *projectBundle) string {
 }
 
 // bundleByKey finds a live-or-stub bundle by session key. The
-// desc-derived key is tried too: a stub persisted before its host
-// was resolved must still match the project it stands for.
 func (a *App) bundleByKey(key string) *projectBundle {
 	for _, b := range a.bundles {
 		if b.key == key || sessionKeyForDesc(b.desc) == key {
@@ -332,23 +281,14 @@ func (a *App) bumpBundlesVer() {
 }
 
 // buildBundle cold-creates a bundle's services around transport t
-// (project/buffers/git/LSP manager + callbacks bound to the bundle,
-// lifecycle ctx with SyncLoop + external poller, local watcher,
-// folder prefs) and appends it to the resident list. It does not
-// touch App signals: activation (coldActivate) owns the reset and
-// session restore.
 func (a *App) buildBundle(t transport.Transport, desc RecentProject) *projectBundle {
 	return a.buildBundleIntent(t, desc, trustIntentRestore)
 }
 
 // buildBundleIntent is buildBundle with the open classification
-// (T-0065) recorded before first materialization decides trust.
 func (a *App) buildBundleIntent(t transport.Transport, desc RecentProject, intent trustIntent) *projectBundle {
 	b := &projectBundle{desc: desc, intent: intent}
 	a.materializeBundle(b, t)
-	// A startup pendingRoot (explicit --project handoff) joins at
-	// the front of the stub list it precedes; every later creation
-	// appends in first-open order.
 	if a.seedStubsDone && a.activeBundle == nil && !a.startupFrontDone && len(a.bundles) > 0 {
 		a.startupFrontDone = true
 		a.bundles = append([]*projectBundle{b}, a.bundles...)
@@ -360,21 +300,11 @@ func (a *App) buildBundleIntent(t transport.Transport, desc RecentProject, inten
 }
 
 // materializeBundle (re)builds b's service objects around t. Used
-// for cold builds, stub materialization (same object, order kept),
-// and remoteReconnect's in-bundle transport swap. Async callbacks
-// capture b itself and re-check residency when they land.
 func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
-	// New services invalidate every in-flight base fetch and any
-	// cached HEAD text from the previous transport (T-0074).
 	b.baseGen.Add(1)
 	b.resetBaseCache()
 	b.t = t
 	// Keepalive-death notification: an idle-dropped SSH connection
-	// (sleep/wake, Wi-Fi flap, NAT timeout) closes the transport
-	// in the keepalive loop; without this hook the UI would stay
-	// "connected" forever while every save failed. Intentional
-	// closes never fire it; parked bundles pause keepalive probes
-	// (parkBundle) so they cannot spuriously fire either.
 	if sshT, ok := t.(*transport.SSH); ok {
 		sshT.SetOnDisconnect(func(err error) {
 			a.postRun(func() {
@@ -424,9 +354,6 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 			if b.destroyed || b.bufs == nil {
 				return
 			}
-			// The doc object belongs to this bundle, so writing its
-			// diagnostics is safe while parked; only the global
-			// recount is active-only (activation recounts).
 			doc, ok := b.bufs.ByURI(uri)
 			if !ok {
 				return
@@ -461,10 +388,7 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 			b.desc.Key = sshT.IdentityFile()
 			b.desc.Root = t.RootAbs()
 		}
-		// A non-SSH transport under an SSH descriptor (test fakes)
-		// keeps the stub descriptor and key verbatim.
 		if _, isSSH := t.(*transport.SSH); !isSSH {
-			// keep b.key as the stub key
 		} else {
 			b.key = projectKeyFor(t)
 		}
@@ -477,13 +401,7 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 	}
 	b.built = true
 	b.disconnected = false
-	// Trust (T-0065): decide once (first materialize), then arm the
-	// new LSP manager's gate. Rebuilds keep the earlier decision.
 	a.decideBundleTrust(b)
-	// Remote materialization kicks the DiffBase prewarm for the
-	// files session restore is about to open, so attachBase can
-	// install synchronously at first frame (T-0074). Local keeps
-	// its synchronous git show; no prewarm needed.
 	if _, isLocal := t.(*transport.Local); !isLocal {
 		a.prewarmBundleBase(b, a.sessionOpenFiles(b.key))
 	}
@@ -491,9 +409,6 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 
 // rebuildBundleTransport swaps a remote bundle's transport and
 // services in place (remoteReconnect): the old transport/LSP/
-// watcher/ctx die with the bundle object kept, snapshots and
-// signals untouched. Documents are restored by the caller
-// (restoreRemoteDocs) on the fresh buffers.
 func (a *App) rebuildBundleTransport(b *projectBundle, t transport.Transport) {
 	if b.watcher != nil {
 		_ = b.watcher.w.Close()
@@ -517,8 +432,6 @@ func (a *App) rebuildBundleTransport(b *projectBundle, t transport.Transport) {
 	a.folder = b.folder
 	a.applyThemeNow()
 	// Editor wiring is per-Doc-object: the fresh buffers' docs must
-	// re-wire, so the wired/pending half of the pre-bundle reset
-	// block runs here (signals and snapshots stay).
 	a.wired = map[string]bool{}
 	b.wired = a.wired
 	a.pendingGoto = map[string]editor.Pos{}
@@ -585,7 +498,6 @@ func (a *App) captureSnapshot() *bundleSnapshot {
 }
 
 // applySnapshot pours a parked bundle's snapshot back into the same
-// signal objects (bindings and memos keep working).
 func (a *App) applySnapshot(b *projectBundle) {
 	s := b.snap
 	if s == nil {
@@ -637,8 +549,6 @@ func (a *App) applySnapshot(b *projectBundle) {
 	a.lspStates.Set(maps.Clone(s.lspStates))
 	a.search.running.Set(false)
 	a.gitState.busy.Set("")
-	// treeOpen: ui.Set exports its keys (PeekKeys, the session
-	// snapshot's own path) — clear and refill from the list.
 	a.treeOpen.Clear()
 	for _, rel := range s.treeOpenList {
 		a.treeOpen.Add(rel)
@@ -646,7 +556,6 @@ func (a *App) applySnapshot(b *projectBundle) {
 }
 
 // plainToBundle copies the App's plain per-project mirrors into b
-// (park direction and the end of a cold activation).
 func (a *App) plainToBundle(b *projectBundle) {
 	b.wired = a.wired
 	b.pendingGoto = a.pendingGoto
@@ -701,8 +610,6 @@ func (a *App) plainFromBundle(b *projectBundle) {
 }
 
 // syncRemotePlainToActiveBundle mirrors the plain remote fields
-// markRemoteConnected just published into the active bundle, so a
-// later park does not lose them even if a signal-only path ran.
 func (a *App) syncRemotePlainToActiveBundle() {
 	if a.activeBundle == nil {
 		return
@@ -713,7 +620,6 @@ func (a *App) syncRemotePlainToActiveBundle() {
 }
 
 // swapInBundle points the App's service fields at b and marks it
-// active. Folder/theme follow the swap.
 func (a *App) swapInBundle(b *projectBundle) {
 	a.proj, a.bufs, a.git, a.lspm = b.proj, b.bufs, b.git, b.lspm
 	a.lspCtx, a.lspCancel = b.ctx, b.cancel
@@ -727,10 +633,6 @@ func (a *App) swapInBundle(b *projectBundle) {
 }
 
 // closeTransientPrompts closes the transient file-operation input
-// panels (New File/Folder prompt, F2 rename). Called on every
-// project switch/reset so a panel opened against one bundle can
-// never execute against another bundle's transport/LSP. Nil-safe
-// for App literals that bypass New.
 func (a *App) closeTransientPrompts() {
 	if a.promptOpen != nil {
 		a.promptOpen.Set(false)
@@ -744,7 +646,6 @@ func (a *App) closeTransientPrompts() {
 
 // seedStubsFromSettings creates stub bundles (desc + key only) for
 // every persisted OpenProjects entry, in persisted order. Runs
-// once from restoreLastProject; activation materializes on demand.
 func (a *App) seedStubsFromSettings() {
 	if a.seedStubsDone {
 		return

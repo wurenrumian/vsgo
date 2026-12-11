@@ -10,13 +10,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// File/folder type icons are the Catppuccin VS Code icon theme
-// (MIT, see catppuccin/LICENSE), embedded for the mocha (dark) and
-// latte (light) flavours and switched with the window theme. They
-// render via ui.Image, which shows an SVG in its own colors —
-// ui.Icon would tint every stroke to the text color and the set
-// would come out monochrome (user-reported: "no color").
-
 //go:embed catppuccin/mocha/*.svg catppuccin/latte/*.svg
 var catppuccinFS embed.FS
 
@@ -50,7 +43,6 @@ func loadCatppuccin() {
 
 // catppuccinIcon resolves an icon file name (e.g. "go.svg") in the
 // flavour matching the current theme, falling back to the generic
-// file sheet. Call from a binding so theme flips re-pick it.
 func (a *App) catppuccinIcon(name string) *ui.SVG {
 	loadCatppuccin()
 	set := catppuccinLite

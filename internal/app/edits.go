@@ -12,7 +12,6 @@ import (
 )
 
 // searchMatcher applies one search's literal/case/word/regex semantics
-// to a line, returning the first match's byte range.
 type searchMatcher struct {
 	query   string
 	ci      bool
@@ -72,7 +71,6 @@ func (m *searchMatcher) find(line string) (int, int, bool) {
 }
 
 // findLiteral locates the query as a plain string, optionally folding
-// case and requiring whole-word bounds.
 func (m *searchMatcher) findLiteral(line string) (int, int, bool) {
 	if !m.ci {
 		for at := 0; at <= len(line); {
@@ -92,7 +90,6 @@ func (m *searchMatcher) findLiteral(line string) (int, int, bool) {
 		}
 		return 0, 0, false
 	}
-	// Case-insensitive: compare rune by rune, but report byte offsets.
 	lr, qr := []rune(line), []rune(m.query)
 	offsets := make([]int, len(lr)+1)
 	at := 0
@@ -150,7 +147,6 @@ func runeWordBounds(rs []rune, start, end int) bool {
 
 // matchBufferContent finds the query in an in-memory buffer text,
 // returning one hit per matching line with 1-based line numbers and
-// the match's byte offset in the (space-trimmed) row text.
 func matchBufferContent(rel, text string, m *searchMatcher, limit int) []searchHit {
 	if m == nil || m.query == "" || limit <= 0 {
 		return nil
@@ -181,7 +177,6 @@ func matchBufferContent(rel, text string, m *searchMatcher, limit int) []searchH
 
 // trimSearchLine trims a result line like the rg rows do, moving the
 // match range along with the kept text. A match wholly in the trimmed
-// space is dropped (Len 0).
 func trimSearchLine(line string, start, end int) (text string, col, n int) {
 	lead := 0
 	for lead < len(line) && (line[lead] == ' ' || line[lead] == '\t') {
@@ -196,8 +191,6 @@ func trimSearchLine(line string, start, end int) (text string, col, n int) {
 }
 
 // splitHighlight splits a result line for rendering into the text
-// before the match (context-cropped so the hit stays visible), the
-// match itself, and the rest.
 func splitHighlight(text string, col, n int) (pre, hit, post string) {
 	if col < 0 || n <= 0 || col >= len(text) || col+n > len(text) {
 		return text, "", ""
@@ -210,7 +203,6 @@ func splitHighlight(text string, col, n int) (pre, hit, post string) {
 }
 
 // matchFileFilters applies include/exclude globs to a project-relative
-// path, mirroring rg -g's basename rule for slashless patterns.
 func matchFileFilters(rel string, includes, excludes []string) bool {
 	if len(includes) > 0 {
 		ok := false
@@ -301,14 +293,6 @@ func globRegexp(pat string) (*regexp.Regexp, error) {
 }
 
 // compileReplaceRegex compiles one regex replace-all pattern.
-//
-// Replace uses Go's regexp (RE2 syntax), while search runs rg (PCRE
-// by default): lookaround and backreferences that rg accepts will
-// not compile here, and vice versa. The replacement still expands
-// $1/${name} via regexp.ExpandString. Mapping: match-case off adds
-// a (?i) prefix; whole-word wraps the pattern in \b(?:…)\b — RE2's
-// \b is an ASCII word boundary, so a pattern/line boundary next to a
-// non-ASCII word rune behaves differently from rg -w there.
 func compileReplaceRegex(o searchOptions) (*regexp.Regexp, error) {
 	pat := o.Query
 	if o.Word {
@@ -321,11 +305,6 @@ func compileReplaceRegex(o searchOptions) (*regexp.Regexp, error) {
 }
 
 // compileLiteralReplaceRegex compiles a literal (non-regex) query
-// with exactly compileReplaceRegex's MatchCase/Word mapping: the
-// query is QuoteMeta'd, whole-word wraps it in \b(?:…)\b, and
-// match-case off adds (?i). The compiled pattern is matched
-// literally; callers must replace with expand=false so $ sequences
-// in the replacement stay verbatim.
 func compileLiteralReplaceRegex(o searchOptions) (*regexp.Regexp, error) {
 	pat := regexp.QuoteMeta(o.Query)
 	if o.Word {
@@ -338,10 +317,6 @@ func compileLiteralReplaceRegex(o searchOptions) (*regexp.Regexp, error) {
 }
 
 // regexReplaceTextLFMode replaces re per line in LF-normalized text
-// (multiline mode is off, so a match never spans lines — the same
-// line-by-line shape rg search reports), expanding $ in with when
-// expand is true (regex mode) and inserting it verbatim when false
-// (literal search mode). Returns the new text and match count.
 func regexReplaceTextLFMode(text string, re *regexp.Regexp, with string, expand bool) (string, int) {
 	lines := strings.Split(text, "\n")
 	total := 0
@@ -357,15 +332,12 @@ func regexReplaceTextLFMode(text string, re *regexp.Regexp, with string, expand 
 }
 
 // replaceRegexInBuffer replaces all (per-line) regex matches in d as
-// one undo step, expanding $ in with. Must run on the UI thread.
 func replaceRegexInBuffer(d *buffers.Doc, re *regexp.Regexp, with string) int {
 	return replaceMatchesInBuffer(d, re, with, true)
 }
 
 // replaceMatchesInBuffer is the shared per-line replace engine:
 // expand=true expands $ groups (regex mode); expand=false inserts
-// with verbatim (literal mode, whose re came from
-// compileLiteralReplaceRegex).
 func replaceMatchesInBuffer(d *buffers.Doc, re *regexp.Regexp, with string, expand bool) int {
 	text := d.Buffer.String()
 	type repl struct {
@@ -408,15 +380,11 @@ func replaceMatchesInBuffer(d *buffers.Doc, re *regexp.Regexp, with string, expa
 }
 
 // replaceClosedText applies literal (re == nil) or regex replacement
-// to a closed file's text, preserving its dominant CRLF line ending
-// the way the original literal path did: normalize to LF, replace,
-// restore CRLF when the file used it.
 func replaceClosedText(text, q, with string, re *regexp.Regexp) (string, int) {
 	return replaceClosedTextMode(text, q, with, re, true)
 }
 
 // replaceClosedTextMode is replaceClosedText with literal
-// ($-verbatim) replacement when expand is false.
 func replaceClosedTextMode(text, q, with string, re *regexp.Regexp, expand bool) (string, int) {
 	crlf := strings.Contains(text, "\r\n")
 	if crlf {

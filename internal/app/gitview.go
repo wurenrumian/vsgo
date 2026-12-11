@@ -14,16 +14,8 @@ import (
 
 // gitView is the classic VS Code Source Control panel: branch row with
 // fetch/pull/push, commit box, Staged / Changes / Untracked groups,
-// actions for the selected file, and the COMMITS history.
 func (a *App) gitView() {
-	// Group predicates, memoized per status snapshot (batch34 W1):
 	// one pass over st.Files fills all four groups and sorts each;
-	// the result is cached by status pointer, so the Show
-	// predicates, count texts and list heights that each call
-	// these closures no longer re-scan/re-sort four times per
-	// update. Every closure still reads status.Get() first, so
-	// bindings keep their subscription. Ignored paths never reach
-	// st.Files (gitsvc keeps them in st.Ignored).
 	var memoStatus *gitsvc.Status
 	var memoOK bool
 	var mConflicts, mStaged, mChanges, mUntracked []string
@@ -41,7 +33,6 @@ func (a *App) gitView() {
 			switch {
 			case f.Conflict:
 				// Priority: conflict > staged/worktree — a
-				// conflicted file is never double-counted.
 				mConflicts = append(mConflicts, p)
 			case f.Untracked:
 				mUntracked = append(mUntracked, p)
@@ -67,8 +58,6 @@ func (a *App) gitView() {
 	ui.Column().Style(fill, s.Padding(8), s.Gap(8)).Children(func() {
 		ui.Text("SOURCE CONTROL").Style(sectionHead)
 		// Branch row: clickable name (branch panel) + ahead/behind. A
-		// second row carries the sync actions, so a long branch name
-		// truncates instead of pushing them off the sidebar.
 		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
 			ui.Icon(iconBranch).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
 			ui.Button(func() string {
@@ -115,9 +104,6 @@ func (a *App) gitView() {
 			a.scmAction("Push", "Push the current branch to its upstream", a.gitPush)
 		})
 		ui.Show(func() bool { return a.gitState.branchPanel.Get() }, func() { a.branchList() })
-		// Commit box (classic position, under the branch). Multiline:
-		// plain Enter starts a new line, Cmd/Ctrl+Enter (TextArea's
-		// OnSubmit) commits, and the Commit button does the same.
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			msg := ui.TextArea(a.gitState.msg).Lines(2, 4)
 			msg.Placeholder("Message for staged changes")
@@ -126,8 +112,6 @@ func (a *App) gitView() {
 			ui.Button("Commit").Style(styleBoxButton, s.Height(26)).OnClick(func() { a.gitCommitMessage() })
 		})
 		// The change groups and history scroll together: with three
-		// groups plus COMMITS a tall repository overflows the sidebar,
-		// while the commit box and actions stay put.
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 				ui.Show(func() bool { return len(conflictsOf()) > 0 }, func() {
@@ -168,10 +152,6 @@ func (a *App) gitView() {
 				a.gitCommitList()
 				// Hunks of the selected file (unstaged only;
 				// untracked and conflicted files never reach
-				// here — see loadFileHunks). Inside the scroll
-				// column (batch34 W1): a file with many hunks
-				// scrolls with the groups instead of crushing
-				// Staged/Changes/Commits to zero height.
 				ui.Show(func() bool { return len(a.gitState.hunks.Get()) > 0 }, func() {
 					ui.Column().Style(s.Gap(2), s.Padding(0, 4)).Children(func() {
 						ui.Text(func() string {
@@ -192,10 +172,6 @@ func (a *App) gitView() {
 				})
 			})
 		})
-		// Selected-file extras. Stage/Unstage/Discard live on the
-		// file rows themselves (gitChangeList row actions, the
-		// VS Code shape — the action sits on the file it acts
-		// on); Blame stays here next to the selection label.
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
 				if rel := a.gitState.sel.Get(); rel != "" {
@@ -212,9 +188,6 @@ func (a *App) gitView() {
 }
 
 // blamePanel is the VS Code-style bottom panel for git blame: header
-// with a close button over one "Ln n  author  date  summary" row per
-// committed line. A dirty file gets the muted committed-version note
-// first; a failed fetch shows its error text as a row.
 func (a *App) blamePanel() {
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Background(colSidebarBG),
 		s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {
@@ -274,9 +247,6 @@ func (a *App) scmAction(label, tip string, onClick func()) {
 
 // scmRowAction is a compact per-row SCM button (+ stage, -
 // unstage, discard): the verb sits on the file it acts on, with
-// the full sentence as label/tooltip (assistive tech and tests
-// find it by words, not glyph). Disabled while a git operation
-// runs, like scmAction.
 func (a *App) scmRowAction(glyph, tip string, onClick func()) {
 	ui.Button(glyph).Style(
 		s.Width(20), s.Height(18), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0),
@@ -289,12 +259,6 @@ func (a *App) scmRowAction(glyph, tip string, onClick func()) {
 
 // gitChangeList is one SCM group list (group: staged, changes,
 // untracked or conflicts). Rows lead with the status letter badge
-// (see statusBadge for the gitsvc code mapping), then the
-// basename in its git color and the directory muted, so a long
-// path can never push the filename out of view; the tooltip has
-// the full path. Rows also carry their own actions (stage /
-// unstage / discard by group; conflicts get none — they resolve
-// in the editor).
 func (a *App) gitChangeList(items func() []string, group string, cap int) {
 	staged := group == "staged"
 	list := ui.List(items,
@@ -305,8 +269,6 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 				a.openDiff(rel)
 			})
 			// Height(22) matches RowHeight below: without it the
-			// row content is top-aligned in its 22px slot and the
-			// texts sit (22-textH)/2 above center (T-0076).
 			row := ui.Row().Style(s.Width(s.Fill), s.Height(22), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.Tooltip(rel)
 			row.Children(func() {
@@ -354,23 +316,13 @@ func (a *App) gitCommitList() {
 		func(c gitsvc.LogCommit, r ui.ListRow) {
 			a.armRowReclick(r.Element(), nil, func() bool { return a.gitState.commitSel.Peek() == c.Hash }, func() { a.showCommitStat(c.Hash) })
 			// Height(24) matches RowHeight below: without it the
-			// row content is top-aligned in its 24px slot and the
-			// hash/subject sit (24-textH)/2 above center (T-0076,
-			// user screenshot). Align(Center) already centers the
-			// texts inside the row; the explicit height makes the
-			// row itself fill the slot.
 			row := ui.Row().Style(s.Width(s.Fill), s.Height(24), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.Tooltip(c.Short + " · " + c.Author + " · " + c.Date + " · " + c.Subject)
 			row.Children(func() {
 				ui.Text(c.Short).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
-				// No date column: same-day dates were pure noise
-				// crowding the subject out of a narrow sidebar;
-				// the tooltip carries short · author · date.
 				ui.Text(c.Subject).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 			})
 		}).Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
-		// All 20 history rows are listed; the panel's scroll view
-		// moves them (only the change groups cap their own height).
 		s.Height(func() float32 { return listHeight(len(a.gitState.commits.Get()), 24, 600) })).
 		Select(a.gitState.commitSel).
 		SelectionColor(colSelection).
@@ -381,7 +333,6 @@ func (a *App) gitCommitList() {
 
 // branchList is the inline branch panel under the SCM branch row:
 // local branches first (as git prints them), remote-tracking refs
-// muted and labelled, the current one marked.
 func (a *App) branchList() {
 	ui.Column().Style(s.Width(s.Fill), s.Padding(4), s.Gap(1),
 		s.Background(colInputBG), s.Radius(radiusControl)).Children(func() {
@@ -417,8 +368,6 @@ func (a *App) branchList() {
 
 // selectBranch checks out a local branch; a remote-tracking ref is
 // only switched to through its same-named local branch (checking out
-// "origin/main" directly would detach HEAD, which is not what a click
-// in this list means).
 func (a *App) selectBranch(b gitsvc.Branch) {
 	if b.Current {
 		a.gitState.branchPanel.Set(false)
@@ -475,12 +424,6 @@ func (a *App) fileStatus(rel string) gitsvc.FileStatus {
 
 // statusBadge maps a gitsvc status to the one-letter SCM/tree badge and
 // its semantic color. The mapping follows porcelain v2's XY codes
-// (FileStatus): M modified, A added, D deleted, R renamed, C copied,
-// T typechange (shown as M). Untracked is 'U' (gitsvc's '?', VS Code's
-// letter) and a merge conflict is '!' (VS Code's marker). staged
-// selects the index side (Staged Changes rows); worktree rows fall
-// back to the index letter when the worktree side is clean, so a
-// staged-only add still shows A in the tree.
 func statusBadge(f gitsvc.FileStatus, staged bool) (string, s.Color) {
 	if f.Conflict {
 		a, b := f.Staged, f.Worktree
@@ -528,7 +471,6 @@ func (a *App) gitFileBadgeColor(rel string) s.Color {
 
 // Dirty-directory badge priorities for buildDirtyDirs: conflict
 // beats modified beats added/untracked. The byte is the tier, so a
-// plain > keeps the highest tier seen for a directory.
 const (
 	dirtyAdded    byte = 1
 	dirtyModified byte = 2
@@ -552,9 +494,6 @@ func dirtyRank(f gitsvc.FileStatus) byte {
 }
 
 // buildDirtyDirs indexes every ancestor directory of every dirty
-// file in st to its highest-priority tier, once per snapshot. This
-// replaces the per-row full-map scans dirDirty/gitColor used to do
-// for every Explorer folder row.
 func buildDirtyDirs(st *gitsvc.Status) map[string]byte {
 	dirs := map[string]byte{}
 	if st == nil {
@@ -597,8 +536,6 @@ func (a *App) dirDirty(rel string) bool {
 }
 
 // ignoredAt reports whether rel is ignored, or lives under an ignored
-// directory (gitsvc lists whole ignored directories without the
-// trailing slash).
 func (a *App) ignoredAt(rel string) bool {
 	st := a.gitState.status.Get()
 	if st == nil || len(st.Ignored) == 0 {
@@ -606,7 +543,6 @@ func (a *App) ignoredAt(rel string) bool {
 	}
 	// Ancestor-chain lookup (exact path or an ignored directory above
 	// it), O(depth): a big ignored tree must not make every tree row
-	// scan the whole blacklist.
 	for p := rel; ; {
 		if st.Ignored[p] {
 			return true
@@ -649,10 +585,6 @@ func (a *App) gitColor(rel string) s.Color {
 	}
 	fs, ok := st.Files[rel]
 	if !ok {
-		// Directory rows: dirty when anything beneath them changed
-		// (the dirtyDirs index — O(1), no per-row scan). The color
-		// stays colorModified for any dirty directory, matching the
-		// pre-index behavior for every tier.
 		if _, dirty := a.dirtyDirsFor(st)[rel]; dirty {
 			return colorModified
 		}

@@ -10,26 +10,6 @@ import (
 
 // OpenLaunchPaths applies a classified launch (main.go's
 // classifyLaunchPaths: an absolute local project dir, "" for none,
-// plus absolute local files) to the running app. It is the entry
-// point for both own-startup paths and single-instance forwarded
-// paths (T-0057/A1).
-//
-// Before the first View it only queues: the project goes to
-// pendingRoot and the files to pendingFiles, both consumed by the
-// first View run (openProject needs the view's ui.Current wiring).
-// Once running, it opens immediately through the existing channels:
-// the project via openProject (a different local root parks the
-// current project and switches, remote session included, exactly
-// like opening a folder from the UI — T-0061 park semantics, no
-// discard confirm; the handed-off files then open into the new
-// project), then each file that lands inside the resulting
-// project root via openRel.
-// A same-root launch never reaches openProject (atLocalRoot): it keeps
-// the current tabs/dirty buffers and only opens the handed-off files.
-//
-// Files outside the project root are skipped: the editor is
-// single-root, so a launch file can only open in-project (this
-// also covers a local file handed to a remote session).
 func (a *App) OpenLaunchPaths(projectDir string, files []string) {
 	if a.proj == nil && !a.restoredLast {
 		if projectDir != "" {
@@ -50,10 +30,6 @@ func (a *App) OpenLaunchPaths(projectDir string, files []string) {
 }
 
 // sameLocalRootPath reports whether a and b name the same local
-// root: both filepath.Cleaned, and case-folded only on Windows
-// (POSIX paths are case-sensitive; T-0060). Shared by atLocalRoot,
-// the openProjectLocal guard, and the local session key
-// (normalizeLocalRootKey) so all three agree on identity.
 func sameLocalRootPath(a, b string) bool {
 	ca, cb := filepath.Clean(a), filepath.Clean(b)
 	if runtime.GOOS == "windows" {
@@ -73,8 +49,6 @@ func normalizeLocalRootKey(p string) string {
 }
 
 // atLocalRoot reports whether dir is the root of the currently open
-// local project (so a same-project launch keeps its tabs/dirty
-// buffers instead of reopening the project underneath them).
 func (a *App) atLocalRoot(dir string) bool {
 	if a.proj == nil {
 		return false
@@ -84,9 +58,6 @@ func (a *App) atLocalRoot(dir string) bool {
 }
 
 // openLaunchFiles opens each absolute local file that relativizes
-// into the current project root. Relative paths never leave this
-// layer: they go through the transport's own URI round-trip, the
-// same channel as LSP locations.
 func (a *App) openLaunchFiles(files []string) {
 	if a.proj == nil || len(files) == 0 {
 		return
