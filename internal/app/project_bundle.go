@@ -51,8 +51,9 @@ type projectBundle struct {
 	trusted          bool
 	trustDecided     bool
 
-	built             bool // services exist (false for stubs)
-	everActivated     bool // cold activation already ran once
+	built             bool        // services exist (false for stubs)
+	everActivated     bool        // cold activation already ran once
+	active            atomic.Bool // watcher reads this instead of a.activeBundle
 	destroyed         bool
 	lastUsed          int
 	attachMissingOnly bool
@@ -636,6 +637,10 @@ func (a *App) swapInBundle(b *projectBundle) {
 	a.hasProject.Set(true)
 	a.folder = b.folder
 	a.applyThemeNow()
+	if a.activeBundle != nil {
+		a.activeBundle.active.Store(false)
+	}
+	b.active.Store(true)
 	a.activeBundle = b
 }
 

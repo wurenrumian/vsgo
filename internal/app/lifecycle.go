@@ -312,6 +312,7 @@ func (a *App) destroyBundleMode(b *projectBundle, persist bool) bool {
 	if b.t != nil {
 		_ = b.t.Close()
 	}
+	b.active.Store(false)
 	b.destroyed = true
 	b.built = false
 	for i, x := range a.bundles {
@@ -339,6 +340,9 @@ func (a *App) destroyAllBundles() {
 		a.headlessClosed = true
 		a.headlessMu.Unlock()
 		a.headlessWG.Wait()
+	}
+	if a.activeBundle != nil {
+		a.activeBundle.active.Store(false)
 	}
 	a.activeBundle = nil
 	for _, b := range append([]*projectBundle(nil), a.bundles...) {
@@ -591,6 +595,9 @@ func (a *App) resetToWelcome() {
 	a.gitState.commits.Set(nil)
 	a.gitState.hunks.Set(nil)
 	a.closeCommitStat()
+	if a.activeBundle != nil {
+		a.activeBundle.active.Store(false)
+	}
 	a.activeBundle = nil
 	a.dirPrefetching = nil
 	if a.treeLoading != nil {

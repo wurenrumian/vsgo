@@ -163,6 +163,7 @@ func TestBatch19WatcherFlushNotifiesWatchedFiles(t *testing.T) {
 	mgr := lsp.NewManager(lt)
 	defer mgr.Close()
 	bundle := &projectBundle{proj: a.proj, bufs: a.bufs, lspm: mgr}
+	bundle.active.Store(true)
 	a.activeBundle = bundle
 	a.lspm = mgr
 	var got []lsp.WatchedFile

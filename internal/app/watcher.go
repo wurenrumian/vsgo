@@ -326,10 +326,10 @@ func (lw *localWatcher) flush(ctx context.Context, dirs, files map[string]bool) 
 	a := lw.app
 	proj, bufs := lw.proj, lw.bufs
 	a.postRun(func() {
-		if lw.bundle != nil && lw.bundle.destroyed {
+		if lw.bundle != nil && !lw.bundle.active.Load() {
 			return
 		}
-		if !a.bundleIsActive(lw.bundle) {
+		if lw.bundle != nil && lw.bundle.destroyed {
 			return
 		}
 		if ctx.Err() != nil {
