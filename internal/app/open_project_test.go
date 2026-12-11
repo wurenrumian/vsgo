@@ -102,12 +102,26 @@ func buildTreeFixtureTemplate() (string, error) {
 	return dir, nil
 }
 
-func writeTreeFixture(t *testing.T) string {
+func treeFixtureDir(t *testing.T) string {
 	t.Helper()
 	tpl, err := treeFixtureTemplate()
+	if err == nil {
+		if _, statErr := os.Stat(tpl); statErr == nil {
+			return tpl
+		}
+	}
+	// The OS temp cleaner can reap the shared template during a long
+	// suite; rebuild it rather than failing every later fixture.
+	tpl, err = buildTreeFixtureTemplate()
 	if err != nil {
 		t.Fatal(err)
 	}
+	return tpl
+}
+
+func writeTreeFixture(t *testing.T) string {
+	t.Helper()
+	tpl := treeFixtureDir(t)
 	dir := t.TempDir()
 	if err := os.CopyFS(dir, os.DirFS(tpl)); err != nil {
 		t.Fatal(err)

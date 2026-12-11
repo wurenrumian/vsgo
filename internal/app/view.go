@@ -282,6 +282,9 @@ func (a *App) View() {
 const (
 	activityCardInset = 8
 	activityCardWidth = 48
+	// editorAreaInset is the frame gap between the sidebar and the
+	// editor content; the sidebar grip centers inside this gap.
+	editorAreaInset = 8
 )
 
 // activityBar is the narrow icon strip on the far left (classic
@@ -339,7 +342,8 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 }
 
 func (a *App) mainArea() {
-	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Background(colFrameBG), s.Padding(0, 8, 0, 8)).Children(func() {
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Background(colFrameBG),
+		s.Padding(0, editorAreaInset, 0, editorAreaInset)).Children(func() {
 		ui.Show(func() bool { return a.renameOpen.Get() }, func() {
 			a.renamePanel()
 		})

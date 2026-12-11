@@ -116,15 +116,17 @@ func (a *App) splitFocusedGroup(axis string) {
 	if t, ok := target.activeTab(); ok {
 		copyTab = t
 	}
+	if copyTab.ID == "" {
+		a.toastMsg("No active file to split.")
+		return
+	}
 	fresh := a.newGroup()
 	root, ok := insertGroup(a.layout, target.ID, fresh, axis, false)
 	if !ok {
 		return
 	}
 	a.layout = root
-	if copyTab.ID != "" {
-		a.openTabInGroup(fresh, copyTab)
-	}
+	a.openTabInGroup(fresh, copyTab)
 	a.focusGroup(fresh)
 	a.bumpLayoutVersion()
 	a.saveSessionSoon()
