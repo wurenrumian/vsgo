@@ -100,3 +100,85 @@ func TestRelSlash(t *testing.T) {
 		}
 	}
 }
+
+// Dirty must treat porcelain v2 '.' (and the zero value) as clean;
+// only real XY codes, untracked and conflicted entries are dirty.
+func TestFileStatusDirty(t *testing.T) {
+	clean := []FileStatus{
+		{},
+		{Staged: '.', Worktree: '.'},
+		{Staged: ' ', Worktree: ' '},
+		{Staged: '.', Worktree: ' '},
+	}
+	for _, f := range clean {
+		if f.Dirty() {
+			t.Errorf("%+v Dirty() = true, want false", f)
+		}
+	}
+	dirty := []FileStatus{
+		{Staged: 'M'},
+		{Worktree: 'M'},
+		{Staged: 'A', Worktree: '.'},
+		{Untracked: true},
+		{Conflict: true},
+	}
+	for _, f := range dirty {
+		if !f.Dirty() {
+			t.Errorf("%+v Dirty() = false, want true", f)
+		}
+	}
+}
+
+// Leading/trailing spaces in filenames survive ParseStatus: the
+// "? "/"! " records are "? <path>" with exactly one separator space.
+func TestParseStatusSpaceFilenames(t *testing.T) {
+	out := rec("?  lead.txt") + rec("? trail.txt ") + rec("!  ign dir/")
+	st := ParseStatus([]byte(out))
+	if _, ok := st.Files[" lead.txt"]; !ok {
+		t.Errorf("Files = %v, want key %q (leading space kept)", st.Files, " lead.txt")
+	}
+	if _, ok := st.Files["trail.txt "]; !ok {
+		t.Errorf("Files = %v, want key %q (trailing space kept)", st.Files, "trail.txt ")
+	}
+	if !st.Ignored[" ign dir"] {
+		t.Errorf("Ignored = %v, want key %q (leading space kept, slash stripped)", st.Ignored, " ign dir")
+	}
+}
+
+// Read args must disarm .git/config hooks (including hooksPath,
+// since reads can run on untrusted repos). Write/network args must
+// NOT: write commands are Trust-Mode gated, so legitimate hooks and
+// the user's credential helpers (GCM/osxkeychain/libsecret) keep
+// working.
+func TestSafeGitArgsNeutraliseConfigHooks(t *testing.T) {
+	joined := strings.Join(safeReadArgs("status"), " ")
+	for _, want := range []string{"core.fsmonitor=false", "diff.external=", "core.hooksPath=/dev/null", "core.pager=cat"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("safeReadArgs missing %q in %q", want, joined)
+		}
+	}
+	if !strings.HasPrefix(strings.Join(safeReadArgs("status"), " "), "-c ") {
+		t.Errorf("safeReadArgs must prepend -c overrides before the subcommand: %v", safeReadArgs("status"))
+	}
+	write := strings.Join(safeGitArgs("commit", "-q"), " ")
+	for _, banned := range []string{"core.hooksPath", "credential.helper", "core.askPass"} {
+		if strings.Contains(write, banned) {
+			t.Errorf("safeGitArgs must not touch %q (trusted write hooks must work): %q", banned, write)
+		}
+	}
+	net := strings.Join(safeNetworkArgs("fetch"), " ")
+	for _, want := range []string{"core.fsmonitor=false", "diff.external=", "core.pager=cat"} {
+		if !strings.Contains(net, want) {
+			t.Errorf("safeNetworkArgs missing %q in %q", want, net)
+		}
+	}
+	for _, banned := range []string{"core.askPass=", "credential.helper=", "core.hooksPath"} {
+		if strings.Contains(net, banned) {
+			t.Errorf("safeNetworkArgs must not clear %q (user credential helpers/hooks must work): %q", banned, net)
+		}
+	}
+	// Subcommand stays last-ish: args follow the overrides verbatim.
+	if got := safeGitArgs("commit", "-q"); got[len(got)-2] != "commit" || got[len(got)-1] != "-q" {
+		t.Errorf("safeGitArgs(commit,-q) tail = %v", got)
+	}
+}

@@ -141,3 +141,40 @@ func TestParseBlameGroupForm(t *testing.T) {
 		t.Errorf("short hashes = %q / %q", lines[0].Commit, lines[2].Commit)
 	}
 }
+
+// Blame reads the committed (HEAD) version: uncommitted on-disk
+// edits (changed lines, extra lines) must not change the result.
+func TestBlameIgnoresUncommittedWorktreeEdits(t *testing.T) {
+	dir := t.TempDir()
+	gitRunAs(t, dir, "Alice", "2024-01-02T03:04:05Z", "init", "-q", "-b", "main")
+	gitRunAs(t, dir, "Alice", "2024-01-02T03:04:05Z", "config", "core.autocrlf", "false")
+	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitRunAs(t, dir, "Alice", "2024-01-02T03:04:05Z", "add", ".")
+	gitRunAs(t, dir, "Alice", "2024-01-02T03:04:05Z", "commit", "-qm", "committed subject")
+	// Uncommitted edits: rewrite line 2 and append a line on disk.
+	if err := os.WriteFile(filepath.Join(dir, "f.txt"), []byte("one\nTWO\nthree\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := New(lt)
+	lines, err := svc.Blame(context.Background(), "f.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 2 {
+		t.Fatalf("blame lines = %d, want 2 (HEAD version, not 3-line worktree): %+v", len(lines), lines)
+	}
+	for _, l := range lines {
+		if l.Author != "Alice" || l.Summary != "committed subject" {
+			t.Errorf("blame line = %+v, want Alice/committed subject (uncommitted edit leaked)", l)
+		}
+		if strings.HasPrefix(l.Commit, "0000000") {
+			t.Errorf("blame line commit = %q (zero sha = worktree blame)", l.Commit)
+		}
+	}
+}
