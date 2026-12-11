@@ -81,7 +81,20 @@ func (a *App) commandKeyText(id string) string {
 //     registration), so Run toggles: with the panel closed (the
 //     palette's normal case) identical to openSettings, and the
 //     chord still closes an open panel instead of re-opening it.
+//
+// commandList returns the cached registry (built once per App).
 func (a *App) commandList() []Command {
+	if a.cmdCache == nil {
+		a.cmdCache = a.buildCommandList()
+		a.cmdByID = make(map[string]Command, len(a.cmdCache))
+		for _, c := range a.cmdCache {
+			a.cmdByID[c.ID] = c
+		}
+	}
+	return a.cmdCache
+}
+
+func (a *App) buildCommandList() []Command {
 	revealDef := func() {
 		if d := a.activeDoc(); d != nil {
 			a.gotoDefinition(d, d.State.Cursor())
@@ -344,14 +357,11 @@ func (a *App) commandList() []Command {
 	}
 }
 
-// commandByID finds a registry entry by ID.
+// commandByID is an O(1) cache lookup by registry ID.
 func (a *App) commandByID(id string) (Command, bool) {
-	for _, c := range a.commandList() {
-		if c.ID == id {
-			return c, true
-		}
-	}
-	return Command{}, false
+	_ = a.commandList()
+	c, ok := a.cmdByID[id]
+	return c, ok
 }
 
 // runCommandByID runs the registry entry id, reporting whether it exists.

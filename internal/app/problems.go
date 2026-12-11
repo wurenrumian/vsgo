@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"slices"
-	"sync"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -195,29 +194,27 @@ func filterProblemGroups(groups []problemGroup, filter string) []problemGroup {
 	return out
 }
 
-// problemFilterState is the per-App filter signal + filtered rows
-// memo. App has no field slot for them without touching app.go, so
-// they live keyed by App here (one entry per App).
+// problemFilterState is a view over the App-owned filter signal and
+// filtered-rows memo (App.problemFilter/App.problemFilterMemo).
+// Lazily initialized so bare test literals bypassing New still work.
 type problemFilterState struct {
 	sig  *ui.Signal[string]
 	memo *ui.Memo[[]problemRow]
 }
 
-var problemFilterStates sync.Map // *App -> *problemFilterState
-
 func (a *App) problemFilterState() *problemFilterState {
-	if v, ok := problemFilterStates.Load(a); ok {
-		return v.(*problemFilterState)
+	if a.problemFilter == nil {
+		a.problemFilter = ui.NewSignal(problemFilterAll)
 	}
-	st := &problemFilterState{sig: ui.NewSignal(problemFilterAll)}
-	st.memo = ui.NewMemoFunc(func() []problemRow {
-		filter := st.sig.Get()
-		_ = a.problemsVer.Get()
-		_ = a.diagCount.Get()
-		return buildProblemRows(filterProblemGroups(a.problemGroups(), filter))
-	}, func(x, y []problemRow) bool { return slices.Equal(x, y) })
-	actual, _ := problemFilterStates.LoadOrStore(a, st)
-	return actual.(*problemFilterState)
+	if a.problemFilterMemo == nil {
+		a.problemFilterMemo = ui.NewMemoFunc(func() []problemRow {
+			filter := a.problemFilter.Get()
+			_ = a.problemsVer.Get()
+			_ = a.diagCount.Get()
+			return buildProblemRows(filterProblemGroups(a.problemGroups(), filter))
+		}, func(x, y []problemRow) bool { return slices.Equal(x, y) })
+	}
+	return &problemFilterState{sig: a.problemFilter, memo: a.problemFilterMemo}
 }
 
 func (a *App) problemFilterButton(st *problemFilterState, label, value string) {
@@ -324,4 +321,12 @@ func (a *App) problemsPanel() {
 				}
 			})
 	})
+}
+func (a *App) recountDiagnostics() {
+	n := 0
+	for _, d := range a.bufs.Docs() {
+		n += len(d.Diagnostics())
+	}
+	a.diagCount.Set(n)
+	a.problemsVer.Update(func(v int) int { return v + 1 })
 }

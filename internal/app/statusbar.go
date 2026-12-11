@@ -222,3 +222,37 @@ func (a *App) activeDocPeek() *buffers.Doc {
 	_ = a.focusedDocRel()
 	return a.activeDoc()
 }
+
+// remoteChip is the persistent status-bar identity for an SSH project
+// ("SSH user@host"). It reads remoteHost, not serverText, so an LSP
+// status can never cover it; the state colors and tooltip explain the
+// connection. Clicking opens the SSH panel.
+func (a *App) remoteChip() {
+	fg := s.TextColor(func() s.Color {
+		switch a.remoteState.Get() {
+		case remoteStateDisconnected:
+			return colError
+		case remoteStateConnecting, remoteStateReconnecting:
+			return colWarning
+		default:
+			return colChromeText
+		}
+	})
+	ui.Button(func() string {
+		text := "SSH " + a.remoteHost.Get()
+		if st := a.remoteState.Get(); st != "" && st != remoteStateConnected {
+			text += " (" + st + ")"
+		}
+		return text
+	}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+		s.FontSize(12), fg).
+		Tooltip(func() string {
+			st := a.remoteState.Get()
+			if st == "" {
+				return ""
+			}
+			return "SSH remote session: " + st + ". Click to open the SSH panel."
+		}).
+		OnClick(func() { a.sshOpen.Set(true) })
+}

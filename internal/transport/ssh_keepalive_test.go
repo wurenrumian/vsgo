@@ -144,10 +144,11 @@ func serveKeepAliveConn(nc net.Conn, config *ssh.ServerConfig, srv *keepAliveSer
 	}
 }
 
-// TestSSHKeepAliveProbeReachesServer: with KeepAliveSeconds set, the
+// TestSSHKeepAliveProbeReachesServer: with KeepAliveSeconds set (and
+// KeepAliveInterval unset, covering the production seconds path), the
 // transport sends keepalive@openssh.com global requests on the live
-// connection. The interval comes from the config (1s here); the test
-// waits on the server's recorded request rather than sleeping blindly.
+// connection. The test waits on the server's recorded request rather
+// than sleeping blindly.
 func TestSSHKeepAliveProbeReachesServer(t *testing.T) {
 	srv := startKeepAliveSSHServer(t)
 	st, err := transport.NewSSH(transport.SSHConfig{
@@ -200,22 +201,23 @@ func TestSSHKeepAliveDisabledByZero(t *testing.T) {
 	select {
 	case req := <-srv.hit:
 		t.Fatalf("unexpected request %q with KeepAliveSeconds=0", req)
-	case <-time.After(1200 * time.Millisecond):
+	case <-time.After(500 * time.Millisecond):
 	}
 }
 
-// dialKeepAliveTestSSH connects to srv with a 1s keepalive and a
+// dialKeepAliveTestSSH connects to srv with a 150ms keepalive
+// (KeepAliveInterval, so tests do not wait whole seconds) and a
 // capturing Logf.
 func dialKeepAliveTestSSH(t *testing.T, srv *keepAliveServer, logs *[]string, mu *sync.Mutex) *transport.SSH {
 	t.Helper()
 	st, err := transport.NewSSH(transport.SSHConfig{
-		Host:             "127.0.0.1",
-		Port:             srv.port,
-		User:             "test",
-		Password:         "testpass",
-		Root:             filepath.ToSlash(t.TempDir()),
-		HostKeyCallback:  ssh.InsecureIgnoreHostKey(), // in-process test server only
-		KeepAliveSeconds: 1,
+		Host:              "127.0.0.1",
+		Port:              srv.port,
+		User:              "test",
+		Password:          "testpass",
+		Root:              filepath.ToSlash(t.TempDir()),
+		HostKeyCallback:   ssh.InsecureIgnoreHostKey(), // in-process test server only
+		KeepAliveInterval: 150 * time.Millisecond,
 		Logf: func(format string, args ...any) {
 			mu.Lock()
 			*logs = append(*logs, fmt.Sprintf(format, args...))
@@ -306,11 +308,11 @@ func TestSSHServerKillWhileParkedDiscoveredOnResume(t *testing.T) {
 		t.Fatal("no keepalive before park")
 	}
 	st.PauseKeepAlive()
-	time.Sleep(150 * time.Millisecond) // let an in-flight tick land
+	time.Sleep(200 * time.Millisecond) // let an in-flight tick (150ms interval) land
 	if !srv.killConn() {
 		t.Fatal("no server connection to kill")
 	}
-	time.Sleep(1300 * time.Millisecond) // >1 interval, still parked
+	time.Sleep(500 * time.Millisecond) // >3 intervals (150ms), still parked
 	if st.Closed() {
 		t.Fatal("transport closed while parked; paused probes must not run")
 	}

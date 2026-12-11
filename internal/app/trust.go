@@ -212,7 +212,7 @@ func (a *App) lspBlocked() bool {
 	if a.activeTrusted() {
 		return false
 	}
-	a.toastMsg("Project not trusted — trust it to use language features.")
+	a.toastWithAction("Project not trusted — trust it to use language features.", "Trust Project", func() { a.trustActiveProject() })
 	return true
 }
 
@@ -225,7 +225,7 @@ func (a *App) gitWriteBlocked() bool {
 	if a.activeTrusted() {
 		return false
 	}
-	a.toastMsg("Project not trusted — trust it to run git write commands.")
+	a.toastWithAction("Project not trusted — trust it to run git write commands.", "Trust Project", func() { a.trustActiveProject() })
 	return true
 }
 

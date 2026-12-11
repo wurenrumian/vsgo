@@ -476,3 +476,99 @@ func (a *App) prefetchTree(ctx context.Context, proj *workspace.Project) {
 		}
 	})
 }
+
+// pollExternal watches open files for changes made outside the
+// editor. The 2s ticker and this goroutine run off the UI thread
+// (started from openProject on the project ctx, so a project switch
+// cancels it); bufs is captured so a dying poller can never touch
+// the next project's manager.
+func (a *App) pollExternal(ctx context.Context, bufs *buffers.Manager, bundle *projectBundle) {
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			a.pollExternalRound(ctx, bufs, bundle)
+		}
+	}
+}
+
+// pollExternalOnce is one background round: for each open doc,
+// FetchExternal does the round's single Stat (plus the Read when
+// changed) on this goroutine — the old code Stat-ed here to detect
+// and then Stat-ed again inside CheckExternal on the UI thread.
+// Only the reload/conflict application is posted to the UI thread,
+// via the same postRun mechanism the LSP diagnostics callback uses.
+// It also re-syncs watcher coverage once per round (UI thread,
+// where treeOpen reads are safe) so expansion paths that never
+// touch a watcher hook still get watched within one tick.
+func (a *App) pollExternalOnce(bufs *buffers.Manager, bundle *projectBundle) {
+	a.pollExternalRound(context.Background(), bufs, bundle)
+}
+
+// pollExternalRound is pollExternalOnce with the project ctx: the
+// active-bundle check below waits on the UI thread, so a cancelled
+// ctx (teardown) or a wedged UI queue abandons the round instead of
+// blocking the poller forever. Parked bundles return before any
+// Stat/Read, so a parked remote bundle never touches its paused SSH
+// connection every 2s.
+func (a *App) pollExternalRound(ctx context.Context, bufs *buffers.Manager, bundle *projectBundle) {
+	if bufs == nil {
+		return
+	}
+	active := false
+	if a.post != nil {
+		activeCh := make(chan bool, 1)
+		a.postRun(func() {
+			isActive := a.bundleIsActive(bundle)
+			if isActive {
+				a.syncWatches()
+			}
+			activeCh <- isActive
+		})
+		select {
+		case active = <-activeCh:
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Second):
+			return // UI thread not draining: skip this round, next tick retries
+		}
+	} else {
+		active = a.bundleIsActive(bundle)
+		if active {
+			a.syncWatches()
+		}
+	}
+	if !active {
+		return // parked bundle: zero SFTP/disk traffic this round
+	}
+	for _, d := range bufs.Docs() {
+		if d.External() {
+			continue // read-only outside-project docs are never polled (T-0032③)
+		}
+		snap, changed := bufs.FetchExternal(d)
+		if !changed {
+			continue
+		}
+		doc := d
+		a.postRun(func() {
+			if bundle != nil && bundle.destroyed {
+				return
+			}
+			if !a.bundleIsActive(bundle) {
+				return // parked: the next poll round after activation catches up
+			}
+			switch bufs.ApplyExternal(doc, snap) {
+			case buffers.Reloaded, buffers.ReloadConflict:
+				a.rootsVersion.Update(func(v int) int { return v + 1 })
+				a.notifyTabs()
+				if doc.IsImage {
+					a.imageVer.Update(func(v int) int { return v + 1 })
+				}
+				a.refreshGitSoon()
+			}
+		})
+	}
+}
