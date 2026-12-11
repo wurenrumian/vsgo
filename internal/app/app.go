@@ -520,6 +520,13 @@ type App struct {
 	restoredLast bool
 	projectKey   string // settings session key of the current project
 	previewRel   string // rel of the transient (preview) tab, "" for none
+	// lastPressRel/lastPressAt record the previous file-row/tab press
+	// for the app-layer double-press pin gesture (presspin.go,
+	// batch30 W1): a second press inside pressPinWindow pins the
+	// pressed row's file at that press, independent of the
+	// framework's Clicks count.
+	lastPressRel string
+	lastPressAt  time.Time
 	// folder is the current project's .vsgo/settings.json subset (read
 	// through the project Transport on open); reset per project.
 	folder folderPrefs

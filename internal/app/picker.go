@@ -792,9 +792,20 @@ func (a *App) pickerPanel() {
 				func(it pickItem, r ui.ListRow) {
 					// Single click enters (T-0073): the press chooses
 					// the row; this release runs the field's Enter
-					// path (choosePick — floating for files). The
-					// list's OnActivate below still pins on a
-					// physical double-click / list-focused Enter.
+					// path (choosePick — floating for files) IMMEDIATELY.
+					// Batch30 W1 (b) tradeoff, deliberate: that
+					// immediacy (no 250ms double-click confirmation
+					// delay — the user already reports double-click
+					// lag) means a physical double-click on the row
+					// cannot pin here: release1 executes and closes
+					// the picker, so press2 lands on the editor, not
+					// the row. The deterministic pin path after
+					// landing is the tab double-press (a), wired in
+					// tabChip/view.go and hinted by the transient
+					// tab's tooltip. The list's OnActivate below
+					// still pins on list-focused Enter (and any
+					// framework double-click that reaches it before
+					// release1 closes the picker).
 					r.Element().OnClick(func() { a.choosePick(it) })
 					ui.Row().Style(s.Gap(8), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
 						if it.File {
