@@ -151,8 +151,8 @@ func TestOrchestratorNewWindowCommand(t *testing.T) {
 	if o.len() != 1 || o.active() != a {
 		t.Fatalf("after close: entries=%d active!=main", o.len())
 	}
-	if e2.app.settingsWatchStop != nil {
-		t.Fatal("closed skeleton's settings watcher was not stopped")
+	if e2.app.hub.contains(e2.app) {
+		t.Fatal("closed skeleton still registered in hub")
 	}
 	// Ids stay monotonic: the next window is id 3, never a reuse.
 	e3 := o.openWindow(a)

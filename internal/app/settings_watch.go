@@ -2,194 +2,31 @@ package app
 
 import (
 	"crypto/sha256"
-	"encoding/json"
-	"log"
 	"os"
-	"path/filepath"
-	"runtime"
 	"slices"
-	"strings"
-	"sync"
 	"time"
-
-	"github.com/fsnotify/fsnotify"
 
 	isettings "vsgo/internal/settings"
 )
 
-// settingsWatchSettle is the quiet period after the last matching
 const settingsWatchSettle = 80 * time.Millisecond
 
-// settingsHashState aliases isettings.HashState: the shared record
 type settingsHashState = isettings.HashState
 
-// noteSettingsWritten records the hash at write time so the watcher ignores our own echo.
-func (a *App) noteSettingsWritten() {
-	if a.settingsHash == nil {
-		return
-	}
-	if data, err := os.ReadFile(a.settingsFile); err == nil {
-		a.settingsHash.Store(data)
-	}
-}
-
-// stopSettingsWatch stops this instance's settings watcher
 func (a *App) stopSettingsWatch() {
-	if a.settingsWatchStop != nil {
-		a.settingsWatchStop()
-		a.settingsWatchStop = nil
-	}
-	if a.saveTimer != nil {
-		a.saveTimer.Stop()
-		a.saveTimer = nil
+	if a.hub != nil {
+		a.hub.unregister(a)
 	}
 }
 
-// startSettingsWatch starts watching the directories of a.settingsFile
 func (a *App) startSettingsWatch() {
-	kbPath := keybindingsPath()
-	if (a.settingsFile == "" && kbPath == "") || a.settingsWatchStop != nil {
-		return
-	}
-	if a.settingsHash == nil {
-		a.settingsHash = &settingsHashState{}
-	}
-	w, err := fsnotify.NewWatcher()
-	if err != nil {
-		log.Printf("settings watch: %v", err)
-		return
-	}
-	// Watch directories, not the files: rename-replace saves would drop a file watch.
-	seen := map[string]bool{}
-	added := 0
-	watchDir := func(file string, required bool) bool {
-		if file == "" {
-			return true
-		}
-		dir := filepath.Dir(file)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			log.Printf("settings watch: create dir: %v", err)
-			return !required
-		}
-		key := filepath.Clean(dir)
-		if runtime.GOOS == "windows" {
-			key = strings.ToLower(key)
-		}
-		if seen[key] {
-			return true
-		}
-		seen[key] = true
-		if err := w.Add(dir); err != nil {
-			log.Printf("settings watch: %v", err)
-			return !required
-		}
-		added++
-		return true
-	}
-	if !watchDir(a.settingsFile, true) || !watchDir(kbPath, false) || added == 0 {
-		w.Close()
-		return
-	}
-	if a.settingsFile != "" {
-		if data, err := os.ReadFile(a.settingsFile); err == nil {
-			a.settingsHash.Store(data)
-		}
-	}
-	var stopOnce sync.Once
-	a.settingsWatchStop = func() {
-		stopOnce.Do(func() { w.Close() })
-	}
-	go a.settingsWatchLoop(w, kbPath)
+	hub := a.ensureHub()
+	hub.register(a)
 }
 
-// settingsWatchLoop consumes fsnotify events until the watcher
-func (a *App) settingsWatchLoop(w *fsnotify.Watcher, kbPath string) {
-	defer func() {
-		if r := recover(); r != nil {
-			log.Printf("settings watch: panic: %v", r)
-		}
-		_ = w.Close()
-	}()
-	cleanTarget := func(p string) string {
-		if p == "" {
-			return ""
-		}
-		return filepath.Clean(p)
-	}
-	settingsClean := cleanTarget(a.settingsFile)
-	kbClean := cleanTarget(kbPath)
-	pathMatches := func(name, target string) bool {
-		if target == "" {
-			return false
-		}
-		cleaned := filepath.Clean(name)
-		if runtime.GOOS == "windows" {
-			return strings.EqualFold(cleaned, target)
-		}
-		return cleaned == target
-	}
-	var settle <-chan time.Time
-	settingsDirty, kbDirty := false, false
-	for {
-		select {
-		case ev, ok := <-w.Events:
-			if !ok {
-				return
-			}
-			if ev.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Rename) != 0 {
-				s := pathMatches(ev.Name, settingsClean)
-				k := pathMatches(ev.Name, kbClean)
-				if s || k {
-					settingsDirty = settingsDirty || s
-					kbDirty = kbDirty || k
-					settle = time.After(settingsWatchSettle)
-				}
-			}
-		case err, ok := <-w.Errors:
-			if !ok {
-				return
-			}
-			log.Printf("settings watch: %v", err)
-		case <-settle:
-			settle = nil
-			s, k := settingsDirty, kbDirty
-			settingsDirty, kbDirty = false, false
-			if s {
-				a.settingsWatchEdited()
-			}
-			if k {
-				a.keybindingsWatchEdited()
-			}
-		}
-	}
-}
-
-// settingsWatchEdited runs on the watcher goroutine after the quiet
-func (a *App) settingsWatchEdited() {
-	data, err := os.ReadFile(a.settingsFile)
-	if err != nil {
-		return
-	}
-	hash := sha256.Sum256(data)
-	if cur, ok := a.settingsHash.Load(); ok && cur == hash {
-		return // our own write, or already processed: no echo
-	}
-	var probe Settings
-	if json.Unmarshal(data, &probe) != nil {
-		return // bad JSON: keep old values, keep the stored hash put
-	}
-	a.settingsHash.Store(data)
-	loaded := loadSettings(a.settingsFile)
-	a.postRun(func() { a.applyWatchedSettings(loaded, hash) })
-}
-
-// keybindingsWatchEdited runs on the watcher goroutine after the quiet
-func (a *App) keybindingsWatchEdited() {
-	a.postRun(func() { a.requestKeybindingsReload() })
-}
-
-// applyWatchedSettings runs on the UI thread (via postRun) with the
-// settings loaded from an external edit, plus the hash of the bytes
+// applyWatchedSettings applies an external edit on the UI thread.
+// The hub watcher already dropped replays equal to its snapshot;
+// here local prefs equality is the no-op check.
 func (a *App) applyWatchedSettings(loaded Settings, hash [sha256.Size]byte) {
 	data, err := os.ReadFile(a.settingsFile)
 	if err != nil || sha256.Sum256(data) != hash {
@@ -199,20 +36,21 @@ func (a *App) applyWatchedSettings(loaded Settings, hash [sha256.Size]byte) {
 		a.settingsMod = settingsFileModTime(a.settingsFile)
 		return
 	}
-	a.mergePrefsFromLoaded(loaded)
-	a.applySettingsKey("autoSave")
+	a.applySharedPrefs(loaded)
+	if a.hub != nil {
+		prefs, _ := partitionSettingsMaps(loaded)
+		a.hub.mu.Lock()
+		a.hub.snapPrefs = prefs
+		a.hub.mu.Unlock()
+	}
 	a.settingsMod = settingsFileModTime(a.settingsFile)
-	a.setSidebarWidth(a.settings.SidebarWidth)
-	a.setBottomPanelHeight(a.settings.BottomPanelHeight)
-	a.sidebarVisible.Set(!a.settings.SidebarHidden)
-	a.themeMode.Set(a.settings.ThemeMode)
-	a.applyEditorPrefs()
-	a.applyThemeNow()
-	a.applyAppIcon()
 }
 
-// mergePrefsFromLoaded copies only Prefs fields from loaded
-func (a *App) mergePrefsFromLoaded(loaded Settings) {
+func (a *App) mergePrefsFromLoaded(loaded Settings) { a.applySharedPrefs(loaded) }
+
+// applySharedPrefs copies shared Prefs only; window fields
+// (sidebarHidden/widths/zoom/open projects) stay local.
+func (a *App) applySharedPrefs(loaded Settings) {
 	a.settings.ThemeMode = loaded.ThemeMode
 	a.settings.EditorSoftWrap = loaded.EditorSoftWrap
 	a.settings.EditorTabSize = loaded.EditorTabSize
@@ -232,16 +70,117 @@ func (a *App) mergePrefsFromLoaded(loaded Settings) {
 	a.settings.ScmAllBranches = loaded.ScmAllBranches
 	a.settings.UiFontSize = loaded.UiFontSize
 	a.settings.AppIcon = loaded.AppIcon
-	a.settings.SidebarHidden = loaded.SidebarHidden
-	prefs, _ := partitionSettingsMaps(a.settings)
-	a.settingsMergeMu.Lock()
-	a.settingsSnapPrefs = prefs
-	a.settingsMergeMu.Unlock()
+	if a.hub != nil {
+		prefs, _ := partitionSettingsMaps(a.settings)
+		a.hub.mu.Lock()
+		b := a.hub.basis[a]
+		b.prefs = prefs
+		a.hub.basis[a] = b
+		a.hub.mu.Unlock()
+	}
 	a.refreshLSPUserSnapshot()
 	a.markPrefsNotified()
+	a.applySettingsKey("autoSave")
+	if a.themeMode != nil {
+		a.themeMode.Set(a.settings.ThemeMode)
+	}
+	a.applyEditorPrefs()
+	a.applyThemeNow()
+	a.applyAppIcon()
 }
 
-// settingsPrefsEqual reports whether every Prefs field of two
+// applySharedState overlays shared State; per-key maps preserve
+// local-only entries (e.g. this window's pending session).
+func (a *App) applySharedState(loaded Settings) {
+	if loaded.Sessions != nil {
+		if a.settings.Sessions == nil {
+			a.settings.Sessions = map[string]Session{}
+		}
+		for k, v := range loaded.Sessions {
+			a.settings.Sessions[k] = cloneSession(v)
+		}
+	}
+	if loaded.Recent != nil {
+		a.settings.Recent = slices.Clone(loaded.Recent)
+	}
+	if loaded.Last == nil {
+		a.settings.Last = nil
+	} else {
+		last := *loaded.Last
+		a.settings.Last = &last
+	}
+	if loaded.TrustedProjects != nil {
+		if a.settings.TrustedProjects == nil {
+			a.settings.TrustedProjects = map[string]bool{}
+		}
+		for k, v := range loaded.TrustedProjects {
+			a.settings.TrustedProjects[k] = v
+		}
+	}
+	if loaded.ServerOverrides != nil {
+		if a.settings.ServerOverrides == nil {
+			a.settings.ServerOverrides = map[string]string{}
+		}
+		for k, v := range loaded.ServerOverrides {
+			a.settings.ServerOverrides[k] = v
+		}
+	}
+}
+
+func cloneSession(s Session) Session {
+	s.OpenFiles = slices.Clone(s.OpenFiles)
+	s.Transient = slices.Clone(s.Transient)
+	s.Expanded = slices.Clone(s.Expanded)
+	s.Languages = cloneStringMap(s.Languages)
+	s.Cursors = cloneCursorMap(s.Cursors)
+	s.Scrolls = cloneIntMap(s.Scrolls)
+	return s
+}
+
+func cloneStringMap(m map[string]string) map[string]string {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+func cloneCursorMap(m map[string]FileCursor) map[string]FileCursor {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]FileCursor, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+func cloneIntMap(m map[string]int) map[string]int {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]int, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+// applyBroadcast is the hub publish arrival path (UI thread).
+func (a *App) applyBroadcast(loaded Settings) {
+	a.applySharedPrefs(loaded)
+	a.applySharedState(loaded)
+	a.settingsMod = settingsFileModTime(a.settingsFile)
+	if a.settingsOpen != nil && a.settingsOpen.Peek() {
+		a.panelSyncSignals()
+		a.panelBump()
+	}
+}
+
 func settingsPrefsEqual(x, y Settings) bool {
 	xm, ym := settingsJSONMap(x), settingsJSONMap(y)
 	for _, k := range prefsKeys() {

@@ -277,19 +277,14 @@ type App struct {
 	cmdByID           map[string]Command
 	saveChainInFlight map[*buffers.Doc]bool
 
-	settings          Settings
-	settingsFile      string
-	settingsMod       time.Time // mtime recorded at load/save (external-change check)
-	saveTimer         *bg.Timer
-	autoSaveTimer     *bg.Timer
-	autoSaveDoc       *buffers.Doc
-	autoSaveRel       string
-	autoSaveBundle    *projectBundle
-	settingsMergeMu   sync.Mutex
-	settingsSnapPrefs map[string]json.RawMessage
-	settingsSnapState map[string]json.RawMessage
-	settingsWatchStop func()
-	settingsHash      *settingsHashState
+	settings       Settings
+	settingsFile   string
+	settingsMod    time.Time // mtime recorded at load/save (external-change check)
+	hub            *runtimeHub
+	autoSaveTimer  *bg.Timer
+	autoSaveDoc    *buffers.Doc
+	autoSaveRel    string
+	autoSaveBundle *projectBundle
 	// LSP configuration snapshot (lsp_configuration.go): background
 	settingsUserRawMu sync.RWMutex
 	settingsUserRaw   map[string]json.RawMessage
@@ -324,8 +319,20 @@ type App struct {
 	skeletonWindow bool
 }
 
-func New() *App {
-	settingsFile := settingsPath()
+func New() *App { return newApp(nil) }
+
+// NewWithHub creates an App sharing hub (nil behaves like New).
+func NewWithHub(hub *runtimeHub) *App { return newApp(hub) }
+
+func newApp(hub *runtimeHub) *App {
+	if hub == nil {
+		if runningUnderTest() {
+			hub = newRuntimeHub(settingsPath())
+		} else {
+			hub = processHubFor(settingsPath())
+		}
+	}
+	settingsFile := hub.file
 	st := loadSettings(settingsFile)
 	themeMode := st.ThemeMode
 	switch strings.ToLower(strings.TrimSpace(os.Getenv("VSGO_THEME"))) {
@@ -335,6 +342,7 @@ func New() *App {
 	a := &App{
 		settings:         st,
 		settingsFile:     settingsFile,
+		hub:              hub,
 		themeMode:        ui.NewSignal(themeMode),
 		hasProject:       ui.NewSignal(false),
 		treeSel:          ui.NewSignal(""),
@@ -451,10 +459,8 @@ func New() *App {
 	a.tabDragVer = ui.NewSignal(0)
 	a.resetLayout()
 	a.settingsMod = settingsFileModTime(settingsFile)
-	a.captureSyncSnapshot(st)  // merge-layer sync point 1: initial load (settings_merge.go)
-	a.refreshLSPUserSnapshot() // LSP config snapshot + initial Prefs hash (lsp_configuration.go)
-	a.startSettingsWatch()
-	a.orchestrator = newWindowOrchestrator()
+	a.refreshLSPUserSnapshot()
+	a.orchestrator = newWindowOrchestratorWithHub(hub)
 	a.sshTrustUnknown = ui.NewSignal[*transport.UnknownHostKeyError](nil)
 	a.sshTrustMismatch = ui.NewSignal[*transport.HostKeyMismatchError](nil)
 	a.sshConnecting = ui.NewSignal(false)
@@ -505,6 +511,7 @@ func New() *App {
 			return filterPickItems(pickItemsFromFiles(a.fileCands, a.mru), query)
 		}
 	}, func(a, b []pickItem) bool { return slices.Equal(a, b) })
+	hub.register(a)
 	return a
 }
 

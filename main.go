@@ -225,7 +225,8 @@ func main() {
 		}
 	}
 
-	a := app.New()
+	hub := app.NewRuntimeHub("")
+	a := app.NewWithHub(hub)
 	if launch.Theme != "" {
 		a.SetThemeMode(launch.Theme)
 	}

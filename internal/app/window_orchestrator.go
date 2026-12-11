@@ -14,8 +14,9 @@ type windowEntry struct {
 }
 
 type windowOrchestrator struct {
-	entries    []*windowEntry // creation order
-	activeID   int            // window id of the active window (0 = none yet)
+	hub        *runtimeHub
+	entries    []*windowEntry
+	activeID   int
 	nextID     int
 	newApp     func() *App
 	openNative func(a *App, id int) *mygo.Window
@@ -23,10 +24,13 @@ type windowOrchestrator struct {
 }
 
 func newWindowOrchestrator() *windowOrchestrator {
-	return &windowOrchestrator{
-		newApp: New,
-		wired:  map[*mygo.Window]bool{},
-	}
+	return newWindowOrchestratorWithHub(nil)
+}
+
+func newWindowOrchestratorWithHub(hub *runtimeHub) *windowOrchestrator {
+	o := &windowOrchestrator{hub: hub, wired: map[*mygo.Window]bool{}}
+	o.newApp = func() *App { return NewWithHub(o.hub) }
+	return o
 }
 
 // ensureRegistered returns a's entry, creating it (and making
@@ -41,6 +45,12 @@ func (o *windowOrchestrator) ensureRegistered(a *App) *windowEntry {
 	a.secondaryWindow = e.id > 1
 	o.entries = append(o.entries, e)
 	o.activeID = e.id
+	if o.hub == nil {
+		o.hub = a.hub
+	}
+	if o.hub != nil && a.hub == o.hub {
+		o.hub.register(a)
+	}
 	return e
 }
 
@@ -257,17 +267,42 @@ func (o *windowOrchestrator) confirmCloseFor(a *App) bool {
 	return a.confirmQuit()
 }
 
-// tree never also gets the total confirm (existing口径).
 func (o *windowOrchestrator) confirmAllQuit() bool {
+	if o.hub != nil {
+		shared := len(o.entries) > 0
+		for _, e := range o.entries {
+			if e.app.hub != o.hub {
+				shared = false
+				break
+			}
+		}
+		if shared {
+			return o.hub.confirmAllQuit()
+		}
+	}
+	apps := make([]*App, len(o.entries))
+	for i, e := range o.entries {
+		apps[i] = e.app
+	}
+	ok := confirmAllQuitApps(apps)
+	if ok && o.hub != nil {
+		o.hub.mu.Lock()
+		o.hub.quitting = true
+		o.hub.mu.Unlock()
+	}
+	return ok
+}
+
+func confirmAllQuitApps(apps []*App) bool {
 	anyDirty := false
-	for _, e := range o.entries {
-		dirty := e.app.dirtyDocs()
+	for _, app := range apps {
+		dirty := app.dirtyDocs()
 		if len(dirty) == 0 {
 			continue
 		}
 		anyDirty = true
 		for _, d := range dirty {
-			if !e.app.confirmDiscardDoc(d) {
+			if !app.confirmDiscardDoc(d) {
 				return false
 			}
 		}
@@ -275,9 +310,9 @@ func (o *windowOrchestrator) confirmAllQuit() bool {
 	if anyDirty {
 		return true
 	}
-	for _, e := range o.entries {
-		if quitNeedsExtraConfirm(e.app.settings.ConfirmBeforeQuit, 0) {
-			return e.app.confirmCloseRemote("Quit vsgo?", "Quit")
+	for _, app := range apps {
+		if quitNeedsExtraConfirm(app.settings.ConfirmBeforeQuit, 0) {
+			return app.confirmCloseRemote("Quit vsgo?", "Quit")
 		}
 	}
 	return true
@@ -294,6 +329,9 @@ func (o *windowOrchestrator) removeEntry(id int) bool {
 			delete(o.wired, e.win)
 		}
 		e.app.disposeForClose()
+		if e.app.hub != nil {
+			e.app.hub.unregister(e.app)
+		}
 		if o.activeID == id {
 			o.activeID = 0
 			if n := len(o.entries); n > 0 {

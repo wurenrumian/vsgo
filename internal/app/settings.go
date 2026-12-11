@@ -13,7 +13,6 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
-	"vsgo/internal/bg"
 	isettings "vsgo/internal/settings"
 	"vsgo/internal/transport"
 )
@@ -98,16 +97,13 @@ func saveSettingsFile(path string, s Settings) error {
 	return isettings.SaveFile(path, s, prefsKeys(), stateSettingKeys())
 }
 
-func writeFileAtomic(path string, data []byte, pattern string) error {
-	return isettings.WriteFileAtomic(path, data, pattern)
-}
-
-// saveSettings persists the app's current settings snapshot through
+// saveSettings persists through the hub's single writer.
 func (a *App) saveSettings() {
-	if a.settingsFile == "" {
+	hub := a.ensureHub()
+	if hub.file == "" {
 		return
 	}
-	a.saveSettingsMerged()
+	hub.publishAll(a)
 	a.refreshLSPUserSnapshot()
 	a.refreshLSPBundleSnapshot(a.activeBundle)
 	if !a.prefsChangedSinceNotified() {
@@ -122,14 +118,9 @@ func (a *App) saveSettings() {
 	}
 }
 
-// saveSettingsSoon debounces settings writes (sidebar drags fire many
+// saveSettingsSoon debounces through the hub (400ms).
 func (a *App) saveSettingsSoon() {
-	if a.saveTimer != nil {
-		a.saveTimer.Stop()
-	}
-	a.saveTimer = bg.AfterFunc(400*time.Millisecond, func() {
-		a.postRun(func() { a.saveSettings() })
-	})
+	a.ensureHub().scheduleSave(a)
 }
 
 func settingsFileModTime(path string) time.Time { return isettings.FileModTime(path) }
