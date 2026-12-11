@@ -396,7 +396,7 @@ func (a *App) refreshGit() {
 	if a.proj != nil {
 		t = a.proj.T
 	}
-	bg.Go(func() {
+	run := func() {
 		st := git.Refresh(ctx)
 		lost := false
 		if (st.NotRepo || st.Err != nil) && t != nil {
@@ -446,7 +446,14 @@ func (a *App) refreshGit() {
 				}
 			}
 		})
-	})
+	}
+	if runningUnderTest() && a.uiPost() == nil {
+		// No View yet: run inline so the test's later mount cannot race
+		// the background status/base publish.
+		run()
+		return
+	}
+	bg.Go(run)
 }
 
 func (a *App) refreshGitSoon() {

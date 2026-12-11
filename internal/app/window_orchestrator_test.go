@@ -179,10 +179,12 @@ func TestSecondaryWindowPromotesOnProjectOpen(t *testing.T) {
 	}
 
 	dir := t.TempDir()
-	na.openProjectLocal(dir)
-	// Render the clone like a real second window: this installs the
-	// UI post queue so test cleanup does not wait on headless work.
+	// Render the clone like a real second window first: this installs
+	// the UI post queue so the project's background work cannot race
+	// the View mount.
 	nt := ui.NewTester(na.View, 1200, 800)
+	nt.Advance(150 * time.Millisecond)
+	na.openProjectLocal(dir)
 	nt.Advance(150 * time.Millisecond)
 	if !na.hasProject.Peek() || na.projectKey == "" {
 		t.Fatalf("project did not open: hasProject=%v key=%q", na.hasProject.Peek(), na.projectKey)
