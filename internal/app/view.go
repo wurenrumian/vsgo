@@ -49,6 +49,13 @@ var (
 	colorRenamed  = s.RGB(0x4c, 0x7d, 0xa8) // blue renamed / copied
 )
 
+// ThemedView is the window content: menus drawn in-window follow the theme.
+// Exported for main.go's window.
+func (a *App) ThemedView() {
+	ui.Current().SetMenuPresentation(ui.PopoverMenus)
+	a.View()
+}
+
 // View is the window's interface. It runs once when the window opens.
 // Layout follows VS Code: activity bar | primary sidebar | editor area
 func (a *App) View() {

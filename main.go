@@ -250,7 +250,7 @@ func main() {
 			StateKey:  "main",
 			// Hidden title bar: view draws its own (+ native controls overlay).
 			TitleBarStyle: mygo.TitleBarHidden,
-			Content:       ui.View(a.View),
+			Content:       ui.View(a.ThemedView),
 		})
 		// Register main window (quit-confirm/focus funnel; idempotent race).
 		a.AttachWindow(w)
