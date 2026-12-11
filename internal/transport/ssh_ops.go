@@ -213,7 +213,11 @@ func (s *SSH) execCommand(dirRel, name string, args []string) string {
 	for _, a := range args {
 		parts = append(parts, shellQuote(a))
 	}
-	return "cd -- " + shellQuote(s.RelToAbs(dirRel)) + " && " + strings.Join(parts, " ")
+	cmd := "cd -- " + shellQuote(s.RelToAbs(dirRel)) + " && "
+	if isGitCommand(name) {
+		cmd += "env 'GIT_TERMINAL_PROMPT=0' 'GIT_EDITOR=true' 'GIT_SSH_COMMAND=ssh -oBatchMode=yes' 'LC_ALL=C' "
+	}
+	return cmd + strings.Join(parts, " ")
 }
 
 func (s *SSH) Run(ctx context.Context, dirRel, name string, args ...string) ([]byte, error) {

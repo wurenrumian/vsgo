@@ -204,8 +204,64 @@ func (l *Local) Rename(oldRel, newRel string) error {
 	return os.Rename(l.RelToAbs(oldRel), l.RelToAbs(newRel))
 }
 
+// isGitCommand reports whether name's base is git or git.exe (any case, either separator).
+func isGitCommand(name string) bool {
+	base := name
+	if i := strings.LastIndexAny(base, `/\`); i >= 0 {
+		base = base[i+1:]
+	}
+	base = strings.ToLower(base)
+	return base == "git" || base == "git.exe"
+}
+
+// gitEnv copies environ, forcing non-interactive git vars and defaulting the rest; one entry per key.
+func gitEnv(environ []string) []string {
+	type kv struct{ key, val string }
+	forced := []kv{{"GIT_TERMINAL_PROMPT", "GIT_TERMINAL_PROMPT=0"}, {"GIT_EDITOR", "GIT_EDITOR=true"}}
+	defaults := []kv{{"GIT_SSH_COMMAND", "GIT_SSH_COMMAND=ssh -oBatchMode=yes"}, {"LC_ALL", "LC_ALL=C"}}
+	isForced := func(key string) (string, bool) {
+		for _, p := range forced {
+			if p.key == key {
+				return p.val, true
+			}
+		}
+		return "", false
+	}
+	seen := map[string]bool{}
+	out := make([]string, 0, len(environ)+len(forced)+len(defaults))
+	for _, e := range environ {
+		key := e
+		if i := strings.IndexByte(e, '='); i >= 0 {
+			key = e[:i]
+		}
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if v, ok := isForced(key); ok {
+			out = append(out, v)
+		} else {
+			out = append(out, e)
+		}
+	}
+	for _, p := range forced {
+		if !seen[p.key] {
+			out = append(out, p.val)
+		}
+	}
+	for _, p := range defaults {
+		if !seen[p.key] {
+			out = append(out, p.val)
+		}
+	}
+	return out
+}
+
 func (l *Local) Run(ctx context.Context, dirRel, name string, args ...string) ([]byte, error) {
 	cmd := procutil.NoWindow(exec.CommandContext(ctx, name, args...))
+	if isGitCommand(name) {
+		cmd.Env = gitEnv(os.Environ())
+	}
 	cmd.Dir = l.RelToAbs(dirRel)
 	out, err := cmd.Output()
 	if err != nil {
@@ -219,6 +275,9 @@ func (l *Local) Run(ctx context.Context, dirRel, name string, args ...string) ([
 
 func (l *Local) Launch(ctx context.Context, dirRel, name string, args ...string) (io.WriteCloser, io.Reader, func() error, error) {
 	cmd := procutil.NoWindow(exec.CommandContext(ctx, name, args...))
+	if isGitCommand(name) {
+		cmd.Env = gitEnv(os.Environ())
+	}
 	cmd.Dir = l.RelToAbs(dirRel)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
