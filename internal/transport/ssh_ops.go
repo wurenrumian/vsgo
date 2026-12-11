@@ -66,6 +66,22 @@ func (s *SSH) Read(rel string) ([]byte, error) {
 	return s.ReadAbs(s.RelToAbs(rel))
 }
 
+// ReadPrefix reads at most n bytes from the start of rel over SFTP.
+func (s *SSH) ReadPrefix(rel string, n int64) ([]byte, error) {
+	if n <= 0 {
+		return nil, nil
+	}
+	if s.closed.Load() {
+		return nil, errClosed
+	}
+	f, err := s.sftp.Open(s.RelToAbs(rel))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return io.ReadAll(io.LimitReader(f, n))
+}
+
 func (s *SSH) Write(rel string, data []byte) error {
 	if s.closed.Load() {
 		return errClosed

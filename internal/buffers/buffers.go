@@ -19,8 +19,17 @@ import (
 )
 
 // MaxOpenSize caps editable opens (whole-file reads, no streaming).
-// Files above it are refused; the app warns well below this cap.
+// Files above it open as read-only previews (see preview.go).
 const MaxOpenSize = 16 << 20 // 16 MiB
+
+// MaxPreviewSize bounds a large-file preview read.
+const MaxPreviewSize = 2 << 20 // 2 MiB
+
+// ErrTooLarge: file exceeds MaxOpenSize (preview path may still apply).
+var ErrTooLarge = errors.New("file is too large to edit")
+
+// ErrTruncatedReadOnly: saving a truncated preview would lose data.
+var ErrTruncatedReadOnly = errors.New("truncated preview is read-only")
 
 // ImageExts open as read-only previews (bytes via Transport, never a local path).
 var ImageExts = []string{
@@ -100,6 +109,9 @@ type Doc struct {
 	IsImage   bool
 	IsBinary  bool // read-only non-image binary preview; bytes in ImageData
 	ImageData []byte
+	// Truncated: large-file preview (first MaxPreviewSize bytes only);
+	// read-only, never saved or polled.
+	Truncated bool
 
 	langMu       sync.RWMutex
 	langOverride string
@@ -250,7 +262,7 @@ func (m *Manager) Open(rel string) (*Doc, error) {
 		return nil, fmt.Errorf("%s is a directory", rel)
 	}
 	if info.Size > MaxOpenSize {
-		return nil, fmt.Errorf("%s is too large to edit (%d > %d bytes)", rel, info.Size, MaxOpenSize)
+		return nil, fmt.Errorf("%w: %s is too large to edit (%d > %d bytes)", ErrTooLarge, rel, info.Size, MaxOpenSize)
 	}
 	data, err := m.t.Read(rel)
 	if err != nil {
@@ -270,7 +282,7 @@ func (m *Manager) OpenExternal(abs string, data []byte, size int64, modtime time
 		return d, nil
 	}
 	if size > MaxOpenSize || int64(len(data)) > MaxOpenSize {
-		return nil, fmt.Errorf("%s is too large to edit (%d > %d bytes)", abs, size, MaxOpenSize)
+		return nil, fmt.Errorf("%w: %s is too large to edit (%d > %d bytes)", ErrTooLarge, abs, size, MaxOpenSize)
 	}
 	if size == 0 {
 		size = int64(len(data))
@@ -391,7 +403,7 @@ func (m *Manager) Close(rel string) {
 
 func (m *Manager) Save(d *Doc) error {
 	m.mu.RLock()
-	rel, enc, isExt, isImg, isBin := d.Rel, d.encoding, d.External(), d.IsImage, d.IsBinary
+	rel, enc, isExt, isImg, isBin, truncated := d.Rel, d.encoding, d.External(), d.IsImage, d.IsBinary, d.Truncated
 	m.mu.RUnlock()
 	if isExt {
 		return ErrExternalReadonly
@@ -401,6 +413,9 @@ func (m *Manager) Save(d *Doc) error {
 	}
 	if isImg || isBin {
 		return ErrImageReadOnly
+	}
+	if truncated {
+		return ErrTruncatedReadOnly
 	}
 	snap := d.Buffer.Snapshot()
 	var buf bytes.Buffer
@@ -427,13 +442,16 @@ func (m *Manager) Save(d *Doc) error {
 // untouched); a target another open doc owns is refused.
 func (m *Manager) SaveAs(d *Doc, newRel string) error {
 	m.mu.RLock()
-	oldRel, enc, isExt, isImg, isBin := d.Rel, d.encoding, d.External(), d.IsImage, d.IsBinary
+	oldRel, enc, isExt, isImg, isBin, truncated := d.Rel, d.encoding, d.External(), d.IsImage, d.IsBinary, d.Truncated
 	m.mu.RUnlock()
 	if isExt {
 		return ErrExternalReadonly
 	}
 	if isImg || isBin {
 		return ErrImageReadOnly
+	}
+	if truncated {
+		return ErrTruncatedReadOnly
 	}
 	newRel, err := transport.CleanRel(newRel)
 	if err != nil {
@@ -494,8 +512,8 @@ func (m *Manager) SaveAll() error {
 		if d.External() {
 			continue // read-only outside-project doc: never interrupts the batch
 		}
-		if d.Untitled() {
-			continue
+		if d.Untitled() || d.Truncated {
+			continue // no disk home / read-only preview: never interrupts the batch
 		}
 		if d.Buffer.Modified() {
 			if err := m.Save(d); err != nil {
@@ -526,12 +544,12 @@ type ExternalSnapshot struct {
 // safe off UI thread (reads only DiskSize/DiskMod under RLock).
 func (m *Manager) FetchExternal(d *Doc) (ExternalSnapshot, bool) {
 	m.mu.RLock()
-	rel, diskSize, diskMod, isExt := d.Rel, d.DiskSize, d.DiskMod, d.External()
+	rel, diskSize, diskMod, isExt, truncated := d.Rel, d.DiskSize, d.DiskMod, d.External(), d.Truncated
 	m.mu.RUnlock()
 	if isExt {
 		return ExternalSnapshot{}, false
 	}
-	if IsUntitledKey(rel) {
+	if IsUntitledKey(rel) || truncated {
 		return ExternalSnapshot{}, false
 	}
 	info, err := m.t.Stat(rel)
@@ -554,12 +572,12 @@ func (m *Manager) FetchExternal(d *Doc) (ExternalSnapshot, bool) {
 // ApplyExternal judges a fetched snapshot. UI thread (Buffer.Reset).
 func (m *Manager) ApplyExternal(d *Doc, snap ExternalSnapshot) ReloadResult {
 	m.mu.RLock()
-	isExt, isImg, isBin, enc, imageData := d.External(), d.IsImage, d.IsBinary, d.encoding, d.ImageData
+	isExt, isImg, isBin, truncated, enc, imageData := d.External(), d.IsImage, d.IsBinary, d.Truncated, d.encoding, d.ImageData
 	m.mu.RUnlock()
 	if isExt {
 		return ReloadNone
 	}
-	if IsUntitledKey(d.Rel) {
+	if IsUntitledKey(d.Rel) || truncated {
 		return ReloadNone
 	}
 	info, data := snap.Info, snap.Data
@@ -608,12 +626,12 @@ func (m *Manager) ApplyExternal(d *Doc, snap ExternalSnapshot) ReloadResult {
 // pollers prefer FetchExternal+ApplyExternal (Stat off UI thread).
 func (m *Manager) CheckExternal(d *Doc) ReloadResult {
 	m.mu.RLock()
-	rel, diskSize, diskMod, isExt := d.Rel, d.DiskSize, d.DiskMod, d.External()
+	rel, diskSize, diskMod, isExt, truncated := d.Rel, d.DiskSize, d.DiskMod, d.External(), d.Truncated
 	m.mu.RUnlock()
 	if isExt {
 		return ReloadNone
 	}
-	if IsUntitledKey(rel) {
+	if IsUntitledKey(rel) || truncated {
 		return ReloadNone
 	}
 	info, err := m.t.Stat(rel)
@@ -660,9 +678,9 @@ const (
 // Stat/Read failure => SaveChanged; external/image/binary => SaveOK.
 func (m *Manager) CheckSaveConflict(d *Doc) SaveConflict {
 	m.mu.RLock()
-	rel, diskSize, diskMod, savedText, isExt, isImg, isBin := d.Rel, d.DiskSize, d.DiskMod, d.savedText, d.External(), d.IsImage, d.IsBinary
+	rel, diskSize, diskMod, savedText, isExt, isImg, isBin, truncated := d.Rel, d.DiskSize, d.DiskMod, d.savedText, d.External(), d.IsImage, d.IsBinary, d.Truncated
 	m.mu.RUnlock()
-	if isExt || isImg || isBin {
+	if isExt || isImg || isBin || truncated {
 		return SaveOK
 	}
 	if IsUntitledKey(rel) {
@@ -705,7 +723,7 @@ func (m *Manager) CheckSaveConflict(d *Doc) SaveConflict {
 // Reload discards edits and loads disk via the shared decode chain. UI thread.
 func (m *Manager) Reload(d *Doc) error {
 	m.mu.RLock()
-	rel, isExt, isImg, isBin := d.Rel, d.External(), d.IsImage, d.IsBinary
+	rel, isExt, isImg, isBin, truncated := d.Rel, d.External(), d.IsImage, d.IsBinary, d.Truncated
 	m.mu.RUnlock()
 	if isExt {
 		return ErrExternalReadonly
@@ -716,19 +734,22 @@ func (m *Manager) Reload(d *Doc) error {
 	if isImg || isBin {
 		return ErrImageReadOnly
 	}
+	if truncated {
+		return ErrTruncatedReadOnly
+	}
 	info, err := m.t.Stat(rel)
 	if err != nil {
 		return err
 	}
 	if info.Size > MaxOpenSize {
-		return fmt.Errorf("%s is too large to edit (%d > %d bytes)", rel, info.Size, MaxOpenSize)
+		return fmt.Errorf("%w: %s is too large to edit (%d > %d bytes)", ErrTooLarge, rel, info.Size, MaxOpenSize)
 	}
 	data, err := m.t.Read(rel)
 	if err != nil {
 		return err
 	}
 	if int64(len(data)) > MaxOpenSize {
-		return fmt.Errorf("%s is too large to edit (%d > %d bytes)", rel, len(data), MaxOpenSize)
+		return fmt.Errorf("%w: %s is too large to edit (%d > %d bytes)", ErrTooLarge, rel, len(data), MaxOpenSize)
 	}
 	text, meta, ok := decodeText(data)
 	if !ok {
