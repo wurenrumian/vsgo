@@ -103,6 +103,7 @@ func (a *App) restoreLastProject() {
 	case "local":
 		if lt, err := transport.NewLocal(last.Path); err == nil {
 			a.pendingRoot = lt
+			a.pendingRootIntent = trustIntentRestore
 		}
 	case "ssh":
 		cfg := transport.SSHConfig{
@@ -115,7 +116,7 @@ func (a *App) restoreLastProject() {
 			a.remoteState.Set(remoteStateConnecting)
 		})
 		a.dialSSHHandled(cfg, func(t transport.Transport) {
-			a.openProject(t)
+			a.openProjectIntent(t, trustIntentRestore)
 			a.markRemoteConnected(cfg, last.Host, t)
 			a.serverText.Set("SSH " + a.remoteHost.Peek())
 		}, func(err error) {

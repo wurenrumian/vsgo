@@ -292,6 +292,11 @@ type Manager struct {
 	forceSync map[string]bool
 	// servers keyed by spec name + root URI.
 	servers map[string]*server
+	// disabled (trust gate, T-0065) blocks every server start while
+	// set: serverFor returns nil and the sync loop stays idle. Unlike
+	// closed it is reversible (SetDisabled(false) re-enables; docs
+	// stay tracked so the sync loop picks them up).
+	disabled bool
 	// closed is set by Close (under mu) so no server starts after it:
 	// a start racing Close used to leak a live gopls holding the
 	// project directory.
@@ -573,7 +578,7 @@ func (m *Manager) serverFor(spec Spec, docURI string) *server {
 	lookup := func() *server {
 		m.mu.Lock()
 		defer m.mu.Unlock()
-		if m.closed {
+		if m.closed || m.disabled {
 			return nil
 		}
 		if s, ok := m.servers[key]; ok {
@@ -594,9 +599,9 @@ func (m *Manager) serverFor(spec Spec, docURI string) *server {
 	m.startMu.Lock()
 	defer m.startMu.Unlock()
 	m.mu.Lock()
-	closed := m.closed
+	unavailable := m.closed || m.disabled
 	m.mu.Unlock()
-	if closed {
+	if unavailable {
 		return nil
 	}
 	if s := lookup(); s != nil {
@@ -1721,6 +1726,65 @@ func severity(s int) editor.Severity {
 		return editor.SeverityHint
 	default:
 		return editor.SeverityError
+	}
+}
+
+// SetDisabled flips the trust gate (T-0065): while disabled no
+// server starts (serverFor returns nil, so the sync loop and every
+// request path stay idle). Tracked docs are kept, so re-enabling
+// lets the sync loop start servers and didOpen them on its next
+// pass. Safe to call concurrently with in-flight requests.
+func (m *Manager) SetDisabled(disabled bool) {
+	m.mu.Lock()
+	m.disabled = disabled
+	m.mu.Unlock()
+}
+
+// Disabled reports the trust gate state (test seam; production
+// reads the bundle flag).
+func (m *Manager) Disabled() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.disabled
+}
+
+// StopServers shuts every running server down like Close but keeps
+// the manager usable: tracked docs forget their server/open state
+// so a later SetDisabled(false) reopens them on a fresh server.
+// This is the restrict-project path (T-0065): stopping is immediate
+// and complete, no "next activation" deferral.
+func (m *Manager) StopServers() {
+	m.startMu.Lock()
+	defer m.startMu.Unlock()
+	m.mu.Lock()
+	servers := make([]*server, 0, len(m.servers))
+	for _, s := range m.servers {
+		servers = append(servers, s)
+	}
+	m.servers = map[string]*server{}
+	for _, td := range m.docs {
+		td.server = nil
+		td.opened = false
+		td.sentVersion = 0
+		td.sentText = ""
+		td.pendingVer = 0
+	}
+	m.mu.Unlock()
+	for _, s := range servers {
+		s.mu.Lock()
+		s.failed = true
+		s.mu.Unlock()
+		_ = s.client.Notify("shutdown", nil)
+		_ = s.client.Notify("exit", nil)
+		if s.stdin != nil {
+			_ = s.stdin.Close()
+		}
+		if s.done != nil {
+			select {
+			case <-s.done:
+			case <-time.After(3 * time.Second):
+			}
+		}
 	}
 }
 

@@ -208,6 +208,10 @@ type App struct {
 	// pendingRoot is a project transport to open on the first view run
 	// (when ui.Current() is available for posting).
 	pendingRoot transport.Transport
+	// pendingRootIntent classifies pendingRoot (T-0065): explicit
+	// launches trust, the Last-restore path restricts. Zero value
+	// (restore) is the safe default.
+	pendingRootIntent trustIntent
 
 	// pendingFiles are absolute local file paths handed to
 	// OpenLaunchPaths before the first View; consumed right after
@@ -828,7 +832,10 @@ func gitsvcEmpty() *gitsvc.Status {
 }
 
 // OpenProjectSoon arranges for t to be opened when the view first runs.
-func (a *App) OpenProjectSoon(t transport.Transport) { a.pendingRoot = t }
+func (a *App) OpenProjectSoon(t transport.Transport) {
+	a.pendingRoot = t
+	a.pendingRootIntent = intentForTransport(t)
+}
 
 // NotifyCrashLogSoon arranges for a leftover crash log (found by main
 // before startup) to be toasted once when the first View runs.
@@ -1441,6 +1448,9 @@ func (a *App) openDiff(rel string) {
 
 // gitStageRel stages (or unstages) one path (the per-row SCM actions).
 func (a *App) gitStageRel(rel string, stage bool) {
+	if a.gitWriteBlocked() {
+		return
+	}
 	if rel == "" || a.git == nil {
 		a.toastMsg("Select a file in Source Control first.")
 		return
@@ -1471,6 +1481,9 @@ func (a *App) gitStageRel(rel string, stage bool) {
 // SCM action); an untracked file is deleted instead, after
 // confirmation.
 func (a *App) gitDiscardRel(rel string) {
+	if a.gitWriteBlocked() {
+		return
+	}
 	if rel == "" || a.git == nil {
 		a.toastMsg("Select a file in Source Control first.")
 		return
@@ -1521,6 +1534,9 @@ func (a *App) gitDiscardRel(rel string) {
 
 // gitCommitMessage commits the index with the Source Control message.
 func (a *App) gitCommitMessage() {
+	if a.gitWriteBlocked() {
+		return
+	}
 	msg := strings.TrimSpace(a.gitState.msg.Peek())
 	if msg == "" {
 		a.toastMsg("Enter a commit message first.")
@@ -1566,6 +1582,9 @@ func gitErrorText(err error) string {
 // the commit list refresh. Errors surface as toasts; nothing panics
 // when the repository is gone.
 func (a *App) gitOp(busy string, fn func(context.Context, *gitsvc.Service) error, done func()) {
+	if a.gitWriteBlocked() {
+		return
+	}
 	if a.git == nil {
 		return
 	}
@@ -1665,6 +1684,9 @@ func (a *App) gitStashDrop(e gitsvc.StashEntry) {
 // busy names it, success refreshes git status soon, failure is a
 // rate-limited toast carrying gitErrorText's first line.
 func (a *App) gitStashOp(busy string, fn func(context.Context, *gitsvc.Service) error) {
+	if a.gitWriteBlocked() {
+		return
+	}
 	if a.git == nil || a.gitState.busy.Peek() != "" {
 		return
 	}
@@ -2075,6 +2097,9 @@ func (a *App) gitRevertHunk(h gitsvc.Hunk) {
 }
 
 func (a *App) gitHunkOp(op func(context.Context, *gitsvc.Service, string) error) {
+	if a.gitWriteBlocked() {
+		return
+	}
 	rel := a.gitState.sel.Peek()
 	if rel == "" || a.git == nil {
 		a.toastMsg("Select a file in Source Control first.")
@@ -2294,6 +2319,12 @@ func (a *App) openProjectLocal(dir string) {
 	// remote session proj.T is not Local, so atLocalRoot is false
 	// and the return-to-local path below is unchanged.
 	if a.atLocalRoot(dir) {
+		// An explicit re-select of the current local folder is a
+		// policy-A trusted open (T-0065): trust a restricted active
+		// project in place, tabs/dirty buffers untouched.
+		if a.activeBundle != nil && !a.activeBundle.trusted {
+			a.trustBundle(a.activeBundle)
+		}
 		return
 	}
 	lt, err := transport.NewLocal(dir)
@@ -2301,7 +2332,7 @@ func (a *App) openProjectLocal(dir string) {
 		a.toastError(err.Error())
 		return
 	}
-	a.openProject(lt)
+	a.openProjectIntent(lt, trustIntentExplicitLocal)
 }
 
 func (a *App) bufsPathURI(rel string) string {

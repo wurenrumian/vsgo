@@ -396,7 +396,7 @@ func mergeSettingsPartitions(diskPrefs, diskState, curPrefs, curState, snapPrefs
 	}
 
 	state = spliceRawPartition(diskState, curState, snapState)
-	for _, key := range []string{"sessions", "serverOverrides"} {
+	for _, key := range []string{"sessions", "serverOverrides", "trustedProjects"} {
 		diskEntries, err := decodeKeyedRaw(diskState, key)
 		if err != nil {
 			return nil, nil, err

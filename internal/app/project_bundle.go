@@ -69,6 +69,13 @@ type projectBundle struct {
 	reconnectTimer   *bg.Timer
 	reconnectRunning bool
 	autoLost         bool
+	// Trust state (T-0065): intent classifies the first open;
+	// trusted/trustDecided are resolved once at first
+	// materialization (decideBundleTrust) and then flipped only by
+	// trustBundle/restrictBundle.
+	intent       trustIntent
+	trusted      bool
+	trustDecided bool
 
 	built         bool // services exist (false for stubs)
 	everActivated bool // cold activation already ran once
@@ -302,6 +309,9 @@ func (a *App) bundleTooltip(b *projectBundle) string {
 	if n := bundleDirtyCount(b); n > 0 {
 		status += fmt.Sprintf(" (+%d unsaved)", n)
 	}
+	if !bundleTrustedOf(b) {
+		status += " (not trusted)"
+	}
 	return bundleDisplayName(b) + "\n" + a.bundlePathLabel(b) + "\n" + status
 }
 
@@ -348,7 +358,13 @@ func (a *App) bumpBundlesVer() {
 // touch App signals: activation (coldActivate) owns the reset and
 // session restore.
 func (a *App) buildBundle(t transport.Transport, desc RecentProject) *projectBundle {
-	b := &projectBundle{desc: desc}
+	return a.buildBundleIntent(t, desc, trustIntentRestore)
+}
+
+// buildBundleIntent is buildBundle with the open classification
+// (T-0065) recorded before first materialization decides trust.
+func (a *App) buildBundleIntent(t transport.Transport, desc RecentProject, intent trustIntent) *projectBundle {
+	b := &projectBundle{desc: desc, intent: intent}
 	a.materializeBundle(b, t)
 	// A startup pendingRoot (explicit --project handoff) joins at
 	// the front of the stub list it precedes; every later creation
@@ -466,6 +482,9 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 	}
 	b.built = true
 	b.disconnected = false
+	// Trust (T-0065): decide once (first materialize), then arm the
+	// new LSP manager's gate. Rebuilds keep the earlier decision.
+	a.decideBundleTrust(b)
 	// Remote materialization kicks the DiffBase prewarm for the
 	// files session restore is about to open, so attachBase can
 	// install synchronously at first frame (T-0074). Local keeps
