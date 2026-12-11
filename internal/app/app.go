@@ -110,8 +110,11 @@ type searchState struct {
 	// listEl is the results list, focused by Down from the query.
 	listEl    ui.Element
 	collapsed map[string]bool
-	foldVer   *ui.Signal[int]
-	rowsMemo  *ui.Memo[[]searchRow]
+	// cancel cancels the in-flight rg subprocess (runSearch); set on
+	// the UI thread, called from the UI thread when superseded.
+	cancel   context.CancelFunc
+	foldVer  *ui.Signal[int]
+	rowsMemo *ui.Memo[[]searchRow]
 }
 
 // gitState is the Source Control (git view) state (T-0064①): repo
@@ -521,9 +524,21 @@ type App struct {
 	// settingsHash is the self-write suppression record for the
 	// settings watcher (settings_watch.go); nil until it starts.
 	settingsHash *settingsHashState
-	restoredLast bool
-	projectKey   string // settings session key of the current project
-	previewRel   string // rel of the transient (preview) tab, "" for none
+	// LSP configuration snapshot (lsp_configuration.go): background
+	// LSP goroutines answer workspace/configuration off-UI-thread, so
+	// they must never read a.settings (UI-thread maps) directly. The
+	// UI thread refreshes this immutable decoded snapshot (and
+	// settingsUserRaw, its raw twin) under settingsUserRawMu whenever
+	// settings change; lspLastPrefsHash is the last Prefs hash servers
+	// were notified about (same lock), so State-only saves stay quiet.
+	settingsUserRawMu sync.RWMutex
+	settingsUserRaw   map[string]json.RawMessage
+	lspUserConfig     map[string]any
+	lspLastPrefsHash  [32]byte
+	lspBundleSnaps    map[*projectBundle]*lspBundleSnapshot
+	restoredLast      bool
+	projectKey        string // settings session key of the current project
+	previewRel        string // rel of the transient (preview) tab, "" for none
 	// lastPressRel/lastPressAt record the previous file-row/tab press
 	// for the app-layer double-press pin gesture (presspin.go,
 	// batch30 W1): a second press inside pressPinWindow pins the
@@ -678,7 +693,8 @@ func New() *App {
 		blameSel:    ui.NewSignal(""),
 	}
 	a.settingsMod = settingsFileModTime(settingsFile)
-	a.captureSyncSnapshot(st) // merge-layer sync point 1: initial load (settings_merge.go)
+	a.captureSyncSnapshot(st)  // merge-layer sync point 1: initial load (settings_merge.go)
+	a.refreshLSPUserSnapshot() // LSP config snapshot + initial Prefs hash (lsp_configuration.go)
 	a.startSettingsWatch()
 	// Multi-window orchestrator (T-0050 A4 tranche 1,
 	// window_orchestrator.go): one per App, created here so every
@@ -942,7 +958,7 @@ func (a *App) pollExternal(ctx context.Context, bufs *buffers.Manager, bundle *p
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			a.pollExternalOnce(bufs, bundle)
+			a.pollExternalRound(ctx, bufs, bundle)
 		}
 	}
 }
@@ -957,14 +973,45 @@ func (a *App) pollExternal(ctx context.Context, bufs *buffers.Manager, bundle *p
 // where treeOpen reads are safe) so expansion paths that never
 // touch a watcher hook still get watched within one tick.
 func (a *App) pollExternalOnce(bufs *buffers.Manager, bundle *projectBundle) {
+	a.pollExternalRound(context.Background(), bufs, bundle)
+}
+
+// pollExternalRound is pollExternalOnce with the project ctx: the
+// active-bundle check below waits on the UI thread, so a cancelled
+// ctx (teardown) or a wedged UI queue abandons the round instead of
+// blocking the poller forever. Parked bundles return before any
+// Stat/Read, so a parked remote bundle never touches its paused SSH
+// connection every 2s.
+func (a *App) pollExternalRound(ctx context.Context, bufs *buffers.Manager, bundle *projectBundle) {
 	if bufs == nil {
 		return
 	}
-	a.postRun(func() {
-		if a.bundleIsActive(bundle) {
+	active := false
+	if a.post != nil {
+		activeCh := make(chan bool, 1)
+		a.postRun(func() {
+			isActive := a.bundleIsActive(bundle)
+			if isActive {
+				a.syncWatches()
+			}
+			activeCh <- isActive
+		})
+		select {
+		case active = <-activeCh:
+		case <-ctx.Done():
+			return
+		case <-time.After(2 * time.Second):
+			return // UI thread not draining: skip this round, next tick retries
+		}
+	} else {
+		active = a.bundleIsActive(bundle)
+		if active {
 			a.syncWatches()
 		}
-	})
+	}
+	if !active {
+		return // parked bundle: zero SFTP/disk traffic this round
+	}
 	for _, d := range bufs.Docs() {
 		if d.External() {
 			continue // read-only outside-project docs are never polled (T-0032③)
@@ -1097,10 +1144,12 @@ func (a *App) refreshGitSoon() {
 	}
 	bundle := a.activeBundle
 	a.gitState.timer = bg.AfterFunc(300*time.Millisecond, func() {
-		if !a.bundleIsActive(bundle) {
-			return
-		}
-		a.refreshGit()
+		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
+			a.refreshGit()
+		})
 	})
 }
 
@@ -1753,8 +1802,9 @@ func (a *App) refreshCommits() {
 	git := a.git
 	bundle := a.activeBundle
 	ctx := a.gitCtx()
+	allBranches := a.settings.ScmAllBranches
 	bg.Go(func() {
-		cs, err := git.Log(ctx, 20, a.settings.ScmAllBranches)
+		cs, err := git.Log(ctx, 20, allBranches)
 		if err != nil {
 			return
 		}

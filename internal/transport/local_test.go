@@ -147,3 +147,41 @@ func TestLocalAbsFromURI(t *testing.T) {
 		}
 	}
 }
+
+// Remove must never delete the project root: empty, root, escaping
+// and absolute rels are refused and leave the tree intact, while a
+// real child still removes normally.
+func TestLocalRemoveRefusesRootAndEscapes(t *testing.T) {
+	dir := t.TempDir()
+	lt, err := NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "keep.txt"), []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := lt.MkdirAll("sub"); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"", ".", "../escape", "/abs"} {
+		if err := lt.Remove(rel); err == nil {
+			t.Errorf("Remove(%q) = nil, want refusal error", rel)
+		}
+	}
+	if _, err := os.Stat(dir); err != nil {
+		t.Fatalf("project root gone after refused removes: %v", err)
+	}
+	data, err := lt.Read("keep.txt")
+	if err != nil || string(data) != "keep" {
+		t.Fatalf("keep.txt = %q err=%v, want intact", data, err)
+	}
+	if err := lt.Remove("keep.txt"); err != nil {
+		t.Fatalf("Remove(keep.txt): %v", err)
+	}
+	if err := lt.Remove("sub"); err != nil {
+		t.Fatalf("Remove(sub): %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "keep.txt")); !os.IsNotExist(err) {
+		t.Errorf("keep.txt still present after real Remove (stat err=%v)", err)
+	}
+}

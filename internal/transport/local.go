@@ -178,7 +178,18 @@ func (l *Local) Write(rel string, data []byte) error {
 }
 
 func (l *Local) MkdirAll(rel string) error { return os.MkdirAll(l.RelToAbs(rel), 0o755) }
-func (l *Local) Remove(rel string) error   { return os.RemoveAll(l.RelToAbs(rel)) }
+
+// Remove deletes rel under the project root. Empty, root ("."),
+// escaping ("../x") and absolute rels are refused before touching
+// the filesystem: RelToAbs maps all of them onto the root itself,
+// so a direct RemoveAll(RelToAbs(rel)) would delete the project.
+func (l *Local) Remove(rel string) error {
+	cleaned, err := CleanRel(rel)
+	if err != nil || cleaned == "." || cleaned == "" {
+		return fmt.Errorf("remove: refusing to remove invalid or root path %q", rel)
+	}
+	return os.RemoveAll(filepath.Join(l.root, filepath.FromSlash(cleaned)))
+}
 
 func (l *Local) Rename(oldRel, newRel string) error {
 	return os.Rename(l.RelToAbs(oldRel), l.RelToAbs(newRel))

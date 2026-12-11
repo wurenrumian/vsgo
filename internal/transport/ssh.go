@@ -654,22 +654,33 @@ func (s *SSH) Write(rel string, data []byte) error {
 
 // renameOver renames, replacing the destination when it exists. Plain
 // SSH_FXP_RENAME refuses to overwrite on OpenSSH servers; the
-// posix-rename@openssh.com extension overwrites atomically, with
-// remove-then-rename as the last resort.
+// posix-rename@openssh.com extension overwrites atomically. The last
+// resort is a backup swap: move the destination aside to a unique
+// sibling, rename the source in, and put the destination back if
+// that rename fails — the destination is never deleted mid-flight.
 func (s *SSH) renameOver(oldPath, newPath string) error {
 	if err := s.sftp.PosixRename(oldPath, newPath); err == nil {
 		return nil
 	}
-	if err := s.sftp.Rename(oldPath, newPath); err == nil {
+	origErr := s.sftp.Rename(oldPath, newPath)
+	if origErr == nil {
 		return nil
 	}
-	if _, err := s.sftp.Stat(newPath); err == nil {
-		if err := s.sftp.Remove(newPath); err != nil {
-			return err
-		}
-		return s.sftp.Rename(oldPath, newPath)
+	if _, err := s.sftp.Stat(newPath); err != nil {
+		// No destination to preserve: surface the rename failure.
+		return origErr
 	}
-	return s.sftp.Rename(oldPath, newPath)
+	backupPath := newPath + ".vsgo-backup-" + randomSuffix()
+	if err := s.sftp.Rename(newPath, backupPath); err != nil {
+		// Destination untouched: never got moved aside.
+		return origErr
+	}
+	if err := s.sftp.Rename(oldPath, newPath); err != nil {
+		_ = s.sftp.Rename(backupPath, newPath) // best-effort restore
+		return err
+	}
+	_ = s.sftp.RemoveAll(backupPath) // best-effort cleanup
+	return nil
 }
 
 func randomSuffix() string {
@@ -686,11 +697,20 @@ func (s *SSH) MkdirAll(rel string) error {
 	}
 	return s.sftp.MkdirAll(s.RelToAbs(rel))
 }
+
+// Remove deletes rel under the project root. Empty, root ("."),
+// escaping ("../x") and absolute rels are refused before any SFTP
+// call: RelToAbs maps all of them onto the root itself, so a direct
+// RemoveAll(RelToAbs(rel)) would delete the whole remote project.
 func (s *SSH) Remove(rel string) error {
+	cleaned, err := CleanRel(rel)
+	if err != nil || cleaned == "." || cleaned == "" {
+		return fmt.Errorf("remove: refusing to remove invalid or root path %q", rel)
+	}
 	if s.closed.Load() {
 		return errClosed
 	}
-	return s.sftp.RemoveAll(s.RelToAbs(rel))
+	return s.sftp.RemoveAll(path.Join(s.root, cleaned))
 }
 
 func (s *SSH) Rename(oldRel, newRel string) error {
