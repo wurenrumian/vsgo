@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"vsgo/internal/settings"
 	"vsgo/internal/transport"
 )
 
@@ -314,10 +315,14 @@ func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []
 				// Capture AFTER the dial succeeded, on the UI
 				docs, active = a.captureRemoteDocs(), a.activeRel.Peek()
 			}
+			layout := a.captureLayoutSnapshot()
 			if b := a.activeBundle; b != nil {
 				// swap in place, documents/snapshots survive.
 				a.rebuildBundleTransport(b, t)
 				a.restoreRemoteDocs(docs, active)
+				if layout != nil {
+					a.applySessionLayout(settings.Session{Layout: layout})
+				}
 				var rels []string
 				for _, s := range docs {
 					rels = append(rels, s.Rel)
@@ -339,6 +344,7 @@ func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []
 			}
 		}
 		oldB := a.activeBundle
+		layout := a.captureLayoutSnapshot()
 		var nb *projectBundle
 		if existing := a.bundleByKey(projectKeyFor(t)); existing != nil {
 			// Target root already resident (switch to "." or a
@@ -359,6 +365,9 @@ func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []
 			a.destroyBundle(oldB)
 		}
 		a.restoreRemoteDocs(docs, active)
+		if layout != nil {
+			a.applySessionLayout(settings.Session{Layout: layout})
+		}
 		a.markRemoteConnected(cfg, label, t)
 		a.serverText.Set("SSH " + a.remoteHost.Peek())
 		if successToast != nil {

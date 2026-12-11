@@ -1,0 +1,476 @@
+package app
+
+import (
+	"fmt"
+	"path"
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/buffers"
+)
+
+// resetLayout starts a fresh single-group layout (project open/reset).
+func (a *App) resetLayout() {
+	a.groupSeq = 0
+	a.primaryGroup = map[string]int{}
+	a.editorEls = map[int]ui.Element{}
+	g := a.newGroup()
+	a.layout = freshNode(g)
+	a.focusedGroupID.Set(g.ID)
+	a.bumpLayoutVersion()
+	a.syncLayoutSignals()
+}
+
+func (a *App) newGroup() *editorGroup {
+	a.groupSeq++
+	return newEditorGroup(a.groupSeq, nil, nil)
+}
+
+func (a *App) ensureLayout() {
+	if a.layout == nil {
+		a.resetLayout()
+	}
+}
+
+func (a *App) groupCount() int { return countGroups(a.layout) }
+
+// focusedGroupPeek resolves the focused leaf; a stale ID falls back to
+// the first leaf without mutating focus (safe during render).
+func (a *App) focusedGroupPeek() *editorGroup {
+	a.ensureLayout()
+	if g := findEditorGroup(a.layout, a.focusedGroupID.Peek()); g != nil {
+		return g
+	}
+	return firstGroup(a.layout)
+}
+
+func (a *App) groupAt(index int) *editorGroup { return groupAt(a.layout, index) }
+
+func (a *App) groupForRel(rel string) *editorGroup {
+	var found *editorGroup
+	walkGroups(a.layout, func(g *editorGroup) {
+		if found == nil {
+			if _, ok := g.fileTab(rel); ok {
+				found = g
+			}
+		}
+	})
+	return found
+}
+
+func (a *App) relTabCount(rel string) int {
+	n := 0
+	walkGroups(a.layout, func(g *editorGroup) {
+		if _, ok := g.fileTab(rel); ok {
+			n++
+		}
+	})
+	return n
+}
+
+func (a *App) groupActiveDoc(g *editorGroup) *buffers.Doc {
+	if g == nil || a.bufs == nil {
+		return nil
+	}
+	if t, ok := g.activeTab(); ok {
+		if d, ok := a.bufs.Get(t.Rel); ok {
+			return d
+		}
+	}
+	return nil
+}
+
+// focusGroup makes g the focused leaf and saves the outgoing doc under
+// onFocusChange autosave.
+func (a *App) focusGroup(g *editorGroup) {
+	if g == nil {
+		return
+	}
+	if prev := a.focusedGroupPeek(); prev != nil && prev.ID != g.ID {
+		a.saveOnFocusChange(a.groupActiveDoc(prev))
+	}
+	a.focusedGroupID.Set(g.ID)
+	a.syncLayoutSignals()
+	if el, ok := a.editorEls[g.ID]; ok && el.Valid() {
+		el.Focus()
+	}
+	a.saveSessionSoon()
+}
+
+func (a *App) focusGroupIndex(index int) {
+	if g := a.groupAt(index); g != nil {
+		a.focusGroup(g)
+	}
+}
+
+func (a *App) focusNextGroup() {
+	if a.groupCount() < 2 {
+		return
+	}
+	groups := a.leafGroups()
+	idx := 0
+	for i, g := range groups {
+		if g.ID == a.focusedGroupPeek().ID {
+			idx = i
+		}
+	}
+	a.focusGroup(groups[(idx+1)%len(groups)])
+}
+
+func (a *App) leafGroups() []*editorGroup {
+	var groups []*editorGroup
+	walkGroups(a.layout, func(g *editorGroup) { groups = append(groups, g) })
+	return groups
+}
+
+// openTabInFocusedGroup opens/activates a tab in the focused group.
+func (a *App) openTabInFocusedGroup(t groupTab) {
+	a.openTabInGroup(a.focusedGroupPeek(), t)
+}
+
+// openTabInGroup adds or activates t in g. File tabs are unique across
+// groups in P1: opening a rel another group shows moves the view
+// instead of mounting the same *editor.State twice (D-10).
+func (a *App) openTabInGroup(g *editorGroup, t groupTab) {
+	if g == nil {
+		return
+	}
+	if _, ok := g.findTab(t.ID); ok {
+		g.Active.Set(t.ID)
+		if t.Kind == tabMDPreview {
+			g.Preview.Set(t.Rel)
+		} else {
+			g.Preview.Set("")
+		}
+		g.bump()
+		a.syncLayoutSignals()
+		return
+	}
+	if t.Kind == tabFile {
+		if other := a.groupForRel(t.Rel); other != nil && other.ID != g.ID {
+			if from, ok := other.fileTab(t.Rel); ok {
+				moveTab(other, g, from.ID)
+				a.syncLayoutSignals()
+				return
+			}
+		}
+	}
+	g.addTab(t)
+	a.syncLayoutSignals()
+}
+
+// activateTabInGroup activates one tab and focuses its group.
+func (a *App) activateTabInGroup(g *editorGroup, id string) {
+	if g == nil {
+		return
+	}
+	t, ok := g.findTab(id)
+	if !ok {
+		return
+	}
+	if prev := a.groupActiveDoc(a.focusedGroupPeek()); prev != nil && prev.Rel != t.Rel {
+		a.saveOnFocusChange(prev)
+	}
+	g.Active.Set(id)
+	if t.Kind == tabMDPreview {
+		g.Preview.Set(t.Rel)
+	} else {
+		g.Preview.Set("")
+	}
+	g.bump()
+	a.focusedGroupID.Set(g.ID)
+	a.mdPreview.Set(false)
+	a.syncLayoutSignals()
+	a.applyBlameInlays()
+	a.saveSessionSoon()
+}
+
+// closeTabInGroup closes one tab. Only the last view of a dirty file
+// asks to save/discard; earlier views just drop the tab (D-11).
+func (a *App) closeTabInGroup(g *editorGroup, id string) {
+	if g == nil {
+		return
+	}
+	t, ok := g.findTab(id)
+	if !ok {
+		return
+	}
+	if t.Kind == tabFile && a.relTabCount(t.Rel) == 1 {
+		a.CloseDoc(t.Rel)
+		return
+	}
+	g.removeTab(id)
+	a.groupTabsChanged()
+}
+
+func (a *App) closeOthersInGroup(g *editorGroup, keep string) {
+	if g == nil {
+		return
+	}
+	for _, t := range slices.Clone(g.Tabs) {
+		if t.ID != keep {
+			a.closeTabInGroup(g, t.ID)
+		}
+	}
+}
+
+func (a *App) closeAllInGroup(g *editorGroup) {
+	if g == nil {
+		return
+	}
+	for _, t := range slices.Clone(g.Tabs) {
+		a.closeTabInGroup(g, t.ID)
+	}
+}
+
+func (a *App) closeTabsToRightInGroup(g *editorGroup, id string) {
+	if g == nil {
+		return
+	}
+	idx := g.tabIndex(id)
+	if idx < 0 {
+		return
+	}
+	for _, t := range slices.Clone(g.Tabs[idx+1:]) {
+		a.closeTabInGroup(g, t.ID)
+	}
+}
+
+func (a *App) closeSavedInGroup(g *editorGroup) {
+	if g == nil || a.bufs == nil {
+		return
+	}
+	for _, t := range slices.Clone(g.Tabs) {
+		d, ok := a.bufs.Get(t.Rel)
+		if !ok || !d.Buffer.Modified() {
+			a.closeTabInGroup(g, t.ID)
+		}
+	}
+}
+
+// closeGroup removes g atomically: every last-reference dirty doc must
+// be confirmed first, and any cancel keeps the whole group (D-11).
+func (a *App) closeGroup(g *editorGroup) {
+	if g == nil || a.layout == nil {
+		return
+	}
+	var closeRels []string
+	for _, t := range g.Tabs {
+		if t.Kind != tabFile || a.relTabCount(t.Rel) > 1 {
+			continue
+		}
+		d, ok := a.bufs.Get(t.Rel)
+		if !ok || !d.Buffer.Modified() {
+			closeRels = append(closeRels, t.Rel)
+			continue
+		}
+		switch confirmClose(a, d) {
+		case closeSave:
+			if !a.saveDoc(d) || d.Buffer.Modified() {
+				return
+			}
+		case closeDiscard:
+		default:
+			return
+		}
+		closeRels = append(closeRels, t.Rel)
+	}
+	idx := groupIndex(a.layout, g.ID)
+	a.layout = removeGroupNode(a.layout, g.ID)
+	if a.layout == nil {
+		a.layout = freshNode(a.newGroup())
+		idx = 0
+	}
+	for _, t := range g.Tabs {
+		delete(g.Diffs, t.ID)
+	}
+	for _, rel := range closeRels {
+		if _, ok := a.bufs.Get(rel); ok {
+			a.closeDocNoConfirm(rel)
+		}
+	}
+	groups := a.leafGroups()
+	if idx >= len(groups) {
+		idx = len(groups) - 1
+	}
+	if idx < 0 {
+		idx = 0
+	}
+	a.focusedGroupID.Set(groups[idx].ID)
+	a.bumpLayoutVersion()
+	a.saveSessionSoon()
+}
+
+// rekeyGroupTabs follows Save As: the file tab keeps its slot but its
+// rel/ID change, and non-file tabs for the old rel are dropped.
+func (a *App) rekeyGroupTabs(oldRel, newRel string) {
+	walkGroups(a.layout, func(g *editorGroup) {
+		for _, t := range slices.Clone(g.Tabs) {
+			if t.Rel != oldRel {
+				continue
+			}
+			if t.Kind != tabFile {
+				g.removeTab(t.ID)
+				continue
+			}
+			wasActive := g.Active.Peek() == t.ID
+			nt := fileGroupTab(newRel)
+			idx := g.tabIndex(t.ID)
+			if idx < 0 {
+				continue
+			}
+			g.Tabs[idx] = nt
+			if g.Preview.Peek() == oldRel {
+				g.Preview.Set("")
+			}
+			if wasActive {
+				g.Active.Set(nt.ID)
+			}
+		}
+		g.bump()
+	})
+	delete(a.primaryGroup, oldRel)
+	a.primaryGroup[newRel] = a.focusedGroupPeek().ID
+	a.groupTabsChanged()
+}
+
+// removeRelTabs drops every tab showing rel from every group.
+func (a *App) removeRelTabs(rel string) {
+	walkGroups(a.layout, func(g *editorGroup) {
+		changed := false
+		for _, t := range slices.Clone(g.Tabs) {
+			if t.Rel == rel {
+				g.removeTab(t.ID)
+				changed = true
+			}
+		}
+		if changed {
+			delete(a.primaryGroup, rel)
+		}
+	})
+}
+
+// groupTabsChanged mirrors tab state after non-structural changes.
+func (a *App) groupTabsChanged() {
+	a.syncLayoutSignals()
+	a.saveSessionSoon()
+}
+
+func (a *App) bumpLayoutVersion() {
+	if a.layoutVer != nil {
+		a.layoutVer.Update(func(v int) int { return v + 1 })
+	}
+	a.normalizeRootRatio()
+	a.syncLayoutSignals()
+}
+
+// normalizeRootRatio keeps the legacy splitPct signal as the root
+// branch's ratio, so existing tests and drags share one value.
+func (a *App) normalizeRootRatio() {
+	if a.layout == nil || a.layout.leaf() || a.layout.Ratio == nil || a.splitPct == nil {
+		return
+	}
+	if a.layout.Ratio != a.splitPct {
+		ratio := a.layout.Ratio.Peek()
+		a.layout.Ratio = a.splitPct
+		a.splitPct.Set(ratio)
+	}
+}
+
+// syncLayoutSignals refreshes the legacy pane fields from the group
+// tree (P1 compatibility until P2 removes them).
+func (a *App) syncLayoutSignals() {
+	if a.layout == nil {
+		return
+	}
+	groups := a.leafGroups()
+	var first, second *editorGroup
+	if len(groups) > 0 {
+		first = groups[0]
+	}
+	if len(groups) > 1 {
+		second = groups[1]
+	}
+	a.activeRel.Set(first.activeRel())
+	if second != nil {
+		a.pane2Rel.Set(second.activeRel())
+	} else {
+		a.pane2Rel.Set("")
+	}
+	a.leftPreviewRel.Set(first.Preview.Peek())
+	if second != nil {
+		a.rightPreviewRel.Set(second.Preview.Peek())
+	} else {
+		a.rightPreviewRel.Set("")
+	}
+	a.splitOpen.Set(len(groups) > 1)
+	focused := a.focusedGroupPeek()
+	if groupIndex(a.layout, focused.ID) >= 1 {
+		a.paneFocus.Set(1)
+	} else {
+		a.paneFocus.Set(0)
+	}
+	var previews []string
+	walkGroups(a.layout, func(g *editorGroup) {
+		for _, t := range g.Tabs {
+			if t.Kind == tabMDPreview && !slices.Contains(previews, t.Rel) {
+				previews = append(previews, t.Rel)
+			}
+		}
+	})
+	a.mdPreviewTabs.Set(previews)
+	a.syncFocusedTabMirrors(focused)
+}
+
+func (a *App) syncFocusedTabMirrors(g *editorGroup) {
+	var diffRel, commitRel string
+	var ds *editor.DiffState
+	if g != nil {
+		if t, ok := g.activeTab(); ok {
+			switch t.Kind {
+			case tabDiff:
+				diffRel = t.Rel
+				ds = g.Diffs[t.ID]
+			case tabCommitDiff:
+				commitRel = t.Rel
+				ds = g.Diffs[t.ID]
+			}
+		}
+	}
+	a.diffState = ds
+	if a.gitState != nil {
+		a.gitState.diffRel.Set(diffRel)
+		a.gitState.commitDiff.Set(commitRel)
+	}
+}
+
+// docNameForTab resolves a tab's short display name.
+func (a *App) docNameForTab(rel string) string {
+	if a.bufs != nil {
+		if d, ok := a.bufs.Get(rel); ok {
+			return d.Name()
+		}
+	}
+	return path.Base(rel)
+}
+
+// focusedTab is the focused group's active tab.
+func (a *App) focusedTab() (groupTab, bool) {
+	if g := a.focusedGroupPeek(); g != nil {
+		return g.activeTab()
+	}
+	return groupTab{}, false
+}
+
+func (a *App) focusedFileRel() string {
+	if t, ok := a.focusedTab(); ok {
+		return t.Rel
+	}
+	return ""
+}
+
+func (a *App) toastGroupLimit() {
+	a.toastMsg(fmt.Sprintf("Editor groups are limited to %d.", maxEditorGroups))
+}

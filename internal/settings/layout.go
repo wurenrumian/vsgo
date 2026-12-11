@@ -30,6 +30,7 @@ type GroupSnapshot struct {
 
 // TabSnapshot is one persisted tab in a group.
 type TabSnapshot struct {
+	ID        string      `json:"id,omitempty"`   // stable tab ID; GroupSnapshot.Active refers to it
 	Kind      string      `json:"kind,omitempty"` // "file" | "diff" | "commitDiff" | "mdPreview"
 	Rel       string      `json:"rel,omitempty"`
 	Commit    string      `json:"commit,omitempty"`
@@ -245,17 +246,46 @@ func normalizeSessionLayout(ses Session) Session {
 	return ses
 }
 
+// tabSnapshotID rebuilds the stable ID of a persisted tab.
+func tabSnapshotID(ts TabSnapshot) string {
+	switch ts.Kind {
+	case "diff":
+		return "diff:" + ts.Rel
+	case "commitDiff":
+		return "commit:" + ts.Commit + ":" + ts.Rel
+	case "mdPreview":
+		return "md:" + ts.Rel
+	default:
+		return "file:" + ts.Rel
+	}
+}
+
+// groupSnapshotActiveRel resolves a group's active tab to its rel,
+// accepting both stable IDs and older rel-valued Active fields.
+func groupSnapshotActiveRel(gs *GroupSnapshot) string {
+	if gs == nil {
+		return ""
+	}
+	for _, t := range gs.Tabs {
+		id := t.ID
+		if id == "" {
+			id = tabSnapshotID(t)
+		}
+		if gs.Active == id || gs.Active == t.Rel {
+			return t.Rel
+		}
+	}
+	if len(gs.Tabs) > 0 {
+		return gs.Tabs[len(gs.Tabs)-1].Rel
+	}
+	return ""
+}
+
 func layoutLeafRel(n *LayoutSnapshot) string {
 	if n == nil || n.Group == nil {
 		return ""
 	}
-	if n.Group.Active != "" {
-		return n.Group.Active
-	}
-	if len(n.Group.Tabs) > 0 {
-		return n.Group.Tabs[0].Rel
-	}
-	return ""
+	return groupSnapshotActiveRel(n.Group)
 }
 
 // mirrorSessionLegacy derives legacy split fields from Layout on the save path (nil Layout = untouched).

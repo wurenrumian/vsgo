@@ -11,6 +11,7 @@ import (
 	"vsgo/internal/buffers"
 	"vsgo/internal/gitsvc"
 	"vsgo/internal/lsp"
+	"vsgo/internal/settings"
 	"vsgo/internal/transport"
 	"vsgo/internal/workspace"
 
@@ -73,7 +74,6 @@ type projectBundle struct {
 	backStack        []jumpEntry
 	fwdStack         []jumpEntry
 	previewRel       string
-	diffState        *editor.DiffState
 	mru              []string
 	warnedLarge      map[string]bool
 	searchCollapsed  map[string]bool
@@ -116,20 +116,12 @@ type bundleSnapshot struct {
 	showErrors   bool
 	problemSel   string
 
-	diffRel         string
-	commitDiff      string
-	msg             string
-	treeSel         string
-	treeOpenList    []string
-	treeRootOpen    bool
-	activeRel       string
-	pane2Rel        string
-	paneFocus       int
-	splitOpen       bool
-	splitPct        float32
-	leftPreviewRel  string
-	rightPreviewRel string
-	mdPreviewTabs   []string
+	msg          string
+	treeSel      string
+	treeOpenList []string
+	treeRootOpen bool
+	layout       *settings.LayoutSnapshot
+	diffStates   map[string]*editor.DiffState
 
 	remoteHost  string
 	remoteState string
@@ -462,58 +454,51 @@ func (a *App) rebuildBundleTransport(b *projectBundle, t transport.Transport) {
 	a.mruVer.Update(func(v int) int { return v + 1 })
 	a.warnedLarge, b.warnedLarge = nil, nil
 	a.tabs.Set(nil)
+	a.resetLayout()
 }
 
 // captureSnapshot copies the live per-project signal values.
 func (a *App) captureSnapshot() *bundleSnapshot {
 	return &bundleSnapshot{
-		status:          a.gitState.status.Peek(),
-		branches:        a.gitState.branches.Peek(),
-		branchPanel:     a.gitState.branchPanel.Peek(),
-		branchSel:       a.gitState.branchSel.Peek(),
-		commits:         a.gitState.commits.Peek(),
-		sel:             a.gitState.sel.Peek(),
-		hunks:           a.gitState.hunks.Peek(),
-		query:           a.search.query.Peek(),
-		results:         a.search.results.Peek(),
-		searchSel:       a.search.sel.Peek(),
-		capped:          a.search.capped.Peek(),
-		ran:             a.search.ran.Peek(),
-		matchCase:       a.search.matchCase.Peek(),
-		word:            a.search.word.Peek(),
-		regex:           a.search.regex.Peek(),
-		include:         a.search.include.Peek(),
-		exclude:         a.search.exclude.Peek(),
-		replace:         a.search.replace.Peek(),
-		blameRel:        a.gitState.blameRel.Peek(),
-		blameLines:      a.gitState.blameLines.Peek(),
-		blameErr:        a.gitState.blameErr.Peek(),
-		blameDirty:      a.gitState.blameDirty.Peek(),
-		blameSel:        a.gitState.blameSel.Peek(),
-		blameOpen:       a.gitState.blameOpen.Peek(),
-		showProblems:    a.showProblems.Peek(),
-		showErrors:      a.showErrors.Peek(),
-		problemSel:      a.problemSel.Peek(),
-		diffRel:         a.gitState.diffRel.Peek(),
-		commitDiff:      a.gitState.commitDiff.Peek(),
-		msg:             a.gitState.msg.Peek(),
-		treeSel:         a.treeSel.Peek(),
-		treeOpenList:    a.treeOpen.PeekKeys(),
-		treeRootOpen:    a.treeRootOpen.Peek(),
-		activeRel:       a.activeRel.Peek(),
-		pane2Rel:        a.pane2Rel.Peek(),
-		paneFocus:       a.paneFocus.Peek(),
-		splitOpen:       a.splitOpen.Peek(),
-		splitPct:        a.splitPct.Peek(),
-		leftPreviewRel:  a.leftPreviewRel.Peek(),
-		rightPreviewRel: a.rightPreviewRel.Peek(),
-		mdPreviewTabs:   append([]string(nil), a.mdPreviewTabs.Peek()...),
-		remoteHost:      a.remoteHost.Peek(),
-		remoteState:     a.remoteState.Peek(),
-		treeLoading:     a.treeLoading != nil && a.treeLoading.Peek(),
-		gitLoading:      a.gitState != nil && a.gitState.loading != nil && a.gitState.loading.Peek(),
-		serverText:      a.serverText.Peek(),
-		lspStates:       maps.Clone(a.lspStates.Peek()),
+		status:       a.gitState.status.Peek(),
+		branches:     a.gitState.branches.Peek(),
+		branchPanel:  a.gitState.branchPanel.Peek(),
+		branchSel:    a.gitState.branchSel.Peek(),
+		commits:      a.gitState.commits.Peek(),
+		sel:          a.gitState.sel.Peek(),
+		hunks:        a.gitState.hunks.Peek(),
+		query:        a.search.query.Peek(),
+		results:      a.search.results.Peek(),
+		searchSel:    a.search.sel.Peek(),
+		capped:       a.search.capped.Peek(),
+		ran:          a.search.ran.Peek(),
+		matchCase:    a.search.matchCase.Peek(),
+		word:         a.search.word.Peek(),
+		regex:        a.search.regex.Peek(),
+		include:      a.search.include.Peek(),
+		exclude:      a.search.exclude.Peek(),
+		replace:      a.search.replace.Peek(),
+		blameRel:     a.gitState.blameRel.Peek(),
+		blameLines:   a.gitState.blameLines.Peek(),
+		blameErr:     a.gitState.blameErr.Peek(),
+		blameDirty:   a.gitState.blameDirty.Peek(),
+		blameSel:     a.gitState.blameSel.Peek(),
+		blameOpen:    a.gitState.blameOpen.Peek(),
+		showProblems: a.showProblems.Peek(),
+		showErrors:   a.showErrors.Peek(),
+		problemSel:   a.problemSel.Peek(),
+		msg:          a.gitState.msg.Peek(),
+		treeSel:      a.treeSel.Peek(),
+		treeOpenList: a.treeOpen.PeekKeys(),
+		treeRootOpen: a.treeRootOpen.Peek(),
+		layout:       a.captureLayoutSnapshot(),
+		diffStates:   a.captureGroupDiffs(),
+		remoteHost:   a.remoteHost.Peek(),
+		remoteState:  a.remoteState.Peek(),
+		treeLoading:  a.treeLoading != nil && a.treeLoading.Peek(),
+		gitLoading:   a.gitState != nil && a.gitState.loading != nil && a.gitState.loading.Peek(),
+		serverText:   a.serverText.Peek(),
+		lspStates:    maps.Clone(a.lspStates.Peek()),
 	}
 }
 
@@ -550,19 +535,15 @@ func (a *App) applySnapshot(b *projectBundle) {
 	a.showProblems.Set(s.showProblems)
 	a.showErrors.Set(s.showErrors)
 	a.problemSel.Set(s.problemSel)
-	a.gitState.diffRel.Set(s.diffRel)
-	a.gitState.commitDiff.Set(s.commitDiff)
 	a.gitState.msg.Set(s.msg)
 	a.treeSel.Set(s.treeSel)
 	a.treeRootOpen.Set(s.treeRootOpen)
-	a.activeRel.Set(s.activeRel)
-	a.pane2Rel.Set(s.pane2Rel)
-	a.paneFocus.Set(s.paneFocus)
-	a.splitOpen.Set(s.splitOpen)
-	a.splitPct.Set(s.splitPct)
-	a.leftPreviewRel.Set(s.leftPreviewRel)
-	a.rightPreviewRel.Set(s.rightPreviewRel)
-	a.mdPreviewTabs.Set(append([]string(nil), s.mdPreviewTabs...))
+	if s.layout != nil {
+		a.applySessionLayout(settings.Session{Layout: s.layout})
+		a.applyGroupDiffs(s.diffStates)
+	} else {
+		a.resetLayout()
+	}
 	a.remoteHost.Set(s.remoteHost)
 	a.remoteState.Set(s.remoteState)
 	if a.treeLoading != nil {
@@ -588,7 +569,6 @@ func (a *App) plainToBundle(b *projectBundle) {
 	b.pendingScroll = a.pendingScroll
 	b.backStack, b.fwdStack = a.backStack, a.fwdStack
 	b.previewRel = a.previewRel
-	b.diffState = a.diffState
 	b.mru = a.mru
 	b.warnedLarge = a.warnedLarge
 	b.searchCollapsed = a.search.collapsed
@@ -617,7 +597,6 @@ func (a *App) plainFromBundle(b *projectBundle) {
 	a.pendingScroll = b.pendingScroll
 	a.backStack, a.fwdStack = b.backStack, b.fwdStack
 	a.previewRel = b.previewRel
-	a.diffState = b.diffState
 	a.mru = b.mru
 	a.warnedLarge = b.warnedLarge
 	if b.searchCollapsed == nil {

@@ -1,6 +1,10 @@
 package app
 
-import "vsgo/internal/buffers"
+import (
+	"slices"
+
+	"vsgo/internal/buffers"
+)
 
 func (a *App) bufsPathURI(rel string) string {
 	if d, ok := a.bufs.Get(rel); ok {
@@ -9,19 +13,7 @@ func (a *App) bufsPathURI(rel string) string {
 	return a.proj.T.RelURI(rel)
 }
 
-// closeOthers closes every tab except keep (tab context menu).
-func (a *App) closeOthers(keep string) {
-	if a.bufs == nil {
-		return
-	}
-	for _, doc := range a.bufs.Docs() {
-		if doc.Rel != keep {
-			a.CloseDoc(doc.Rel)
-		}
-	}
-}
-
-// closeAllDocs closes every open tab (tab context menu).
+// closeAllDocs closes every open tab in every group.
 func (a *App) closeAllDocs() {
 	if a.bufs == nil {
 		return
@@ -31,7 +23,7 @@ func (a *App) closeAllDocs() {
 	}
 }
 
-// CloseDoc closes a tab, confirming when the buffer is modified.
+// CloseDoc closes a doc everywhere, confirming when the buffer is modified.
 func (a *App) CloseDoc(rel string) {
 	d, ok := a.bufs.Get(rel)
 	if !ok {
@@ -61,41 +53,33 @@ func (a *App) CloseDoc(rel string) {
 	a.pushClosed(rel)
 }
 
-func (a *App) closeDocNow(rel string) {
+// closeDocNow closes a doc without asking, removing every group tab
+// that shows it (D-11 last-reference close).
+func (a *App) closeDocNow(rel string) { a.closeDocNoConfirm(rel) }
+
+func (a *App) closeDocNoConfirm(rel string) {
+	if a.bufs == nil {
+		return
+	}
+	if _, ok := a.bufs.Get(rel); !ok {
+		a.removeRelTabs(rel)
+		a.syncLayoutSignals()
+		return
+	}
 	a.cancelAutoSaveFor(rel)
-	a.lspm.Untrack(a.bufsPathURI(rel))
+	if a.lspm != nil {
+		a.lspm.Untrack(a.bufsPathURI(rel))
+	}
 	a.bufs.Close(rel)
 	delete(a.wired, rel)
-	a.evictImageCacheRel(rel)
 	if a.previewRel == rel {
 		a.previewRel = ""
 	}
-	a.closeMarkdownPreviewTab(rel)
-	docs := a.bufs.Docs()
-	a.tabs.Set(docs)
-	fallback := func(other string) string {
-		for i := len(docs) - 1; i >= 0; i-- {
-			if docs[i].Rel != other {
-				return docs[i].Rel
-			}
-		}
-		return ""
-	}
-	right := a.pane2Rel.Peek()
-	left := a.activeRel.Peek()
-	if left == rel {
-		left = fallback(right)
-		a.activeRel.Set(left)
-		a.leftPreviewRel.Set("")
-	}
-	if right == rel {
-		a.pane2Rel.Set(fallback(left))
-		a.rightPreviewRel.Set("")
-	}
-	if a.gitState.diffRel.Peek() == rel {
-		a.gitState.diffRel.Set("")
-	}
+	a.evictImageCacheRel(rel)
+	a.removeRelTabs(rel)
+	a.tabs.Set(a.bufs.Docs())
 	a.recountDiagnostics()
+	a.syncLayoutSignals()
 	a.saveSessionSoon()
 }
 
@@ -117,7 +101,7 @@ func (a *App) pushClosed(rel string) {
 	}
 }
 
-// reopenClosedEditor (workbench.action.reopenClosedEditor, )
+// reopenClosedEditor (workbench.action.reopenClosedEditor)
 func (a *App) reopenClosedEditor() {
 	if a.bufs == nil || a.proj == nil || a.proj.T == nil {
 		return
@@ -138,29 +122,43 @@ func (a *App) reopenClosedEditor() {
 	}
 }
 
-// activateTab makes rel the shown doc of the FOCUSED pane: the one
+// activateTab makes rel the shown file of the focused group.
 func (a *App) activateTab(rel string) {
-	if prev := a.activeDoc(); prev != nil && prev.Rel != rel {
-		a.saveOnFocusChange(prev)
+	g := a.focusedGroupPeek()
+	if g == nil {
+		return
 	}
-	a.setFocusedPaneDoc(rel)
-	a.gitState.diffRel.Set("")
-	a.mdPreview.Set(false)
-	a.applyBlameInlays()
+	if t, ok := g.fileTab(rel); ok {
+		a.activateTabInGroup(g, t.ID)
+		return
+	}
+	if _, ok := a.bufs.Get(rel); ok {
+		a.openTabInGroup(g, fileGroupTab(rel))
+		a.activateTabInGroup(g, fileGroupTab(rel).ID)
+	}
 }
 
-// stepEditor moves activation by delta tabs in tab-bar order
+// stepEditor moves activation by delta tabs in the focused group.
 func (a *App) stepEditor(delta int) {
-	tabs := a.tabs.Peek()
+	g := a.focusedGroupPeek()
+	if g == nil {
+		return
+	}
+	tabs := slices.Clone(g.Tabs)
 	if len(tabs) < 2 && a.bufs != nil {
-		tabs = a.bufs.Docs()
+		var docs []groupTab
+		for _, d := range a.bufs.Docs() {
+			docs = append(docs, fileGroupTab(d.Rel))
+		}
+		tabs = docs
 	}
 	if len(tabs) < 2 {
 		return
 	}
 	idx := -1
-	for i, d := range tabs {
-		if d.Rel == a.paneDocRelPeek(a.focusedPanePeek()) {
+	active := g.Active.Peek()
+	for i, t := range tabs {
+		if t.ID == active {
 			idx = i
 			break
 		}
@@ -174,7 +172,13 @@ func (a *App) stepEditor(delta int) {
 	default:
 		next = ((idx+delta)%len(tabs) + len(tabs)) % len(tabs)
 	}
-	a.activateTab(tabs[next].Rel)
+	t := tabs[next]
+	if _, ok := g.findTab(t.ID); ok {
+		a.activateTabInGroup(g, t.ID)
+		return
+	}
+	a.openTabInGroup(g, t)
+	a.activateTabInGroup(g, t.ID)
 }
 
 // notifyTabs repaints after in-place mutation: Set with an equal slice is suppressed, so use Notify.
@@ -184,35 +188,18 @@ func (a *App) notifyTabs() {
 	}
 }
 
-// closeEditorsToTheRight closes every tab after rel in tab order
+// closeEditorsToTheRight closes every tab after rel in the focused group.
 func (a *App) closeEditorsToTheRight(rel string) {
-	if a.bufs == nil {
+	g := a.focusedGroupPeek()
+	if g == nil {
 		return
 	}
-	docs := a.bufs.Docs()
-	idx := -1
-	for i, doc := range docs {
-		if doc.Rel == rel {
-			idx = i
-			break
-		}
-	}
-	if idx < 0 {
-		return
-	}
-	for _, doc := range docs[idx+1:] {
-		a.CloseDoc(doc.Rel)
+	if t, ok := g.fileTab(rel); ok {
+		a.closeTabsToRightInGroup(g, t.ID)
 	}
 }
 
-// closeSavedEditors closes only unmodified tabs; dirty tabs stay.
+// closeSavedEditors closes unmodified tabs in the focused group.
 func (a *App) closeSavedEditors() {
-	if a.bufs == nil {
-		return
-	}
-	for _, doc := range a.bufs.Docs() {
-		if !doc.Buffer.Modified() {
-			a.CloseDoc(doc.Rel)
-		}
-	}
+	a.closeSavedInGroup(a.focusedGroupPeek())
 }

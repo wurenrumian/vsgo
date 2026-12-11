@@ -1,0 +1,199 @@
+package app
+
+import (
+	"fmt"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/buffers"
+)
+
+// renderSplit draws a split tree: leaves are groups, branches use the
+// framework's percentage splits (D-09).
+func (a *App) renderSplit(n *splitNode) {
+	if n == nil {
+		return
+	}
+	if n.Group != nil {
+		a.groupView(n.Group)
+		return
+	}
+	ratio := n.Ratio
+	if ratio == nil {
+		ratio = ui.NewSignal[float32](50)
+	}
+	first := func() { a.renderSplit(n.First) }
+	second := func() { a.renderSplit(n.Second) }
+	if n.Axis == splitAxisColumn {
+		ui.SplitVerticalPercent(ratio, first, second).Gap(0).
+			Limits(ui.SplitLimits{FirstMin: 100, SecondMin: 100}).Reset(50).
+			Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
+		return
+	}
+	ui.SplitPercent(ratio, first, second).Gap(0).
+		Limits(ui.SplitLimits{FirstMin: 240, SecondMin: 240}).Reset(50).
+		Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
+}
+
+// groupView draws one leaf: its own tab bar plus the active tab's content.
+func (a *App) groupView(g *editorGroup) {
+	if g == nil {
+		return
+	}
+	wrap := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).
+		OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind == ui.PointerPress && a.focusedGroupPeek().ID != g.ID {
+				a.focusGroup(g)
+			}
+		})
+	wrap.Children(func() {
+		a.groupTabBar(g)
+		ui.Dynamic(func() {
+			_ = g.Ver.Get()
+			a.groupContent(g)
+		})
+	})
+}
+
+func (a *App) groupContent(g *editorGroup) {
+	t, ok := g.activeTab()
+	if !ok {
+		g.shownRel = ""
+		if a.groupCount() == 1 {
+			a.welcomeView()
+			return
+		}
+		ui.Column().Style(editorPane, s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Text("No file selected in this pane.").Style(mutedText)
+		})
+		return
+	}
+	if t.Kind != tabFile {
+		g.shownRel = ""
+	}
+	var doc *buffers.Doc
+	if a.bufs != nil {
+		doc, _ = a.bufs.Get(t.Rel)
+	}
+	switch t.Kind {
+	case tabMDPreview:
+		if doc == nil {
+			a.groupEmptyPlaceholder()
+			return
+		}
+		a.markdownSurface(doc, func() {
+			if ft, ok := g.fileTab(t.Rel); ok {
+				a.activateTabInGroup(g, ft.ID)
+				return
+			}
+			g.removeTab(t.ID)
+			a.groupTabsChanged()
+		})
+	case tabDiff, tabCommitDiff:
+		a.groupDiffView(g, t)
+	default:
+		if doc == nil {
+			a.groupEmptyPlaceholder()
+			return
+		}
+		a.groupFileView(g, doc)
+	}
+}
+
+func (a *App) groupEmptyPlaceholder() {
+	ui.Column().Style(editorPane, s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Text("No file selected in this pane.").Style(mutedText)
+	})
+}
+
+func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
+	first := g.shownRel != doc.Rel
+	g.shownRel = doc.Rel
+	if doc.IsImage {
+		_ = a.imageVer.Get()
+		ui.Column().Style(editorPane).Children(func() {
+			a.breadcrumbs(doc.Rel)
+			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault)).Children(func() {
+				if src := a.imageSourceFor(doc); src != nil {
+					img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
+					img.Label("image-preview")
+					img.Style(s.Width(s.Fill), s.Height(s.Fill))
+				} else {
+					ui.Text("Cannot display this image (unsupported format)").Style(s.FontSize(13), s.TextColor(colChromeMuted))
+					ui.Text(doc.DisplayPath()).Style(mutedText)
+				}
+			})
+		})
+		return
+	}
+	if doc.IsBinary {
+		ui.Column().Style(editorPane).Children(func() {
+			a.breadcrumbs(doc.Rel)
+			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault), s.Gap(6)).Children(func() {
+				ui.Text("Binary file").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+				ui.Text(doc.DisplayPath()).Style(mutedText)
+				ui.Text(fmt.Sprintf("%s · preview not available for this format", formatBytes(doc.DiskSize))).Style(mutedText)
+			})
+		})
+		return
+	}
+	if a.mdPreview.Get() && isMarkdownPath(doc.Rel) {
+		a.markdownSurface(doc, func() { a.mdPreview.Set(false) })
+		return
+	}
+	ui.Column().Style(editorPane).Children(func() {
+		a.breadcrumbs(doc.Rel)
+		el := editor.View(doc.State).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
+		attachEditorSmoothScroll(el, doc.State)
+		a.editorEls[g.ID] = el
+		switch groupIndex(a.layout, g.ID) {
+		case 0:
+			a.editorEl = el
+		case 1:
+			a.editorEl2 = el
+		}
+		if pos, ok := a.pendingGoto[doc.Rel]; ok {
+			delete(a.pendingGoto, doc.Rel)
+			doc.State.GoTo(pos)
+		}
+		if line, ok := a.pendingScroll[doc.Rel]; ok {
+			delete(a.pendingScroll, doc.Rel)
+			doc.State.ScrollTo(line)
+		}
+		if first && !doc.Transient && a.focusedGroupPeek().ID == g.ID {
+			el.Focus()
+		}
+	})
+}
+
+func (a *App) groupDiffView(g *editorGroup, t groupTab) {
+	ds := g.Diffs[t.ID]
+	ui.Column().Style(editorPane).Children(func() {
+		ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
+			flatButton("← Editor", func() {
+				if ft, ok := g.fileTab(t.Rel); ok {
+					a.activateTabInGroup(g, ft.ID)
+					return
+				}
+				a.closeTabInGroup(g, t.ID)
+			})
+			label := a.docNameForTab(t.Rel)
+			if t.Kind == tabCommitDiff && t.Commit != "" {
+				label += " (" + shortHash(t.Commit) + ")"
+			} else {
+				label += " (diff)"
+			}
+			ui.Text(label).Style(mutedText)
+		})
+		if ds == nil {
+			a.ensureGroupDiff(g, t)
+			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				ui.Text("Loading diff…").Style(mutedText)
+			})
+			return
+		}
+		editor.DiffView(ds).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
+	})
+}

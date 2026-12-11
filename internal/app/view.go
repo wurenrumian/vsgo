@@ -339,7 +339,6 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 
 func (a *App) mainArea() {
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Background(colFrameBG), s.Padding(0, 8, 0, 8)).Children(func() {
-		a.tabBar()
 		ui.Show(func() bool { return a.renameOpen.Get() }, func() {
 			a.renamePanel()
 		})
@@ -358,30 +357,27 @@ func (a *App) mainArea() {
 		ui.Show(func() bool { return a.remotePreparingVisible() }, func() {
 			a.remotePreparingBanner()
 		})
-		// DynamicOn keyed on {twoPanes, displayedPane} only: a plain Dynamic read winSize
-		// and remounted editors on every resize pixel.
+		// Structure changes rebuild the tree; focus/ratio only read
+		// signals. Narrow windows render the focused group alone.
 		editorArea := func() {
 			type editorAreaKey struct {
-				twoPanes bool
-				pane     int
+				ver    int
+				narrow bool
+				focus  int
 			}
 			ui.DynamicOn(func() editorAreaKey {
-				open := a.splitOpen.Get()
-				focus := a.paneFocus.Get()
-				narrow := a.winSize != nil && a.winSize.Get().Width < splitNarrowWidth
-				k := editorAreaKey{twoPanes: open && !narrow}
-				if open && !k.twoPanes {
-					k.pane = focus
+				narrow := a.winSize != nil && a.winSize.Get().Width < splitNarrowWidth && a.groupCount() > 1
+				k := editorAreaKey{ver: a.layoutVer.Get(), narrow: narrow}
+				if narrow {
+					k.focus = a.focusedGroupID.Get()
 				}
 				return k
 			}, func(k editorAreaKey) {
-				if k.twoPanes {
-					ui.SplitPercent(a.splitPct, func() { a.paneView(0) }, func() { a.paneView(1) }).
-						Gap(0).Limits(ui.SplitLimits{FirstMin: 240, SecondMin: 240}).Reset(50).
-						Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
+				if k.narrow {
+					a.groupView(a.focusedGroupPeek())
 					return
 				}
-				a.paneView(k.pane)
+				a.renderSplit(a.layout)
 			})
 		}
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
@@ -518,128 +514,6 @@ func (a *App) mainArea() {
 			if k.open {
 				a.projectsPanel()
 			}
-		})
-	})
-}
-
-// paneView renders one editor pane (0 left, 1 right; W1).
-func (a *App) paneView(pane int) {
-	wrap := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).
-		OnPointer(func(ev ui.PointerEvent) {
-			if ev.Kind == ui.PointerPress {
-				a.paneFocus.Set(pane)
-			}
-		})
-	wrap.Children(func() {
-		ui.Dynamic(func() {
-			previewRel := a.panePreviewSig(pane).Get()
-			docRel := a.paneDocRel(pane)
-			effRel := docRel
-			if previewRel != "" {
-				effRel = previewRel
-			}
-			focused := a.focusedPanePeek() == pane
-			if a.gitState.commitDiff.Peek() != "" {
-				focusedPane := 0
-				if a.splitOpen.Get() && a.paneFocus.Get() == 1 {
-					focusedPane = 1
-				}
-				focused = focusedPane == pane
-			}
-			if focused && a.gitState.commitDiff.Get() != "" && a.diffState != nil {
-				ui.Column().Style(editorPane).Children(func() {
-					ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
-						flatButton("← Source Control", func() {
-							a.gitState.commitDiff.Set("")
-							a.setActivity("git")
-						})
-						ui.Text(func() string { return a.gitState.commitDiff.Get() }).Style(mutedText)
-					})
-					editor.DiffView(a.diffState).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
-				})
-				return
-			}
-			var doc *buffers.Doc
-			if effRel != "" && a.bufs != nil {
-				doc, _ = a.bufs.Get(effRel)
-			}
-			if doc == nil {
-				if pane == 0 && !a.splitOpen.Peek() {
-					a.welcomeView()
-				} else {
-					ui.Column().Style(editorPane, s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-						ui.Text("No file selected in this pane.").Style(mutedText)
-					})
-				}
-				return
-			}
-			if previewRel != "" {
-				a.markdownSurface(doc, func() { a.panePreviewSig(pane).Set("") })
-				return
-			}
-			if a.gitState.diffRel.Get() == doc.Rel && a.diffState != nil {
-				ui.Column().Style(editorPane).Children(func() {
-					ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
-						flatButton("← Editor", func() { a.gitState.diffRel.Set("") })
-						ui.Text(doc.DisplayPath()).Style(mutedText)
-					})
-					editor.DiffView(a.diffState).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
-				})
-				return
-			}
-			if doc.IsImage {
-				_ = a.imageVer.Get()
-				ui.Column().Style(editorPane).Children(func() {
-					a.breadcrumbs(doc.Rel)
-					ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault)).Children(func() {
-						if src := a.imageSourceFor(doc); src != nil {
-							img := ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain)
-							img.Label("image-preview")
-							img.Style(s.Width(s.Fill), s.Height(s.Fill))
-						} else {
-							ui.Text("Cannot display this image (unsupported format)").Style(s.FontSize(13), s.TextColor(colChromeMuted))
-							ui.Text(doc.DisplayPath()).Style(mutedText)
-						}
-					})
-				})
-				return
-			}
-			if doc.IsBinary {
-				ui.Column().Style(editorPane).Children(func() {
-					a.breadcrumbs(doc.Rel)
-					ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault), s.Gap(6)).Children(func() {
-						ui.Text("Binary file").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText))
-						ui.Text(doc.DisplayPath()).Style(mutedText)
-						ui.Text(fmt.Sprintf("%s · preview not available for this format", formatBytes(doc.DiskSize))).Style(mutedText)
-					})
-				})
-				return
-			}
-			if a.mdPreview.Get() && isMarkdownPath(doc.Rel) {
-				a.markdownSurface(doc, func() { a.mdPreview.Set(false) })
-				return
-			}
-			ui.Column().Style(editorPane).Children(func() {
-				a.breadcrumbs(doc.Rel)
-				el := editor.View(doc.State).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
-				attachEditorSmoothScroll(el, doc.State)
-				if pane == 1 {
-					a.editorEl2 = el
-				} else {
-					a.editorEl = el
-				}
-				if pos, ok := a.pendingGoto[doc.Rel]; ok {
-					delete(a.pendingGoto, doc.Rel)
-					doc.State.GoTo(pos)
-				}
-				if line, ok := a.pendingScroll[doc.Rel]; ok {
-					delete(a.pendingScroll, doc.Rel)
-					doc.State.ScrollTo(line)
-				}
-				if !doc.Transient && (focused || !a.splitOpen.Peek()) {
-					el.Focus()
-				}
-			})
 		})
 	})
 }
