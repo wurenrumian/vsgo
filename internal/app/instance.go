@@ -35,6 +35,7 @@ func (a *App) OpenLaunchPaths(projectDir string, files []string) {
 		if projectDir != "" {
 			if lt, err := transport.NewLocal(projectDir); err == nil {
 				a.pendingRoot = lt
+				a.pendingRootIntent = trustIntentExplicitLocal
 			}
 		}
 		a.pendingFiles = append(a.pendingFiles, files...)
@@ -42,7 +43,7 @@ func (a *App) OpenLaunchPaths(projectDir string, files []string) {
 	}
 	if projectDir != "" && !a.atLocalRoot(projectDir) {
 		if lt, err := transport.NewLocal(projectDir); err == nil {
-			a.openProject(lt)
+			a.openProjectIntent(lt, trustIntentExplicitLocal)
 		}
 	}
 	a.openLaunchFiles(files)
