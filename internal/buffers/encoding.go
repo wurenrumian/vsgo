@@ -114,6 +114,32 @@ func (d *Doc) EncodingLabel() string { return d.encoding.label() }
 // EOL is the remembered on-disk line ending (LF by default).
 func (d *Doc) EOL() EOLKind { return d.encoding.eol }
 
+// TextMeta is the exported opaque form of a Doc's remembered on-disk
+// coding (charset, BOM, EOL), returned by DecodeText and consumed by
+// EncodeText. Callers outside the package (e.g. replace-all on closed
+// files) must treat it as opaque: only round-trip it.
+type TextMeta = docEncoding
+
+// DecodeText converts on-disk bytes to internal UTF-8/LF text plus the
+// meta needed to re-encode them faithfully (GBK, Windows-1252,
+// UTF-16 LE/BE, UTF-8 BOM, CRLF). ok is false for undecodable input
+// (truncated BOM-claimed UTF-16), which yields "" and the zero meta:
+// callers must skip such files rather than replace on empty text (an
+// empty-matching regex would otherwise overwrite them).
+func DecodeText(data []byte) (string, TextMeta, bool) {
+	text, meta, ok := decodeText(data)
+	if !ok {
+		return "", TextMeta{}, false
+	}
+	return text, meta, true
+}
+
+// EncodeText converts internal UTF-8/LF text back to on-disk bytes in
+// meta's coding (see DecodeText).
+func EncodeText(text string, meta TextMeta) []byte {
+	return encodeText(text, meta)
+}
+
 var (
 	utf8BOM    = []byte{0xEF, 0xBB, 0xBF}
 	utf16LEBOM = []byte{0xFF, 0xFE}

@@ -1,7 +1,9 @@
 package app
 
 import (
+	"crypto/sha256"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -171,5 +173,62 @@ func TestSettingsPrefsEqual(t *testing.T) {
 	}
 	if !settingsPrefsEqual(Settings{}, Settings{}) {
 		t.Error("zero vs zero: want equal (both softWrap nil)")
+	}
+}
+
+// Batch33: an external settings.json edit applies Prefs only —
+// live State (pending in the debounced save) survives, and only
+// the Prefs merge snapshot advances.
+func TestApplyWatchedSettingsPreservesState(t *testing.T) {
+	a, _, _ := newWatchedApp(t)
+	a.stopSettingsWatch() // direct-call test: no watcher goroutine races below
+	a.settings.SidebarWidth = 300
+	a.settings.Sessions = map[string]Session{"k": {Active: "x.go"}}
+	a.settings.ServerOverrides = map[string]string{"h": "ws"}
+	a.settings.Recent = []RecentProject{{Path: "/tmp/p1"}}
+	writeSettingsJSON(t, a.settingsFile, `{"themeMode":"dark","editorTabSize":7,"sidebarWidth":264}`)
+	data, err := os.ReadFile(a.settingsFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash := sha256.Sum256(data)
+	loaded := loadSettings(a.settingsFile)
+	a.applyWatchedSettings(loaded, hash)
+	if a.settings.ThemeMode != "dark" || a.settings.EditorTabSize != 7 {
+		t.Fatalf("Prefs not applied: %+v", a.settings)
+	}
+	if a.settings.SidebarWidth != 300 {
+		t.Fatalf("State clobbered: SidebarWidth = %v, want preserved 300", a.settings.SidebarWidth)
+	}
+	if len(a.settings.Sessions) != 1 || a.settings.Sessions["k"].Active != "x.go" {
+		t.Fatalf("Sessions clobbered: %+v", a.settings.Sessions)
+	}
+	if len(a.settings.ServerOverrides) != 1 || a.settings.ServerOverrides["h"] != "ws" {
+		t.Fatalf("ServerOverrides clobbered: %+v", a.settings.ServerOverrides)
+	}
+	if len(a.settings.Recent) != 1 || a.settings.Recent[0].Path != "/tmp/p1" {
+		t.Fatalf("Recent clobbered: %+v", a.settings.Recent)
+	}
+}
+
+// Batch33: reloadSettingsIfChanged merges Prefs only and advances
+// the Prefs snapshot (external edits are never local dirty keys).
+func TestReloadSettingsIfChangedPreservesStateAndAdvancesPrefsSnap(t *testing.T) {
+	a, _, _ := newWatchedApp(t)
+	a.stopSettingsWatch()
+	a.settings.SidebarWidth = 300
+	a.settings.Sessions = map[string]Session{"k": {Active: "y.go"}}
+	writeSettingsJSON(t, a.settingsFile, `{"themeMode":"light","sidebarWidth":264}`)
+	a.settingsMod = time.Time{}
+	a.reloadSettingsIfChanged()
+	if a.settings.ThemeMode != "light" {
+		t.Fatalf("Prefs not applied: %+v", a.settings)
+	}
+	if a.settings.SidebarWidth != 300 || len(a.settings.Sessions) != 1 {
+		t.Fatalf("State clobbered: width=%v sessions=%+v", a.settings.SidebarWidth, a.settings.Sessions)
+	}
+	prefs := canonicalRawMapForTest(a.settingsSnapPrefs)
+	if !strings.Contains(prefs, `"light"`) {
+		t.Fatalf("Prefs snapshot not advanced: %s", prefs)
 	}
 }

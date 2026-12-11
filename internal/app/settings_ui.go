@@ -184,12 +184,15 @@ func (a *App) reloadSettingsIfChanged() {
 		return
 	}
 	st := loadSettings(a.settingsFile)
-	a.settings = st
+	// Prefs-only merge (settings_watch.go): live State survives, and
+	// the Prefs merge snapshot advances with the external edit so it
+	// is never mistaken for local dirty keys on the next save.
+	a.mergePrefsFromLoaded(st)
 	a.settingsMod = info.ModTime()
-	a.setSidebarWidth(st.SidebarWidth)
-	a.setBottomPanelHeight(st.BottomPanelHeight)
-	a.sidebarVisible.Set(!st.SidebarHidden)
-	a.themeMode.Set(st.ThemeMode)
+	a.setSidebarWidth(a.settings.SidebarWidth)
+	a.setBottomPanelHeight(a.settings.BottomPanelHeight)
+	a.sidebarVisible.Set(!a.settings.SidebarHidden)
+	a.themeMode.Set(a.settings.ThemeMode)
 	a.applyEditorPrefs()
 	a.applyThemeNow()
 	a.applyAppIcon()
