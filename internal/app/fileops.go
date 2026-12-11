@@ -264,8 +264,20 @@ func (a *App) commitTreeRename() {
 	}
 }
 
+// treeRenameMap maps a rel at or under oldRoot to its post-rename rel.
+func treeRenameMap(oldRoot, newRoot, rel string) string {
+	if rel == oldRoot {
+		return newRoot
+	}
+	if strings.HasPrefix(rel, oldRoot+"/") {
+		return newRoot + strings.TrimPrefix(rel, oldRoot)
+	}
+	return rel
+}
+
 // applyTreeRename renames n to name in its parent directory: dirty
-// open docs refuse it, clean ones close and reopen at the new rel.
+// open docs refuse it; clean ones are rekeyed in place (same Doc,
+// Buffer and State) so cursor, scroll, undo and diagnostics survive.
 func (a *App) applyTreeRename(n workspace.Node, name string) {
 	name = strings.TrimSpace(name)
 	if name == "" || name == n.Name || a.proj == nil || a.proj.T == nil {
@@ -276,65 +288,99 @@ func (a *App) applyTreeRename(n workspace.Node, name string) {
 		a.toastMsg(err.Error())
 		return
 	}
-	var reopen []string
-	wasActive := ""
+	if newRel == n.Rel {
+		return
+	}
+	// Collect affected docs in open order (stable) and refuse the
+	// whole rename before touching disk when any check fails.
+	var affected []*buffers.Doc
 	if a.bufs != nil {
-		active := ""
-		if d := a.activeDocPeek(); d != nil {
-			active = d.Rel
-		}
 		for _, d := range a.bufs.Docs() {
-			if d.Rel == n.Rel || strings.HasPrefix(d.Rel, n.Rel+"/") {
-				if d.Buffer.Modified() {
-					a.toastMsg("Save the file before renaming it.")
-					return
-				}
-				reopen = append(reopen, d.Rel)
-				if d.Rel == active {
-					wasActive = d.Rel
-				}
+			mapped := treeRenameMap(n.Rel, newRel, d.Rel)
+			if mapped == d.Rel {
+				continue
 			}
+			if d.Buffer != nil && d.Buffer.Modified() {
+				a.toastMsg("Save the file before renaming it.")
+				return
+			}
+			if buffers.IsImagePath(mapped) != d.IsImage || buffers.IsBinaryPath(mapped) != d.IsBinary {
+				a.toastMsg("Cannot rename between text and preview files.")
+				return
+			}
+			if _, taken := a.bufs.Get(mapped); taken {
+				a.toastMsg(mapped + " is already open.")
+				return
+			}
+			affected = append(affected, d)
 		}
-	}
-	for _, rel := range reopen {
-		a.closeDocNow(rel)
-	}
-	newPathOf := func(old string) string {
-		if old == n.Rel {
-			return newRel
-		}
-		return newRel + strings.TrimPrefix(old, n.Rel)
 	}
 	if a.watcher != nil {
 		a.watcher.unwatchSubtree(n.Rel)
 	}
 	t, bundle := a.proj.T, a.activeBundle
 	applyRename := func() {
-		wasOpen := a.treeOpen != nil && a.treeOpen.Has(n.Rel)
+		// Rekey each affected doc in place: didClose the old URI,
+		// then Track under the new URI (its sync loop didOpens).
+		var rekeyed []*buffers.Doc
+		for _, d := range affected {
+			oldRel := d.Rel
+			if a.bufs == nil {
+				break
+			}
+			if cur, ok := a.bufs.Get(oldRel); !ok || cur != d {
+				continue // closed during a remote rename
+			}
+			mapped := treeRenameMap(n.Rel, newRel, oldRel)
+			trackable := !d.IsImage && !d.IsBinary && !d.External() && !d.Truncated
+			oldURI := d.URI()
+			if trackable && a.lspm != nil {
+				a.lspm.Untrack(oldURI)
+			}
+			if _, rerr := a.bufs.Rekey(oldRel, mapped); rerr != nil {
+				if trackable && a.lspm != nil {
+					a.lspm.Track(d) // restore tracking at the old URI
+				}
+				a.toastMsg("rename: " + rerr.Error())
+				continue
+			}
+			if trackable && a.lspm != nil {
+				a.lspm.Track(d)
+			}
+			delete(a.wired, oldRel)
+			a.wireEditor(d)
+			rekeyed = append(rekeyed, d)
+		}
+		a.rekeyRelReferences(n.Rel, newRel)
+		if a.treeOpen != nil {
+			var moved []string
+			for _, dir := range a.treeOpen.PeekKeys() {
+				if treeRenameMap(n.Rel, newRel, dir) != dir {
+					moved = append(moved, dir)
+				}
+			}
+			for _, dir := range moved {
+				a.treeOpen.Delete(dir)
+				a.treeOpen.Add(treeRenameMap(n.Rel, newRel, dir))
+			}
+		}
 		a.invalidateTree()
 		if p := path.Dir(newRel); p != "." {
 			a.treeOpen.Add(p)
 		}
-		if wasOpen {
-			a.treeOpen.Delete(n.Rel)
-			a.treeOpen.Add(newRel)
-		}
-		ordered := reopen
-		if wasActive != "" {
-			ordered = nil
-			for _, rel := range reopen {
-				if rel != wasActive {
-					ordered = append(ordered, rel)
-				}
-			}
-			ordered = append(ordered, wasActive)
-		}
-		for _, rel := range ordered {
-			a.openRel(newPathOf(rel), nil, false)
-		}
+		a.syncWatches()
 		a.revealGuard = true
 		a.treeSel.Set(newRel)
 		a.revealGuard = false
+		if a.bufs != nil {
+			a.tabs.Set(a.bufs.Docs())
+		}
+		for _, d := range rekeyed {
+			if !d.IsImage && !d.Truncated {
+				a.attachBase(d)
+			}
+		}
+		a.syncLayoutSignals()
 		a.saveSessionSoon()
 	}
 	if _, isLocal := t.(*transport.Local); !isLocal {
@@ -358,6 +404,191 @@ func (a *App) applyTreeRename(n workspace.Node, name string) {
 		return
 	}
 	applyRename()
+}
+
+// rekeyRelReferences migrates every App-side rel reference at or under
+// oldRoot to newRoot: group tabs (file/diff/md preview; commit diffs
+// stay historical), secondary states, preview flags, pending jumps,
+// per-rel caches and stacks. Doc pointers themselves are rekeyed by
+// buffers.Rekey before this runs.
+func (a *App) rekeyRelReferences(oldRoot, newRoot string) {
+	mapRel := func(rel string) string { return treeRenameMap(oldRoot, newRoot, rel) }
+	if a.tabDrag != nil && mapRel(a.tabDrag.Tab.Rel) != a.tabDrag.Tab.Rel && a.tabDrag.Tab.Kind != tabCommitDiff {
+		a.cancelTabDrag()
+	}
+	walkGroups(a.layout, func(g *editorGroup) {
+		changed := false
+		for i, t := range g.Tabs {
+			if t.Kind == tabCommitDiff {
+				continue
+			}
+			nt := mapRel(t.Rel)
+			if nt == t.Rel {
+				continue
+			}
+			var ntTab groupTab
+			switch t.Kind {
+			case tabDiff:
+				ntTab = diffGroupTab(nt)
+			case tabMDPreview:
+				ntTab = markdownPreviewGroupTab(nt)
+			default:
+				ntTab = fileGroupTab(nt)
+			}
+			g.Tabs[i] = ntTab
+			changed = true
+			if ds, ok := g.Diffs[t.ID]; ok {
+				delete(g.Diffs, t.ID)
+				g.Diffs[ntTab.ID] = ds
+			}
+			if v, ok := g.Loading[t.ID]; ok {
+				delete(g.Loading, t.ID)
+				g.Loading[ntTab.ID] = v
+			}
+			if v, ok := g.DiffGen[t.ID]; ok {
+				delete(g.DiffGen, t.ID)
+				g.DiffGen[ntTab.ID] = v
+			}
+			if a.tabChips != nil {
+				delete(a.tabChips[g.ID], t.ID)
+			}
+			if a.tabTitles != nil {
+				delete(a.tabTitles[g.ID], t.ID)
+			}
+			if g.Active != nil && g.Active.Peek() == t.ID {
+				g.Active.Set(ntTab.ID)
+			}
+			if st := g.States[t.Rel]; st != nil {
+				if st.Label == t.Rel {
+					st.Label = nt
+				}
+				delete(g.States, t.Rel)
+				g.States[nt] = st
+			}
+			if g.Preview != nil && g.Preview.Peek() == t.Rel {
+				g.Preview.Set(nt)
+			}
+		}
+		if g.Preview != nil {
+			if np := mapRel(g.Preview.Peek()); np != g.Preview.Peek() {
+				g.Preview.Set(np)
+				changed = true
+			}
+		}
+		if ns := mapRel(g.shownRel); ns != g.shownRel {
+			g.shownRel = ns
+			changed = true
+		}
+		if changed {
+			g.bump()
+		}
+	})
+	for rel, gid := range a.primaryGroup {
+		if nr := mapRel(rel); nr != rel {
+			delete(a.primaryGroup, rel)
+			a.primaryGroup[nr] = gid
+		}
+	}
+	for rel, p := range a.pendingGoto {
+		if nr := mapRel(rel); nr != rel {
+			delete(a.pendingGoto, rel)
+			a.pendingGoto[nr] = p
+		}
+	}
+	a.previewRel = mapRel(a.previewRel)
+	a.lastPressRel = mapRel(a.lastPressRel)
+	a.langTargetRel = mapRel(a.langTargetRel)
+	a.autoSaveRel = mapRel(a.autoSaveRel)
+	for rel, ov := range a.langOverrides {
+		if nr := mapRel(rel); nr != rel {
+			delete(a.langOverrides, rel)
+			a.langOverrides[nr] = ov
+		}
+	}
+	for rel, v := range a.warnedLarge {
+		if nr := mapRel(rel); nr != rel {
+			delete(a.warnedLarge, rel)
+			a.warnedLarge[nr] = v
+		}
+	}
+	for rel, syms := range a.docSyms {
+		if nr := mapRel(rel); nr != rel {
+			delete(a.docSyms, rel)
+			a.docSyms[nr] = syms
+		}
+	}
+	if a.docSymsRequested != nil {
+		for rel := range a.docSymsRequested {
+			if nr := mapRel(rel); nr != rel {
+				delete(a.docSymsRequested, rel)
+				a.docSymsRequested[nr] = true
+			}
+		}
+	}
+	for i, rel := range a.mru {
+		a.mru[i] = mapRel(rel)
+	}
+	for i, rel := range a.closedStack {
+		a.closedStack[i] = mapRel(rel)
+	}
+	for i := range a.backStack {
+		a.backStack[i].rel = mapRel(a.backStack[i].rel)
+	}
+	for i := range a.fwdStack {
+		a.fwdStack[i].rel = mapRel(a.fwdStack[i].rel)
+	}
+	for k, e := range a.imageCache {
+		if nr := mapRel(k.rel); nr != k.rel {
+			delete(a.imageCache, k)
+			k.rel = nr
+			a.imageCache[k] = e
+		}
+	}
+	if b := a.activeBundle; b != nil {
+		b.baseMu.Lock()
+		type baseMove struct {
+			from, to string
+			e        remoteBaseEntry
+		}
+		var moves []baseMove
+		for rel, e := range b.baseCache {
+			if nr := mapRel(rel); nr != rel {
+				moves = append(moves, baseMove{rel, nr, e})
+			}
+		}
+		for _, mv := range moves {
+			delete(b.baseCache, mv.from)
+			if _, taken := b.baseCache[mv.to]; !taken {
+				b.baseCache[mv.to] = mv.e
+			}
+		}
+		b.baseMu.Unlock()
+	}
+	if a.gitState != nil {
+		if nr := mapRel(a.gitState.sel.Peek()); nr != a.gitState.sel.Peek() {
+			a.gitState.sel.Set(nr)
+		}
+		if nr := mapRel(a.gitState.blameRel.Peek()); nr != a.gitState.blameRel.Peek() {
+			a.gitState.blameRel.Set(nr)
+		}
+		a.gitState.blameInlayRel = mapRel(a.gitState.blameInlayRel)
+	}
+	if a.problemSel != nil {
+		sel := a.problemSel.Peek()
+		for _, pfx := range []string{"h:", "p:"} {
+			if !strings.HasPrefix(sel, pfx) {
+				continue
+			}
+			rest := strings.TrimPrefix(sel, pfx)
+			if nr := mapRel(rest); nr != rest {
+				a.problemSel.Set(pfx + nr)
+			} else if strings.HasPrefix(rest, oldRoot+":") {
+				// p:<rel>:<start>:<i> with rel == oldRoot.
+				a.problemSel.Set(pfx + newRoot + strings.TrimPrefix(rest, oldRoot))
+			}
+			break
+		}
+	}
 }
 
 func supportsRecycleBinOn(isLocal bool, goos string) bool {
