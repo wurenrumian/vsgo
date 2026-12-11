@@ -88,16 +88,16 @@ func TestUnwatchSubtreeBeforeRenameAndDelete(t *testing.T) {
 		t.Error("unwatchSubtree must not drop root for a sub rel")
 	}
 
-	// Rename through the production prompt path (promptRename
-	// unwatches first): on Windows this rename failed with
-	// Access is denied while the watch handle was held.
+	// Rename through the inline tree path (unwatches first): on
+	// Windows this rename failed with Access is denied while the
+	// watch handle was held.
 	a.treeOpen.Add("sub")
 	a.syncWatches()
-	a.promptRename(workspace.Node{Rel: "sub", Name: "sub", IsDir: true})
-	a.promptInput.Set("renamed")
-	a.submitPrompt()
+	a.startTreeRename(workspace.Node{Rel: "sub", Name: "sub", IsDir: true})
+	a.treeRenameInput.Set("renamed")
+	a.commitTreeRename()
 	if _, err := os.Stat(filepath.Join(dir, "renamed")); err != nil {
-		t.Fatalf("rename via promptRename failed: %v", err)
+		t.Fatalf("rename via inline tree rename failed: %v", err)
 	}
 	if a.watcher.watchedRel("sub") {
 		t.Error("rename left sub watched")

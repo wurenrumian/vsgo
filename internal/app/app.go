@@ -84,13 +84,15 @@ type App struct {
 
 	pendingCrashLog string
 
-	hasProject   *ui.Signal[bool]
-	projectName  *ui.Signal[string]
-	treeSel      *ui.Signal[string]
-	treeOpen     *ui.Set[string]
-	rootsVersion *ui.Signal[int]
-	tabs         *ui.Signal[[]*buffers.Doc]
-	activeRel    *ui.Signal[string]
+	hasProject      *ui.Signal[bool]
+	projectName     *ui.Signal[string]
+	treeSel         *ui.Signal[string]
+	treeRenameRel   *ui.Signal[string]
+	treeRenameInput *ui.Signal[string]
+	treeOpen        *ui.Set[string]
+	rootsVersion    *ui.Signal[int]
+	tabs            *ui.Signal[[]*buffers.Doc]
+	activeRel       *ui.Signal[string]
 	// Split panes: left pane activeRel, right pane pane2Rel.
 	// Invariant: activeRel != pane2Rel when both non-empty.
 	pane2Rel          *ui.Signal[string]
@@ -308,6 +310,8 @@ func New() *App {
 		themeMode:        ui.NewSignal(themeMode),
 		hasProject:       ui.NewSignal(false),
 		treeSel:          ui.NewSignal(""),
+		treeRenameRel:    ui.NewSignal(""),
+		treeRenameInput:  ui.NewSignal(""),
 		treeOpen:         ui.NewSet[string](),
 		projectName:      ui.NewSignal(""),
 		rootsVersion:     ui.NewSignal(0),
