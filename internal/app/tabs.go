@@ -25,6 +25,9 @@ func (a *App) closeAllDocs() {
 
 // CloseDoc closes a doc everywhere, confirming when the buffer is modified.
 func (a *App) CloseDoc(rel string) {
+	if a.bufs == nil {
+		return
+	}
 	d, ok := a.bufs.Get(rel)
 	if !ok {
 		return

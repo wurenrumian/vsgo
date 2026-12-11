@@ -83,9 +83,7 @@ func (a *App) coldActivate(b *projectBundle) {
 	a.closeCommitStat()
 	a.treeSel.Set("")
 	a.previewRel = ""
-	if a.mdPreview != nil {
-		a.mdPreview.Set(false)
-	}
+	a.setMarkdownPreview(false)
 	a.diffState = nil
 	a.gitState.commitDiff.Set("")
 	a.diagCount.Set(0)
@@ -543,9 +541,7 @@ func (a *App) resetToWelcome() {
 	a.rootsVersion.Update(func(v int) int { return v + 1 })
 	a.tabs.Set(nil)
 	a.resetLayout()
-	if a.mdPreview != nil {
-		a.mdPreview.Set(false)
-	}
+	a.setMarkdownPreview(false)
 	a.closeTransientPrompts()
 	a.gitState.diffRel.Set("")
 	a.gitState.commitDiff.Set("")

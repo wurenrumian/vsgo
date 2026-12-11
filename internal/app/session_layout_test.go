@@ -107,7 +107,7 @@ func TestSessionLayoutKeepsCommitDiffWithoutDoc(t *testing.T) {
 		Tabs:   []settings.TabSnapshot{{ID: tab.ID, Kind: "commitDiff", Rel: tab.Rel, Commit: tab.Commit}},
 		Active: tab.ID, Focused: true,
 	}}
-	a.applySessionLayoutKnown(settings.Session{Layout: layout}, map[string]*editor.DiffState{tab.ID: ds})
+	a.applySessionLayoutKnown(settings.Session{Layout: layout}, []groupDiffState{{Group: 0, TabID: tab.ID, State: ds}})
 	tt.Advance(50 * time.Millisecond)
 	g := a.focusedGroupPeek()
 	if _, ok := g.findTab(tab.ID); !ok {

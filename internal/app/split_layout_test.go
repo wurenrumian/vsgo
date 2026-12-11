@@ -138,6 +138,22 @@ func TestParseGroupTabID(t *testing.T) {
 	}
 }
 
+func TestRemoveTabDerivesPreviewFromFallback(t *testing.T) {
+	g := newEditorGroup(1, nil, nil)
+	g.addTab(markdownPreviewGroupTab("a.md"))
+	g.addTab(markdownPreviewGroupTab("b.md"))
+	if g.Preview.Peek() != "b.md" {
+		t.Fatalf("preview = %q, want b.md", g.Preview.Peek())
+	}
+	g.removeTab(markdownPreviewGroupTab("b.md").ID)
+	if got := g.activeRel(); got != "a.md" {
+		t.Fatalf("active = %q, want a.md", got)
+	}
+	if g.Preview.Peek() != "a.md" {
+		t.Fatalf("preview after fallback = %q, want a.md", g.Preview.Peek())
+	}
+}
+
 func TestGroupLayoutSnapshot(t *testing.T) {
 	g := newEditorGroup(1, nil, nil)
 	g.addTab(fileGroupTab("a.go"))

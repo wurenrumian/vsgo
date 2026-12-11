@@ -335,7 +335,7 @@ func (a *App) escShortcutOccupancy() []escShortcut {
 		}},
 		{Owner: "markdownPreview", Mods: 0, Key: ui.KeyEscape, Run: func() {
 			if a.mdPreview.Peek() {
-				a.mdPreview.Set(false)
+				a.setMarkdownPreview(false)
 			}
 		}},
 	}

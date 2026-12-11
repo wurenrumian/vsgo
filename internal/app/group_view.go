@@ -139,8 +139,8 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 		})
 		return
 	}
-	if a.mdPreview.Get() && isMarkdownPath(doc.Rel) {
-		a.markdownSurface(doc, func() { a.mdPreview.Set(false) })
+	if a.mdPreview.Get() && (a.mdPreviewGroup == 0 || a.mdPreviewGroup == g.ID) && isMarkdownPath(doc.Rel) {
+		a.markdownSurface(doc, func() { a.clearMarkdownPreviewInGroup(g.ID) })
 		return
 	}
 	ui.Column().Style(editorPane).Children(func() {
@@ -162,8 +162,11 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 			delete(a.pendingScroll, doc.Rel)
 			doc.State.ScrollTo(line)
 		}
-		if first && !doc.Transient && a.focusedGroupPeek().ID == g.ID {
-			el.Focus()
+		if first || g.focusPending {
+			if !doc.Transient && a.focusedGroupPeek().ID == g.ID {
+				el.Focus()
+			}
+			g.focusPending = false
 		}
 	})
 }

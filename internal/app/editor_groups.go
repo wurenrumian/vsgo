@@ -29,7 +29,7 @@ func (a *App) newGroup() *editorGroup {
 }
 
 func (a *App) ensureLayout() {
-	if a.layout == nil {
+	if a.layout == nil && a.activeRel != nil && a.focusedGroupID != nil && a.layoutVer != nil {
 		a.resetLayout()
 	}
 }
@@ -40,6 +40,9 @@ func (a *App) groupCount() int { return countGroups(a.layout) }
 // the first leaf without mutating focus (safe during render).
 func (a *App) focusedGroupPeek() *editorGroup {
 	a.ensureLayout()
+	if a.layout == nil || a.focusedGroupID == nil {
+		return nil
+	}
 	if g := findEditorGroup(a.layout, a.focusedGroupID.Peek()); g != nil {
 		return g
 	}
@@ -95,6 +98,9 @@ func (a *App) focusGroup(g *editorGroup) {
 	a.syncLayoutSignals()
 	if el, ok := a.editorEls[g.ID]; ok && el.Valid() {
 		el.Focus()
+		g.focusPending = false
+	} else {
+		g.focusPending = true
 	}
 	a.saveSessionSoon()
 }
@@ -181,7 +187,7 @@ func (a *App) activateTabInGroup(g *editorGroup, id string) {
 	}
 	g.bump()
 	a.focusedGroupID.Set(g.ID)
-	a.mdPreview.Set(false)
+	a.clearMarkdownPreviewInGroup(g.ID)
 	a.syncLayoutSignals()
 	a.applyBlameInlays()
 	a.saveSessionSoon()
@@ -289,6 +295,7 @@ func (a *App) closeGroup(g *editorGroup) {
 	for _, rel := range closeRels {
 		if _, ok := a.bufs.Get(rel); ok {
 			a.closeDocNoConfirm(rel)
+			a.pushClosed(rel)
 		}
 	}
 	groups := a.leafGroups()
@@ -297,6 +304,12 @@ func (a *App) closeGroup(g *editorGroup) {
 	}
 	if idx < 0 {
 		idx = 0
+	}
+	delete(a.editorEls, g.ID)
+	a.editorEl = ui.Element{}
+	a.editorEl2 = ui.Element{}
+	if a.mdPreviewGroup == g.ID {
+		a.setMarkdownPreview(false)
 	}
 	a.focusedGroupID.Set(groups[idx].ID)
 	a.bumpLayoutVersion()
@@ -331,6 +344,9 @@ func (a *App) rekeyGroupTabs(oldRel, newRel string) {
 		}
 		g.bump()
 	})
+	if a.primaryGroup == nil {
+		a.primaryGroup = map[string]int{}
+	}
 	delete(a.primaryGroup, oldRel)
 	a.primaryGroup[newRel] = a.focusedGroupPeek().ID
 	a.groupTabsChanged()
@@ -382,7 +398,7 @@ func (a *App) normalizeRootRatio() {
 // syncLayoutSignals refreshes the legacy pane fields from the group
 // tree (P1 compatibility until P2 removes them).
 func (a *App) syncLayoutSignals() {
-	if a.layout == nil {
+	if a.layout == nil || a.activeRel == nil {
 		return
 	}
 	groups := a.leafGroups()

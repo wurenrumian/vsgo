@@ -56,6 +56,8 @@ func (a *App) ensureGroupDiff(g *editorGroup, t groupTab) {
 		}
 		newBuf = d.Buffer
 	}
+	g.DiffGen[t.ID]++
+	gen := g.DiffGen[t.ID]
 	g.Loading[t.ID] = true
 	git := a.git
 	bundle := a.activeBundle
@@ -70,11 +72,11 @@ func (a *App) ensureGroupDiff(g *editorGroup, t groupTab) {
 			before, after, err = git.CommitTextPair(ctx, t.Commit, t.Rel)
 		}
 		a.postRun(func() {
-			delete(g.Loading, t.ID)
-			if !a.bundleIsActive(bundle) {
+			if g.DiffGen[t.ID] != gen || !g.hasTab(t.ID) {
 				return
 			}
-			if !g.hasTab(t.ID) {
+			delete(g.Loading, t.ID)
+			if !a.bundleIsActive(bundle) {
 				return
 			}
 			if err != nil {

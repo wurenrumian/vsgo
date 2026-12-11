@@ -373,6 +373,9 @@ func (a *App) mainArea() {
 				}
 				return k
 			}, func(k editorAreaKey) {
+				if g := a.focusedGroupPeek(); g != nil {
+					g.focusPending = true // the tree just (re)mounted
+				}
 				if k.narrow {
 					a.groupView(a.focusedGroupPeek())
 					return

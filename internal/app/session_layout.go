@@ -120,7 +120,7 @@ func (a *App) applySessionLayout(ses settings.Session) {
 
 // applySessionLayoutKnown also installs parked DiffStates before any
 // async refetch, so a bundle activation never drops a valid diff tab.
-func (a *App) applySessionLayoutKnown(ses settings.Session, known map[string]*editor.DiffState) {
+func (a *App) applySessionLayoutKnown(ses settings.Session, known []groupDiffState) {
 	layout := ses.Layout
 	if layout == nil {
 		layout = legacySessionLayout(ses)
@@ -342,31 +342,43 @@ func legacyFileTabs(ses settings.Session, rels []string) []settings.TabSnapshot 
 	return tabs
 }
 
+// groupDiffState is one parked DiffState, keyed by preorder group index
+// so two groups showing the same diff tab never share a pointer.
+type groupDiffState struct {
+	Group int
+	TabID string
+	State *editor.DiffState
+}
+
 // captureGroupDiffs snapshots diff tabs for bundle parking.
-func (a *App) captureGroupDiffs() map[string]*editor.DiffState {
-	out := map[string]*editor.DiffState{}
+func (a *App) captureGroupDiffs() []groupDiffState {
+	var out []groupDiffState
+	idx := 0
 	walkGroups(a.layout, func(g *editorGroup) {
-		for id, ds := range g.Diffs {
-			if ds != nil {
-				out[id] = ds
+		for _, t := range g.Tabs {
+			if ds := g.Diffs[t.ID]; ds != nil {
+				out = append(out, groupDiffState{Group: idx, TabID: t.ID, State: ds})
 			}
 		}
+		idx++
 	})
 	return out
 }
 
-// applyGroupDiffs restores parked DiffStates by tab ID.
-func (a *App) applyGroupDiffs(diffs map[string]*editor.DiffState) {
+// applyGroupDiffs restores parked DiffStates by group index and tab ID.
+func (a *App) applyGroupDiffs(diffs []groupDiffState) {
 	if len(diffs) == 0 {
 		return
 	}
-	walkGroups(a.layout, func(g *editorGroup) {
-		for _, t := range g.Tabs {
-			if ds := diffs[t.ID]; ds != nil {
-				g.Diffs[t.ID] = ds
-				delete(g.Loading, t.ID)
-			}
+	groups := a.leafGroups()
+	for _, d := range diffs {
+		if d.Group < 0 || d.Group >= len(groups) || d.State == nil {
+			continue
 		}
-	})
+		g := groups[d.Group]
+		g.Diffs[d.TabID] = d.State
+		g.DiffGen[d.TabID]++
+		delete(g.Loading, d.TabID)
+	}
 	a.syncLayoutSignals()
 }

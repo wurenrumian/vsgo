@@ -118,7 +118,7 @@ func (a *App) splitFocusedGroup(axis string) {
 			a.openTabInGroup(fresh, fileGroupTab(rel))
 		}
 	}
-	a.focusedGroupID.Set(fresh.ID)
+	a.focusGroup(fresh)
 	a.bumpLayoutVersion()
 	a.saveSessionSoon()
 }
@@ -145,6 +145,33 @@ func (a *App) closeSplitEditor() {
 		return
 	}
 	a.closeGroup(a.focusedGroupPeek())
+}
+
+// setMarkdownPreview scopes the whole-pane preview to the focused group,
+// so another group's Markdown tab keeps showing its editor.
+func (a *App) setMarkdownPreview(on bool) {
+	if a.mdPreview == nil {
+		return
+	}
+	if !on {
+		a.mdPreviewGroup = 0
+		a.mdPreview.Set(false)
+		return
+	}
+	if g := a.focusedGroupPeek(); g != nil {
+		a.mdPreviewGroup = g.ID
+	}
+	a.mdPreview.Set(true)
+}
+
+// clearMarkdownPreviewInGroup leaves another group's preview mode alone.
+func (a *App) clearMarkdownPreviewInGroup(id int) {
+	if a.mdPreview == nil || !a.mdPreview.Peek() {
+		return
+	}
+	if a.mdPreviewGroup == 0 || a.mdPreviewGroup == id {
+		a.setMarkdownPreview(false)
+	}
 }
 
 // openMarkdownPreviewTab opens or activates the focused doc's preview tab.

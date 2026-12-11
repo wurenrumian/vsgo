@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -89,6 +91,93 @@ func TestEditorGroupTabScopedClose(t *testing.T) {
 	}
 }
 
+func TestMarkdownPreviewScopedToGroup(t *testing.T) {
+	dir := writeViewsFixture(t)
+	if err := os.WriteFile(filepath.Join(dir, "second.md"), []byte("# SecondTitle\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a, tt := openViewsApp(t, dir)
+	a.openRel("note.md", nil, false)
+	a.openRel("second.md", nil, false)
+	a.openRel("note.md", nil, false)
+	a.splitEditorRight() // left note.md, right second.md
+	tt.Advance(100 * time.Millisecond)
+	a.focusGroupIndex(0)
+	a.toggleMarkdownPreview()
+	if a.mdPreviewGroup == 0 {
+		t.Fatalf("preview not scoped to a group (focused=%d)", a.focusedGroupPeek().ID)
+	}
+	t.Logf("preview group=%d groups=%d/%d", a.mdPreviewGroup, a.groupAt(0).ID, a.groupAt(1).ID)
+	tt.Advance(100 * time.Millisecond)
+	if !tt.HasText("HelloTitle") {
+		t.Fatalf("left preview missing; texts=%q", tt.Texts())
+	}
+	if tt.HasText("SecondTitle") {
+		t.Fatalf("preview leaked into the other group; texts=%q", tt.Texts())
+	}
+
+	// Activating a tab in the other group must not cancel the preview.
+	a.focusGroupIndex(1)
+	a.activateTab("second.md")
+	tt.Advance(100 * time.Millisecond)
+	if !a.mdPreview.Peek() {
+		t.Fatal("activating another group cleared the preview mode")
+	}
+	if !tt.HasText("HelloTitle") || tt.HasText("SecondTitle") {
+		t.Fatalf("preview scope after focus change; texts=%q", tt.Texts())
+	}
+}
+
+func TestBundleDiffStatesKeyedByGroup(t *testing.T) {
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.resetLayout()
+	left := a.focusedGroupPeek()
+	right := a.newGroup()
+	a.layout, _ = insertGroup(a.layout, left.ID, right, splitAxisRow, false)
+	id := diffGroupTab("main.go").ID
+	left.addTab(diffGroupTab("main.go"))
+	right.addTab(diffGroupTab("main.go"))
+	ds1, ds2 := &editor.DiffState{}, &editor.DiffState{}
+	left.Diffs[id], right.Diffs[id] = ds1, ds2
+	parked := a.captureGroupDiffs()
+	if len(parked) != 2 || parked[0].State != ds1 || parked[1].State != ds2 {
+		t.Fatalf("parked diffs = %+v, want one per group", parked)
+	}
+	left.Diffs, right.Diffs = map[string]*editor.DiffState{}, map[string]*editor.DiffState{}
+	a.applyGroupDiffs(parked)
+	if left.Diffs[id] != ds1 || right.Diffs[id] != ds2 {
+		t.Fatalf("restored diffs = %p/%p, want %p/%p", left.Diffs[id], right.Diffs[id], ds1, ds2)
+	}
+}
+
+func TestNarrowFocusCycleKeepsEditorKeyboard(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	a.openRel("note.md", nil, false)
+	a.openRel("main.go", nil, false)
+	a.splitEditorRight()
+	tt.Advance(100 * time.Millisecond)
+	tt.Resize(780, 800)
+	tt.Advance(100 * time.Millisecond)
+	a.focusNextGroup() // right -> left
+	tt.Advance(100 * time.Millisecond)
+	g := a.focusedGroupPeek()
+	el, ok := a.editorEls[g.ID]
+	if !ok || !el.Valid() || !el.Focused() {
+		t.Fatalf("narrow cycle left the editor unfocused (valid=%v focused=%v)", ok && el.Valid(), ok && el.Focused())
+	}
+}
+
+func TestBareAppGroupHelpersAreSafe(t *testing.T) {
+	a := &App{}
+	if g := a.focusedGroupPeek(); g != nil {
+		t.Fatalf("bare app focused group = %+v", g)
+	}
+	a.CloseDoc("ghost.go") // no buffers: must not panic
+}
+
 func TestEditorGroupCloseIsAtomic(t *testing.T) {
 	dir := writeViewsFixture(t)
 	a, tt := openViewsApp(t, dir)
@@ -122,11 +211,18 @@ func TestEditorGroupCloseIsAtomic(t *testing.T) {
 	if a.groupCount() != 1 {
 		t.Fatalf("group count after discard = %d, want 1", a.groupCount())
 	}
+	if _, ok := a.editorEls[right.ID]; ok {
+		t.Fatal("closed group's editor element leaked in editorEls")
+	}
 	if _, ok := a.bufs.Get("note.md"); ok {
 		t.Fatal("discarded doc should be closed with its group")
 	}
 	if got := a.focusedGroupPeek().activeRel(); got != "main.go" {
 		t.Fatalf("focus after close = %q, want main.go", got)
+	}
+	a.reopenClosedEditor()
+	if _, ok := a.bufs.Get("note.md"); !ok {
+		t.Fatal("group-closed doc should be on the reopen stack")
 	}
 }
 

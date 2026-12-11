@@ -121,7 +121,7 @@ type bundleSnapshot struct {
 	treeOpenList []string
 	treeRootOpen bool
 	layout       *settings.LayoutSnapshot
-	diffStates   map[string]*editor.DiffState
+	diffStates   []groupDiffState
 	mdPreview    bool
 
 	remoteHost  string
@@ -456,9 +456,7 @@ func (a *App) rebuildBundleTransport(b *projectBundle, t transport.Transport) {
 	a.warnedLarge, b.warnedLarge = nil, nil
 	a.tabs.Set(nil)
 	a.previewRel = ""
-	if a.mdPreview != nil {
-		a.mdPreview.Set(false)
-	}
+	a.setMarkdownPreview(false)
 	a.resetLayout()
 }
 
@@ -549,9 +547,7 @@ func (a *App) applySnapshot(b *projectBundle) {
 	} else {
 		a.resetLayout()
 	}
-	if a.mdPreview != nil {
-		a.mdPreview.Set(s.mdPreview)
-	}
+	a.setMarkdownPreview(s.mdPreview)
 	a.remoteHost.Set(s.remoteHost)
 	a.remoteState.Set(s.remoteState)
 	if a.treeLoading != nil {

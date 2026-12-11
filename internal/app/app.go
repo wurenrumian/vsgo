@@ -295,6 +295,7 @@ type App struct {
 	viewCtx           *ui.Context
 
 	mdPreview      *ui.Signal[bool]
+	mdPreviewGroup int // group owning the whole-pane preview; 0 = legacy/global
 	imageVer       *ui.Signal[int]
 	imageCache     map[imageCacheKey]imageCacheEntry
 	mermaidCache   map[string]mermaidCacheEntry

@@ -87,10 +87,13 @@ type editorGroup struct {
 	Preview *ui.Signal[string] // active Markdown preview rel (legacy mirror)
 	Diffs   map[string]*editor.DiffState
 	Loading map[string]bool
+	DiffGen map[string]int
 	// shownRel is the file currently mounted in this group; a re-render
 	// for the same doc must not steal focus from a sidebar.
 	shownRel string
-	Ver      *ui.Signal[int]
+	// focusPending asks the next editor mount to take keyboard focus.
+	focusPending bool
+	Ver          *ui.Signal[int]
 }
 
 func newEditorGroup(id int, active, preview *ui.Signal[string]) *editorGroup {
@@ -106,6 +109,7 @@ func newEditorGroup(id int, active, preview *ui.Signal[string]) *editorGroup {
 		Preview: preview,
 		Diffs:   map[string]*editor.DiffState{},
 		Loading: map[string]bool{},
+		DiffGen: map[string]int{},
 		Ver:     ui.NewSignal(0),
 	}
 }
@@ -196,6 +200,11 @@ func (g *editorGroup) removeTab(id string) bool {
 		default:
 			g.Active.Set("")
 		}
+	}
+	if at, ok := g.findTab(g.Active.Peek()); ok && at.Kind == tabMDPreview {
+		g.Preview.Set(at.Rel)
+	} else {
+		g.Preview.Set("")
 	}
 	g.bump()
 	return true
