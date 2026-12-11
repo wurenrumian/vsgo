@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -83,6 +84,19 @@ type SSH struct {
 	closeOnce sync.Once
 	closeErr  error
 	closed    atomic.Bool
+	// intentionalClose marks a user/app Close (vs the keepalive
+	// loop's own teardown): only the latter may fire onDisconnect.
+	intentionalClose atomic.Bool
+	// agentConn is the SSH-agent socket/pipe opened for auth; owned
+	// by this transport and closed on Close / failed dial paths.
+	agentConn io.Closer
+	// Disconnect notification (keepalive-detected death): set via
+	// SetOnDisconnect, fired at most once, never on intentional
+	// Close.
+	disconnectMu   sync.Mutex
+	onDisconnect   func(error)
+	disconnectOnce sync.Once
+	disconnectErr  error
 }
 
 // errClosed is returned by every operation attempted after Close.
@@ -95,6 +109,47 @@ func (s *SSH) Closed() bool { return s.closed.Load() }
 // connection (app park). ResumeKeepAlive re-arms them.
 func (s *SSH) PauseKeepAlive()  { s.keepAlivePaused.Store(true) }
 func (s *SSH) ResumeKeepAlive() { s.keepAlivePaused.Store(false) }
+
+// agentDial opens the SSH agent connection (platform impl in
+// ssh_agent_*.go). A var seam so tests can substitute a tracking
+// fake and prove the connection is closed (it leaked before).
+var agentDial = dialAgent
+
+// SetOnDisconnect registers fn to run at most once when the
+// keepalive loop detects a dead connection and closes the
+// transport. It is NOT called on an intentional Close (user
+// disconnect, park teardown, bundle rebuild) — those callers
+// already know. If the disconnect already fired before fn was
+// set, fn runs immediately with the recorded error. Safe for
+// concurrent use; fn must not block (the keepalive goroutine
+// calls it — hand off via a queue/postRun as the app does).
+func (s *SSH) SetOnDisconnect(fn func(error)) {
+	s.disconnectMu.Lock()
+	s.onDisconnect = fn
+	fired := s.disconnectErr
+	s.disconnectMu.Unlock()
+	if fired != nil && fn != nil {
+		fn(fired)
+	}
+}
+
+// notifyDisconnect fires the registered hook exactly once (first
+// dead-probe wins) and records the error for late subscribers.
+// Intentional closes never reach here.
+func (s *SSH) notifyDisconnect(err error) {
+	if err == nil || s.intentionalClose.Load() {
+		return
+	}
+	s.disconnectOnce.Do(func() {
+		s.disconnectMu.Lock()
+		s.disconnectErr = err
+		fn := s.onDisconnect
+		s.disconnectMu.Unlock()
+		if fn != nil {
+			fn(err)
+		}
+	})
+}
 
 func (c SSHConfig) logf(format string, args ...any) {
 	if c.Logf != nil {
@@ -170,6 +225,25 @@ func isSKIdentityFile(filePath string, keyBytes []byte) bool {
 	return bytes.Contains(block.Bytes, []byte("sk-ed25519")) || bytes.Contains(block.Bytes, []byte("sk-ecdsa"))
 }
 
+// keyboardInteractiveAuth answers keyboard-interactive prompts with
+// the password: servers with PasswordAuthentication no +
+// KbdInteractiveAuthentication yes (PAM: most Ubuntu/macOS sshd
+// defaults) reject ssh.Password but accept this. Non-echo prompts
+// (passwords) get the password; echo prompts (one-time codes the
+// user never typed) get an empty answer rather than leaking the
+// password into them. No questions -> no answers, immediately.
+func keyboardInteractiveAuth(password string) ssh.AuthMethod {
+	return ssh.KeyboardInteractive(func(name, instructions string, questions []string, echos []bool) ([]string, error) {
+		answers := make([]string, len(questions))
+		for i := range questions {
+			if i < len(echos) && !echos[i] {
+				answers[i] = password
+			}
+		}
+		return answers, nil
+	})
+}
+
 // sshAuthMethods builds the auth chain. The returned hint (possibly
 // "") explains a security-key identity file that could not be used
 // directly; the caller merges it into any dial error so the remedy
@@ -177,12 +251,26 @@ func isSKIdentityFile(filePath string, keyBytes []byte) bool {
 // log. A hint never aborts the dial by itself: agent/password
 // methods may still succeed (the key may already be loaded in the
 // agent), in which case the hint is dropped.
-func sshAuthMethods(cfg SSHConfig) ([]ssh.AuthMethod, string, error) {
+//
+// The returned closer owns the agent socket/pipe connection (nil
+// when no agent answered): the caller must store it on the SSH
+// transport and close it with the transport, or close it itself
+// on any dial failure. On error returns any opened agent
+// connection is already closed here and the closer is nil.
+func sshAuthMethods(cfg SSHConfig) ([]ssh.AuthMethod, io.Closer, string, error) {
 	var methods []ssh.AuthMethod
+	var agentConn io.Closer
 	var skHint string
+	fail := func(err error) ([]ssh.AuthMethod, io.Closer, string, error) {
+		if agentConn != nil {
+			_ = agentConn.Close()
+		}
+		return nil, nil, "", err
+	}
 	// Agent first where available (unix socket, or the Windows OpenSSH
 	// agent named pipe).
-	if conn, err := dialAgent(); err == nil && conn != nil {
+	if conn, err := agentDial(); err == nil && conn != nil {
+		agentConn = conn
 		ag := agent.NewClient(conn)
 		methods = append(methods, ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
 			signers, err := ag.Signers()
@@ -197,7 +285,7 @@ func sshAuthMethods(cfg SSHConfig) ([]ssh.AuthMethod, string, error) {
 	if cfg.IdentityFile != "" {
 		keyBytes, err := os.ReadFile(expandHome(cfg.IdentityFile))
 		if err != nil {
-			return nil, "", fmt.Errorf("ssh: reading identity file: %w", err)
+			return fail(fmt.Errorf("ssh: reading identity file: %w", err))
 		}
 		signer, err := ssh.ParsePrivateKey(keyBytes)
 		if err != nil && cfg.Password != "" {
@@ -217,31 +305,42 @@ func sshAuthMethods(cfg SSHConfig) ([]ssh.AuthMethod, string, error) {
 			methods = append(methods, ssh.PublicKeys(signer))
 		}
 	} else {
-		// Default key files, best effort.
+		// Default key files, best effort: collect EVERY parseable
+		// key into one PublicKeys method (no early break — the
+		// first key on disk may belong to a different host).
+		// Encrypted keys get one passphrase try with the login
+		// password when present.
+		var signers []ssh.Signer
 		for _, candidate := range []string{"~/.ssh/id_ed25519", "~/.ssh/id_ecdsa", "~/.ssh/id_rsa"} {
 			keyBytes, err := os.ReadFile(expandHome(candidate))
 			if err != nil {
 				continue
 			}
 			signer, err := ssh.ParsePrivateKey(keyBytes)
+			if err != nil && cfg.Password != "" {
+				signer, err = ssh.ParsePrivateKeyWithPassphrase(keyBytes, []byte(cfg.Password))
+			}
 			if err != nil {
 				continue // encrypted or broken: password prompt below can still work
 			}
-			methods = append(methods, ssh.PublicKeys(signer))
-			break
+			signers = append(signers, signer)
+		}
+		if len(signers) > 0 {
+			methods = append(methods, ssh.PublicKeys(signers...))
 		}
 	}
 	if cfg.Password != "" {
 		pw := cfg.Password
 		methods = append(methods, ssh.PasswordCallback(func() (string, error) { return pw, nil }))
+		methods = append(methods, keyboardInteractiveAuth(pw))
 	}
 	if len(methods) == 0 {
 		if skHint != "" {
-			return nil, "", fmt.Errorf("ssh: no authentication methods available: %s", skHint)
+			return fail(fmt.Errorf("ssh: no authentication methods available: %s", skHint))
 		}
-		return nil, "", fmt.Errorf("ssh: no authentication methods available (set a key file or password)")
+		return fail(fmt.Errorf("ssh: no authentication methods available (set a key file or password)"))
 	}
-	return methods, skHint, nil
+	return methods, agentConn, skHint, nil
 }
 
 func expandHome(p string) string {
@@ -281,10 +380,19 @@ func NewSSHContext(ctx context.Context, cfg SSHConfig) (*SSH, error) {
 	if cfg.Port == 0 {
 		cfg.Port = 22
 	}
-	methods, authHint, err := sshAuthMethods(cfg)
+	methods, agentConn, authHint, err := sshAuthMethods(cfg)
 	if err != nil {
 		return nil, err
 	}
+	// The agent connection is owned by the returned transport on
+	// success; every failure path below closes it (it leaked an
+	// OS handle per dial before).
+	agentKept := false
+	defer func() {
+		if !agentKept && agentConn != nil {
+			_ = agentConn.Close()
+		}
+	}()
 	// Merge the security-key remedy into connect-phase failures so
 	// it surfaces on the error the panel shows; dropped on success.
 	withHint := func(err error) error {
@@ -308,7 +416,7 @@ func NewSSHContext(ctx context.Context, cfg SSHConfig) (*SSH, error) {
 		HostKeyCallback: hkcb,
 		Timeout:         15 * time.Second,
 	}
-	addr := cfg.Host + ":" + strconv.Itoa(cfg.Port)
+	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
 	dialer := net.Dialer{Timeout: clientCfg.Timeout}
 	rawConn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
@@ -358,7 +466,8 @@ func NewSSHContext(ctx context.Context, cfg SSHConfig) (*SSH, error) {
 		}
 		return nil, withHint(fmt.Errorf("ssh: sftp: %w", err))
 	}
-	s := &SSH{cfg: cfg, conn: conn, sftp: sftpClient, lookCache: map[string]string{}}
+	s := &SSH{cfg: cfg, conn: conn, sftp: sftpClient, lookCache: map[string]string{}, agentConn: agentConn}
+	agentKept = true // Close (incl. the resolveRoot failure below) owns it now
 	_ = rawConn.SetDeadline(time.Now().Add(clientCfg.Timeout))
 	root, err := s.resolveRoot(cfg.Root)
 	_ = rawConn.SetDeadline(time.Time{})
@@ -418,14 +527,25 @@ func (s *SSH) startKeepAlive() {
 					if s.closed.Load() {
 						return // closing: Close owns teardown/logging
 					}
+					if s.keepAlivePaused.Load() {
+						// Parked mid-probe: a parked bundle must
+						// not close or report disconnect; the
+						// death is re-detected by the next probe
+						// after ResumeKeepAlive (or the app's
+						// activation git probe).
+						continue
+					}
 					s.cfg.logf("ssh: keepalive failed: %v", err)
-					// Full Close, not just conn.Close: closed must
-					// be set so later ops fail cleanly with
-					// errClosed instead of hitting the dead SFTP
-					// client, and the app's git probe / reconnect
-					// chain sees the same closed surface as a
-					// user Close. The loop goroutine ends here.
-					_ = s.Close()
+					// Full close (not intentional user Close),
+					// not just conn.Close: closed must be set
+					// so later ops fail cleanly with errClosed
+					// instead of hitting the dead SFTP client.
+					// Then notify the app exactly once: without
+					// this, an idle-dropped connection stays
+					// "connected" in the UI forever and every
+					// save fails with "transport closed".
+					s.closeInternal()
+					s.notifyDisconnect(err)
 					return
 				}
 			}
@@ -584,7 +704,17 @@ func (s *SSH) List(rel string) ([]DirEntry, error) {
 	}
 	out := make([]DirEntry, 0, len(fis))
 	for _, fi := range fis {
-		out = append(out, DirEntry{Name: fi.Name(), IsDir: fi.IsDir(), Size: fi.Size()})
+		isDir, size := fi.IsDir(), fi.Size()
+		if fi.Mode()&os.ModeSymlink != 0 {
+			// SFTP ReadDir reports the link itself: follow it so
+			// a symlinked directory lists as a directory (and a
+			// broken symlink keeps IsDir=false without failing
+			// the whole listing).
+			if tgt, err := s.sftp.Stat(s.RelToAbs(path.Join(rel, fi.Name()))); err == nil {
+				isDir, size = tgt.IsDir(), tgt.Size()
+			}
+		}
+		out = append(out, DirEntry{Name: fi.Name(), IsDir: isDir, Size: size})
 	}
 	return out, nil
 }
@@ -857,23 +987,50 @@ func (s *SSH) resolve(name string) string {
 		return cached
 	}
 	resolved := ""
+	// Bounded probe: one 5s context for the whole sequence (the
+	// old Background context could hang lookMu — and every Run
+	// queued behind it — forever on a stalled server).
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	// ranClean separates "the probe session ran and exited nonzero"
+	// (command genuinely absent — cacheable) from transport /
+	// session-open / timeout failures (transient — NEVER cache "",
+	// the old code poisoned the cache for the session's life).
+	ranClean := func(err error) bool {
+		var exitErr *ssh.ExitError
+		return errors.As(err, &exitErr)
+	}
 	// Raw probe without resolve() recursion: run the session directly.
-	out, err := s.runRaw(context.Background(), ".", "command", "-v", name)
+	out, err := s.runRaw(ctx, ".", "command", "-v", name)
+	found := false
 	if err == nil && len(bytes.TrimSpace(out)) > 0 {
 		resolved = name // on PATH; let the shell find it
-	} else {
+		found = true
+	} else if err == nil || ranClean(err) {
 		candidates := []string{
 			s.home + "/go/bin/" + name,
 			s.home + "/.local/bin/" + name,
 			"/usr/local/bin/" + name,
 			s.home + "/bin/" + name,
 		}
+		cacheable := err == nil || ranClean(err)
 		for _, cand := range candidates {
-			if _, err := s.runRaw(context.Background(), ".", "test", "-x", cand); err == nil {
+			_, cerr := s.runRaw(ctx, ".", "test", "-x", cand)
+			if cerr == nil {
 				resolved = cand
+				found = true
+				break
+			}
+			if !ranClean(cerr) {
+				cacheable = false
 				break
 			}
 		}
+		if !found && !cacheable {
+			return "" // transient failure: retry next call, do not cache
+		}
+	} else {
+		return "" // transient first-probe failure: do not cache
 	}
 	s.lookCache[name] = resolved
 	return resolved
@@ -896,11 +1053,19 @@ func (s *SSH) runRaw(ctx context.Context, dirRel, name string, args ...string) (
 	return stdout.Bytes(), nil
 }
 
-// Close is idempotent: the first call tears down (and returns the
-// conn error, if any); later calls return nil. closed is set before
-// teardown so racing operations fail with errClosed instead of
-// touching dying clients, and the keepalive loop exits via stop.
+// Close is idempotent (intentional: never fires onDisconnect).
 func (s *SSH) Close() error {
+	s.intentionalClose.Store(true)
+	return s.closeInternal()
+}
+
+// closeInternal is Close's teardown shared with the keepalive
+// loop's dead-connection teardown (public Close marks the close
+// intentional first; the loop's caller notifies afterwards).
+// closed is set before teardown so racing operations fail with
+// errClosed instead of touching dying clients, and the keepalive
+// loop exits via stop.
+func (s *SSH) closeInternal() error {
 	first := false
 	s.closeOnce.Do(func() {
 		first = true
@@ -911,6 +1076,9 @@ func (s *SSH) Close() error {
 		}
 		if s.conn != nil {
 			s.closeErr = s.conn.Close()
+		}
+		if s.agentConn != nil {
+			_ = s.agentConn.Close()
 		}
 	})
 	if !first {

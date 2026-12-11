@@ -87,16 +87,23 @@ func TestParseLogKeepsSeparatorInSubject(t *testing.T) {
 }
 
 func TestRelSlash(t *testing.T) {
-	cases := []struct{ from, to, want string }{
-		{"/home/u/repo", "/home/u/repo", "."},
-		{"/home/u/repo", "/home/u/repo/sub/dir", "sub/dir"},
-		{"D:/work/app", "D:/work/app/src", "src"},
-		{"D:/work/app", "d:/work/app/src", "src"}, // EqualFold segments
-		{"/a/b", "/a", ".."},
+	cases := []struct {
+		from, to string
+		fold     bool
+		want     string
+	}{
+		{"/home/u/repo", "/home/u/repo", false, "."},
+		{"/home/u/repo", "/home/u/repo/sub/dir", false, "sub/dir"},
+		{"D:/work/app", "D:/work/app/src", true, "src"},
+		{"D:/work/app", "d:/work/app/src", true, "src"}, // EqualFold segments
+		// Exact mode (Linux/SSH): a case-differing segment is a
+		// different directory, so the path goes up and back down.
+		{"D:/work/app", "d:/work/app/src", false, "../../../d:/work/app/src"},
+		{"/a/b", "/a", false, ".."},
 	}
 	for _, c := range cases {
-		if got := relSlash(c.from, c.to); got != c.want {
-			t.Errorf("relSlash(%q,%q) = %q want %q", c.from, c.to, got, c.want)
+		if got := relSlash(c.from, c.to, c.fold); got != c.want {
+			t.Errorf("relSlash(%q,%q,%v) = %q want %q", c.from, c.to, c.fold, got, c.want)
 		}
 	}
 }

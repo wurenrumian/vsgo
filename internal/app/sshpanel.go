@@ -516,8 +516,13 @@ func (a *App) openSSHBrowser() {
 	a.sshBrowse.loading.Set(true)
 	a.sshBrowse.gen++
 	gen := a.sshBrowse.gen
+	// Cancellable dial: closing the panel (closeSSHBrowser) or
+	// re-browsing cancels it instead of hanging up to the dial
+	// timeout after the panel is gone.
+	ctx, cancel := context.WithCancel(context.Background())
+	a.sshBrowse.dialCancel = cancel
 	bg.Go(func() {
-		t, err := a.dialNewTransportCtx(context.Background(), cfg)
+		t, err := a.dialNewTransportCtx(ctx, cfg)
 		a.postRun(func() {
 			if gen != a.sshBrowse.gen {
 				if t != nil {
@@ -525,6 +530,8 @@ func (a *App) openSSHBrowser() {
 				}
 				return
 			}
+			a.sshBrowse.dialCancel = nil
+			cancel()
 			if err != nil {
 				a.sshBrowse.loading.Set(false)
 				a.sshBrowse.err.Set(err.Error())
@@ -541,6 +548,12 @@ func (a *App) openSSHBrowser() {
 // once-guarded and the remaining closes are nil/error-tolerant,
 // and callers ignore the error). Stale listings are gen-dropped.
 func (a *App) closeSSHBrowser() {
+	// Cancel any in-flight browser dial first (even when no
+	// transport landed yet): its landing is gen-dropped/closed.
+	if a.sshBrowse != nil && a.sshBrowse.dialCancel != nil {
+		a.sshBrowse.dialCancel()
+		a.sshBrowse.dialCancel = nil
+	}
 	if a.sshBrowseTransport == nil && a.sshBrowse != nil && !a.sshBrowse.open.Peek() {
 		return
 	}

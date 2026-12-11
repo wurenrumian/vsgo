@@ -14,6 +14,10 @@ import (
 // tail in the editor itself (framework Inlay.Trailing). The subject
 // is ellipsized by the framework to the room left on its display row
 // (Ellipsis), mirroring the framework's trailing-hover test shape.
+// maxBlameInlays caps trailing blame inlays so a huge file (tens of
+// thousands of lines) never bogs down the editor with per-line
+// inlay widgets; lines past the cap simply get no tail.
+const maxBlameInlays = 4000
 
 // relativeAgo formats t as the English relative-time tail of a blame
 // inlay: just now / minutes / hours / yesterday / days / weeks /
@@ -76,6 +80,9 @@ func relativeAgo(t, now time.Time) string {
 func blameInlaysFor(lines []gitsvc.BlameLine, snap editor.Snapshot, now time.Time) []editor.Inlay {
 	var out []editor.Inlay
 	for _, bl := range lines {
+		if len(out) >= maxBlameInlays {
+			break
+		}
 		if bl.Summary == "" || bl.Line < 1 || bl.Line > snap.LineCount() {
 			continue
 		}

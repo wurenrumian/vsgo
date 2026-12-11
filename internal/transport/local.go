@@ -138,7 +138,17 @@ func (l *Local) List(rel string) ([]DirEntry, error) {
 		if err != nil {
 			continue
 		}
-		out = append(out, DirEntry{Name: e.Name(), IsDir: e.IsDir(), Size: info.Size()})
+		isDir, size := e.IsDir(), info.Size()
+		if e.Type()&os.ModeSymlink != 0 {
+			// ReadDir reports the link itself (IsDir=false):
+			// follow it so a symlinked directory opens as a
+			// folder in Explorer. A broken symlink keeps
+			// IsDir=false without failing the listing.
+			if tgt, err := os.Stat(l.RelToAbs(rel + "/" + e.Name())); err == nil {
+				isDir, size = tgt.IsDir(), tgt.Size()
+			}
+		}
+		out = append(out, DirEntry{Name: e.Name(), IsDir: isDir, Size: size})
 	}
 	return out, nil
 }

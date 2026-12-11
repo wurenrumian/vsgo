@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"path"
 	"slices"
 	"sort"
@@ -30,6 +31,10 @@ type dirBrowserState struct {
 	err     *ui.Signal[string]
 	loading *ui.Signal[bool]
 	gen     int
+	// dialCancel cancels the SSH panel browser's in-flight dial
+	// (sshpanel.go openSSHBrowser; nil for the in-session
+	// browser, which rides the live transport and never dials).
+	dialCancel context.CancelFunc
 }
 
 // newDirBrowserState makes a closed browser at the "." root,
