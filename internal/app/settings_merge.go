@@ -46,7 +46,7 @@ import (
 var errFutureSettingsVersion = isettings.ErrFutureVersion
 
 func partitionSettingsMaps(s Settings) (prefs, state map[string]json.RawMessage) {
-	return isettings.PartitionMaps(toPkgSettings(s), prefsKeys(), stateSettingKeys())
+	return isettings.PartitionMaps(s, prefsKeys(), stateSettingKeys())
 }
 
 func writeSettingsPartitions(path string, prefs, state map[string]json.RawMessage) error {

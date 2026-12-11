@@ -51,7 +51,7 @@ func (a *App) recordRecent(r RecentProject) {
 	if a.skeletonWindow {
 		return
 	}
-	a.settings.recordRecent(r)
+	a.settings.RecordRecent(r)
 	a.saveSettings()
 }
 

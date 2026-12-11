@@ -6,13 +6,15 @@
 
 | 路径 | 职责 |
 |---|---|
-| `main.go` | 入口：建窗口（隐藏标题栏、经典 VS Code 标题栏自绘）、`VSGO_PROJECT` 启动打开项目。 |
-| `internal/app` | 编辑器外壳：窗口信号、视图（活动栏三视图/编辑器/标签/面包屑/搜索与 Git 面板）、命令接线、`settings.go` 持久化、主题、图标、搜索/Git 面板。 |
-| `internal/lsp` | LSP 管理：服务器进程拉起与回退链、JSON-RPC、文档同步（含增量 diff）、UTF-16↔UTF-8 位置换算、诊断/悬停/补全/定义/引用/格式化/重命名/大纲。 |
-| `internal/gitsvc` | Git：对"项目所在机器"（本地或远程）执行 git，porcelain v2 状态解析、分支、stage/unstage/discard、commit、diff base。 |
-| `internal/transport` | 传输抽象："项目文件所在机器"。本地实现走 os/exec，SSH 实现走 SFTP + Exec（agent/密钥/密码、known_hosts）。其上层只见相对路径 + 正斜杠。 |
-| `internal/workspace` | 项目模型：Transport + 惰加载的目录列表，喂文件树。 |
-| `internal/buffers` | 打开的文档：相对路径→`Doc` 映射、经 Transport 读写、外部变更检测。 |
+| `main.go` | 入口：建窗口（隐藏标题栏、经典 VS Code 标题栏自绘）、`VSGO_PROJECT` 启动打开项目、崩溃日志与 panic handler 接线。 |
+| `internal/app` | 编辑器外壳：窗口信号、按域拆分的视图/编辑/Git/SSH/设置 UI、命令接线、主题与图标（详见 `docs/ARCHITECTURE.md`）。 |
+| `internal/settings` | 独立设置存储/合并层：数据模型、规范化、原子分区读写（`settings.json`/`state.json`）、3-way 合并与自写哈希抑制。 |
+| `internal/lsp` | LSP 管理：服务器进程拉起/熔断与回退链、JSON-RPC、文档同步（Full/Incremental）、UTF-16↔UTF-8 位置换算、诊断/悬停/补全/定义/引用/格式化/重命名/大纲。 |
+| `internal/gitsvc` | Git：对"项目所在机器"（本地或远程）执行 git，porcelain v2 状态解析、分支、stage/unstage/discard、commit、stash、blame/history、hunk 与 diff base。 |
+| `internal/transport` | 传输抽象："项目文件所在机器"。本地实现走 os/exec，SSH 实现走 SFTP + Exec（agent/密钥/密码/keyboard-interactive、known_hosts、保活与原子 `ConnState`）。其上层只见相对路径 + 正斜杠。 |
+| `internal/workspace` | 项目模型：Transport + 惰加载目录列表与限深限量 `WalkAllCtx`，喂文件树与快速打开。 |
+| `internal/buffers` | 打开的文档：RWMutex 保护的相对路径→`Doc` 映射、编码/BOM/CRLF 读写、外部变更检测。 |
+| `internal/bg` | 后台任务基础设施：`bg.Go` 统一 panic 恢复与崩溃日志回调。 |
 | `internal/procutil` | 子进程启动（主要是 Windows）：CREATE_NO_WINDOW + HideWindow，防 gopls/git/rg 闪控制台窗。 |
 
 构建配置：`mygo.json`（name/identifier/version/out）。identifier 为
