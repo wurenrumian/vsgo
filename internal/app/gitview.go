@@ -670,3 +670,18 @@ func (a *App) gitColor(rel string) s.Color {
 	}
 	return s.Palette.Text
 }
+
+// commitFileChip maps a commit file's name-status byte to its
+// badge letter and ink (the statusBadge palette).
+func commitFileChip(f gitsvc.CommitFile) (string, s.Color) {
+	switch f.Status {
+	case 'A':
+		return "A", colorAdded
+	case 'D':
+		return "D", colorDeleted
+	case 'R', 'C':
+		return "R", colorRenamed
+	default:
+		return "M", colorModified
+	}
+}

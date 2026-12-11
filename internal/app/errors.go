@@ -41,10 +41,56 @@ func (a *App) recordError(msg string) {
 	a.errorEntries.Set(entries)
 }
 
-// toastError shows msg as a toast and records it in the error history.
-func (a *App) toastError(msg string) {
-	a.recordError(msg)
-	a.toastMsg(msg)
+// notice is the single funnel payload for every user-facing toast.
+type notice struct {
+	msg         string
+	actionLabel string
+	action      func()
+	recordErr   bool
+	rateLimit   bool
+}
+
+// notify is the one dispatch path: rate-limit suppression first
+// (suppressed repeats are neither toasted nor recorded), then error
+// recording, then ToastAction when an action is wired, else Toast.
+// Headless/bare Apps with nil toast funcs degrade to record-only.
+func (a *App) notify(n notice) {
+	if n.rateLimit {
+		now := time.Now()
+		if n.msg == a.toastLastMsg && now.Sub(a.toastLastAt) < 30*time.Second {
+			return
+		}
+		a.toastLastMsg, a.toastLastAt = n.msg, now
+	}
+	if n.recordErr {
+		a.recordError(n.msg)
+	}
+	if n.actionLabel != "" && n.action != nil && a.toastAction != nil {
+		a.toastAction(n.msg, n.actionLabel, n.action)
+		return
+	}
+	if a.toast != nil {
+		a.toast(n.msg)
+	}
+}
+
+// toastMsg shows a plain toast.
+func (a *App) toastMsg(msg string) { a.notify(notice{msg: msg}) }
+
+// toastError shows msg and records it in the error history.
+func (a *App) toastError(msg string) { a.notify(notice{msg: msg, recordErr: true}) }
+
+// toastRateLimited shows msg at most once per 30s and records shown
+// failures (see notify). Failure paths that can repeat (crashing LSP,
+// search while typing) must not stack toasts.
+func (a *App) toastRateLimited(msg string) {
+	a.notify(notice{msg: msg, recordErr: true, rateLimit: true})
+}
+
+// toastWithAction shows msg with an action button (Undo/Trust/Open…);
+// falls back to plain toast when toastAction is nil.
+func (a *App) toastWithAction(msg, label string, fn func()) {
+	a.notify(notice{msg: msg, actionLabel: label, action: fn})
 }
 
 // toggleErrors shows or hides the bottom Errors panel.
