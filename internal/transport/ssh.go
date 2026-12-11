@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/pkg/sftp"
 	"golang.org/x/crypto/ssh"
@@ -45,6 +46,11 @@ type SSHConfig struct {
 	// calls fail naturally and the app can enter its disconnected
 	// state.
 	KeepAliveSeconds int
+	// KeepAliveInterval, when > 0, is the keepalive probe interval
+	// and takes precedence over KeepAliveSeconds. It exists for
+	// sub-second intervals (tests) without waiting whole seconds;
+	// when <= 0, KeepAliveSeconds is used exactly as before.
+	KeepAliveInterval time.Duration
 }
 
 // ConnState is the connection lifecycle state reported by State.

@@ -33,11 +33,14 @@ func (s *SSH) notifyDisconnect(err error) {
 // A failed probe closes the client: keepalive only detects a dead
 // connection, it never retries here (reconnect is the app's job).
 func (s *SSH) startKeepAlive() {
-	if s.cfg.KeepAliveSeconds <= 0 || s.conn == nil {
+	interval := s.cfg.KeepAliveInterval
+	if interval <= 0 && s.cfg.KeepAliveSeconds > 0 {
+		interval = time.Duration(s.cfg.KeepAliveSeconds) * time.Second
+	}
+	if interval <= 0 || s.conn == nil {
 		return
 	}
 	s.keepAliveStop = make(chan struct{})
-	interval := time.Duration(s.cfg.KeepAliveSeconds) * time.Second
 	go func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()

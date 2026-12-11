@@ -109,13 +109,13 @@ func TestSSHRunDoesNotLeakGoroutines(t *testing.T) {
 func TestSSHKeepAlivePauseResume(t *testing.T) {
 	srv := startKeepAliveSSHServer(t)
 	st, err := transport.NewSSH(transport.SSHConfig{
-		Host:             "127.0.0.1",
-		Port:             srv.port,
-		User:             "test",
-		Password:         "testpass",
-		Root:             filepath.ToSlash(t.TempDir()),
-		HostKeyCallback:  ssh.InsecureIgnoreHostKey(), // in-process test server only
-		KeepAliveSeconds: 1,
+		Host:              "127.0.0.1",
+		Port:              srv.port,
+		User:              "test",
+		Password:          "testpass",
+		Root:              filepath.ToSlash(t.TempDir()),
+		HostKeyCallback:   ssh.InsecureIgnoreHostKey(), // in-process test server only
+		KeepAliveInterval: 150 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -128,9 +128,9 @@ func TestSSHKeepAlivePauseResume(t *testing.T) {
 		t.Fatal("no keepalive before pause")
 	}
 	st.PauseKeepAlive()
-	time.Sleep(100 * time.Millisecond) // let an in-flight tick land
+	time.Sleep(200 * time.Millisecond) // let an in-flight tick (150ms interval) land
 	before := len(srv.requests())
-	time.Sleep(2200 * time.Millisecond) // >2 intervals
+	time.Sleep(500 * time.Millisecond) // >3 intervals (150ms)
 	if got := len(srv.requests()); got != before {
 		t.Fatalf("probes continued while paused: %d -> %d requests", before, got)
 	}
