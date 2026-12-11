@@ -572,6 +572,7 @@ func (a *App) saveSettingsMerged() {
 	a.settingsMergeMu.Unlock()
 
 	if refusedFuture {
-		a.toastMsg("Settings not saved: " + a.settingsFile + " was written by a newer version of VSGO; this build left it untouched.")
+		msg := "Settings not saved: " + a.settingsFile + " was written by a newer version of VSGO; this build left it untouched."
+		a.postRun(func() { a.toastMsg(msg) })
 	}
 }

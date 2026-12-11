@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo/ui/editor"
@@ -228,7 +229,13 @@ func (d *Doc) Name() string {
 }
 
 // Manager is the registry of open docs for one project.
+// mu guards docs, order, and every Doc's disk metadata (Rel,
+// DiskSize, DiskMod, encoding, savedText, Conflict, ImageData
+// header) as mutated through Manager methods. Background pollers
+// (FetchExternal) only ever read a snapshot taken under RLock and
+// never hold mu across Transport I/O.
 type Manager struct {
+	mu    sync.RWMutex
 	t     transport.Transport
 	docs  map[string]*Doc // by rel
 	order []string        // open order of rels
@@ -249,7 +256,10 @@ func (m *Manager) Open(rel string) (*Doc, error) {
 	// re-opening by Doc.Rel) resolves to the already-open external
 	// doc; external docs are only ever created by OpenExternal.
 	if IsExternalKey(rel) {
-		if d, ok := m.docs[rel]; ok {
+		m.mu.RLock()
+		d, ok := m.docs[rel]
+		m.mu.RUnlock()
+		if ok {
 			return d, nil
 		}
 		return nil, fmt.Errorf("%s: external document is not open", strings.TrimPrefix(rel, ExtKeyPrefix))
@@ -258,7 +268,10 @@ func (m *Manager) Open(rel string) (*Doc, error) {
 	if err != nil {
 		return nil, err
 	}
-	if d, ok := m.docs[rel]; ok {
+	m.mu.RLock()
+	d, ok := m.docs[rel]
+	m.mu.RUnlock()
+	if ok {
 		return d, nil
 	}
 	// This Stat is the open path's one Stat: its Size gates
@@ -291,7 +304,10 @@ func (m *Manager) Open(rel string) (*Doc, error) {
 // written back (Save refuses, pollers skip).
 func (m *Manager) OpenExternal(abs string, data []byte, size int64, modtime time.Time) (*Doc, error) {
 	key := KeyForExternal(abs)
-	if d, ok := m.docs[key]; ok {
+	m.mu.RLock()
+	d, ok := m.docs[key]
+	m.mu.RUnlock()
+	if ok {
 		return d, nil
 	}
 	if size > MaxOpenSize || int64(len(data)) > MaxOpenSize {
@@ -361,13 +377,21 @@ func (m *Manager) openFromBytes(key, abs string, data []byte, size int64, modtim
 		encoding:  meta,
 		savedText: text,
 	}
+	m.mu.Lock()
+	if existing, ok := m.docs[key]; ok {
+		m.mu.Unlock()
+		return existing, nil
+	}
 	m.docs[key] = d
 	m.order = append(m.order, key)
+	m.mu.Unlock()
 	return d, nil
 }
 
 // Get returns an open doc by rel path.
 func (m *Manager) Get(rel string) (*Doc, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	d, ok := m.docs[rel]
 	return d, ok
 }
@@ -377,6 +401,8 @@ func (m *Manager) Get(rel string) (*Doc, bool) {
 func (m *Manager) ByURI(uri string) (*Doc, bool) {
 	rel, ok := m.t.URIToRel(uri)
 	if ok {
+		m.mu.RLock()
+		defer m.mu.RUnlock()
 		d, ok := m.docs[rel]
 		return d, ok
 	}
@@ -384,12 +410,16 @@ func (m *Manager) ByURI(uri string) (*Doc, bool) {
 	if !ok {
 		return nil, false
 	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	d, ok := m.docs[KeyForExternal(abs)]
 	return d, ok
 }
 
 // Docs returns the open docs in open order.
 func (m *Manager) Docs() []*Doc {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	out := make([]*Doc, 0, len(m.order))
 	for _, rel := range m.order {
 		if d, ok := m.docs[rel]; ok {
@@ -401,6 +431,8 @@ func (m *Manager) Docs() []*Doc {
 
 // Close removes a doc from the registry (caller checks Modified first).
 func (m *Manager) Close(rel string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	delete(m.docs, rel)
 	for i, r := range m.order {
 		if r == rel {
@@ -413,10 +445,13 @@ func (m *Manager) Close(rel string) {
 // Save writes the doc's snapshot back through the transport and marks it
 // saved. On failure the doc stays modified.
 func (m *Manager) Save(d *Doc) error {
-	if d.External() {
+	m.mu.RLock()
+	rel, enc, isExt, isImg, isBin := d.Rel, d.encoding, d.External(), d.IsImage, d.IsBinary
+	m.mu.RUnlock()
+	if isExt {
 		return ErrExternalReadonly
 	}
-	if d.IsImage || d.IsBinary {
+	if isImg || isBin {
 		return ErrImageReadOnly
 	}
 	snap := d.Buffer.Snapshot()
@@ -424,18 +459,19 @@ func (m *Manager) Save(d *Doc) error {
 	if _, err := snap.WriteTo(&buf); err != nil {
 		return err
 	}
-	// 保码回写 (T-0038): the snapshot is internal UTF-8/LF; encode it
-	// back in the coding the file was read with (charset, BOM, EOL).
-	if err := m.t.Write(d.Rel, encodeText(buf.String(), d.encoding)); err != nil {
+	if err := m.t.Write(rel, encodeText(buf.String(), enc)); err != nil {
 		return err
 	}
 	d.Buffer.MarkSaved()
+	info, statErr := m.t.Stat(rel)
+	m.mu.Lock()
 	d.savedText = buf.String()
-	if info, err := m.t.Stat(d.Rel); err == nil {
+	if statErr == nil {
 		d.DiskSize = info.Size
 		d.DiskMod = info.ModTime
 	}
 	d.Conflict = false
+	m.mu.Unlock()
 	return nil
 }
 
@@ -447,20 +483,26 @@ func (m *Manager) Save(d *Doc) error {
 // another open doc owns is refused rather than silently
 // diverging the two buffers. Same-rel is a plain Save.
 func (m *Manager) SaveAs(d *Doc, newRel string) error {
-	if d.External() {
+	m.mu.RLock()
+	oldRel, enc, isExt, isImg, isBin := d.Rel, d.encoding, d.External(), d.IsImage, d.IsBinary
+	m.mu.RUnlock()
+	if isExt {
 		return ErrExternalReadonly
 	}
-	if d.IsImage || d.IsBinary {
+	if isImg || isBin {
 		return ErrImageReadOnly
 	}
 	newRel, err := transport.CleanRel(newRel)
 	if err != nil {
 		return err
 	}
-	if newRel == d.Rel {
+	if newRel == oldRel {
 		return m.Save(d)
 	}
-	if _, ok := m.docs[newRel]; ok {
+	m.mu.RLock()
+	_, taken := m.docs[newRel]
+	m.mu.RUnlock()
+	if taken {
 		return fmt.Errorf("%s is already open", newRel)
 	}
 	snap := d.Buffer.Snapshot()
@@ -468,10 +510,16 @@ func (m *Manager) SaveAs(d *Doc, newRel string) error {
 	if _, err := snap.WriteTo(&buf); err != nil {
 		return err
 	}
-	if err := m.t.Write(newRel, encodeText(buf.String(), d.encoding)); err != nil {
+	if err := m.t.Write(newRel, encodeText(buf.String(), enc)); err != nil {
 		return err
 	}
-	oldRel := d.Rel
+	info, statErr := m.t.Stat(newRel)
+	uri := m.t.RelURI(newRel)
+	m.mu.Lock()
+	if _, taken := m.docs[newRel]; taken {
+		m.mu.Unlock()
+		return fmt.Errorf("%s is already open", newRel)
+	}
 	delete(m.docs, oldRel)
 	m.docs[newRel] = d
 	for i, rel := range m.order {
@@ -481,15 +529,16 @@ func (m *Manager) SaveAs(d *Doc, newRel string) error {
 		}
 	}
 	d.Rel = newRel
-	d.uri = m.t.RelURI(newRel)
+	d.uri = uri
 	d.State.Label = newRel
 	d.Buffer.MarkSaved()
 	d.savedText = buf.String()
-	if info, err := m.t.Stat(newRel); err == nil {
+	if statErr == nil {
 		d.DiskSize = info.Size
 		d.DiskMod = info.ModTime
 	}
 	d.Conflict = false
+	m.mu.Unlock()
 	return nil
 }
 
@@ -535,18 +584,24 @@ type ExternalSnapshot struct {
 // the poller simply retries next round, as it always has).
 // Safe off the UI thread: it only reads d.DiskSize/DiskMod.
 func (m *Manager) FetchExternal(d *Doc) (ExternalSnapshot, bool) {
-	if d.External() {
-		return ExternalSnapshot{}, false // read-only view: never polled (T-0032③)
+	m.mu.RLock()
+	rel, diskSize, diskMod, isExt := d.Rel, d.DiskSize, d.DiskMod, d.External()
+	m.mu.RUnlock()
+	if isExt {
+		return ExternalSnapshot{}, false
 	}
-	info, err := m.t.Stat(d.Rel)
+	info, err := m.t.Stat(rel)
 	if err != nil {
 		return ExternalSnapshot{}, false
 	}
-	if info.Size == d.DiskSize && (info.ModTime.IsZero() || info.ModTime.Equal(d.DiskMod)) {
+	if info.Size == diskSize && (info.ModTime.IsZero() || info.ModTime.Equal(diskMod)) {
 		return ExternalSnapshot{}, false
 	}
-	data, err := m.t.Read(d.Rel)
-	if err != nil {
+	if info.Size > MaxOpenSize {
+		return ExternalSnapshot{}, false // never pull an unbounded file into RAM
+	}
+	data, err := m.t.Read(rel)
+	if err != nil || int64(len(data)) > MaxOpenSize {
 		return ExternalSnapshot{}, false
 	}
 	return ExternalSnapshot{Info: info, Data: data}, true
@@ -557,44 +612,48 @@ func (m *Manager) FetchExternal(d *Doc) (ExternalSnapshot, bool) {
 // its Stat/Read — judgment unchanged. Call on the UI thread
 // (Buffer.Reset is a main-thread edit).
 func (m *Manager) ApplyExternal(d *Doc, snap ExternalSnapshot) ReloadResult {
-	if d.External() {
-		return ReloadNone // read-only view: never reloaded (T-0032③)
+	m.mu.RLock()
+	isExt, isImg, isBin, enc, imageData := d.External(), d.IsImage, d.IsBinary, d.encoding, d.ImageData
+	m.mu.RUnlock()
+	if isExt {
+		return ReloadNone
 	}
 	info, data := snap.Info, snap.Data
-	if d.IsImage || d.IsBinary {
-		if bytes.Equal(data, d.ImageData) {
+	if isImg || isBin {
+		if bytes.Equal(data, imageData) {
+			m.mu.Lock()
 			d.DiskSize = info.Size
 			d.DiskMod = info.ModTime
+			m.mu.Unlock()
 			return ReloadNone
 		}
-		// Image previews are never modified, so an external change is
-		// always a clean reload of the bytes (never a conflict).
+		m.mu.Lock()
 		d.ImageData = data
 		d.DiskSize = info.Size
 		d.DiskMod = info.ModTime
 		d.Conflict = false
+		m.mu.Unlock()
 		return Reloaded
 	}
-	// "Unchanged" compares on-disk bytes: re-encode the snapshot in
-	// the doc's remembered coding, so a GBK/CRLF/UTF-16 file the
-	// buffer still matches is not mistaken for an external change
-	// (which would reload it clean — or false-conflict it dirty).
-	if bytes.Equal(data, encodeText(string(snapshotBytes(d)), d.encoding)) {
+	if bytes.Equal(data, encodeText(string(snapshotBytes(d)), enc)) {
+		m.mu.Lock()
 		d.DiskSize = info.Size
+		d.DiskMod = info.ModTime
+		m.mu.Unlock()
 		return ReloadNone
 	}
 	if d.Buffer.Modified() {
-		// Conflict: buffer and its coding meta stay exactly as-is;
-		// the incoming coding is only adopted on a clean reload.
+		m.mu.Lock()
 		d.Conflict = true
+		m.mu.Unlock()
 		return ReloadConflict
 	}
 	text, meta, ok := decodeText(data)
 	if !ok {
-		// Undecodable (truncated UTF-16): leave the buffer alone and
-		// accept the disk markers so the poller does not spin on it.
+		m.mu.Lock()
 		d.DiskSize = info.Size
 		d.DiskMod = info.ModTime
+		m.mu.Unlock()
 		return ReloadNone
 	}
 	m.applyReloaded(d, info, text, meta)
@@ -607,18 +666,24 @@ func (m *Manager) ApplyExternal(d *Doc, snap ExternalSnapshot) ReloadResult {
 // Kept for direct callers; the app poller/watcher use
 // FetchExternal+ApplyExternal so their Stat stays off the UI thread.
 func (m *Manager) CheckExternal(d *Doc) ReloadResult {
-	if d.External() {
-		return ReloadNone // read-only view: never polled (T-0032③)
+	m.mu.RLock()
+	rel, diskSize, diskMod, isExt := d.Rel, d.DiskSize, d.DiskMod, d.External()
+	m.mu.RUnlock()
+	if isExt {
+		return ReloadNone
 	}
-	info, err := m.t.Stat(d.Rel)
+	info, err := m.t.Stat(rel)
 	if err != nil {
 		return ReloadGone
 	}
-	if info.Size == d.DiskSize && !info.ModTime.IsZero() && info.ModTime.Equal(d.DiskMod) {
+	if info.Size == diskSize && !info.ModTime.IsZero() && info.ModTime.Equal(diskMod) {
 		return ReloadNone
 	}
-	data, err := m.t.Read(d.Rel)
-	if err != nil {
+	if info.Size > MaxOpenSize {
+		return ReloadNone
+	}
+	data, err := m.t.Read(rel)
+	if err != nil || int64(len(data)) > MaxOpenSize {
 		return ReloadNone
 	}
 	return m.ApplyExternal(d, ExternalSnapshot{Info: info, Data: data})
@@ -630,12 +695,14 @@ func (m *Manager) CheckExternal(d *Doc) ReloadResult {
 // the savedText baseline refreshed, conflict cleared. UI thread.
 func (m *Manager) applyReloaded(d *Doc, info transport.Info, text string, meta docEncoding) {
 	d.Buffer.Reset(text)
-	d.encoding = meta
 	d.Buffer.MarkSaved()
+	m.mu.Lock()
+	d.encoding = meta
 	d.savedText = text
 	d.DiskSize = info.Size
 	d.DiskMod = info.ModTime
 	d.Conflict = false
+	m.mu.Unlock()
 }
 
 // SaveConflict is the save-time guard's verdict (A3/T-0080): whether
@@ -664,34 +731,43 @@ const (
 // buffer silently. External and image/binary docs are not
 // guardable and report SaveOK. UI thread (it reads d.savedText).
 func (m *Manager) CheckSaveConflict(d *Doc) SaveConflict {
-	if d.External() || d.IsImage || d.IsBinary {
+	m.mu.RLock()
+	rel, diskSize, diskMod, savedText, isExt, isImg, isBin := d.Rel, d.DiskSize, d.DiskMod, d.savedText, d.External(), d.IsImage, d.IsBinary
+	m.mu.RUnlock()
+	if isExt || isImg || isBin {
 		return SaveOK
 	}
-	info, err := m.t.Stat(d.Rel)
+	info, err := m.t.Stat(rel)
 	if err != nil {
 		if isNotExistErr(err) {
 			return SaveGone
 		}
 		return SaveChanged
 	}
-	if info.Size == d.DiskSize && (info.ModTime.IsZero() || info.ModTime.Equal(d.DiskMod)) {
+	if info.Size == diskSize && (info.ModTime.IsZero() || info.ModTime.Equal(diskMod)) {
 		return SaveOK
 	}
-	data, err := m.t.Read(d.Rel)
+	if info.Size > MaxOpenSize {
+		return SaveChanged // cannot prove unchanged without an unbounded read
+	}
+	data, err := m.t.Read(rel)
 	if err != nil {
 		if isNotExistErr(err) {
 			return SaveGone
 		}
+		return SaveChanged
+	}
+	if int64(len(data)) > MaxOpenSize {
 		return SaveChanged
 	}
 	text, _, ok := decodeText(data)
-	if !ok || text != d.savedText {
+	if !ok || text != savedText {
 		return SaveChanged
 	}
-	// Content confirms the touch was a no-op: refresh the markers
-	// so later checks (and the poller) stop re-reading the file.
+	m.mu.Lock()
 	d.DiskSize = info.Size
 	d.DiskMod = info.ModTime
+	m.mu.Unlock()
 	return SaveOK
 }
 
@@ -702,23 +778,32 @@ func (m *Manager) CheckSaveConflict(d *Doc) SaveConflict {
 // coding adopted). It is the save-conflict dialog's Reload branch —
 // the user has already chosen to discard. UI thread.
 func (m *Manager) Reload(d *Doc) error {
-	if d.External() {
+	m.mu.RLock()
+	rel, isExt, isImg, isBin := d.Rel, d.External(), d.IsImage, d.IsBinary
+	m.mu.RUnlock()
+	if isExt {
 		return ErrExternalReadonly
 	}
-	if d.IsImage || d.IsBinary {
+	if isImg || isBin {
 		return ErrImageReadOnly
 	}
-	info, err := m.t.Stat(d.Rel)
+	info, err := m.t.Stat(rel)
 	if err != nil {
 		return err
 	}
-	data, err := m.t.Read(d.Rel)
+	if info.Size > MaxOpenSize {
+		return fmt.Errorf("%s is too large to edit (%d > %d bytes)", rel, info.Size, MaxOpenSize)
+	}
+	data, err := m.t.Read(rel)
 	if err != nil {
 		return err
+	}
+	if int64(len(data)) > MaxOpenSize {
+		return fmt.Errorf("%s is too large to edit (%d > %d bytes)", rel, len(data), MaxOpenSize)
 	}
 	text, meta, ok := decodeText(data)
 	if !ok {
-		return fmt.Errorf("%s looks like a binary file", d.DisplayPath())
+		return fmt.Errorf("%s looks like a binary file", rel)
 	}
 	m.applyReloaded(d, info, text, meta)
 	return nil

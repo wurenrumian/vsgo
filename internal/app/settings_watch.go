@@ -6,6 +6,9 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -143,8 +146,16 @@ func (a *App) settingsWatchLoop(w *fsnotify.Watcher) {
 		if r := recover(); r != nil {
 			log.Printf("settings watch: panic: %v", r)
 		}
+		_ = w.Close()
 	}()
 	cleanPath := filepath.Clean(a.settingsFile)
+	pathMatches := func(name string) bool {
+		cleaned := filepath.Clean(name)
+		if runtime.GOOS == "windows" {
+			return strings.EqualFold(cleaned, cleanPath)
+		}
+		return cleaned == cleanPath
+	}
 	var settle <-chan time.Time
 	for {
 		select {
@@ -152,7 +163,7 @@ func (a *App) settingsWatchLoop(w *fsnotify.Watcher) {
 			if !ok {
 				return
 			}
-			if filepath.Clean(ev.Name) == cleanPath && ev.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Rename) != 0 {
+			if pathMatches(ev.Name) && ev.Op&(fsnotify.Write|fsnotify.Create|fsnotify.Rename) != 0 {
 				settle = time.After(settingsWatchSettle)
 			}
 		case err, ok := <-w.Errors:
@@ -160,7 +171,6 @@ func (a *App) settingsWatchLoop(w *fsnotify.Watcher) {
 				return
 			}
 			log.Printf("settings watch: %v", err)
-			return
 		case <-settle:
 			settle = nil
 			a.settingsWatchEdited()
@@ -208,35 +218,63 @@ func (a *App) settingsWatchEdited() {
 //     ones recorded at save time, e.g. the startup seed). Record the
 //     new mtime only, no apply frame.
 //
-// Otherwise a.settings is replaced wholesale (loadSettings already
-// merged prefs+state) and applied in reloadSettingsIfChanged's order.
+// Otherwise only the Prefs fields of loaded are copied into
+// a.settings (State fields keep their live in-memory values, so an
+// external settings.json edit can never clobber State changes still
+// pending in the debounced save), only settingsSnapPrefs is
+// advanced, and the result is applied in reloadSettingsIfChanged's
+// order.
 func (a *App) applyWatchedSettings(loaded Settings, hash [sha256.Size]byte) {
 	data, err := os.ReadFile(a.settingsFile)
 	if err != nil || sha256.Sum256(data) != hash {
 		return
 	}
 	if settingsPrefsEqual(loaded, a.settings) {
-		// Merge-layer snapshot deliberately NOT advanced here: when
-		// only State changed externally, the historical behavior is
-		// to not apply it at all, and the disk State value survives
-		// precisely because the snapshot still matches the local
-		// (stale) State — the next save's dirty set then excludes
-		// those keys and the splice keeps the disk values. Advancing
-		// the snapshot to `loaded` would instead mark the local
-		// values dirty and overwrite the external edit on save.
 		a.settingsMod = settingsFileModTime(a.settingsFile)
 		return
 	}
-	a.settings = loaded
-	a.captureSyncSnapshot(loaded) // merge-layer sync point 3: watcher replace
+	a.mergePrefsFromLoaded(loaded)
 	a.settingsMod = settingsFileModTime(a.settingsFile)
-	a.setSidebarWidth(loaded.SidebarWidth)
-	a.setBottomPanelHeight(loaded.BottomPanelHeight)
-	a.sidebarVisible.Set(!loaded.SidebarHidden)
-	a.themeMode.Set(loaded.ThemeMode)
+	a.setSidebarWidth(a.settings.SidebarWidth)
+	a.setBottomPanelHeight(a.settings.BottomPanelHeight)
+	a.sidebarVisible.Set(!a.settings.SidebarHidden)
+	a.themeMode.Set(a.settings.ThemeMode)
 	a.applyEditorPrefs()
 	a.applyThemeNow()
 	a.applyAppIcon()
+}
+
+// mergePrefsFromLoaded copies only Prefs fields from loaded into
+// a.settings, advances only the Prefs merge snapshot, and refreshes
+// the LSP snapshot (marking the new Prefs as the notified hash so
+// the next State-only save does not re-notify). UI thread. Shared
+// by applyWatchedSettings and reloadSettingsIfChanged.
+func (a *App) mergePrefsFromLoaded(loaded Settings) {
+	a.settings.ThemeMode = loaded.ThemeMode
+	a.settings.EditorSoftWrap = loaded.EditorSoftWrap
+	a.settings.EditorTabSize = loaded.EditorTabSize
+	a.settings.EditorFontSize = loaded.EditorFontSize
+	a.settings.EditorFontFamily = loaded.EditorFontFamily
+	a.settings.EditorFontWeight = loaded.EditorFontWeight
+	a.settings.EditorLineHeight = loaded.EditorLineHeight
+	a.settings.EditorFontFeatures = loaded.EditorFontFeatures
+	a.settings.ColumnGuides = slices.Clone(loaded.ColumnGuides)
+	a.settings.PreviewMermaid = loaded.PreviewMermaid
+	a.settings.FormatOnSave = loaded.FormatOnSave
+	a.settings.OrganizeImportsOnSave = loaded.OrganizeImportsOnSave
+	a.settings.FixAllOnSave = loaded.FixAllOnSave
+	a.settings.ConfirmBeforeQuit = loaded.ConfirmBeforeQuit
+	a.settings.RestoreLastProject = loaded.RestoreLastProject
+	a.settings.ScmAllBranches = loaded.ScmAllBranches
+	a.settings.UiFontSize = loaded.UiFontSize
+	a.settings.AppIcon = loaded.AppIcon
+	a.settings.SidebarHidden = loaded.SidebarHidden
+	prefs, _ := partitionSettingsMaps(a.settings)
+	a.settingsMergeMu.Lock()
+	a.settingsSnapPrefs = prefs
+	a.settingsMergeMu.Unlock()
+	a.refreshLSPUserSnapshot()
+	a.markPrefsNotified()
 }
 
 // settingsPrefsEqual reports whether every Prefs field of two

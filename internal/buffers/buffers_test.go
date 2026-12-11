@@ -1,11 +1,16 @@
 package buffers
 
 import (
+	"bytes"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
+	textunicode "golang.org/x/text/encoding/unicode"
 	"vsgo/internal/transport"
 )
 
@@ -91,5 +96,145 @@ func TestOpenBinaryAndImagePreviews(t *testing.T) {
 	}
 	if txt.Buffer.String() != "hello" {
 		t.Fatalf("note.txt buffer = %q, want hello", txt.Buffer.String())
+	}
+}
+
+// Batch33 (T-0082): a touch (same bytes, newer mtime) must update
+// DiskMod in ApplyExternal's unchanged branch — otherwise
+// FetchExternal re-reads the file every poll round forever.
+func TestApplyExternalTouchUpdatesDiskModAndStopsReread(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "a.txt")
+	if err := os.WriteFile(p, []byte("hello\r\nworld\r\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(lt)
+	d, err := m.Open("a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newMod := d.DiskMod.Add(2 * time.Hour)
+	if err := os.Chtimes(p, newMod, newMod); err != nil {
+		t.Fatal(err)
+	}
+	snap, changed := m.FetchExternal(d)
+	if !changed {
+		t.Fatal("FetchExternal after touch = unchanged, want changed (mtime moved)")
+	}
+	if got := m.ApplyExternal(d, snap); got != ReloadNone {
+		t.Fatalf("ApplyExternal(touch) = %v, want ReloadNone", got)
+	}
+	if !d.DiskMod.Equal(newMod) {
+		t.Fatalf("DiskMod = %v, want touched mtime %v (re-read storm bug)", d.DiskMod, newMod)
+	}
+	if _, changed := m.FetchExternal(d); changed {
+		t.Fatal("second FetchExternal still reports changed: re-read storm")
+	}
+}
+
+// Batch33: an on-disk file that grows past MaxOpenSize must never
+// be pulled into RAM by the poller / reload / conflict paths.
+func TestOversizeExternalNeverReadUnbounded(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "a.txt")
+	if err := os.WriteFile(p, []byte("small\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(lt)
+	d, err := m.Open("a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, bytes.Repeat([]byte("x"), MaxOpenSize+1), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.FetchExternal(d); ok {
+		t.Fatal("FetchExternal(oversize) = changed, want skipped without a read")
+	}
+	if got := m.CheckSaveConflict(d); got != SaveChanged {
+		t.Fatalf("CheckSaveConflict(oversize) = %v, want SaveChanged (cannot prove unchanged)", got)
+	}
+	if err := m.Reload(d); err == nil || !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("Reload(oversize) err = %v, want a too-large error", err)
+	}
+}
+
+// Batch33: concurrent poller (FetchExternal/Docs) vs UI-thread
+// Open/Close/Save must be race-free. Run with -race.
+func TestManagerConcurrentPollVsEditRace(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"a.txt", "b.txt", "c.txt"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(name+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(lt)
+	da, err := m.Open("a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 60 {
+				_ = m.Docs()
+				_, _ = m.FetchExternal(da)
+				_, _ = m.Get("a.txt")
+			}
+		}()
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for range 60 {
+			for _, rel := range []string{"b.txt", "c.txt"} {
+				if d, err := m.Open(rel); err == nil {
+					m.Close(rel)
+					_ = d
+				}
+			}
+			_ = m.Save(da)
+		}
+	}()
+	wg.Wait()
+}
+
+// Batch33: the exported DecodeText/EncodeText pair round-trips
+// GBK CRLF and UTF-16LE BOM exactly (closed-file replace-all).
+func TestDecodeEncodeTextExportedRoundTrip(t *testing.T) {
+	gbk := gbkBytes(t, "你好 deep\r\n")
+	text, meta, ok := DecodeText(gbk)
+	if !ok || text != "你好 deep\n" {
+		t.Fatalf("DecodeText(GBK) = %q ok=%v, want LF-normalized", text, ok)
+	}
+	if got := EncodeText(text, meta); !bytes.Equal(got, gbk) {
+		t.Fatalf("EncodeText round-trip = % x, want original % x", got, gbk)
+	}
+	utf16 := utf16Bytes(t, textunicode.LittleEndian, "deep hi\r\n")
+	text, meta, ok = DecodeText(utf16)
+	if !ok || text != "deep hi\n" {
+		t.Fatalf("DecodeText(UTF16) = %q ok=%v", text, ok)
+	}
+	if got := EncodeText(text, meta); !bytes.Equal(got, utf16) {
+		t.Fatalf("EncodeText(UTF16) = % x, want % x", got, utf16)
+	}
+	// Truncated UTF-16 (odd byte count) reports ok=false so callers
+	// skip rather than replace on empty text.
+	if _, _, ok := DecodeText([]byte{0xFF, 0xFE, 'a'}); ok {
+		t.Fatal("DecodeText(truncated UTF16) ok = true, want false")
 	}
 }
