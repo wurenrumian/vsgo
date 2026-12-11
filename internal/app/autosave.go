@@ -48,7 +48,6 @@ func (a *App) cancelAutoSaveTimer() {
 	}
 	a.autoSaveDoc = nil
 	a.autoSaveRel = ""
-	a.autoSaveVer = 0
 	a.autoSaveBundle = nil
 }
 
@@ -58,21 +57,18 @@ func (a *App) cancelAutoSaveFor(rel string) {
 	}
 }
 
-// noteAutoSaveInput schedules an idle save. OnInput runs before the edit
-// lands, so the captured version is pre-edit; the fire-time check is
-// therefore "version changed since scheduling", which also ignores
-// navigation-only keystrokes on a clean buffer.
+// noteAutoSaveInput schedules an idle save after any editor input. The
+// dirty check at fire time, not the input kind, decides whether to write:
+// a navigation key after an edit must not cancel that edit's pending save.
 func (a *App) noteAutoSaveInput(d *buffers.Doc) {
 	if a.effectiveAutoSave() != "afterDelay" || !a.autoSaveEligible(d) {
 		return
 	}
-	ver := d.Buffer.Version()
 	rel := d.Rel
 	bundle := a.activeBundle
 	a.cancelAutoSaveTimer()
 	a.autoSaveDoc = d
 	a.autoSaveRel = rel
-	a.autoSaveVer = ver
 	a.autoSaveBundle = bundle
 	a.autoSaveTimer = bg.AfterFunc(autoSaveDelay, func() {
 		a.postRun(func() {
@@ -83,7 +79,7 @@ func (a *App) noteAutoSaveInput(d *buffers.Doc) {
 			if a.effectiveAutoSave() != "afterDelay" || !a.bundleIsActive(bundle) {
 				return
 			}
-			if !a.autoSaveEligible(d) || !d.Buffer.Modified() || d.Buffer.Version() == ver {
+			if !a.autoSaveEligible(d) || !d.Buffer.Modified() {
 				return
 			}
 			// One-shot: a failed save (conflict cancel, read-only) never retries.

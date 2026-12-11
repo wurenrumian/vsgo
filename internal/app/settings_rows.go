@@ -216,6 +216,8 @@ func (a *App) panelEffectiveRaw(key string) json.RawMessage {
 		return jsonBoolRaw(a.effectiveOrganizeImportsOnSave())
 	case "fixAllOnSave":
 		return jsonBoolRaw(a.effectiveFixAllOnSave())
+	case "autoSave":
+		return jsonStringRaw(a.effectiveAutoSave())
 	}
 	return a.prefJSONValue(key)
 }

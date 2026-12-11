@@ -264,7 +264,6 @@ type App struct {
 	autoSaveTimer     *bg.Timer
 	autoSaveDoc       *buffers.Doc
 	autoSaveRel       string
-	autoSaveVer       uint64
 	autoSaveBundle    *projectBundle
 	settingsMergeMu   sync.Mutex
 	settingsSnapPrefs map[string]json.RawMessage

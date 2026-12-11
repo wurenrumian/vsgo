@@ -224,6 +224,51 @@ func TestAutoSaveSwitchToOffStopsPending(t *testing.T) {
 	}
 }
 
+func TestAutoSaveNavigationAfterEditStillSaves(t *testing.T) {
+	shrinkAutoSaveDelay(t, 60*time.Millisecond)
+	a, tt, dir := openBatch20App(t, map[string]string{"a.txt": "hello\n"})
+	setAutoSave(t, a, "afterDelay")
+	d := a.openRel("a.txt", nil, false)
+	typeTextAutoSave(t, d, "edited\n")
+	// A navigation key arrives before the timer fires: it must reschedule,
+	// not cancel, the pending save for the edit that already landed.
+	d.State.OnInput(editor.InputEvent{Kind: editor.InputKeyDown, Key: ui.KeyRight})
+	waitAutoSave(t, tt, func() bool { return !d.Buffer.Modified() }, "navigation canceled the pending save")
+	if got := diskText(t, dir, "a.txt"); got != "hello\nedited\n" {
+		t.Fatalf("disk = %q, want saved buffer", got)
+	}
+}
+
+func TestAutoSavePanelShowsOffByDefault(t *testing.T) {
+	a, _, _ := openBatch20App(t, map[string]string{"a.txt": "hello\n"})
+	if got := decodeStringRaw(a.panelEffectiveRaw("autoSave")); got != "off" {
+		t.Fatalf("panel autoSave = %q, want off", got)
+	}
+	setAutoSave(t, a, "afterDelay")
+	if got := decodeStringRaw(a.panelEffectiveRaw("autoSave")); got != "afterDelay" {
+		t.Fatalf("panel autoSave = %q, want afterDelay", got)
+	}
+}
+
+func TestAutoSaveWatchedMergeCopiesModeAndCancelsTimer(t *testing.T) {
+	shrinkAutoSaveDelay(t, 250*time.Millisecond)
+	a, _, _ := openBatch20App(t, map[string]string{"a.txt": "hello\n"})
+	setAutoSave(t, a, "afterDelay")
+	d := a.openRel("a.txt", nil, false)
+	typeTextAutoSave(t, d, "edited\n")
+	if a.autoSaveTimer == nil {
+		t.Fatal("afterDelay did not schedule a timer")
+	}
+	a.mergePrefsFromLoaded(Settings{AutoSave: "off"})
+	a.applySettingsKey("autoSave")
+	if a.settings.AutoSave != "off" {
+		t.Fatalf("merged AutoSave = %q, want off", a.settings.AutoSave)
+	}
+	if a.autoSaveTimer != nil {
+		t.Fatal("watched off change kept the pending timer")
+	}
+}
+
 func TestAutoSaveUnknownNormalizesToOff(t *testing.T) {
 	a, _, _ := openBatch20App(t, map[string]string{"a.txt": "hello\n"})
 	setAutoSave(t, a, "bogus")
