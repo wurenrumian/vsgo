@@ -14,7 +14,10 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"os"
 	"path"
+	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -70,7 +73,14 @@ type Status struct {
 	// SCM groups never show ignored files; the Explorer only dims them.
 	Ignored map[string]bool
 	NotRepo bool
-	At      time.Time
+	// Err is set when Refresh's git status failed for a transient
+	// reason (index.lock contention, context cancellation, SSH
+	// session limits, timeout…) rather than a genuine non-repository.
+	// NotRepo stays false then, and callers must keep the previous
+	// status instead of publishing this empty snapshot (which would
+	// flash "Not a git repository" and wipe tree badges).
+	Err error
+	At  time.Time
 }
 
 // maxIgnored caps what Refresh collects for the Explorer's dimming. A
@@ -87,8 +97,9 @@ func empty(notRepo bool) *Status {
 // Service answers git questions for one project transport.
 type Service struct {
 	t          transport.Transport
-	prefix     string // project root inside the repo, "" at repo root
-	prefixOnce sync.Once
+	prefix      string // project root inside the repo, "" at repo root
+	prefixMu    sync.Mutex
+	prefixKnown bool // prefix is settled (success or genuine non-repo)
 	// cmd serializes the commands that read or write the index
 	// (status, add, restore, commit, checkout, pull, push, fetch)
 	// against each other: the UI refreshes status in the background
@@ -138,28 +149,56 @@ func safeNetworkArgs(args ...string) []string {
 	return safeGitArgs(args...)
 }
 
+// isNotRepoError reports whether err is git's genuine
+// "not a git repository" failure (case-insensitive), as opposed to a
+// transient failure (lock contention, cancellation, SSH limits).
+func isNotRepoError(err error) bool {
+	return err != nil && strings.Contains(strings.ToLower(err.Error()), "not a git repository")
+}
+
+// caseFoldPaths reports whether path segments may be compared
+// case-insensitively: only on a local Windows transport. Linux/macOS
+// and SSH remotes are case-sensitive, so an unconditional EqualFold
+// would conflate distinct directories there.
+func (s *Service) caseFoldPaths() bool {
+	if runtime.GOOS != "windows" {
+		return false
+	}
+	_, isLocal := s.t.(*transport.Local)
+	return isLocal
+}
+
 // projectPrefix is the slash path of the project root relative to the repo
 // root ("" when equal, or when not a repo — then git paths are unusable
-// anyway and every query fails soft).
+// anyway and every query fails soft). The result is cached only once
+// settled: a successful rev-parse, or a genuine not-a-repo answer. A
+// transient failure leaves prefixKnown false so the next call retries
+// instead of latching "" forever (the old sync.Once bug).
 func (s *Service) projectPrefix(ctx context.Context) string {
-	s.prefixOnce.Do(func() {
-		out, err := s.t.Run(ctx, ".", "git", safeReadArgs("rev-parse", "--show-toplevel")...)
-		if err != nil {
-			return
+	s.prefixMu.Lock()
+	defer s.prefixMu.Unlock()
+	if s.prefixKnown {
+		return s.prefix
+	}
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("rev-parse", "--show-toplevel")...)
+	if err != nil {
+		if isNotRepoError(err) {
+			s.prefix, s.prefixKnown = "", true
 		}
-		top := slashPath(strings.TrimSpace(string(out)))
-		root := slashPath(s.t.RootAbs())
-		rel := relSlash(top, root)
-		if rel == "." {
-			rel = ""
-		}
-		// rel can also come back like "../x" if the spellings disagree
-		// (symlinks, 8.3 names); only a clean descendant prefix is usable.
-		if rel == ".." || strings.HasPrefix(rel, "../") {
-			rel = ""
-		}
-		s.prefix = rel
-	})
+		return s.prefix
+	}
+	top := slashPath(strings.TrimSpace(string(out)))
+	root := slashPath(s.t.RootAbs())
+	rel := relSlash(top, root, s.caseFoldPaths())
+	if rel == "." {
+		rel = ""
+	}
+	// rel can also come back like "../x" if the spellings disagree
+	// (symlinks, 8.3 names); only a clean descendant prefix is usable.
+	if rel == ".." || strings.HasPrefix(rel, "../") {
+		rel = ""
+	}
+	s.prefix, s.prefixKnown = rel, true
 	return s.prefix
 }
 
@@ -174,12 +213,20 @@ func slashPath(p string) string {
 
 // relSlash returns to relative to from, both slash paths in the same
 // hosting-machine form. Best-effort: segment-wise common prefix.
-func relSlash(from, to string) string {
+// Segments compare case-insensitively only when fold is true (see
+// caseFoldPaths); otherwise the comparison is exact.
+func relSlash(from, to string, fold bool) string {
 	fromParts := strings.Split(strings.Trim(from, "/"), "/")
 	toParts := strings.Split(strings.Trim(to, "/"), "/")
 	// A Windows drive ("C:") is just another first segment here.
+	segEq := func(a, b string) bool {
+		if fold {
+			return strings.EqualFold(a, b)
+		}
+		return a == b
+	}
 	i := 0
-	for i < len(fromParts) && i < len(toParts) && strings.EqualFold(fromParts[i], toParts[i]) {
+	for i < len(fromParts) && i < len(toParts) && segEq(fromParts[i], toParts[i]) {
 		i++
 	}
 	var out []string
@@ -217,13 +264,29 @@ func (s *Service) toRepo(projectRel string) string {
 }
 
 // Refresh runs git status in the project root and parses porcelain v2.
+// --untracked-files=all lists every file inside untracked directories
+// individually: the SCM panel stages/discards per file and existing
+// SCM tests assert deep untracked files (e.g. a/b/c/deep.txt) as
+// individual rows, so =normal (collapsing a directory to one row
+// like "newdir/") would break that contract. The cost on huge
+// untracked trees (node_modules & friends) is bounded by the caller:
+// app refresh passes the project-lifecycle ctx (gitCtx, cancellable
+// on project switch), and ignored directories never reach Files.
+// A genuine non-repo returns NotRepo; any other failure returns an
+// empty Status with Err set and NotRepo false, so callers keep the
+// previous snapshot instead of flashing "Not a git repository".
 func (s *Service) Refresh(ctx context.Context) *Status {
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
 	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("status", "--porcelain=v2", "-z", "--branch",
 		"--untracked-files=all", "--ignored=matching")...)
 	if err != nil {
-		return empty(true)
+		if isNotRepoError(err) {
+			return empty(true)
+		}
+		st := empty(false)
+		st.Err = err
+		return st
 	}
 	_ = s.projectPrefix(ctx)
 	st := ParseStatus(out)
@@ -369,6 +432,29 @@ func (s *Service) Unstage(ctx context.Context, rel string) error {
 		return err
 	}
 	_, err := s.t.Run(ctx, ".", "git", safeGitArgs("restore", "--staged", "--", rel)...)
+	return err
+}
+// StageAll stages every change under the project root
+// (`git add -A -- .`, so deletions and untracked files stage too,
+// scoped to the project when it is a repo subdirectory).
+func (s *Service) StageAll(ctx context.Context) error {
+	s.cmd.Lock()
+	defer s.cmd.Unlock()
+	_, err := s.t.Run(ctx, ".", "git", safeGitArgs("add", "-A", "--", ".")...)
+	return err
+}
+
+// UnstageAll takes every staged change out of the index. Before the
+// first commit there is no HEAD to restore from, so everything
+// leaves the index entirely (mirrors Unstage).
+func (s *Service) UnstageAll(ctx context.Context) error {
+	s.cmd.Lock()
+	defer s.cmd.Unlock()
+	if _, err := s.t.Run(ctx, ".", "git", safeReadArgs("rev-parse", "--verify", "-q", "HEAD")...); err != nil {
+		_, err := s.t.Run(ctx, ".", "git", safeGitArgs("rm", "--cached", "-r", "-q", "--", ".")...)
+		return err
+	}
+	_, err := s.t.Run(ctx, ".", "git", safeGitArgs("restore", "--staged", "--", ".")...)
 	return err
 }
 
@@ -1083,7 +1169,11 @@ func parseRange(s string) (start, lines int) {
 // StageHunk applies hunk's patch to the index only (`git apply
 // --cached`), inside the shared cmd lock. RevertHunk applies it in
 // reverse to the worktree. Both hand the patch to git through a temp
-// file under .git (Transport has no stdin for Run), removed after.
+// file (Transport has no stdin for Run), removed after. Local
+// transports write the temp file via os.CreateTemp outside the repo
+// entirely, so a project inside a parent repo never pollutes the
+// worktree; remote transports keep the in-repo .git location (or a
+// project-root temp when .git lives outside the project).
 func (s *Service) StageHunk(ctx context.Context, rel string, h Hunk) error {
 	return s.applyHunkPatch(ctx, h, "--cached")
 }
@@ -1099,6 +1189,23 @@ func (s *Service) applyHunkPatch(ctx context.Context, h Hunk, mode string) error
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
 	_ = s.projectPrefix(ctx)
+	if _, isLocal := s.t.(*transport.Local); isLocal {
+		f, err := os.CreateTemp("", "vsgo-hunk-*.patch")
+		if err != nil {
+			return err
+		}
+		tmp := f.Name()
+		defer func() { _ = os.Remove(tmp) }()
+		if _, err := f.WriteString(h.Patch); err != nil {
+			_ = f.Close()
+			return err
+		}
+		if err := f.Close(); err != nil {
+			return err
+		}
+		_, err = s.t.Run(ctx, ".", "git", safeGitArgs("apply", mode, filepath.ToSlash(tmp))...)
+		return err
+	}
 	relPath := s.hunkPatchRel(ctx)
 	if err := s.t.Write(relPath, []byte(h.Patch)); err != nil {
 		return err
@@ -1122,7 +1229,7 @@ func (s *Service) hunkPatchRel(ctx context.Context) string {
 	gd := slashPath(strings.TrimSpace(string(out)))
 	if strings.HasPrefix(gd, "/") || (len(gd) > 1 && gd[1] == ':') {
 		root := slashPath(s.t.RootAbs())
-		rel := relSlash(root, gd)
+		rel := relSlash(root, gd, s.caseFoldPaths())
 		if rel == ".." || strings.HasPrefix(rel, "../") {
 			return "vsgo-hunk-" + suffix + ".patch"
 		}

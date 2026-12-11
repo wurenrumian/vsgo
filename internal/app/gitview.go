@@ -115,11 +115,13 @@ func (a *App) gitView() {
 			a.scmAction("Push", "Push the current branch to its upstream", a.gitPush)
 		})
 		ui.Show(func() bool { return a.gitState.branchPanel.Get() }, func() { a.branchList() })
-		// Commit box (classic position, under the branch).
+		// Commit box (classic position, under the branch). Multiline:
+		// plain Enter starts a new line, Cmd/Ctrl+Enter (TextArea's
+		// OnSubmit) commits, and the Commit button does the same.
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			msg := ui.TextInput(a.gitState.msg)
+			msg := ui.TextArea(a.gitState.msg).Lines(2, 4)
 			msg.Placeholder("Message for staged changes")
-			msg.Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+			msg.Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 			msg.OnSubmit(func() { a.gitCommitMessage() })
 			ui.Button("Commit").Style(styleBoxButton, s.Height(26)).OnClick(func() { a.gitCommitMessage() })
 		})
@@ -135,14 +137,20 @@ func (a *App) gitView() {
 					a.gitChangeList(conflictsOf, "conflicts", 132)
 				})
 				ui.Show(func() bool { return len(stagedOf()) > 0 }, func() {
-					ui.Text(func() string {
-						return fmt.Sprintf("Staged Changes (%d)", len(stagedOf()))
-					}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(4, 4, 0))
+					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(4, 4, 0)).Children(func() {
+						ui.Text(func() string {
+							return fmt.Sprintf("Staged Changes (%d)", len(stagedOf()))
+						}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Grow(1), s.MinWidth(0))
+						a.scmRowAction("-", "Unstage All", func() { a.gitUnstageAll() })
+					})
 					a.gitChangeList(stagedOf, "staged", 132)
 				})
-				ui.Text(func() string {
-					return fmt.Sprintf("Changes (%d)", len(changesOf()))
-				}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(4, 4, 0))
+				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(4, 4, 0)).Children(func() {
+					ui.Text(func() string {
+						return fmt.Sprintf("Changes (%d)", len(changesOf()))
+					}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Grow(1), s.MinWidth(0))
+					a.scmRowAction("+", "Stage All", func() { a.gitStageAll() })
+				})
 				a.gitChangeList(changesOf, "changes", 176)
 				ui.Show(func() bool { return len(untrackedOf()) > 0 }, func() {
 					ui.Text(func() string {
@@ -524,13 +532,8 @@ func (a *App) dirDirty(rel string) bool {
 	if st == nil || st.NotRepo {
 		return false
 	}
-	prefix := rel + "/"
-	for p, f := range st.Files {
-		if strings.HasPrefix(p, prefix) && f.Dirty() {
-			return true
-		}
-	}
-	return false
+	_, ok := a.dirtyDirsFor(st)[rel]
+	return ok
 }
 
 // ignoredAt reports whether rel is ignored, or lives under an ignored
@@ -586,14 +589,12 @@ func (a *App) gitColor(rel string) s.Color {
 	}
 	fs, ok := st.Files[rel]
 	if !ok {
-		// Directory rows: dirty when anything beneath them changed. A
-		// file path cannot prefix another path with "/", so this loop is
-		// a no-op for files.
-		prefix := rel + "/"
-		for p, f := range st.Files {
-			if strings.HasPrefix(p, prefix) && f.Dirty() {
-				return colorModified
-			}
+		// Directory rows: dirty when anything beneath them changed
+		// (the dirtyDirs index — O(1), no per-row scan). The color
+		// stays colorModified for any dirty directory, matching the
+		// pre-index behavior for every tier.
+		if _, dirty := a.dirtyDirsFor(st)[rel]; dirty {
+			return colorModified
 		}
 		return s.Palette.Text
 	}
