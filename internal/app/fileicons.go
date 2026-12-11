@@ -46,7 +46,7 @@ func loadCatppuccin() {
 func (a *App) catppuccinIcon(name string) *ui.SVG {
 	loadCatppuccin()
 	set := catppuccinLite
-	if a.effectiveDark() {
+	if a.effectiveDarkBound() {
 		set = catppuccinDark
 	}
 	if svg, ok := set[name]; ok {

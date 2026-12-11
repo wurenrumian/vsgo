@@ -74,6 +74,62 @@ func (a *App) remoteBannerVisible() bool {
 	return st == remoteStateDisconnected || st == remoteStateReconnecting
 }
 
+// remotePreparingState describes an in-flight SSH connection or initial
+// remote workspace warm-up (file tree / git status). Empty when ready.
+func (a *App) remotePreparingState() (title, detail string) {
+	if a.remoteBannerVisible() {
+		return "", ""
+	}
+	if a.remoteDialTarget != nil {
+		if target := a.remoteDialTarget.Get(); target != "" {
+			return "Connecting to " + target + "…", "Preparing SSH connection and remote workspace, please wait."
+		}
+	}
+	host := a.remoteHost.Get()
+	if host == "" {
+		return "", ""
+	}
+	files := a.treeLoading != nil && a.treeLoading.Get()
+	git := a.gitState != nil && a.gitState.loading != nil && a.gitState.loading.Get()
+	switch {
+	case files && git:
+		return "Preparing remote workspace on " + host + "…", "Loading files and Git status."
+	case files:
+		return "Preparing remote workspace on " + host + "…", "Loading files."
+	case git:
+		return "Preparing remote workspace on " + host + "…", "Loading Git status."
+	default:
+		return "", ""
+	}
+}
+
+// remotePreparingVisible reports whether the non-error preparing strip is active.
+func (a *App) remotePreparingVisible() bool {
+	title, _ := a.remotePreparingState()
+	return title != ""
+}
+
+// remotePreparingBanner is a gentle in-flow strip shown while connecting to
+// a remote host or waiting for its initial file tree / git status.
+func (a *App) remotePreparingBanner() {
+	ui.Row().Style(s.Width(s.Fill), s.Height(34), s.MarginBottom(4), s.Padding(0, 12), s.Gap(10),
+		s.Align(s.Center), s.Background(colInputBG), s.Radius(radiusControl), s.Cursor(s.CursorDefault),
+		s.Overflow(s.Clip)).Children(func() {
+		ui.Icon(iconGlobe).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.Accent), s.NoShrink(true))
+		ui.Text(func() string {
+			title, _ := a.remotePreparingState()
+			return title
+		}).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.SingleLine(true))
+		ui.Text(func() string {
+			_, detail := a.remotePreparingState()
+			return detail
+		}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+		ui.Show(func() bool { return a.sshConnecting != nil && a.sshConnecting.Get() && !a.sshOpen.Get() }, func() {
+			ui.Button("Cancel").Style(styleBoxButton, s.Height(24), s.Padding(0, 10)).OnClick(func() { a.cancelSSHConnect() })
+		})
+	})
+}
+
 // remoteBanner is the in-flow strip above the editor: state + target
 func (a *App) remoteBanner() {
 	ui.Row().Style(s.Width(s.Fill), s.Height(34), s.MarginBottom(4), s.Padding(0, 12), s.Gap(10),

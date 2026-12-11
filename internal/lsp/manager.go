@@ -65,6 +65,7 @@ type Manager struct {
 	// ConfigurationFunc answers workspace/configuration (nil = null arrays).
 	ConfigurationFunc func(section string) any
 	OnWatchedFiles    func(changes []WatchedFile)
+	OnServerStarting  func(specName string)
 	OnServerState     func(specName string, running bool, err error)
 	Logf              func(format string, args ...any)
 }

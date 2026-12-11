@@ -20,7 +20,7 @@ func (a *App) themeToggleButton() {
 	)
 	el.Children(func() {
 		ui.Icon(func() *ui.SVG {
-			return themeStateIcon(a.effectiveDarkBound())
+			return themeModeIcon(a.effectiveThemeModeBound())
 		}).Style(s.Width(24), s.Height(24), s.TextColor(s.Hex("#a8a8a8")))
 	})
 	el.Label("Toggle Theme").Tooltip(func() string {
@@ -206,17 +206,14 @@ func logoCellWidth(rowLeftInset, contentWidth float32) float32 {
 	return w
 }
 
-// openLocalIconButton is the icon-only "back to local" button
+// openLocalIconButton is the "back to local" button shown during remote sessions.
 func (a *App) openLocalIconButton() {
-	el := ui.Button("").Style(
-		s.Width(40), s.Height(32), s.Radius(10), s.BorderWidth(0), s.Padding(0), s.Cursor(s.CursorPointer),
-		s.Justify(s.Center), s.Align(s.Center),
-		s.Background(s.Transparent),
-		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.08))),
-		s.Pressed(s.Background(s.RGBA(255, 255, 255, 0.18))),
-	)
+	el := ui.Button("").Style(styleFlatButton, s.Padding(0, 10))
 	el.Children(func() {
-		ui.Icon(iconMonitor).Style(s.Width(24), s.Height(24), s.TextColor(colChromeText))
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Icon(iconFolder).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
+			ui.Text("Local").Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
+		})
 	})
 	el.Label("Open Local Folder…").Tooltip("Open Local Folder (leaves this remote session)").OnClick(func() {
 		a.closeRemoteFolderBrowser()
@@ -343,9 +340,11 @@ func (a *App) titleThemeButton() {
 	el.Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Icon(func() *ui.SVG {
-				return themeStateIcon(a.effectiveDarkBound())
+				return themeModeIcon(a.effectiveThemeModeBound())
 			}).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
-			ui.Text("Theme").Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
+			ui.Text(func() string {
+				return themeShortLabel(a.effectiveThemeModeBound())
+			}).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
 		})
 	})
 	el.Label("Theme").Tooltip(func() string {

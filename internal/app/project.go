@@ -42,6 +42,25 @@ func remoteHostLabel(user, host string) string {
 	return user + "@" + host
 }
 
+// beginRemoteDial publishes an in-flight SSH dial target for UI progress hints.
+func (a *App) beginRemoteDial(target string) int {
+	a.remoteDialSeq++
+	if a.remoteDialTarget != nil {
+		a.remoteDialTarget.Set(strings.TrimSpace(target))
+	}
+	return a.remoteDialSeq
+}
+
+// endRemoteDial clears the dial target if seq is 0 (unconditional) or matches the latest dial.
+func (a *App) endRemoteDial(seq int) {
+	if seq != 0 && seq != a.remoteDialSeq {
+		return
+	}
+	if a.remoteDialTarget != nil {
+		a.remoteDialTarget.Set("")
+	}
+}
+
 // resetRemoteSession clears the remote chip/banner state and the saved
 // folder, must not leave a stale host behind).
 func (a *App) resetRemoteSession() {
@@ -90,6 +109,12 @@ func (a *App) remoteDisconnect() {
 		a.cancelAutoReconnect(a.activeBundle, true)
 	}
 	a.remoteState.Set(remoteStateDisconnected)
+	if a.treeLoading != nil {
+		a.treeLoading.Set(false)
+	}
+	if a.gitState != nil && a.gitState.loading != nil {
+		a.gitState.loading.Set(false)
+	}
 	a.toastMsg("Disconnected from " + a.remoteHost.Peek())
 }
 
@@ -136,6 +161,7 @@ func (a *App) clearRemoteProject() {
 	// Close Remote supersedes handled dials still in flight: a
 	// late landing must not resurrect the session being closed.
 	a.dialSeq++
+	a.endRemoteDial(0)
 	a.closeSSHBrowser()
 	if a.sshDialCancel != nil {
 		a.sshDialCancel()
@@ -299,6 +325,9 @@ func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []
 				a.prewarmBundleBase(b, rels)
 				a.recountDiagnostics()
 				a.prefetchTree(b.ctx, b.proj)
+				if a.gitState != nil && a.gitState.loading != nil {
+					a.gitState.loading.Set(true)
+				}
 				a.refreshGit()
 				a.markRemoteConnected(cfg, label, t)
 				a.serverText.Set("SSH " + a.remoteHost.Peek())

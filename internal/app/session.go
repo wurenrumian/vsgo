@@ -81,15 +81,18 @@ func (a *App) restoreLastProject() {
 			IdentityFile: last.Key, Root: last.Root,
 			Logf: a.sshLogf,
 		}
+		dialSeq := a.beginRemoteDial(remoteHostLabel(last.User, last.Host))
 		a.postRun(func() {
 			a.serverText.Set("connecting to " + last.Host + "…")
 			a.remoteState.Set(remoteStateConnecting)
 		})
 		a.dialSSHHandled(cfg, func(t transport.Transport) {
+			a.endRemoteDial(dialSeq)
 			a.openProjectIntent(t, trustIntentRestore)
 			a.markRemoteConnected(cfg, last.Host, t)
 			a.serverText.Set("SSH " + a.remoteHost.Peek())
 		}, func(err error) {
+			a.endRemoteDial(dialSeq)
 			a.remoteState.Set(remoteStateDisconnected)
 			a.toastError(err.Error())
 		})

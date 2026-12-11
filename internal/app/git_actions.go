@@ -421,6 +421,9 @@ func (a *App) refreshGit() {
 			if !a.bundleIsActive(bundle) {
 				return
 			}
+			if a.gitState != nil && a.gitState.loading != nil {
+				a.gitState.loading.Set(false)
+			}
 			if lost && a.remoteHost.Peek() != "" && a.remoteState.Peek() == remoteStateConnected {
 				a.noteRemoteConnectionLost(bundle)
 			}
@@ -545,6 +548,7 @@ func (b *projectBundle) baseRevIsKnown() bool {
 // status, change/branch/commit selections, the commit summary card
 type gitState struct {
 	status            *ui.Signal[*gitsvc.Status]
+	loading           *ui.Signal[bool]
 	sel               *ui.Signal[string]
 	busy              *ui.Signal[string]
 	branches          *ui.Signal[[]gitsvc.Branch]

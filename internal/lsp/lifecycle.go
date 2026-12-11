@@ -287,6 +287,9 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 	// Launch ties the child to sctx: cancel() force-kills a hung server.
 	sctx, scancel := context.WithCancel(context.Background())
 	key := spec.Name + "|" + rootURI
+	if m.OnServerStarting != nil {
+		m.OnServerStarting(spec.Name)
+	}
 	stdin, stdout, wait, err := m.t.Launch(sctx, rootRel, command, args...)
 	if err != nil {
 		scancel()

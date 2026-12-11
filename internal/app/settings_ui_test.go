@@ -310,12 +310,19 @@ func TestSettingsPanelEditsPersist(t *testing.T) {
 
 	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Advance(200 * time.Millisecond)
-	if err := tt.Click("Follow System"); err != nil {
-		t.Fatalf("click theme control: %v", err)
+	if err := tt.Click("Dark"); err != nil {
+		t.Fatalf("click theme Dark option: %v", err)
 	}
 	tt.Advance(100 * time.Millisecond)
 	if !pollUntil(tt, func() bool { return loadSettings(p).ThemeMode == "dark" }) {
 		t.Fatalf("persisted themeMode = %q, want dark", loadSettings(p).ThemeMode)
+	}
+	if err := tt.Click("Follow System"); err != nil {
+		t.Fatalf("click theme Follow System option: %v", err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	if !pollUntil(tt, func() bool { return loadSettings(p).ThemeMode == "system" }) {
+		t.Fatalf("persisted themeMode = %q, want system", loadSettings(p).ThemeMode)
 	}
 
 	if err := tt.Click("Editor category"); err != nil {

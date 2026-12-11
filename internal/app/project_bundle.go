@@ -133,6 +133,8 @@ type bundleSnapshot struct {
 
 	remoteHost  string
 	remoteState string
+	treeLoading bool
+	gitLoading  bool
 	serverText  string
 	lspStates   map[string]string
 }
@@ -323,6 +325,22 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 	}
 	// Deliberately no lspm.Logf (see the pre-bundle comment in
 	// git history): routine server logs must not toast.
+	b.lspm.OnServerStarting = func(spec string) {
+		a.postRun(func() {
+			if b.destroyed || !a.bundleIsActive(b) {
+				return
+			}
+			next := maps.Clone(a.lspStates.Peek())
+			if next == nil {
+				next = map[string]string{}
+			}
+			if next[spec] == "running" {
+				return
+			}
+			next[spec] = "starting"
+			a.lspStates.Set(next)
+		})
+	}
 	b.lspm.OnServerState = func(spec string, running bool, err error) {
 		a.postRun(func() {
 			if b.destroyed || !a.bundleIsActive(b) {
@@ -492,6 +510,8 @@ func (a *App) captureSnapshot() *bundleSnapshot {
 		mdPreviewTabs:   append([]string(nil), a.mdPreviewTabs.Peek()...),
 		remoteHost:      a.remoteHost.Peek(),
 		remoteState:     a.remoteState.Peek(),
+		treeLoading:     a.treeLoading != nil && a.treeLoading.Peek(),
+		gitLoading:      a.gitState != nil && a.gitState.loading != nil && a.gitState.loading.Peek(),
 		serverText:      a.serverText.Peek(),
 		lspStates:       maps.Clone(a.lspStates.Peek()),
 	}
@@ -545,6 +565,12 @@ func (a *App) applySnapshot(b *projectBundle) {
 	a.mdPreviewTabs.Set(append([]string(nil), s.mdPreviewTabs...))
 	a.remoteHost.Set(s.remoteHost)
 	a.remoteState.Set(s.remoteState)
+	if a.treeLoading != nil {
+		a.treeLoading.Set(s.treeLoading)
+	}
+	if a.gitState != nil && a.gitState.loading != nil {
+		a.gitState.loading.Set(s.gitLoading)
+	}
 	a.serverText.Set(s.serverText)
 	a.lspStates.Set(maps.Clone(s.lspStates))
 	a.search.running.Set(false)

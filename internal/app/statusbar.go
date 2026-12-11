@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -21,6 +22,8 @@ func (a *App) lspStatus() (text string, failed, ok bool) {
 		switch states[spec.Name] {
 		case "running":
 			return spec.Name + " running", false, true
+		case "starting":
+			return spec.Name + " starting…", false, true
 		case "failed":
 			return spec.Name + " failed", true, true
 		}
@@ -40,6 +43,9 @@ func (a *App) statusBar() {
 			branchText := func() string {
 				st := a.gitState.status.Get()
 				if st == nil || st.NotRepo {
+					if a.hasProject.Get() && a.gitState.loading != nil && a.gitState.loading.Get() {
+						return "Loading git…"
+					}
 					return "no git"
 				}
 				text := st.Branch
@@ -95,7 +101,9 @@ func (a *App) statusBar() {
 			})
 		})
 		ui.Row().Style(s.Gap(16)).Children(func() {
-			ui.Show(func() bool { return a.remoteHost.Get() != "" }, func() {
+			ui.Show(func() bool {
+				return a.remoteHost.Get() != "" || (a.remoteDialTarget != nil && a.remoteDialTarget.Get() != "")
+			}, func() {
 				a.remoteChip()
 			})
 			ui.Show(func() bool { return ui.Current().Zoom() != 1 }, func() {
@@ -158,6 +166,9 @@ func (a *App) statusBar() {
 						if failed {
 							return text + ". Click to show the Errors panel."
 						}
+						if strings.HasSuffix(text, " starting…") {
+							return text + " Preparing language features."
+						}
 						return text + ". Click to show the Problems panel."
 					}).
 					OnClick(func() {
@@ -191,29 +202,55 @@ func (a *App) activeDocPeek() *buffers.Doc {
 
 // remoteChip is the persistent status-bar identity for an SSH project
 func (a *App) remoteChip() {
+	remoteWorkspaceBusy := func() bool {
+		files := a.treeLoading != nil && a.treeLoading.Get()
+		git := a.gitState != nil && a.gitState.loading != nil && a.gitState.loading.Get()
+		return files || git
+	}
 	fg := s.TextColor(func() s.Color {
+		if a.remoteDialTarget != nil && a.remoteDialTarget.Get() != "" {
+			return colWarning
+		}
 		switch a.remoteState.Get() {
 		case remoteStateDisconnected:
 			return colError
 		case remoteStateConnecting, remoteStateReconnecting:
 			return colWarning
 		default:
+			if a.remoteHost.Get() != "" && remoteWorkspaceBusy() {
+				return s.Palette.Accent
+			}
 			return colChromeText
 		}
 	})
 	ui.Button(func() string {
+		if a.remoteDialTarget != nil {
+			if target := a.remoteDialTarget.Get(); target != "" {
+				return "SSH " + target + " (connecting…)"
+			}
+		}
 		text := "SSH " + a.remoteHost.Get()
 		if st := a.remoteState.Get(); st != "" && st != remoteStateConnected {
 			text += " (" + st + ")"
+		} else if a.remoteHost.Get() != "" && remoteWorkspaceBusy() {
+			text += " (preparing…)"
 		}
 		return text
 	}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 		s.FontSize(12), fg).
 		Tooltip(func() string {
+			if a.remoteDialTarget != nil {
+				if target := a.remoteDialTarget.Get(); target != "" {
+					return "Connecting to SSH remote " + target + "… Click to open the SSH panel."
+				}
+			}
 			st := a.remoteState.Get()
 			if st == "" {
 				return ""
+			}
+			if st == remoteStateConnected && remoteWorkspaceBusy() {
+				return "SSH remote workspace is preparing (loading files/git). Click to open the SSH panel."
 			}
 			return "SSH remote session: " + st + ". Click to open the SSH panel."
 		}).
