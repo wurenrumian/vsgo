@@ -1,4 +1,4 @@
-// Package app is the editor shell: it owns the window's signals and wires
+// Package app is the editor shell: it owns the window's signals and wires services to the native UI views.
 // the services (transport, buffers, LSP, git) to the native UI views.
 package app
 
@@ -59,9 +59,9 @@ type App struct {
 	post        func(func())
 	toast       func(string)
 	toastAction func(message, label string, action func())
-	// Headless bare-test teardown gate (used ONLY when post == nil):
 	// prevents bg.Go postRun callbacks from running concurrently with
-	// destroyAllBundles during t.Cleanup without deadlocking on nested
+	// Headless teardown gate (post == nil only): keeps postRun callbacks from
+	// racing destroyAllBundles during t.Cleanup.
 	// postRun calls. Production and ui.NewTester always have post != nil.
 	headlessMu     sync.Mutex
 	headlessClosed bool
@@ -119,9 +119,9 @@ type App struct {
 	tabs         *ui.Signal[[]*buffers.Doc]
 	activeRel    *ui.Signal[string]
 	// Split panes (T-0022, batch25 W1): left pane keeps activeRel,
-	// right pane is pane2Rel; paneFocus (0 left / 1 right) routes
 	// tab clicks, opens and jumps. splitPct is ui.SplitPercent's
-	// unit (first pane percent). Invariant: activeRel != pane2Rel
+	// Split panes: left pane activeRel, right pane pane2Rel.
+	// Invariant: activeRel != pane2Rel when both non-empty.
 	// when both non-empty (one Doc.State cannot mount twice — the
 	// framework State embeds a single editor; see split.go).
 	pane2Rel        *ui.Signal[string]
@@ -782,8 +782,7 @@ func (a *App) consumeCrashNotice() {
 	})
 }
 
-// activeDoc returns the focused pane's effective doc (its Markdown
-// preview source when a preview tab is shown there), or nil. For
+// activeDoc returns the focused pane's effective doc, or nil.
 // handlers. Single-pane behavior is unchanged (left pane).
 func (a *App) activeDoc() *buffers.Doc {
 	return a.docForPanePeek(a.focusedPanePeek())

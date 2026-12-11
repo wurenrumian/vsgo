@@ -6,7 +6,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// pressPinWindow bounds the app-layer double-press gesture: a second
 // press on a file row (or tab) landing within this window of the
 // previous press pins the SECOND press's file, synchronously at that
 // press (batch30 W1). It deliberately ignores the framework's
@@ -37,7 +36,8 @@ import (
 // the UI thread (openPreviewRel -> openRel: file read over the
 // transport, editor wiring/LSP track, git base attach — over SSH the
 // read alone can eat the system interval). That cost is exactly the
-// lag the user reported ("双击后的影响太迟滞了"), and it must not eat
+// pressPinWindow bounds the double-press gesture: a second press within
+// this window pins immediately, ignoring PointerEvent.Clicks.
 // the second press's pin. Tradeoff, accepted: two deliberate presses
 // on file rows within a second pin the second one — including a
 // press2 that lands on a different row than press1 (错行守卫: the pin
