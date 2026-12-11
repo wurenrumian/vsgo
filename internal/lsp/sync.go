@@ -19,13 +19,11 @@ type trackedDoc struct {
 	sentText    string
 	pendingVer  uint64
 	pendingAt   time.Time
-	// openMu serialises didOpen sends (sync loop vs ensureOpened on
-	// the request path) so a document is opened exactly once.
+	// openMu serializes didOpen so a doc opens exactly once per server.
 	openMu sync.Mutex
 }
 
-// Track registers a document. Its server (if any) is started and the
-// document opened by the sync loop, so Track never blocks the caller.
+// Track registers a doc; the sync loop starts its server and didOpens it.
 func (m *Manager) Track(src DocSource) {
 	m.mu.Lock()
 	if _, ok := m.docs[src.URI()]; !ok {
@@ -34,7 +32,6 @@ func (m *Manager) Track(src DocSource) {
 	m.mu.Unlock()
 }
 
-// Untrack deregisters a document (and tells its server, if open).
 func (m *Manager) Untrack(uri string) {
 	m.mu.Lock()
 	td, ok := m.docs[uri]
@@ -58,8 +55,7 @@ func (m *Manager) doc(uri string) *trackedDoc {
 	return m.docs[uri]
 }
 
-// ensureOpened sends didOpen synchronously (once per server) so a
-// request-triggered start never races the sync loop's didOpen.
+// ensureOpened didOpens synchronously once per server (no sync-loop race).
 func (m *Manager) ensureOpened(td *trackedDoc, srv *server) bool {
 	if td == nil || srv == nil || srv.client == nil {
 		return false
@@ -95,11 +91,7 @@ func (m *Manager) ensureOpened(td *trackedDoc, srv *server) bool {
 	return true
 }
 
-// SyncLoop starts servers and pushes document changes. It is meant to run
-// in its own goroutine for the life of the project. didChange is a
-// line-granularity incremental range (see lineDiff), debounced until the
-// version is stable for ~120ms — VS Code's text-sync model, minus the
-// char-level ranges.
+// SyncLoop pushes changes debounced ~120ms (line-granularity ranges).
 func (m *Manager) SyncLoop(ctx context.Context) {
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
@@ -141,8 +133,7 @@ func (m *Manager) syncOnce() {
 		}
 		snap := td.src.Snapshot()
 		version := snap.Version()
-		// Consume a pending force-sync request for this doc (see
-		// RequestSync): the debounce below is skipped for this pass.
+		// Force-sync pending: skip debounce this pass.
 		m.mu.Lock()
 		force := m.forceSync[uri]
 		delete(m.forceSync, uri)
@@ -169,9 +160,7 @@ func (m *Manager) syncOnce() {
 		if !force && time.Since(pendingAt) < 120*time.Millisecond {
 			continue
 		}
-		// TextDocumentSyncKind.None (0): the server takes no sync
-		// notifications; just advance the sent markers so
-		// WaitSynced does not stall.
+		// SyncKind None: advance markers only, so WaitSynced never stalls.
 		if srv.syncKind == 0 {
 			m.mu.Lock()
 			td.sentVersion = version
@@ -182,9 +171,7 @@ func (m *Manager) syncOnce() {
 		}
 		text := snap.String()
 		change := map[string]any{"text": text}
-		// Incremental range edits only when the server advertised
-		// TextDocumentSyncKind.Incremental (2); Full (1, the default)
-		// sends the whole document.
+		// Incremental (2) sends ranges; Full (1, default) the whole doc.
 		if srv.syncKind == 2 {
 			if startLine, endLine, endChar, repl, ok := lineDiff(sentText, text, srv.encoding); ok {
 				change = map[string]any{
@@ -211,11 +198,8 @@ func (m *Manager) syncOnce() {
 	}
 }
 
-// RequestSync asks the sync loop to push the document's current
-// buffer to its server on the next pass, skipping the usual
-// debounce. Callers that issue a request whose result depends on
-// the server seeing the latest text (code actions, the save chain)
-// pair it with WaitSynced.
+// RequestSync pushes the buffer next pass, skipping debounce; pair
+// with WaitSynced when a request needs the server's copy current.
 func (m *Manager) RequestSync(uri string) {
 	m.mu.Lock()
 	if m.forceSync == nil {
@@ -225,10 +209,7 @@ func (m *Manager) RequestSync(uri string) {
 	m.mu.Unlock()
 }
 
-// WaitSynced blocks until the sync loop has sent version to the
-// server (didOpen/didChange recorded), or ctx ends. It polls the
-// tracked doc's sentVersion under mu; the sync loop is the only
-// writer of that field (under mu since the force-sync path).
+// WaitSynced blocks until version is sent (sync loop writes sentVersion).
 func (m *Manager) WaitSynced(ctx context.Context, uri string, version uint64) bool {
 	for {
 		td := m.doc(uri)
@@ -248,9 +229,7 @@ func (m *Manager) WaitSynced(ctx context.Context, uri string, version uint64) bo
 	}
 }
 
-// sentVersionOf reports the version last sent to the server for uri
-// (the value a TextDocumentEdit.version echoes back) and whether the
-// document is tracked at all.
+// sentVersionOf returns the last sent version and tracked-ness for uri.
 func (m *Manager) sentVersionOf(uri string) (uint64, bool) {
 	td := m.doc(uri)
 	if td == nil {
@@ -261,7 +240,6 @@ func (m *Manager) sentVersionOf(uri string) (uint64, bool) {
 	return td.sentVersion, true
 }
 
-// DidSave tells the server a document was saved to disk.
 func (m *Manager) DidSave(uri string) {
 	td := m.doc(uri)
 	if td == nil {
@@ -278,12 +256,8 @@ func (m *Manager) DidSave(uri string) {
 	})
 }
 
-// handleServerRequest answers the requests a server may send us during
-// normal operation. Everything else gets a benign answer.
-// workspace/configuration: with no ConfigurationFunc, the historical
-// null per item; with one, ConfigurationFunc(section) per item and a
-// nil return becomes {} (never null) so servers requesting a section
-// always see an object.
+// handleServerRequest: workspace/configuration via ConfigurationFunc
+// (nil func = null per item; nil result = {}), everything else null.
 func (m *Manager) handleServerRequest(method string, params json.RawMessage) (any, error) {
 	switch method {
 	case "workspace/configuration":
@@ -313,37 +287,29 @@ func (m *Manager) handleServerRequest(method string, params json.RawMessage) (an
 		}
 		return out, nil
 	default:
-		// window/workDoneProgress/create, client/registerCapability, and
-		// anything unknown: acknowledge with null.
+		// workDoneProgress/create, registerCapability, unknown: null.
 		return nil, nil
 	}
 }
 
-// NotifyDidChangeConfiguration tells every running server to re-pull
-// workspace/configuration (settings: nil makes the server ask again,
-// pairing with ConfigurationFunc answers). A no-op with no servers.
-// It never triggers a save: callers invoke it after one.
+// NotifyDidChangeConfiguration makes servers re-pull configuration.
 func (m *Manager) NotifyDidChangeConfiguration() {
 	for _, s := range m.runningServers() {
 		_ = s.client.Notify("workspace/didChangeConfiguration", map[string]any{"settings": nil})
 	}
 }
 
-// Watched-file change types (LSP FileChangeType).
 const (
 	WatchedCreated = 1
 	WatchedChanged = 2
 	WatchedDeleted = 3
 )
 
-// watchedFilesParams builds the didChangeWatchedFiles payload. Pure.
 func watchedFilesParams(changes []WatchedFile) map[string]any {
 	return map[string]any{"changes": changes}
 }
 
-// NotifyWatchedFiles forwards local filesystem changes to every
-// running server. A no-op for an empty change set or with no
-// servers; OnWatchedFiles (when set) still observes the call.
+// NotifyWatchedFiles forwards changes to all servers (no-op if empty/none).
 func (m *Manager) NotifyWatchedFiles(changes []WatchedFile) {
 	if len(changes) == 0 {
 		return
@@ -375,8 +341,7 @@ func (m *Manager) handleNotify(s *server, method string, params json.RawMessage)
 	}
 	td := m.doc(p.URI)
 	if td == nil {
-		// Servers may normalize URIs (drive-letter case, escaping);
-		// fall back to matching by project-relative path.
+		// Servers may normalize URIs; fall back to rel-path match.
 		if rel, ok := m.t.URIToRel(p.URI); ok {
 			td = m.doc(m.t.RelURI(rel))
 		}
@@ -401,8 +366,7 @@ func (m *Manager) handleNotify(s *server, method string, params json.RawMessage)
 	m.OnDiagnostics(p.URI, diags, codes)
 }
 
-// diagCodeString renders an LSP diagnostic code (integer|string per
-// spec) as text; absent/null/other shapes yield "".
+// diagCodeString renders an int|string diagnostic code; other shapes = "".
 func diagCodeString(raw json.RawMessage) string {
 	s := strings.TrimSpace(string(raw))
 	if s == "" || s == "null" {

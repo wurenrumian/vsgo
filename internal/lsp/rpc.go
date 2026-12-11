@@ -11,9 +11,8 @@ import (
 	"sync"
 )
 
-// Minimal JSON-RPC over LSP framing (Content-Length headers). One client
-// per language-server process; the read loop runs in its own goroutine and
-// dispatches responses, notifications and server->client requests.
+// Minimal JSON-RPC over Content-Length framing; read loop dispatches
+// responses, notifications, and server requests.
 
 type rpcError struct {
 	Code    int             `json:"code"`
@@ -23,8 +22,7 @@ type rpcError struct {
 
 func (e *rpcError) Error() string { return fmt.Sprintf("lsp error %d: %s", e.Code, e.Message) }
 
-// maxRPCMessageBytes bounds a single LSP frame. A corrupt or malicious
-// Content-Length must not drive an unbounded allocation.
+// maxRPCMessageBytes caps one frame against corrupt Content-Length.
 const maxRPCMessageBytes = 64 << 20
 
 type rpcMessage struct {
@@ -36,9 +34,7 @@ type rpcMessage struct {
 	Error   *rpcError       `json:"error,omitempty"`
 }
 
-// hasID reports whether ID carries a real JSON-RPC id (absent/null are
-// notifications). The raw bytes are preserved so string ids (jdtls/lsp4j)
-// echo verbatim in replies.
+// hasID: absent/null ID means notification; raw ID bytes echo verbatim.
 func (m *rpcMessage) hasID() bool {
 	return len(m.ID) > 0 && string(m.ID) != "null"
 }
@@ -60,7 +56,6 @@ type rpcClient struct {
 	dead     chan struct{}
 	deadOnce sync.Once
 
-	// Set before first use (right after construction, before initialize).
 	OnNotify  func(method string, params json.RawMessage)
 	OnRequest func(method string, params json.RawMessage) (any, error)
 }
@@ -132,7 +127,6 @@ func (c *rpcClient) Call(ctx context.Context, method string, params any) (json.R
 		c.mu.Lock()
 		delete(c.pending, id)
 		c.mu.Unlock()
-		// Best-effort $/cancelRequest.
 		_ = c.writeMessage(rpcMessage{JSONRPC: "2.0", Method: "$/cancelRequest", Params: json.RawMessage(fmt.Sprintf(`{"id":%d}`, id))})
 		return nil, ctx.Err()
 	case res := <-ch:
@@ -220,8 +214,6 @@ func (c *rpcClient) readLoopErr(br *bufio.Reader) error {
 	}
 }
 
-// responseID maps a response id (integer, or a numeric string) to the
-// pending-call key. Non-numeric string ids never match a client call.
 func responseID(raw json.RawMessage) (int, bool) {
 	var id int
 	if json.Unmarshal(raw, &id) == nil {

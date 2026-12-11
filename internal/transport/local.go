@@ -38,8 +38,6 @@ func (l *Local) RootAbs() string { return l.root }
 func (l *Local) RelToAbs(rel string) string {
 	cleaned, err := CleanRel(rel)
 	if err != nil {
-		// Callers pass trusted rel paths from the UI; surface misuse as the
-		// root itself rather than escaping it.
 		cleaned = "."
 	}
 	if cleaned == "." {
@@ -50,9 +48,7 @@ func (l *Local) RelToAbs(rel string) string {
 
 func (l *Local) AbsURI(abs string) string {
 	p := filepath.ToSlash(abs)
-	// "file:///C:/..." on Windows, "file:///home/..." on POSIX. Both
-	// forms need the leading slash: a bare "E:/..." after "file://"
-	// parses as host "E:".
+	// Leading slash required: bare "E:/..." parses as host "E:".
 	escaped := escapePathPreservingSlashes(p)
 	if !strings.HasPrefix(escaped, "/") {
 		escaped = "/" + escaped
@@ -62,10 +58,7 @@ func (l *Local) AbsURI(abs string) string {
 
 func (l *Local) RelURI(rel string) string { return l.AbsURI(l.RelToAbs(rel)) }
 
-// uriToAbsPath is the file-URI parsing shared by URIToRel and
-// AbsFromURI: scheme check, %XX decoding via url.Parse, the host-only
-// form ("file://C:/x" parses with an empty path), and the Windows
-// leading-slash trim ("/C:/x" -> "C:/x"). No root judgment here.
+// uriToAbsPath parses a file URI (scheme, %XX, host-only form, Windows slash trim).
 func uriToAbsPath(uri string) (string, bool) {
 	u, err := url.Parse(uri)
 	if err != nil || u.Scheme != "file" {
@@ -115,8 +108,6 @@ func (l *Local) ReadAbs(abs string) ([]byte, error) {
 }
 
 func escapePathPreservingSlashes(p string) string {
-	// Escape each segment so spaces, '#', '%' and non-ASCII survive the
-	// round trip through a language server's URI parser. Slashes stay.
 	parts := strings.Split(p, "/")
 	for i, seg := range parts {
 		parts[i] = url.PathEscape(seg)
@@ -140,10 +131,7 @@ func (l *Local) List(rel string) ([]DirEntry, error) {
 		}
 		isDir, size := e.IsDir(), info.Size()
 		if e.Type()&os.ModeSymlink != 0 {
-			// ReadDir reports the link itself (IsDir=false):
-			// follow it so a symlinked directory opens as a
-			// folder in Explorer. A broken symlink keeps
-			// IsDir=false without failing the listing.
+			// Follow symlinks so a linked directory lists as a directory.
 			if tgt, err := os.Stat(l.RelToAbs(rel + "/" + e.Name())); err == nil {
 				isDir, size = tgt.IsDir(), tgt.Size()
 			}
@@ -189,10 +177,8 @@ func (l *Local) Write(rel string, data []byte) error {
 
 func (l *Local) MkdirAll(rel string) error { return os.MkdirAll(l.RelToAbs(rel), 0o755) }
 
-// Remove deletes rel under the project root. Empty, root ("."),
-// escaping ("../x") and absolute rels are refused before touching
-// the filesystem: RelToAbs maps all of them onto the root itself,
-// so a direct RemoveAll(RelToAbs(rel)) would delete the project.
+// Remove deletes rel under the root; empty/root/escaping/absolute
+// rels are refused before any filesystem call.
 func (l *Local) Remove(rel string) error {
 	cleaned, err := CleanRel(rel)
 	if err != nil || cleaned == "." || cleaned == "" {

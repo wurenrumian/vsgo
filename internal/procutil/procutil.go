@@ -1,14 +1,10 @@
-// Package procutil holds the local-subprocess launching shared by the
-// transports: on Windows a console program (gopls, git, rg) otherwise
-// pops a console window to the foreground every time it starts — the
-// flashing boxes users see when a project opens. NoWindow suppresses
-// it; elsewhere it is a no-op.
+// Package procutil launches local subprocesses; NoWindow suppresses
+// the console window on Windows and is a no-op elsewhere.
 package procutil
 
 import "os/exec"
 
-// NoWindow marks cmd so it runs without a console window, returning
-// cmd for chaining into exec.CommandContext call sites.
+// NoWindow marks cmd to run without a console window and returns cmd.
 func NoWindow(cmd *exec.Cmd) *exec.Cmd {
 	noWindow(cmd)
 	return cmd
