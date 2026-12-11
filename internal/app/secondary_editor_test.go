@@ -189,9 +189,9 @@ func TestSecondaryLastViewHonoursDirtyClose(t *testing.T) {
 	}
 
 	a.focusGroupIndex(0)
-	a.closeTabInGroup(a.groupAt(0), fileGroupTab("main.go").ID) // promote
+	a.closeTabInGroup(a.groupAt(0), fileGroupTab("main.go").ID) // promote; the empty left leaf collapses
 	tt.Advance(100 * time.Millisecond)
-	right = a.groupAt(1)
+	right = a.groupAt(0)
 
 	prompts := 0
 	a.closeDialog = func(*buffers.Doc) closeChoice { prompts++; return closeCancel }
