@@ -135,6 +135,7 @@ type App struct {
 	pickIdentityFile   func() (string, bool)
 	saveAsDialog       func(initialAbs string) (string, bool)
 	confirmDialog      func(message, okLabel string) bool
+	closeDialog        func(*buffers.Doc) closeChoice
 	saveConflictDialog func(message string) int
 	quitWired          bool // window OnClose quit-confirm registration done (View)
 	sidebarW           *ui.Signal[float32]

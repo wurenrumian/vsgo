@@ -38,8 +38,22 @@ func (a *App) CloseDoc(rel string) {
 		return
 	}
 	if d.Buffer.Modified() {
-		res, err := confirmClose(a, d)
-		if err != nil || res != 1 {
+		switch confirmClose(a, d) {
+		case closeSave:
+			if !a.saveDoc(d) {
+				return
+			}
+			// SaveGone reload resolution already closed the doc.
+			if _, open := a.bufs.Get(rel); !open {
+				return
+			}
+			// An async save chain returns true before writing;
+			// closing now would abort it, so stay open until clean.
+			if d.Buffer.Modified() {
+				return
+			}
+		case closeDiscard:
+		default:
 			return
 		}
 	}
