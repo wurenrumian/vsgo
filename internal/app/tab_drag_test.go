@@ -1,6 +1,8 @@
 package app
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -167,21 +169,27 @@ func TestTabDragIllegalCenterDropChangesNothing(t *testing.T) {
 }
 
 func TestTabDragWorksInNarrowWindow(t *testing.T) {
-	a, tt := openTabDragApp(t, "main.go", "note.md", "src/sub/deep.go")
+	a, tt := openTabDragApp(t, "main.go", "note.md")
+	a.splitEditorRight() // right = note.md copy
+	a.focusGroupIndex(1)
+	a.openRel("src/sub/deep.go", nil, false)
 	tt.Resize(780, 800)
 	tt.Advance(150 * time.Millisecond)
+	if a.groupCount() != 2 {
+		t.Fatalf("precondition groups = %d, want 2", a.groupCount())
+	}
 	g := a.focusedGroupPeek()
-	from := tabChipCenter(t, a, g, fileGroupTab("main.go").ID)
+	from := tabChipCenter(t, a, g, fileGroupTab("note.md").ID)
 	tt.Drag(from, tabBarEnd(a, g))
 	tt.Advance(150 * time.Millisecond)
-	if a.groupCount() != 1 {
+	if a.groupCount() != 2 {
 		t.Fatalf("narrow drag changed group count: %d", a.groupCount())
 	}
-	if g.Tabs[len(g.Tabs)-1].Rel != "main.go" {
-		t.Fatalf("narrow reorder = %+v, want main.go last", g.Tabs)
+	if g.Tabs[len(g.Tabs)-1].Rel != "note.md" {
+		t.Fatalf("narrow reorder = %+v, want note.md last", g.Tabs)
 	}
-	if !tt.HasText("crumb:src/sub/deep.go") {
-		t.Fatalf("narrow focused view missing; texts=%q", tt.Texts())
+	if !tt.HasText("2/2") || !tt.HasText("crumb:src/sub/deep.go") {
+		t.Fatalf("narrow focused group/pill missing; texts=%q", tt.Texts())
 	}
 }
 
@@ -255,4 +263,66 @@ func TestTabDragReorderPersistsSession(t *testing.T) {
 	if len(tabs) != 3 || tabs[0].Rel != "main.go" || tabs[1].Rel != "src/sub/deep.go" || tabs[2].Rel != "note.md" {
 		t.Fatalf("restored tab order = %+v, want main/deep/note", tabs)
 	}
+}
+
+func TestTabDragOverlayUsesWindowCoordinates(t *testing.T) {
+	a, tt := openTabDragApp(t, "main.go", "note.md")
+	g := a.groupAt(0)
+	from := tabChipCenter(t, a, g, fileGroupTab("note.md").ID)
+	to := tabBarEnd(a, g)
+	tt.PressButton(from, 0, 1)
+	tt.MoveTo(to)
+	tt.Advance(80 * time.Millisecond)
+	if a.tabDrag == nil || !a.tabDrag.Active {
+		t.Fatal("precondition: drag not active")
+	}
+	if !a.tabDragLayer.Valid() || !a.tabDragGhost.Valid() {
+		t.Fatal("drag overlay not mounted")
+	}
+	lr := a.tabDragLayer.Bounds()
+	if absf(lr.X) > 1 || absf(lr.Y) > 1 {
+		t.Fatalf("overlay origin = %v, want window origin", lr)
+	}
+	gr := a.tabDragGhost.Bounds()
+	if absf(gr.X-(to.X+12-lr.X)) > 2 || absf(gr.Y-(to.Y+10-lr.Y)) > 2 {
+		t.Fatalf("ghost at %v, want near pointer %v", gr, to)
+	}
+	tt.ReleaseButton(to, 0)
+}
+
+func absf(v float32) float32 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+func TestTabDragAutoScrollsLongStrip(t *testing.T) {
+	dir := writeViewsFixture(t)
+	for i := 0; i < 10; i++ {
+		rel := filepath.Join("tabfile" + string(rune('a'+i)) + ".txt")
+		if err := os.WriteFile(filepath.Join(dir, rel), []byte("line\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a, tt := openViewsApp(t, dir)
+	for i := 0; i < 10; i++ {
+		rel := "tabfile" + string(rune('a'+i)) + ".txt"
+		if a.openRel(rel, nil, false) == nil {
+			t.Fatalf("openRel(%s) nil", rel)
+		}
+	}
+	tt.Resize(700, 800)
+	tt.Advance(200 * time.Millisecond)
+	g := a.groupAt(0)
+	first := g.Tabs[0].ID
+	before := a.tabChips[g.ID][first].Bounds().X
+	from := tabChipCenter(t, a, g, first)
+	tt.PressButton(from, 0, 1)
+	tt.MoveTo(tabBarEnd(a, g))
+	tt.Advance(300 * time.Millisecond)
+	if got := a.tabChips[g.ID][first].Bounds().X; got >= before-1 {
+		t.Fatalf("long strip did not auto-scroll: first chip X %.1f -> %.1f", before, got)
+	}
+	tt.ReleaseButton(tabBarEnd(a, g), 0)
 }

@@ -109,6 +109,8 @@ type App struct {
 	tabTitles     map[int]map[string]ui.Element
 	tabDrag       *tabDragState
 	tabDragVer    *ui.Signal[int]
+	tabDragLayer  ui.Element
+	tabDragGhost  ui.Element
 	// Split panes: left pane activeRel, right pane pane2Rel.
 	// Invariant: activeRel != pane2Rel when both non-empty.
 	pane2Rel          *ui.Signal[string]

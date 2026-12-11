@@ -197,6 +197,9 @@ func (a *App) closeTabInGroup(g *editorGroup, id string) {
 	if !ok {
 		return
 	}
+	if a.tabDrag != nil && a.tabDrag.From == g.ID && a.tabDrag.Tab.ID == id {
+		a.cancelTabDrag()
+	}
 	if t.Kind == tabFile && a.relTabCount(t.Rel) == 1 {
 		a.CloseDoc(t.Rel)
 		return
@@ -258,6 +261,9 @@ func (a *App) closeSavedInGroup(g *editorGroup) {
 func (a *App) closeGroup(g *editorGroup) {
 	if g == nil || a.layout == nil {
 		return
+	}
+	if a.tabDrag != nil && a.tabDrag.From == g.ID {
+		a.cancelTabDrag()
 	}
 	var closeRels []string
 	for _, t := range g.Tabs {
@@ -338,6 +344,9 @@ func (a *App) closeGroup(g *editorGroup) {
 // rekeyGroupTabs follows Save As: the file tab keeps its slot but its
 // rel/ID change, and non-file tabs for the old rel are dropped.
 func (a *App) rekeyGroupTabs(oldRel, newRel string) {
+	if a.tabDrag != nil && a.tabDrag.Tab.Rel == oldRel {
+		a.cancelTabDrag()
+	}
 	walkGroups(a.layout, func(g *editorGroup) {
 		for _, t := range slices.Clone(g.Tabs) {
 			if t.Rel != oldRel {
@@ -383,6 +392,9 @@ func (a *App) rekeyGroupTabs(oldRel, newRel string) {
 
 // removeRelTabs drops every tab showing rel from every group.
 func (a *App) removeRelTabs(rel string) {
+	if a.tabDrag != nil && a.tabDrag.Tab.Rel == rel {
+		a.cancelTabDrag()
+	}
 	walkGroups(a.layout, func(g *editorGroup) {
 		for _, t := range slices.Clone(g.Tabs) {
 			if t.Rel == rel {

@@ -274,6 +274,7 @@ func (a *App) View() {
 		ui.Show(func() bool { return a.kbPageOpen.Get() }, func() {
 			a.keybindingsPanel()
 		})
+		a.tabDragOverlay()
 	})
 }
 
@@ -518,7 +519,6 @@ func (a *App) mainArea() {
 				a.projectsPanel()
 			}
 		})
-		a.tabDragOverlay()
 	})
 }
 

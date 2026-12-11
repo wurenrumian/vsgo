@@ -111,6 +111,7 @@ func (a *App) cancelTabDrag() {
 	if a.tabDrag == nil {
 		return
 	}
+	a.lastPressAt = time.Time{}
 	a.tabDrag = nil
 	a.bumpTabDrag()
 }
@@ -212,13 +213,21 @@ func (a *App) autoScrollTabBar(d *tabDragState) {
 	if !r.Contains(d.Pos) || r.W <= 48 {
 		return
 	}
+	g := findEditorGroup(a.layout, d.Target.Group)
+	if g == nil || len(g.Tabs) == 0 {
+		return
+	}
 	local := d.Pos.X - r.X
 	if local < 24 {
-		bar.Reveal(ui.Rect{X: 0, Y: 0, W: 1, H: 1})
+		if el := a.tabChips[g.ID][g.Tabs[0].ID]; el.Valid() {
+			el.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.Start})
+		}
 		return
 	}
 	if local > r.W-24 {
-		bar.Reveal(ui.Rect{X: r.W - 1, Y: 0, W: 1, H: 1})
+		if el := a.tabChips[g.ID][g.Tabs[len(g.Tabs)-1].ID]; el.Valid() {
+			el.ScrollIntoView(ui.ScrollIntoViewOptions{Align: s.End})
+		}
 	}
 }
 
@@ -239,10 +248,13 @@ func (a *App) dropTab(d *tabDragState) {
 			}
 			return
 		}
+		_, existed := to.findTab(d.Tab.ID)
 		if !a.moveTabBetweenGroups(from, to, d.Tab.ID) {
 			return
 		}
-		a.reorderGroupTab(to, d.Tab.ID, d.Target.Index)
+		if !existed {
+			a.reorderGroupTab(to, d.Tab.ID, d.Target.Index)
+		}
 		a.focusGroup(to)
 		a.groupTabsChanged()
 	case tabDropEdge:
@@ -316,23 +328,28 @@ func (a *App) tabDragOverlay() {
 		if d == nil || !d.Active {
 			return
 		}
-		ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(s.Fill), s.Height(s.Fill),
-			s.ZIndex(80)).PassThrough(true).Children(func() {
+		layer := ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Width(s.Fill), s.Height(s.Fill),
+			s.ZIndex(80)).PassThrough(true)
+		layer.Children(func() {
 			a.tabDragPreview(d)
 		})
+		a.tabDragLayer = layer
 	})
 }
 
 func (a *App) tabDragPreview(d *tabDragState) {
+	layer := a.tabDragLayer.Bounds()
+	px := func(v float32) float32 { return v - layer.X }
+	py := func(v float32) float32 { return v - layer.Y }
 	if d.Target.Kind == tabDropBar {
 		if g := findEditorGroup(a.layout, d.Target.Group); g != nil {
 			bar, ok := a.groupTabBars[g.ID]
 			if ok && bar.Valid() {
 				r := bar.Bounds()
-				ui.Box().Style(s.Position(s.Absolute), s.Left(r.X), s.Top(r.Y), s.Width(r.W), s.Height(r.H),
+				ui.Box().Style(s.Position(s.Absolute), s.Left(px(r.X)), s.Top(py(r.Y)), s.Width(r.W), s.Height(r.H),
 					s.Background(s.RGBA(76, 125, 168, 0.08)))
 				x := a.tabInsertX(g, d.Target.Index)
-				ui.Box().Style(s.Position(s.Absolute), s.Left(x-1), s.Top(r.Y+4),
+				ui.Box().Style(s.Position(s.Absolute), s.Left(px(x-1)), s.Top(py(r.Y+4)),
 					s.Width(2), s.Height(r.H-8), s.Radius(1), s.Background(s.Palette.Accent))
 			}
 		}
@@ -341,18 +358,18 @@ func (a *App) tabDragPreview(d *tabDragState) {
 		if g := findEditorGroup(a.layout, d.Target.Group); g != nil {
 			if el, ok := a.groupContents[g.ID]; ok && el.Valid() {
 				r := el.Bounds()
-				ui.Box().Style(s.Position(s.Absolute), s.Left(r.X), s.Top(r.Y), s.Width(r.W), s.Height(r.H),
+				ui.Box().Style(s.Position(s.Absolute), s.Left(px(r.X)), s.Top(py(r.Y)), s.Width(r.W), s.Height(r.H),
 					s.Radius(radiusCard), s.Background(s.RGBA(76, 125, 168, 0.10)))
 				line := s.Of(s.Position(s.Absolute), s.Background(s.Palette.Accent))
 				switch {
 				case d.Target.Axis == splitAxisRow && d.Target.Before:
-					ui.Box().Style(line, s.Left(r.X), s.Top(r.Y), s.Width(3), s.Height(r.H))
+					ui.Box().Style(line, s.Left(px(r.X)), s.Top(py(r.Y)), s.Width(3), s.Height(r.H))
 				case d.Target.Axis == splitAxisRow:
-					ui.Box().Style(line, s.Left(r.X+r.W-3), s.Top(r.Y), s.Width(3), s.Height(r.H))
+					ui.Box().Style(line, s.Left(px(r.X+r.W-3)), s.Top(py(r.Y)), s.Width(3), s.Height(r.H))
 				case d.Target.Before:
-					ui.Box().Style(line, s.Left(r.X), s.Top(r.Y), s.Width(r.W), s.Height(3))
+					ui.Box().Style(line, s.Left(px(r.X)), s.Top(py(r.Y)), s.Width(r.W), s.Height(3))
 				default:
-					ui.Box().Style(line, s.Left(r.X), s.Top(r.Y+r.H-3), s.Width(r.W), s.Height(3))
+					ui.Box().Style(line, s.Left(px(r.X)), s.Top(py(r.Y+r.H-3)), s.Width(r.W), s.Height(3))
 				}
 			}
 		}
@@ -361,9 +378,11 @@ func (a *App) tabDragPreview(d *tabDragState) {
 	if r := []rune(name); len(r) > 28 {
 		name = string(r[:27]) + "…"
 	}
-	ui.Box().Style(s.Position(s.Absolute), s.Left(d.Pos.X+12), s.Top(d.Pos.Y+10),
+	ghost := ui.Box().Style(s.Position(s.Absolute), s.Left(px(d.Pos.X+12)), s.Top(py(d.Pos.Y+10)),
 		s.Height(24), s.Padding(0, 10), s.Radius(radiusTab), s.Background(colOverlayBG),
-		s.Align(s.Center)).Children(func() {
+		s.Align(s.Center))
+	ghost.Children(func() {
 		ui.Text(name).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true))
 	})
+	a.tabDragGhost = ghost
 }
