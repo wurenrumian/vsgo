@@ -109,6 +109,10 @@ type Settings struct {
 	// Last-based restore path then applies).
 	OpenProjects  []RecentProject `json:"openProjects,omitempty"`
 	ActiveProject string          `json:"activeProject,omitempty"`
+	// TrustedProjects (T-0065, trust mode policy A): project keys
+	// (projectKeyFor form) the user has trusted. Absent key = never
+	// decided. Merges per entry like Sessions.
+	TrustedProjects map[string]bool `json:"trustedProjects,omitempty"`
 }
 
 // Session is what reopening a project gives back (Mayoi-style
@@ -566,8 +570,8 @@ func parseFolderPrefs(data []byte) (folderPrefs, error) {
 // effectiveThemeMode is the theme in force: the folder's override when
 // it set one, else the user's choice.
 func (a *App) effectiveThemeMode() string {
-	if a.folder.hasTheme {
-		return a.folder.ThemeMode
+	if f := a.folderEffective(); f.hasTheme {
+		return f.ThemeMode
 	}
 	return a.themeMode.Peek()
 }
@@ -575,8 +579,8 @@ func (a *App) effectiveThemeMode() string {
 // effectiveThemeModeBound is effectiveThemeMode for bindings: it reads
 // the signal with Get so a Dynamic re-runs when the user changes mode.
 func (a *App) effectiveThemeModeBound() string {
-	if a.folder.hasTheme {
-		return a.folder.ThemeMode
+	if f := a.folderEffective(); f.hasTheme {
+		return f.ThemeMode
 	}
 	return a.themeMode.Get()
 }
@@ -584,8 +588,8 @@ func (a *App) effectiveThemeModeBound() string {
 // effectiveSoftWrapPtr is the persisted wrap preference in force, or
 // nil when neither the folder nor the user set one (framework default).
 func (a *App) effectiveSoftWrapPtr() *bool {
-	if a.folder.hasSoftWrap {
-		v := a.folder.SoftWrap
+	if f := a.folderEffective(); f.hasSoftWrap {
+		v := f.SoftWrap
 		return &v
 	}
 	return a.settings.EditorSoftWrap
@@ -601,8 +605,8 @@ func (a *App) effectiveSoftWrapOn() bool {
 // effectiveTabSize is the tab width in force: folder, else user, else
 // 0 meaning the editor's per-language/auto default.
 func (a *App) effectiveTabSize() int {
-	if a.folder.hasTabSize {
-		return a.folder.TabSize
+	if f := a.folderEffective(); f.hasTabSize {
+		return f.TabSize
 	}
 	return a.settings.EditorTabSize
 }
@@ -625,8 +629,8 @@ func (a *App) effectiveUiFontSize() int {
 // when it set one (an explicit empty hides the user's), else the
 // user's. The result is a clone; nil/empty hides the guides.
 func (a *App) effectiveColumnGuides() []int {
-	if a.folder.hasColumnGuides {
-		return slices.Clone(a.folder.ColumnGuides)
+	if f := a.folderEffective(); f.hasColumnGuides {
+		return slices.Clone(f.ColumnGuides)
 	}
 	return slices.Clone(a.settings.ColumnGuides)
 }
@@ -685,18 +689,21 @@ func folderOrUserBool(has bool, folderVal bool, user *bool) bool {
 
 // effectiveFormatOnSave reports whether saving runs the format step.
 func (a *App) effectiveFormatOnSave() bool {
-	return folderOrUserBool(a.folder.hasFormatOnSave, a.folder.FormatOnSave, a.settings.FormatOnSave)
+	f := a.folderEffective()
+	return folderOrUserBool(f.hasFormatOnSave, f.FormatOnSave, a.settings.FormatOnSave)
 }
 
 // effectiveOrganizeImportsOnSave reports whether saving runs the
 // organize-imports step.
 func (a *App) effectiveOrganizeImportsOnSave() bool {
-	return folderOrUserBool(a.folder.hasOrganizeImportsOnSave, a.folder.OrganizeImportsOnSave, a.settings.OrganizeImportsOnSave)
+	f := a.folderEffective()
+	return folderOrUserBool(f.hasOrganizeImportsOnSave, f.OrganizeImportsOnSave, a.settings.OrganizeImportsOnSave)
 }
 
 // effectiveFixAllOnSave reports whether saving runs the fix-all step.
 func (a *App) effectiveFixAllOnSave() bool {
-	return folderOrUserBool(a.folder.hasFixAllOnSave, a.folder.FixAllOnSave, a.settings.FixAllOnSave)
+	f := a.folderEffective()
+	return folderOrUserBool(f.hasFixAllOnSave, f.FixAllOnSave, a.settings.FixAllOnSave)
 }
 
 // restoreLastEnabled reports whether startup reopens the last
@@ -1016,23 +1023,26 @@ func (a *App) isPrefDefault(key string) bool {
 }
 
 // folderHas reports whether the current folder explicitly sets a
-// folder-scoped key.
+// folder-scoped key. Restricted projects (T-0065) report no folder
+// overrides: the folder layer is not in force, so the settings
+// panel shows user values and no folder badge.
 func (a *App) folderHas(key string) bool {
+	f := a.folderEffective()
 	switch key {
 	case "themeMode":
-		return a.folder.hasTheme
+		return f.hasTheme
 	case "editorSoftWrap":
-		return a.folder.hasSoftWrap
+		return f.hasSoftWrap
 	case "editorTabSize":
-		return a.folder.hasTabSize
+		return f.hasTabSize
 	case "columnGuides":
-		return a.folder.hasColumnGuides
+		return f.hasColumnGuides
 	case "formatOnSave":
-		return a.folder.hasFormatOnSave
+		return f.hasFormatOnSave
 	case "organizeImportsOnSave":
-		return a.folder.hasOrganizeImportsOnSave
+		return f.hasOrganizeImportsOnSave
 	case "fixAllOnSave":
-		return a.folder.hasFixAllOnSave
+		return f.hasFixAllOnSave
 	}
 	return false
 }
@@ -1078,6 +1088,9 @@ func readFolderSettingsMap(t transport.Transport) (map[string]json.RawMessage, e
 func (a *App) mutateFolderPref(key string, raw json.RawMessage, clear bool) error {
 	if a.proj == nil || a.proj.T == nil {
 		return fmt.Errorf("no project open")
+	}
+	if !a.activeTrusted() {
+		return fmt.Errorf("project not trusted — trust it to edit folder settings")
 	}
 	if !clear && !json.Valid(raw) {
 		return fmt.Errorf("invalid JSON for %q", key)

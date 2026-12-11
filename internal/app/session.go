@@ -44,7 +44,13 @@ func localSessionKey(root string) string {
 }
 
 // recordRecent folds r into the persisted recents (and Last) and saves.
+// Skeleton windows never write recents/Last: the main window owns
+// persisted project state (see recordOpenProjects in
+// project_bundle.go and saveSessionSoon below).
 func (a *App) recordRecent(r RecentProject) {
+	if a.skeletonWindow {
+		return
+	}
 	a.settings.recordRecent(r)
 	a.saveSettings()
 }
@@ -69,6 +75,17 @@ func (a *App) restoreLastProject() {
 	}
 	a.restoredLast = true
 	a.consumeCrashNotice()
+	if a.skeletonWindow {
+		// A4 tranche 1 定版 (window_orchestrator.go): a skeleton
+		// window starts on the empty welcome face — it must not
+		// restore Last/OpenProjects (that would spawn a second
+		// set of project services for the same project) nor write
+		// Sessions (saveSessionSoon guards on skeletonWindow too).
+		// The (projectKey, windowID) session-key split lands in a
+		// later tranche; until then the main window owns the
+		// persisted session exactly as today.
+		return
+	}
 	a.seedStubsFromSettings()
 	if a.pendingRoot != nil || len(a.pendingFiles) > 0 {
 		return
@@ -92,6 +109,7 @@ func (a *App) restoreLastProject() {
 	case "local":
 		if lt, err := transport.NewLocal(last.Path); err == nil {
 			a.pendingRoot = lt
+			a.pendingRootIntent = trustIntentRestore
 		}
 	case "ssh":
 		cfg := transport.SSHConfig{
@@ -104,7 +122,7 @@ func (a *App) restoreLastProject() {
 			a.remoteState.Set(remoteStateConnecting)
 		})
 		a.dialSSHHandled(cfg, func(t transport.Transport) {
-			a.openProject(t)
+			a.openProjectIntent(t, trustIntentRestore)
 			a.markRemoteConnected(cfg, last.Host, t)
 			a.serverText.Set("SSH " + a.remoteHost.Peek())
 		}, func(err error) {
@@ -196,7 +214,10 @@ func (a *App) restoreSession() {
 // without an editor State (images, binaries, never-wired previews)
 // contribute no cursor/scroll entry.
 func (a *App) saveSessionSoon() {
-	if a.projectKey == "" || a.bufs == nil {
+	if a.skeletonWindow || a.projectKey == "" || a.bufs == nil {
+		// skeletonWindow: A4 tranche 1 skeleton windows never
+		// persist a session (see restoreLastProject) — the main
+		// window's Sessions[projectKey] stays the only writer.
 		return
 	}
 	var files, transient []string
@@ -247,4 +268,30 @@ func (a *App) saveSessionSoon() {
 		SplitRatio:  float64(a.splitPct.Peek()) / 100,
 	}
 	a.saveSettingsSoon()
+}
+
+// flushSessionAndSettings synchronously snapshots the active
+// session (unless this is a skeleton window, which never owns
+// Sessions) and flushes any pending debounced settings save, so a
+// window close cannot lose the last 400ms of session/pref writes
+// when stopSettingsWatch stops the timer. Idempotent: a second
+// call after teardown (bufs nil, timer nil) writes nothing new —
+// saveSessionSoon early-returns and there is no timer to flush.
+func (a *App) flushSessionAndSettings() {
+	if !a.skeletonWindow {
+		a.saveSessionSoon()
+	}
+	if a.saveTimer != nil {
+		// Stop first so the debounced callback cannot race the
+		// synchronous write; save unconditionally (the merge
+		// layer serializes it) so even a timer whose callback
+		// already fired cannot leave the newest snapshot unwritten.
+		a.saveTimer.Stop()
+		a.saveTimer = nil
+		a.saveSettings()
+	}
+	// saveSessionSoon snapshotted but scheduled no timer only when
+	// it early-returned (nothing to write); if it did snapshot, a
+	// timer exists and the branch above flushed it. Nothing else
+	// pending means nothing to do.
 }

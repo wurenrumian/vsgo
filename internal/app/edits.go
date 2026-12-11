@@ -71,6 +71,9 @@ func (a *App) applyEdits(edits []lsp.Edit) {
 
 // FormatActive formats the active document (Shift+Alt+F in VS Code).
 func (a *App) FormatActive() {
+	if a.lspBlocked() {
+		return
+	}
 	d := a.activeDoc()
 	if d == nil {
 		return
@@ -153,6 +156,9 @@ func (a *App) FixAllActive() {
 // No matching action toasts (FormatActive's "no formatting
 // changes" precedent); external and image docs are a no-op.
 func (a *App) codeActionActive(kind, title string) {
+	if a.lspBlocked() {
+		return
+	}
 	d := a.activeDoc()
 	if d == nil || d.External() || d.IsImage {
 		return
@@ -251,6 +257,9 @@ func lastRuneOf(s string) (rune, int) {
 
 // BeginRename opens the F2 rename panel for the word at the caret.
 func (a *App) BeginRename() {
+	if a.lspBlocked() {
+		return
+	}
 	d := a.activeDoc()
 	if d == nil {
 		return

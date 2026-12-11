@@ -821,7 +821,7 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 			// serves only the cancelled/failed-dial restores.
 			a.sshOpen.Set(false)
 			a.clearTrustPrompt()
-			a.openProject(t)
+			a.openProjectIntent(t, trustIntentExplicitRemote)
 			a.recordRecent(RecentProject{
 				Kind: "ssh", Host: originalHost, User: cfg.User, Port: cfg.Port,
 				Key: cfg.IdentityFile, Root: t.RootAbs(),
@@ -1046,7 +1046,7 @@ func (a *App) openRecentSSH(r RecentProject) {
 		// Dial succeeded: openProject parks the outgoing bundle
 		// (T-0061) — no discard confirm on a switch. prevState
 		// remains only for the onError trust-flow restore below.
-		a.openProject(t)
+		a.openProjectIntent(t, trustIntentExplicitRemote)
 		a.recordRecent(r)
 		a.markRemoteConnected(cfg, r.Host, t)
 		a.serverText.Set("SSH " + a.remoteHost.Peek())

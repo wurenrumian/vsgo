@@ -97,6 +97,11 @@ func (a *App) commandList() []Command {
 			Run: func() { a.openFilesPicker() }},
 		{ID: "workbench.action.showCommands", Title: "Show Command Palette", Category: "Workbench", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyP,
 			Run: func() { a.openCommandsPicker() }},
+		// T-0050 A4 tranche 1: open a second in-process window (a
+		// skeleton welcome window owned by the same orchestrator;
+		// window_orchestrator.go 定版). No default chord.
+		{ID: "workbench.action.newWindow", Title: "Open New Window", Category: "Workbench",
+			Run: func() { a.openNewWindow() }},
 		// No default chord: view.search owns Cmd+Shift+F (both run
 		// setActivity "search"); see the audit note above.
 		{ID: "workbench.action.findInFiles", Title: "Find in Files", Category: "Search",
@@ -141,6 +146,13 @@ func (a *App) commandList() []Command {
 			Run: func() { a.setActivity("search") }},
 		{ID: "workbench.view.scm", Title: "View: Show Source Control", Category: "View", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyG,
 			Run: func() { a.setActivity("git") }},
+		// Trust mode (T-0065): no default chords; the title-bar
+		// Trust button (restricted projects only) and these commands
+		// flip the active project's mark (per-project, persisted).
+		{ID: "workbench.action.trustProject", Title: "Trust Project", Category: "Workbench",
+			Run: func() { a.trustActiveProject() }},
+		{ID: "workbench.action.restrictProject", Title: "Restrict Project", Category: "Workbench",
+			Run: func() { a.restrictActiveProject() }},
 		{ID: "git.fetch", Title: "Git: Fetch From All Remotes", Category: "Git",
 			Run: func() { a.gitFetch() }},
 		{ID: "git.pull", Title: "Git: Pull (Fast-Forward)", Category: "Git",

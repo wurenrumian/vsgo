@@ -69,6 +69,13 @@ type projectBundle struct {
 	reconnectTimer   *bg.Timer
 	reconnectRunning bool
 	autoLost         bool
+	// Trust state (T-0065): intent classifies the first open;
+	// trusted/trustDecided are resolved once at first
+	// materialization (decideBundleTrust) and then flipped only by
+	// trustBundle/restrictBundle.
+	intent       trustIntent
+	trusted      bool
+	trustDecided bool
 
 	built         bool // services exist (false for stubs)
 	everActivated bool // cold activation already ran once
@@ -302,6 +309,9 @@ func (a *App) bundleTooltip(b *projectBundle) string {
 	if n := bundleDirtyCount(b); n > 0 {
 		status += fmt.Sprintf(" (+%d unsaved)", n)
 	}
+	if !bundleTrustedOf(b) {
+		status += " (not trusted)"
+	}
 	return bundleDisplayName(b) + "\n" + a.bundlePathLabel(b) + "\n" + status
 }
 
@@ -321,6 +331,12 @@ func (a *App) bundleByKey(key string) *projectBundle {
 // persisted OpenProjects/ActiveProject pair and saves. Order is
 // first-open order; activation never reorders.
 func (a *App) recordOpenProjects() {
+	if a.skeletonWindow {
+		// Skeleton windows never persist OpenProjects/ActiveProject:
+		// the main window owns that pair (see session.go
+		// recordRecent / saveSessionSoon guards).
+		return
+	}
 	out := make([]RecentProject, 0, len(a.bundles))
 	for _, b := range a.bundles {
 		out = append(out, b.desc)
@@ -348,7 +364,13 @@ func (a *App) bumpBundlesVer() {
 // touch App signals: activation (coldActivate) owns the reset and
 // session restore.
 func (a *App) buildBundle(t transport.Transport, desc RecentProject) *projectBundle {
-	b := &projectBundle{desc: desc}
+	return a.buildBundleIntent(t, desc, trustIntentRestore)
+}
+
+// buildBundleIntent is buildBundle with the open classification
+// (T-0065) recorded before first materialization decides trust.
+func (a *App) buildBundleIntent(t transport.Transport, desc RecentProject, intent trustIntent) *projectBundle {
+	b := &projectBundle{desc: desc, intent: intent}
 	a.materializeBundle(b, t)
 	// A startup pendingRoot (explicit --project handoff) joins at
 	// the front of the stub list it precedes; every later creation
@@ -466,6 +488,9 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 	}
 	b.built = true
 	b.disconnected = false
+	// Trust (T-0065): decide once (first materialize), then arm the
+	// new LSP manager's gate. Rebuilds keep the earlier decision.
+	a.decideBundleTrust(b)
 	// Remote materialization kicks the DiffBase prewarm for the
 	// files session restore is about to open, so attachBase can
 	// install synchronously at first frame (T-0074). Local keeps
@@ -712,6 +737,22 @@ func (a *App) swapInBundle(b *projectBundle) {
 	a.activeBundle = b
 }
 
+// closeTransientPrompts closes the transient file-operation input
+// panels (New File/Folder prompt, F2 rename). Called on every
+// project switch/reset so a panel opened against one bundle can
+// never execute against another bundle's transport/LSP. Nil-safe
+// for App literals that bypass New.
+func (a *App) closeTransientPrompts() {
+	if a.promptOpen != nil {
+		a.promptOpen.Set(false)
+	}
+	a.promptDone = nil
+	if a.renameOpen != nil {
+		a.renameOpen.Set(false)
+	}
+	a.renameDoc = nil
+}
+
 // parkBundle snapshots the active bundle and runs the active-only
 // cleanup: session snapshot first (projectKey still outgoing),
 // then timer/search/picker/commit-card/browser teardown. The
@@ -747,6 +788,10 @@ func (a *App) parkBundle(b *projectBundle) {
 	a.search.running.Set(false)
 	a.gitState.busy.Set("")
 	a.pickerOpen.Set(false)
+	// Transient input panels belong to the outgoing project: a
+	// prompt/rename left open across a switch would execute
+	// against the incoming bundle's transport/LSP on Enter.
+	a.closeTransientPrompts()
 	// Switching bundles clears the reopen stack with the picker
 	// teardown (T-0040: the stack follows the App, not a bundle).
 	a.closedStack = nil
@@ -988,8 +1033,18 @@ func (a *App) activateSSHStub(b *projectBundle, after func(*projectBundle)) {
 // destroyBundle tears a bundle down completely: ctx cancel,
 // watcher close, LSP close, transport close, list removal and
 // persistence. The active bundle refuses: callers must complete
-// the activation handoff (or resetToWelcome) first.
+// the activation handoff (or resetToWelcome) first. Explicit user
+// closes (closeBundle) persist OpenProjects via recordOpenProjects.
 func (a *App) destroyBundle(b *projectBundle) bool {
+	return a.destroyBundleMode(b, true)
+}
+
+// destroyBundleMode is destroyBundle with the persistence step
+// switchable: window-close / whole-App teardown passes
+// persist=false so tearing every bundle down does not rewrite
+// OpenProjects/ActiveProject to empty on an ordinary window close
+// (the next launch must restore the projects that were open).
+func (a *App) destroyBundleMode(b *projectBundle, persist bool) bool {
 	if b == nil || b.destroyed {
 		return false
 	}
@@ -1023,17 +1078,56 @@ func (a *App) destroyBundle(b *projectBundle) bool {
 		}
 	}
 	a.bumpBundlesVer()
-	a.recordOpenProjects()
+	if persist {
+		a.recordOpenProjects()
+	}
 	return true
 }
 
-// destroyAllBundles is the test-cleanup teardown (closeAppOnCleanup):
-// every bundle dies, active first by clearing the pointer.
+// destroyAllBundles tears every bundle down without persisting an
+// empty OpenProjects: the test-cleanup teardown
+// (closeAppOnCleanup), active first by clearing the pointer. App
+// service pointers mirror nothing afterwards.
 func (a *App) destroyAllBundles() {
 	a.activeBundle = nil
 	for _, b := range append([]*projectBundle(nil), a.bundles...) {
-		a.destroyBundle(b)
+		a.destroyBundleMode(b, false)
 	}
+	a.proj, a.bufs, a.git, a.lspm, a.watcher = nil, nil, nil, nil, nil
+}
+
+// disposeForClose is the window-close teardown for this App
+// (windowOrchestrator.removeEntry): snapshot+flush session/settings
+// synchronously BEFORE any bundle dies, stop the debounce timers,
+// cancel an in-flight SSH dial, close the SSH browser transport,
+// destroy every bundle WITHOUT rewriting OpenProjects/ActiveProject
+// to empty, and stop the settings watch last (its stop drops the
+// save timer, which flushSessionAndSettings has already drained).
+// Explicit project closes still persist via closeBundle ->
+// destroyBundle.
+func (a *App) disposeForClose() {
+	// flushSessionAndSettings skips the session snapshot for
+	// skeleton windows internally, but still drains a pending
+	// debounced pref save before stopSettingsWatch drops the timer.
+	a.flushSessionAndSettings()
+	if a.gitState != nil && a.gitState.timer != nil {
+		a.gitState.timer.Stop()
+		a.gitState.timer = nil
+	}
+	if a.search != nil && a.search.timer != nil {
+		a.search.timer.Stop()
+		a.search.timer = nil
+	}
+	if a.sshDialCancel != nil {
+		a.sshDialCancel()
+		a.sshDialCancel = nil
+	}
+	if a.sshBrowseTransport != nil {
+		_ = a.sshBrowseTransport.Close()
+		a.sshBrowseTransport = nil
+	}
+	a.destroyAllBundles()
+	a.stopSettingsWatch()
 }
 
 // settleDocs asks the per-document discard confirm for every
@@ -1232,6 +1326,10 @@ func (a *App) resetToWelcome() {
 	a.leftPreviewRel.Set("")
 	a.rightPreviewRel.Set("")
 	a.mdPreviewTabs.Set(nil)
+	if a.mdPreview != nil {
+		a.mdPreview.Set(false)
+	}
+	a.closeTransientPrompts()
 	a.gitState.diffRel.Set("")
 	a.diffState = nil
 	a.serverText.Set("")

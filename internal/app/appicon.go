@@ -126,19 +126,16 @@ func (a *App) effectiveAppIcon() string {
 	return normalizeAppIcon(a.settings.AppIcon)
 }
 
-// appIconSignals is the per-App brand signal registry (the
-// settings-panel registry pattern): the current icon ID as a
-// signal so title bar / welcome rebuild when it changes, without
-// growing the App struct.
-var appIconSignals sync.Map // *App -> *ui.Signal[string]
-
+// appIconSignal is this App's brand signal: the current icon ID so
+// title bar / welcome rebuild when it changes. Per-instance field
+// (T-0050 A4 tranche 1; was a package sync.Map keyed by *App, which
+// retained every closed App forever). Lazy-initialized; callers run
+// on the UI thread (View, pref writes, watcher apply via postRun).
 func (a *App) appIconSignal() *ui.Signal[string] {
-	if v, ok := appIconSignals.Load(a); ok {
-		return v.(*ui.Signal[string])
+	if a.appIconSig == nil {
+		a.appIconSig = ui.NewSignal(a.effectiveAppIcon())
 	}
-	sig := ui.NewSignal(a.effectiveAppIcon())
-	actual, _ := appIconSignals.LoadOrStore(a, sig)
-	return actual.(*ui.Signal[string])
+	return a.appIconSig
 }
 
 // appIconSource is the current icon as a brand image source.
