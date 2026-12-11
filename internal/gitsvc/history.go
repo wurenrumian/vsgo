@@ -10,9 +10,7 @@ import (
 	"time"
 )
 
-// --- history ---
 
-// LogCommit is one row of the Source Control COMMITS list.
 type LogCommit struct {
 	Hash    string // full hash
 	Short   string // git's abbreviated hash
@@ -21,17 +19,10 @@ type LogCommit struct {
 	Subject string
 }
 
-// logFormat terminates each commit with NUL (-z) and separates fields
-// with %1f. Both are chosen as unlikely delimiters: NUL cannot appear
-// in a commit message at all, and a literal UNIT SEPARATOR in a subject
-// is vanishingly rare; if one does appear, SplitN below keeps it in
-// Subject (the last field) rather than dropping the commit.
+// logFormat: NUL record end, %1f field separator (absent from messages/refs).
 const logFormat = "%H%x1f%h%x1f%an%x1f%ad%x1f%s"
 
-// Log returns the newest n commits of HEAD (allBranches=false), or
-// of every ref (true adds --all, so commits unique to other branches
-// appear), or an empty list before the first commit (an unborn HEAD
-// is not an error).
+// Log returns newest n commits (all refs if allBranches); unborn HEAD = empty.
 func (s *Service) Log(ctx context.Context, n int, allBranches bool) ([]LogCommit, error) {
 	if n <= 0 {
 		n = 20
@@ -51,7 +42,6 @@ func (s *Service) Log(ctx context.Context, n int, allBranches bool) ([]LogCommit
 	return parseLog(out), nil
 }
 
-// parseLog splits `git log -z --format=...` output. Pure, tested.
 func parseLog(out []byte) []LogCommit {
 	var commits []LogCommit
 	for _, rec := range strings.Split(string(out), "\x00") {
@@ -69,8 +59,7 @@ func parseLog(out []byte) []LogCommit {
 	return commits
 }
 
-// ShowStat returns `git show --stat` for rev: the commit header plus the
-// per-file line counts, for the SCM history click's summary card.
+// ShowStat returns `git show --stat` for rev.
 func (s *Service) ShowStat(ctx context.Context, rev string) (string, error) {
 	if rev == "" || strings.HasPrefix(rev, "-") {
 		return "", errors.New("invalid revision")
@@ -83,10 +72,8 @@ func (s *Service) ShowStat(ctx context.Context, rev string) (string, error) {
 	return string(out), nil
 }
 
-// --- blame ---
 
-// BlameLine is one line of `git blame --porcelain`: who last changed
-// the line in the committed version, and that change's subject.
+// BlameLine is one blamed line of the committed version.
 type BlameLine struct {
 	Line    int       // final-file line number, 1-based
 	Author  string    // author name (author-time's author, not committer)
@@ -95,15 +82,8 @@ type BlameLine struct {
 	Commit  string    // abbreviated commit hash
 }
 
-// Blame returns the per-line blame of rel (a project-relative path,
-// read as a pathspec from the project root ".", like DiffText) in the
-// committed version: unsaved worktree edits are not blamed. Untracked
-// files, files outside the repository and a missing HEAD surface git's
-// own error text through the transport.
-//
-// Blame does not take the cmd lock: it only reads committed objects
-// and never touches the index or worktree, the same read-only class
-// as Log, Branches and ShowStat (see the lock's comment on Service).
+// Blame blames the committed version only (no worktree edits) and
+// takes no cmd lock (read-only class like Log/Branches/ShowStat).
 func (s *Service) Blame(ctx context.Context, rel string) ([]BlameLine, error) {
 	if rel == "" || strings.HasPrefix(rel, "-") {
 		return nil, errors.New("invalid path")
@@ -116,15 +96,8 @@ func (s *Service) Blame(ctx context.Context, rel string) ([]BlameLine, error) {
 	return parseBlame(out), nil
 }
 
-// parseBlame is the porcelain line state machine. Each content line
-// (\t-prefixed) belongs to the preceding entry header
-// ("<sha> <orig> <final> <count>"); the key/value headers between the
-// entry header and the filename line describe that sha. Git prints
-// the full headers only for a commit's first appearance in the file:
-// later lines of an already-seen commit arrive as a bare entry header
-// plus content, so author/time/summary are carried per sha. A group
-// whose lines share one entry header (count > 1, no per-line header)
-// falls back to incrementing the final line.
+// parseBlame: headers print once per sha; later lines carry per-sha
+// author/time/summary forward (group lines increment the final line).
 func parseBlame(out []byte) []BlameLine {
 	bySHA := map[string]*BlameLine{}
 	var lines []BlameLine
@@ -176,17 +149,12 @@ func parseBlame(out []byte) []BlameLine {
 			case "summary":
 				cur.Summary = val
 			}
-			// boundary (no value), previous, committer-*, filename:
-			// the filename line is followed by the content line,
-			// which the \t case above handles; the rest is not
-			// shown in the panel.
 		}
 	}
 	return lines
 }
 
-// isBlameEntryHeader reports whether line is a porcelain entry
-// header: a hex sha followed by three decimal line numbers.
+// isBlameEntryHeader: hex sha plus three decimal line numbers.
 func isBlameEntryHeader(line string) bool {
 	f := strings.Fields(line)
 	if len(f) != 4 {
@@ -205,16 +173,13 @@ func isBlameEntryHeader(line string) bool {
 	return true
 }
 
-// --- commit diff ---
 
-// CommitFile is one path a commit touched (diff-tree name-status).
 type CommitFile struct {
 	Path   string // project-relative
 	Status byte   // A/M/D/R/C/T from --name-status
 }
 
-// CommitFiles lists the files changed by rev, including the root
-// commit (--root). Rename/copy rows report the new path.
+// CommitFiles lists files changed by rev including root commit.
 func (s *Service) CommitFiles(ctx context.Context, rev string) ([]CommitFile, error) {
 	if rev == "" || strings.HasPrefix(rev, "-") {
 		return nil, errors.New("invalid revision")
@@ -241,7 +206,6 @@ func parseCommitFiles(out []byte, toProject func(string) (string, bool)) []Commi
 		}
 		var p string
 		if code == 'R' || code == 'C' {
-			// status, oldPath, newPath
 			if i+2 >= len(fields) {
 				break
 			}
@@ -261,10 +225,7 @@ func parseCommitFiles(out []byte, toProject func(string) (string, bool)) []Commi
 	return files
 }
 
-// CommitTextPair returns (parentText, commitText) for rev+rel. The
-// parent is "" for a root commit or a file added by rev; the commit
-// text is "" when rev deletes the file. Binary blobs (NUL byte on
-// either side) fail with ErrBinaryFile.
+// CommitTextPair: (parent, commit) text; "" for added/deleted side; binary = ErrBinaryFile.
 func (s *Service) CommitTextPair(ctx context.Context, rev, rel string) (string, string, error) {
 	if rev == "" || strings.HasPrefix(rev, "-") {
 		return "", "", errors.New("invalid revision")
@@ -278,16 +239,9 @@ func (s *Service) CommitTextPair(ctx context.Context, rev, rel string) (string, 
 	parentRev := rev + "^"
 	par, parOK, perr := s.blobText(ctx, parentRev, repoRel)
 	if perr != nil {
-		// No parent (root commit): blobText("rev^") already reports
-		// absence as ok=false without error only when rev exists;
-		// distinguish an invalid rev above via curOK/existence.
 		par, parOK = "", false
 	}
 	if !parOK {
-		// Root commit has no parent rev at all; verify cheaply so a
-		// mid-history delete still maps to "" (parOK=false) while a
-		// bogus rev was already rejected by the cur lookup failure
-		// path below when neither side exists.
 		par = ""
 	}
 	if !curOK && !parOK {

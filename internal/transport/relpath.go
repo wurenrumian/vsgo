@@ -6,8 +6,7 @@ import (
 	"strings"
 )
 
-// cleanRel validates and normalizes a slash-separated relative path.
-// Absolute paths and paths escaping the root are rejected.
+// cleanRel rejects absolute paths and paths escaping the root.
 func cleanRel(rel string) (string, error) {
 	rel = strings.ReplaceAll(rel, "\\", "/")
 	if strings.HasPrefix(rel, "/") || strings.HasPrefix(rel, "//") {

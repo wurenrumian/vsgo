@@ -5,14 +5,11 @@ import (
 	"time"
 )
 
-// PauseKeepAlive stops keepalive probes without closing the
-// connection (app park). ResumeKeepAlive re-arms them.
+// PauseKeepAlive stops probes without closing; ResumeKeepAlive re-arms.
 func (s *SSH) PauseKeepAlive()  { s.keepAlivePaused.Store(true) }
 func (s *SSH) ResumeKeepAlive() { s.keepAlivePaused.Store(false) }
 
-// notifyDisconnect fires the registered hook exactly once (first
-// dead-probe wins) and records the error for late subscribers.
-// Intentional closes never reach here.
+// notifyDisconnect fires once and records err for late subscribers.
 func (s *SSH) notifyDisconnect(err error) {
 	if err == nil || s.intentionalClose.Load() {
 		return
@@ -29,9 +26,7 @@ func (s *SSH) notifyDisconnect(err error) {
 	})
 }
 
-// startKeepAlive runs the keepalive loop when the caller asked for it.
-// A failed probe closes the client: keepalive only detects a dead
-// connection, it never retries here (reconnect is the app's job).
+// startKeepAlive: a failed probe closes the client; never retries here.
 func (s *SSH) startKeepAlive() {
 	interval := s.cfg.KeepAliveInterval
 	if interval <= 0 && s.cfg.KeepAliveSeconds > 0 {
@@ -57,22 +52,11 @@ func (s *SSH) startKeepAlive() {
 						return // closing: Close owns teardown/logging
 					}
 					if s.keepAlivePaused.Load() {
-						// Parked mid-probe: a parked bundle must
-						// not close or report disconnect; the
-						// death is re-detected by the next probe
-						// after ResumeKeepAlive (or the app's
-						// activation git probe).
+						// Parked mid-probe: do not close/report; re-detected after resume.
 						continue
 					}
 					s.cfg.logf("ssh: keepalive failed: %v", err)
-					// Full close (not intentional user Close),
-					// not just conn.Close: closed must be set
-					// so later ops fail cleanly with errClosed
-					// instead of hitting the dead SFTP client.
-					// Then notify the app exactly once: without
-					// this, an idle-dropped connection stays
-					// "connected" in the UI forever and every
-					// save fails with "transport closed".
+					// Full close so later ops fail with errClosed; notify once.
 					s.closeInternal()
 					s.notifyDisconnect(err)
 					return
@@ -82,14 +66,8 @@ func (s *SSH) startKeepAlive() {
 	}()
 }
 
-// probeKeepAlive sends one keepalive global request and waits at
-// most timeout for the reply. SendRequest itself has no deadline:
-// a server that accepts TCP but never answers would otherwise pin
-// the loop goroutine (and the whole transport) forever. On timeout
-// the caller closes the transport, which unblocks the in-flight
-// SendRequest goroutine (its result goes to a buffered channel).
-// A nil error from the stop case means "shutting down", not
-// "healthy": the caller loops back to the stop select and exits.
+// probeKeepAlive bounds SendRequest (which has no deadline) by timeout;
+// a nil error from the stop case means shutting down, not healthy.
 func (s *SSH) probeKeepAlive(timeout time.Duration) error {
 	done := make(chan error, 1)
 	go func() {
@@ -106,7 +84,6 @@ func (s *SSH) probeKeepAlive(timeout time.Duration) error {
 	}
 }
 
-// stopKeepAlive ends the probe loop (idempotent: Close may run twice).
 func (s *SSH) stopKeepAlive() {
 	if s.keepAliveStop == nil {
 		return

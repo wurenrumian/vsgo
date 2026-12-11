@@ -17,10 +17,7 @@ import (
 	"golang.org/x/crypto/ssh/knownhosts"
 )
 
-// UnknownHostKeyError means known_hosts has no record for the host (or
-// the file does not exist yet). It carries the presented key so callers
-// can offer a trust prompt: confirm Fingerprint, then WriteKnownHost the
-// Key. Extract with errors.As.
+// UnknownHostKeyError: no known_hosts record for the host. Extract via errors.As.
 type UnknownHostKeyError struct {
 	Addr        string // host:port the callback was asked about
 	Host        string
@@ -35,10 +32,7 @@ func (e *UnknownHostKeyError) Error() string {
 	return fmt.Sprintf("ssh: unknown host key for %s (%s): not in known_hosts", e.Addr, e.Fingerprint)
 }
 
-// HostKeyMismatchError means known_hosts has a record for the host but
-// it does not match the presented key. WantFingerprints are the trusted
-// fingerprints, GotFingerprint/Key describe what arrived. Extract with
-// errors.As; replacing means RemoveKnownHost then WriteKnownHost(Key).
+// HostKeyMismatchError: known_hosts record differs from the presented key.
 type HostKeyMismatchError struct {
 	Addr             string // host:port the callback was asked about
 	Host             string
@@ -60,10 +54,7 @@ func DefaultKnownHostsPath() (string, error) {
 	return filepath.Join(home, ".ssh", "known_hosts"), nil
 }
 
-// hostKeyRecorder captures the typed error the default callback
-// produced. ssh.Dial does not guarantee the callback error survives its
-// wrapping, so NewSSH re-wraps the recorded error itself to keep
-// errors.As working for callers.
+// hostKeyRecorder captures the callback error so errors.As finds the typed error.
 type hostKeyRecorder struct {
 	mu  sync.Mutex
 	err error
@@ -106,9 +97,7 @@ func callbackAddr(hostport string, remote net.Addr) string {
 	return ""
 }
 
-// hostKeyCallback builds the default (strict) verification callback.
-// cfg.InsecureIgnoreHostKey is the only way back to the trusting mode,
-// and it must be set explicitly by the caller.
+// hostKeyCallback builds strict verification; InsecureIgnoreHostKey opts out explicitly.
 func hostKeyCallback(cfg SSHConfig) (ssh.HostKeyCallback, *hostKeyRecorder, error) {
 	if cfg.InsecureIgnoreHostKey {
 		cfg.logf("ssh: WARNING: host key verification disabled (InsecureIgnoreHostKey)")
@@ -127,8 +116,6 @@ func hostKeyCallback(cfg SSHConfig) (ssh.HostKeyCallback, *hostKeyRecorder, erro
 		if !os.IsNotExist(err) {
 			return nil, nil, fmt.Errorf("ssh: known_hosts: %w", err)
 		}
-		// Fail closed: no known_hosts file means every host is
-		// unknown until the user trusts it through WriteKnownHost.
 		cfg.logf("ssh: %s not found; host keys will fail closed (unknown-host) until trusted", khPath)
 		return func(hostport string, remote net.Addr, key ssh.PublicKey) error {
 			addr := callbackAddr(hostport, remote)
@@ -186,10 +173,7 @@ func hostKeyCallback(cfg SSHConfig) (ssh.HostKeyCallback, *hostKeyRecorder, erro
 	}, rec, nil
 }
 
-// WriteKnownHost appends one known_hosts line for addr/key:
-// knownhosts.Normalize(addr) + " " + key.Type() + " " + base64(key).
-// The directory is created when missing, the file is 0600, and if the
-// exact line is already present the call is a no-op (idempotent).
+// WriteKnownHost appends one known_hosts line (0600, idempotent).
 func WriteKnownHost(path string, addr string, key ssh.PublicKey) error {
 	if strings.TrimSpace(path) == "" {
 		return fmt.Errorf("ssh: known_hosts path is required")
@@ -234,11 +218,8 @@ func WriteKnownHost(path string, addr string, key ssh.PublicKey) error {
 	return nil
 }
 
-// knownHostCandidates lists every plaintext spelling an entry for
-// addr may carry: the Normalize()d form, the bare host, and the
-// [host]:port form — for hashed entries OpenSSH hashes exactly one
-// of these (host alone for port 22, [host]:port otherwise), so
-// matching must try them all.
+// knownHostCandidates lists every plaintext spelling (normalized, bare,
+// [host]:port): hashed entries hash exactly one of them.
 func knownHostCandidates(addr string) []string {
 	seen := map[string]bool{}
 	var out []string
@@ -252,8 +233,6 @@ func knownHostCandidates(addr string) []string {
 	if h, port, err := net.SplitHostPort(addr); err == nil {
 		add(h)
 		add("[" + h + "]:" + port)
-		// IPv6 literal without brackets in addr: SplitHostPort
-		// needs brackets, so a bare "::1" falls through below.
 	} else {
 		add(addr)
 		add(hostOnly(addr))
@@ -261,9 +240,7 @@ func knownHostCandidates(addr string) []string {
 	return out
 }
 
-// hashedHostMatches reports whether a "|1|<b64salt>|<b64hash>"
-// known_hosts host field names candidate under OpenSSH's hashed
-// format: HMAC-SHA1 keyed with the entry's salt over the hostname.
+// hashedHostMatches checks a "|1|salt|hash" entry: HMAC-SHA1(salt, candidate).
 func hashedHostMatches(entryHost, candidate string) bool {
 	parts := strings.Split(entryHost, "|")
 	if len(parts) != 4 || parts[0] != "" || parts[1] != "1" {
@@ -282,8 +259,7 @@ func hashedHostMatches(entryHost, candidate string) bool {
 	return subtle.ConstantTimeCompare(mac.Sum(nil), want) == 1
 }
 
-// knownHostEntryMatches reports whether any comma-separated host
-// in entryHosts matches addr, plaintext or hashed.
+// knownHostEntryMatches reports a plaintext or hashed match for addr.
 func knownHostEntryMatches(entryHosts string, candidates []string) bool {
 	for _, a := range strings.Split(entryHosts, ",") {
 		for _, c := range candidates {
@@ -295,9 +271,7 @@ func knownHostEntryMatches(entryHosts string, candidates []string) bool {
 	return false
 }
 
-// writeKnownHostsAtomic rewrites path with data via a same-dir temp
-// file (0600) + rename, so a crash mid-write never truncates the
-// trust store.
+// writeKnownHostsAtomic rewrites via same-dir temp (0600) + rename.
 func writeKnownHostsAtomic(path string, data []byte) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, ".known_hosts-*")
@@ -323,13 +297,8 @@ func writeKnownHostsAtomic(path string, data []byte) error {
 	return nil
 }
 
-// RemoveKnownHost deletes every line whose address list contains
-// knownhosts.Normalize(addr) or a "|1|"-hashed entry naming addr
-// (HashKnownHosts yes installs those; without hashed matching the
-// Replace & Trust flow removed nothing and looped forever on the
-// mismatch). Other lines (including comments) are preserved
-// verbatim. A missing file is a no-op. @marker lines are not
-// matched. The rewrite is atomic (temp file + rename).
+// RemoveKnownHost deletes lines naming addr (plain or "|1|" hashed);
+// other lines preserved; atomic rewrite; missing file is a no-op.
 func RemoveKnownHost(path string, addr string) error {
 	if strings.TrimSpace(path) == "" {
 		return fmt.Errorf("ssh: known_hosts path is required")

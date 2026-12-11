@@ -54,20 +54,17 @@ func offsetFromLSPPos(snap editor.Snapshot, pos lspPosition, encoding string) in
 	return snap.Offset(editor.Pos{Line: line, Col: col})
 }
 
-// PositionForOffset converts an editor byte offset to an LSP position in
-// the given encoding. Exported for edit application (format/rename).
+// PositionForOffset converts an editor byte offset to an LSP position.
 func PositionForOffset(snap editor.Snapshot, offset int, encoding string) (line, character int) {
 	p := lspPosFromOffset(snap, offset, encoding)
 	return p.Line, p.Character
 }
 
-// OffsetForPosition converts an LSP position in the given encoding to an
-// editor byte offset. Exported for edit application (format/rename).
+// OffsetForPosition converts an LSP position to an editor byte offset.
 func OffsetForPosition(snap editor.Snapshot, line, character int, encoding string) int {
 	return offsetFromLSPPos(snap, lspPosition{Line: line, Character: character}, encoding)
 }
 
-// wordRangeAt expands offset to the surrounding word (letters, digits, _).
 func wordRangeAt(snap editor.Snapshot, offset int) (int, int) {
 	text := snap.String()
 	start := offset
@@ -114,7 +111,6 @@ func lastRune(s string) (rune, int) {
 	return r, size
 }
 
-// --- requests (called from app-spawned goroutines) ---
 
 func (m *Manager) serverForURI(uri string) (*trackedDoc, *server) {
 	td := m.doc(uri)
@@ -148,7 +144,6 @@ type hoverResult struct {
 	} `json:"range,omitempty"`
 }
 
-// Hover returns display text plus the byte range to underline.
 func (m *Manager) Hover(ctx context.Context, uri string, offset int) (string, int, int, bool) {
 	td, s := m.serverForURI(uri)
 	if s == nil {
@@ -247,16 +242,8 @@ func completionKind(kind int) editor.CompletionKind {
 	}
 }
 
-// completionItemToEditor converts one wire completionItem to the
-// framework editor shape. Plain items keep the historical mapping
-// (InsertText, with TextEdit.NewText as the empty-InsertText
-// fallback). A snippet item (InsertTextFormat 2) with non-empty
-// text is parsed into editor.Completion.Snippet — which the
-// framework applies instead of Insert — and Insert stays empty; an
-// unparseable snippet falls back to the raw text as plain Insert.
-// AdditionalTextEdits have no framework field and no reliable
-// accept-time hook (batch18 spike), so they are dropped here; the
-// organize-imports action/save chain is the fallback path.
+// completionItemToEditor: snippet items (format 2) become Snippet with
+// empty Insert; unparseable snippets stay plain Insert. AdditionalTextEdits dropped.
 func completionItemToEditor(it completionItem) editor.Completion {
 	ec := editor.Completion{
 		Label:      it.Label,
@@ -278,7 +265,6 @@ func completionItemToEditor(it completionItem) editor.Completion {
 			ec.Snippet = snip
 			ec.Insert = ""
 		}
-		// Parse failure: keep ec.Insert as the plain-text fallback.
 	}
 	if len(it.Documentation) > 0 {
 		ec.Documentation = markupText(it.Documentation)
@@ -286,14 +272,7 @@ func completionItemToEditor(it completionItem) editor.Completion {
 	return ec
 }
 
-// Completion returns editor completions at offset. Text edits carrying a
-// range are honored by narrowing Insert to the replacement text; the
-// editor replaces only the current word, which matches gopls behavior
-// for the common cases. Snippet items (InsertTextFormat 2) are parsed
-// by completionItemToEditor. AdditionalTextEdits (imports etc.) are
-// still skipped: the framework Completion has no field for them and
-// no accept-time hook exists (batch18 spike) — the imported name
-// still completes, and organize-imports covers the import.
+// Completion at offset; AdditionalTextEdits are dropped (no framework field).
 func (m *Manager) Completion(ctx context.Context, uri string, offset int, explicit bool) ([]editor.Completion, error) {
 	td, s := m.serverForURI(uri)
 	if s == nil {
@@ -305,8 +284,6 @@ func (m *Manager) Completion(ctx context.Context, uri string, offset int, explic
 	if explicit {
 		triggerKind = 1
 	} else {
-		// Typing-triggered: if the char before the caret is a trigger
-		// character like '.', report kind 2.
 		text := snap.String()
 		if offset > 0 && offset <= len(text) {
 			c := text[offset-1]
@@ -344,13 +321,8 @@ func (m *Manager) Completion(ctx context.Context, uri string, offset int, explic
 	return out, nil
 }
 
-// navigate is the shared body of the textDocument/* navigation
-// requests. Capability gates: typeDefinition/implementation answer
-// ErrUnsupportedNavigation when the initialize result did not
-// advertise the provider; sourceDefinition has no standard provider
-// field, so it is sent ungated and a method-not-found reply surfaces
-// as a call error (the app maps both to "does not support").
-// References keeps its includeDeclaration context verbatim.
+// navigate gates typeDefinition/implementation on advertised providers
+// (ErrUnsupportedNavigation); sourceDefinition is sent ungated.
 func (m *Manager) navigate(ctx context.Context, uri string, offset int, method string) ([]Location, error) {
 	td, s := m.serverForURI(uri)
 	if s == nil {
@@ -381,35 +353,29 @@ func (m *Manager) navigate(ctx context.Context, uri string, offset int, method s
 	return parseLocations(res, s.encoding)
 }
 
-// Definition returns all definition locations for the word at offset.
 func (m *Manager) Definition(ctx context.Context, uri string, offset int) ([]Location, error) {
 	return m.navigate(ctx, uri, offset, "textDocument/definition")
 }
 
-// References returns all reference locations for the word at offset.
 func (m *Manager) References(ctx context.Context, uri string, offset int) ([]Location, error) {
 	return m.navigate(ctx, uri, offset, "textDocument/references")
 }
 
-// TypeDefinition returns the type-definition locations for the word
-// at offset (ErrUnsupportedNavigation when unadvertised).
+// TypeDefinition returns type-definition locations (ErrUnsupportedNavigation if unadvertised).
 func (m *Manager) TypeDefinition(ctx context.Context, uri string, offset int) ([]Location, error) {
 	return m.navigate(ctx, uri, offset, "textDocument/typeDefinition")
 }
 
-// Implementation returns the implementation locations for the word
-// at offset (ErrUnsupportedNavigation when unadvertised).
+// Implementation returns implementation locations (ErrUnsupportedNavigation if unadvertised).
 func (m *Manager) Implementation(ctx context.Context, uri string, offset int) ([]Location, error) {
 	return m.navigate(ctx, uri, offset, "textDocument/implementation")
 }
 
-// SourceDefinition returns the source-definition locations for the
-// word at offset. Ungated: see navigate.
+// SourceDefinition returns source-definition locations (ungated).
 func (m *Manager) SourceDefinition(ctx context.Context, uri string, offset int) ([]Location, error) {
 	return m.navigate(ctx, uri, offset, "textDocument/sourceDefinition")
 }
 
-// DocumentSymbols returns (name, line) pairs for the outline.
 func (m *Manager) DocumentSymbols(ctx context.Context, uri string) ([]Symbol, error) {
 	_, s := m.serverForURI(uri)
 	if s == nil {
@@ -427,10 +393,7 @@ func (m *Manager) DocumentSymbols(ctx context.Context, uri string) ([]Symbol, er
 	return parseDocumentSymbols(res, s.encoding)
 }
 
-// parseDocumentSymbols decodes both LSP outline shapes. The probe
-// distinguishes them: hierarchical DocumentSymbol carries "range",
-// flat SymbolInformation carries "location" instead (plain
-// unmarshal into []docSym would silently zero flat ranges).
+// parseDocumentSymbols handles hierarchical and flat outline shapes (probed).
 func parseDocumentSymbols(res json.RawMessage, encoding string) ([]Symbol, error) {
 	type probe struct {
 		Range    *rawRange `json:"range"`
@@ -484,7 +447,6 @@ func parseDocumentSymbols(res json.RawMessage, encoding string) ([]Symbol, error
 	return out, nil
 }
 
-// Format returns the edits that format the whole document.
 func (m *Manager) Format(ctx context.Context, uri string, tabSize int, insertSpaces bool) ([]Edit, error) {
 	_, s := m.serverForURI(uri)
 	if s == nil {
@@ -500,16 +462,8 @@ func (m *Manager) Format(ctx context.Context, uri string, tabSize int, insertSpa
 	return parseTextEdits(res, uri, s.encoding)
 }
 
-// CodeActions returns the server's code actions of the given kinds
-// (may be empty for all) over rng in uri. Only actions carrying a
-// WorkspaceEdit are returned, and only their edits for uri itself:
-// the app's apply path is single-document (organize-imports /
-// fix-all on the active file), so other documents' edits are
-// dropped (counted in the log). Command-only entries are rejected:
-// executing workspace/executeCommand is out of scope, and a bare
-// command would silently do nothing here. An edit whose
-// TextDocumentEdit.version does not match the version last sent to
-// the server rejects its whole action (stale snapshot).
+// CodeActions: edit-bearing actions only, edits for uri only (single-doc
+// apply path); command-only rejected; stale TextDocumentEdit.version rejects all.
 func (m *Manager) CodeActions(ctx context.Context, uri string, rng Range, kinds []string) ([]CodeAction, error) {
 	_, s := m.serverForURI(uri)
 	if s == nil {
@@ -542,19 +496,14 @@ func (m *Manager) CodeActions(ctx context.Context, uri string, rng Range, kinds 
 	return out, nil
 }
 
-// codeActionStats counts what parseCodeActions refused to surface.
 type codeActionStats struct {
 	SkippedCommands int
 	DroppedOtherDoc int
 	RejectedVersion int
 }
 
-// parseCodeActions decodes a textDocument/codeAction result: an
-// array mixing CodeAction (edit-bearing) and Command entries.
-// checkVersion compares a TextDocumentEdit.version against
-// expectVersion (the tracked doc's last-sent version); when the
-// document is untracked the caller passes checkVersion=false and
-// the check is skipped.
+// parseCodeActions decodes mixed CodeAction/Command results; checkVersion
+// compares TextDocumentEdit.version to the last sent version.
 func parseCodeActions(res json.RawMessage, uri, encoding string, expectVersion uint64, checkVersion bool) ([]CodeAction, codeActionStats, error) {
 	var stats codeActionStats
 	if len(res) == 0 || string(res) == "null" {
@@ -572,8 +521,7 @@ func parseCodeActions(res json.RawMessage, uri, encoding string, expectVersion u
 	var out []CodeAction
 	for _, a := range raw {
 		if len(a.Edit) == 0 || string(a.Edit) == "null" {
-			// Command-only (or empty) entry: rejected, never
-			// executed — see CodeActions.
+			// Command-only: rejected, never executed.
 			if len(a.Command) > 0 {
 				stats.SkippedCommands++
 			}
@@ -593,7 +541,7 @@ func parseCodeActions(res json.RawMessage, uri, encoding string, expectVersion u
 	return out, stats, nil
 }
 
-// Rename returns the edits renaming the symbol at offset to newName.
+// Rename returns edits renaming the symbol at offset.
 func (m *Manager) Rename(ctx context.Context, uri string, offset int, newName string) ([]Edit, error) {
 	td, s := m.serverForURI(uri)
 	if s == nil {
@@ -639,20 +587,13 @@ func parseWorkspaceEdit(res json.RawMessage, encoding string) ([]Edit, error) {
 	return out, err
 }
 
-// workspaceEditStats counts what parseWorkspaceEditFiltered refused
-// to surface under its filters.
 type workspaceEditStats struct {
 	DroppedOtherDoc int
 	VersionMismatch bool
 }
 
-// parseWorkspaceEditFiltered is parseWorkspaceEdit with the
-// code-action filters: onlyURI ("" keeps every document) keeps only
-// that document's edits — the app's apply path is single-document,
-// so other documents' edits are dropped and counted — and, when
-// checkVersion is set, a TextDocumentEdit whose version differs
-// from expectVersion (the version last sent to the server for the
-// tracked doc) rejects the whole edit (VersionMismatch).
+// parseWorkspaceEditFiltered: onlyURI keeps one doc's edits; checkVersion
+// rejects the whole edit on version mismatch.
 func parseWorkspaceEditFiltered(res json.RawMessage, encoding, onlyURI string, expectVersion uint64, checkVersion bool) ([]Edit, workspaceEditStats, error) {
 	var stats workspaceEditStats
 	if len(res) == 0 || string(res) == "null" {

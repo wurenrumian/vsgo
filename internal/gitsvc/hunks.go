@@ -15,11 +15,8 @@ import (
 	"vsgo/internal/transport"
 )
 
-// --- hunks ---
 
-// Hunk is one @@ block of `git diff -- <rel>` (worktree vs index),
-// carrying its full patch text (diff --git header included) so it can
-// be fed straight to `git apply`.
+// Hunk is one @@ block with full patch text for `git apply`.
 type Hunk struct {
 	Header   string // "@@ -a,b +c,d @@ ..."
 	OldStart int
@@ -29,9 +26,7 @@ type Hunk struct {
 	Patch    string
 }
 
-// FileHunks parses the unstaged diff of rel into hunks. Untracked and
-// binary files yield no hunks (git diff prints nothing / a binary
-// notice without @@ blocks).
+// FileHunks parses the unstaged diff; untracked/binary yield none.
 func (s *Service) FileHunks(ctx context.Context, rel string) ([]Hunk, error) {
 	_ = s.projectPrefix(ctx)
 	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("diff", "--no-ext-diff", "--no-textconv", "--unified=3", "--no-color", "--", rel)...)
@@ -78,9 +73,7 @@ func parseHunks(diff string) []Hunk {
 }
 
 func parseHunkHeader(header string, h *Hunk) {
-	// "@@ -a[,b] +c[,d] @@ ...": only the fields between the opening
-	// and closing @@ are ranges. Trailing function context may itself
-	// contain -foo/+bar tokens that must not overwrite the ranges.
+	// Only fields between the @@ markers are ranges.
 	fields := strings.Fields(header)
 	end := len(fields)
 	for i, f := range fields {
@@ -110,14 +103,8 @@ func parseRange(s string) (start, lines int) {
 	return start, lines
 }
 
-// StageHunk applies hunk's patch to the index only (`git apply
-// --cached`), inside the shared cmd lock. RevertHunk applies it in
-// reverse to the worktree. Both hand the patch to git through a temp
-// file (Transport has no stdin for Run), removed after. Local
-// transports write the temp file via os.CreateTemp outside the repo
-// entirely, so a project inside a parent repo never pollutes the
-// worktree; remote transports keep the in-repo .git location (or a
-// project-root temp when .git lives outside the project).
+// StageHunk (--cached) / RevertHunk (--reverse) apply via temp file
+// (Transport Run has no stdin), under the cmd lock.
 func (s *Service) StageHunk(ctx context.Context, rel string, h Hunk) error {
 	return s.applyHunkPatch(ctx, h, "--cached")
 }
@@ -159,10 +146,7 @@ func (s *Service) applyHunkPatch(ctx context.Context, h Hunk, mode string) error
 	return err
 }
 
-// hunkPatchRel picks the temp patch path visible from the project
-// root: .git/... when the git dir lives under the project (the
-// normal case, and where the task pins it), else a project-root
-// temp file (project = repo subdir, .git outside the project).
+// hunkPatchRel picks a temp patch path visible from the project root.
 func (s *Service) hunkPatchRel(ctx context.Context) string {
 	suffix := randSuffix()
 	name := ".git/vsgo-hunk-" + suffix + ".patch"
@@ -182,8 +166,7 @@ func (s *Service) hunkPatchRel(ctx context.Context) string {
 		}
 		return rel + "/vsgo-hunk-" + suffix + ".patch"
 	}
-	// Relative git-dir (".git" at repo root, "../.git" in a subdir):
-	// only the in-project form can be written via Transport.
+	// Only the in-project git-dir form is writable via Transport.
 	clean := path.Clean(gd)
 	if clean == ".." || strings.HasPrefix(clean, "../") {
 		return "vsgo-hunk-" + suffix + ".patch"

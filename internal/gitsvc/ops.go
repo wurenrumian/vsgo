@@ -6,8 +6,7 @@ import (
 	"strings"
 )
 
-// Stage puts the worktree state of a project-relative path into the
-// index (`git add -A`, so deletions and untracked files stage too).
+// Stage (`git add -A`): deletions and untracked files stage too.
 func (s *Service) Stage(ctx context.Context, rel string) error {
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
@@ -15,9 +14,7 @@ func (s *Service) Stage(ctx context.Context, rel string) error {
 	return err
 }
 
-// Unstage takes a path's changes out of the index. Before the first
-// commit there is no HEAD to restore from, so the path leaves the
-// index entirely (the Mayoi approach to the same edge).
+// Unstage; before first commit (no HEAD) the path leaves the index.
 func (s *Service) Unstage(ctx context.Context, rel string) error {
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
@@ -29,9 +26,6 @@ func (s *Service) Unstage(ctx context.Context, rel string) error {
 	return err
 }
 
-// StageAll stages every change under the project root
-// (`git add -A -- .`, so deletions and untracked files stage too,
-// scoped to the project when it is a repo subdirectory).
 func (s *Service) StageAll(ctx context.Context) error {
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
@@ -39,9 +33,6 @@ func (s *Service) StageAll(ctx context.Context) error {
 	return err
 }
 
-// UnstageAll takes every staged change out of the index. Before the
-// first commit there is no HEAD to restore from, so everything
-// leaves the index entirely (mirrors Unstage).
 func (s *Service) UnstageAll(ctx context.Context) error {
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
@@ -53,9 +44,7 @@ func (s *Service) UnstageAll(ctx context.Context) error {
 	return err
 }
 
-// Discard makes a tracked path's worktree match the index again.
-// Untracked paths are the caller's problem (deleting them is a
-// separate, confirmed action).
+// Discard restores a tracked path from the index; untracked is caller's.
 func (s *Service) Discard(ctx context.Context, rel string) error {
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
@@ -63,8 +52,6 @@ func (s *Service) Discard(ctx context.Context, rel string) error {
 	return err
 }
 
-// Commit commits the index with message. Errors (nothing staged, no
-// author identity…) carry git's stderr via the transport's wrapping.
 func (s *Service) Commit(ctx context.Context, message string) error {
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
@@ -72,12 +59,8 @@ func (s *Service) Commit(ctx context.Context, message string) error {
 	return err
 }
 
-// --- branches and synchronization ---
 
-// Branch is one local or remote-tracking branch, as `git branch -a`
-// reports it. Name is the short name ("main", "origin/main"); Remote
-// marks the remote-tracking half of the list, so the UI can show it in
-// a muted style and never check it out directly as a detached HEAD.
+// Branch is one `git branch -a` row; Remote marks remote-tracking refs.
 type Branch struct {
 	Name     string
 	Remote   bool
@@ -85,14 +68,10 @@ type Branch struct {
 	Upstream string // short upstream name, "" when none
 }
 
-// branchFormat uses %1f (UNIT SEPARATOR) between fields: it cannot
-// occur in a ref name (git refuses control characters), so the one
-// separator choice is unambiguous; refname (not just the short name)
-// tells local heads and remote-tracking refs apart.
+// branchFormat: %1f cannot occur in a refname, so fields split unambiguously.
 const branchFormat = "%(refname)%1f%(refname:short)%1f%(HEAD)%1f%(upstream:short)"
 
-// Branches lists local and remote-tracking branches (git branch -a),
-// skipping the remote's HEAD symref alias ("origin/HEAD").
+// Branches lists local + remote-tracking branches, skipping origin/HEAD.
 func (s *Service) Branches(ctx context.Context) ([]Branch, error) {
 	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("branch", "-a", "--no-color", "--format="+branchFormat)...)
 	if err != nil {
@@ -101,7 +80,6 @@ func (s *Service) Branches(ctx context.Context) ([]Branch, error) {
 	return parseBranches(out), nil
 }
 
-// parseBranches splits `git branch -a --format` output. Pure, tested.
 func parseBranches(out []byte) []Branch {
 	var branches []Branch
 	for _, line := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
@@ -132,9 +110,7 @@ func parseBranches(out []byte) []Branch {
 	return branches
 }
 
-// Checkout switches to branch (`git checkout <branch>`). Conflicts and
-// a dirty worktree surface as git's own stderr through the transport;
-// nothing is guessed (no auto-branching, no stash).
+// Checkout switches branch; conflicts surface as git stderr verbatim.
 func (s *Service) Checkout(ctx context.Context, branch string) error {
 	if branch == "" || strings.HasPrefix(branch, "-") {
 		return errors.New("invalid branch name")
@@ -145,7 +121,6 @@ func (s *Service) Checkout(ctx context.Context, branch string) error {
 	return err
 }
 
-// remotes returns the configured remote names (`git remote`).
 func (s *Service) remotes(ctx context.Context) ([]string, error) {
 	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("remote")...)
 	if err != nil {
@@ -154,14 +129,12 @@ func (s *Service) remotes(ctx context.Context) ([]string, error) {
 	return strings.Fields(string(out)), nil
 }
 
-// hasUpstream reports whether the current branch has an upstream.
 func (s *Service) hasUpstream(ctx context.Context) bool {
 	_, err := s.t.Run(ctx, ".", "git", safeReadArgs("rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")...)
 	return err == nil
 }
 
-// Fetch fetches every remote and prunes deleted refs. It fails with
-// ErrNoRemote when none is configured.
+// Fetch fetches all remotes with pruning; ErrNoRemote if none configured.
 func (s *Service) Fetch(ctx context.Context) error {
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
@@ -176,9 +149,7 @@ func (s *Service) Fetch(ctx context.Context) error {
 	return err
 }
 
-// Pull fast-forwards the current branch from its upstream. A diverged
-// branch is an error, not a merge: the UI shows git's message and the
-// user decides. ErrNoUpstream names the missing configuration.
+// Pull fast-forwards only; divergence is an error, never a merge.
 func (s *Service) Pull(ctx context.Context) error {
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
@@ -196,9 +167,7 @@ func (s *Service) Pull(ctx context.Context) error {
 	return err
 }
 
-// Push pushes the current branch to its upstream. It never guesses one
-// with --set-upstream: a branch without an upstream is ErrNoUpstream,
-// and a repository without a remote is ErrNoRemote.
+// Push pushes to upstream; never guesses one (--set-upstream refused).
 func (s *Service) Push(ctx context.Context) error {
 	s.cmd.Lock()
 	defer s.cmd.Unlock()

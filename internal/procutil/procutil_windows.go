@@ -7,9 +7,7 @@ import (
 	"syscall"
 )
 
-// CREATE_NO_WINDOW: the child gets no console of its own (and none is
-// created for it), so gopls/git/rg never flash a window. HideWindow
-// covers the GUI-subsystem side of the same request.
+// CREATE_NO_WINDOW + HideWindow: gopls/git/rg never flash a console.
 const createNoWindow = 0x08000000
 
 func noWindow(cmd *exec.Cmd) {

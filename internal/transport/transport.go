@@ -1,7 +1,5 @@
-// Package transport abstracts "the machine where the project files live":
-// a local directory (os/exec) or a remote host over SSH (SFTP + exec).
-// Everything above this layer — buffers, LSP, git — only ever sees
-// workspace-relative paths with forward slashes, never OS paths.
+// Package transport abstracts the machine hosting the project files:
+// callers only see slash-separated paths relative to the project root.
 package transport
 
 import (
@@ -24,9 +22,8 @@ type Info struct {
 	ModTime time.Time
 }
 
-// Transport is one project's connection to the machine hosting it.
-// Rel paths are slash-separated, relative to the project root ("." is the
-// root itself). Implementations must reject rel paths escaping the root.
+// Transport is one project's connection to its hosting machine. Rel
+// paths are slash-separated; implementations must reject root escapes.
 type Transport interface {
 	// RootAbs is the project root in the hosting machine's own path form
 	// (a Windows path locally, a POSIX path remotely).
@@ -74,8 +71,7 @@ type Transport interface {
 	Close() error
 }
 
-// CleanRel normalizes a rel path: slash-separated, no "." or ".." segments
-// escaping the root. Returns "." for the root itself.
+// CleanRel normalizes a slash rel path; "." is the root itself.
 func CleanRel(rel string) (string, error) {
 	if rel == "" || rel == "." {
 		return ".", nil
