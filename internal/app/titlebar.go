@@ -139,7 +139,9 @@ func (a *App) projectCapsule(b *projectBundle, compact bool) {
 func (a *App) projectCapsulesRow(width int) {
 	// No bundlesVer read here: mygo vet bans untracked signal reads
 	// in a view body. Re-rendering on bundle changes is driven by
-	// the parent Show predicate in titleBar, which reads bundlesVer.
+	// the parent DynamicOn key in titleBar (ver + width tiers):
+	// a plain ui.Show(bool) would miss 2 -> 3 -> 4 opens and
+	// 3 -> 2 closes, which never flip its predicate.
 	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MaxWidth(float32(width*45/100))).Children(func() {
 		for _, b := range a.bundles {
 			a.projectCapsule(b, width < 1050)
@@ -176,9 +178,7 @@ func (a *App) projectFoldCapsule() {
 
 func (a *App) closeProjectsPanel() {
 	a.projectsOpen.Set(false)
-	if a.editorEl.Valid() {
-		a.editorEl.Focus()
-	}
+	a.focusActiveEditor()
 }
 
 // projectsPanel is the narrow-window project list card (the picker
@@ -345,18 +345,40 @@ func (a *App) titleBar(c *ui.Context) {
 		})
 		// Multi-project form (T-0061): capsules take the two text
 		// buttons' place (the [+] picker and the fold card below
-		// 900px carry the add flows). Width tiers inside.
-		ui.Show(func() bool {
-			_ = a.bundlesVer.Get()
-			_ = a.tabs.Get()
-			return len(a.bundles) >= 2
-		}, func() {
-			ui.Show(func() bool { return int(size.Get().Width) < 900 }, func() {
+		// 900px carry the add flows). DynamicOn, not Show(bool):
+		// Show only rebuilds on bool transitions, so opening
+		// project #3/#4 or closing 1 of 3 (which keep len>=2
+		// true) would never update the row, and crossing the
+		// 1050px compact tier while staying >=900px would never
+		// re-tier. The key buckets width to 40px steps so minor
+		// drags do not rebuild either (batch34 W1, T-0084A).
+		type capsuleKey struct {
+			ver     int
+			tabsLen int
+			n       int
+			fold    bool
+			compact bool
+			bucketW int
+		}
+		ui.DynamicOn(func() capsuleKey {
+			w := int(size.Get().Width)
+			return capsuleKey{
+				ver:     a.bundlesVer.Get(),
+				tabsLen: len(a.tabs.Get()),
+				n:       len(a.bundles),
+				fold:    w < 900,
+				compact: w < 1050,
+				bucketW: (w / 40) * 40,
+			}
+		}, func(k capsuleKey) {
+			if len(a.bundles) < 2 {
+				return
+			}
+			if k.fold {
 				a.projectFoldCapsule()
-			})
-			ui.Show(func() bool { return int(size.Get().Width) >= 900 }, func() {
-				a.projectCapsulesRow(int(size.Peek().Width))
-			})
+				return
+			}
+			a.projectCapsulesRow(int(size.Peek().Width))
 		})
 		// Centered classic title ("deep.go - myproj - vsgo"), truncated
 		// with an ellipsis instead of pushing the bar wider.
@@ -366,7 +388,7 @@ func (a *App) titleBar(c *ui.Context) {
 			if proj != "" {
 				base = filepath.Base(proj)
 			}
-			if rel := a.activeRel.Get(); rel != "" && a.bufs != nil {
+			if rel := a.focusedDocRel(); rel != "" && a.bufs != nil {
 				if d, ok := a.bufs.Get(rel); ok && base != "" {
 					return d.Name() + " - " + base + " - vsgo"
 				}

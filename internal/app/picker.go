@@ -510,9 +510,7 @@ func (a *App) focusPickerInput() {
 
 func (a *App) closePicker() {
 	a.pickerOpen.Set(false)
-	if a.editorEl.Valid() {
-		a.editorEl.Focus()
-	}
+	a.focusActiveEditor()
 }
 
 // choosePick is the keyboard path (Enter in the picker field):
@@ -727,7 +725,10 @@ func (a *App) pickerPanel() {
 		// even when focus has left the input. closePicker returns
 		// focus to the editor. Signed per ui/inputmore.go:
 		// OverlayShortcut(mods, key, fn).
-		ui.Column().Style(s.Width(620), s.Height(340), s.Padding(10), s.Gap(6), s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).
+		ui.Column().Style(
+			s.Dynamic(func() s.Attr {
+				return s.Of(s.Width(a.cardWidth(620, 32, 300)), s.Height(a.cardHeight(340, 96, 200)))
+			}), s.Padding(10), s.Gap(6), s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).
 			OverlayShortcut(0, ui.KeyEscape, func() { a.closePicker() }).Children(func() {
 			searchField := ui.SearchField(a.pickerQuery)
 			searchField.Placeholder(func() string {

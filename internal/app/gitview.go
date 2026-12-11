@@ -16,67 +16,53 @@ import (
 // fetch/pull/push, commit box, Staged / Changes / Untracked groups,
 // actions for the selected file, and the COMMITS history.
 func (a *App) gitView() {
-	// Group predicates. Ignored paths never reach st.Files (gitsvc
-	// keeps them in st.Ignored), so they cannot appear here.
-	stagedOf := func() []string {
+	// Group predicates, memoized per status snapshot (batch34 W1):
+	// one pass over st.Files fills all four groups and sorts each;
+	// the result is cached by status pointer, so the Show
+	// predicates, count texts and list heights that each call
+	// these closures no longer re-scan/re-sort four times per
+	// update. Every closure still reads status.Get() first, so
+	// bindings keep their subscription. Ignored paths never reach
+	// st.Files (gitsvc keeps them in st.Ignored).
+	var memoStatus *gitsvc.Status
+	var memoOK bool
+	var mConflicts, mStaged, mChanges, mUntracked []string
+	groups := func() {
 		st := a.gitState.status.Get()
-		if st == nil || st.NotRepo {
-			return nil
+		if memoOK && st == memoStatus {
+			return
 		}
-		var out []string
+		memoStatus, memoOK = st, true
+		mConflicts, mStaged, mChanges, mUntracked = nil, nil, nil, nil
+		if st == nil || st.NotRepo {
+			return
+		}
 		for p, f := range st.Files {
-			if !f.Untracked && !f.Conflict && f.Staged != ' ' && f.Staged != '.' {
-				out = append(out, p)
+			switch {
+			case f.Conflict:
+				// Priority: conflict > staged/worktree — a
+				// conflicted file is never double-counted.
+				mConflicts = append(mConflicts, p)
+			case f.Untracked:
+				mUntracked = append(mUntracked, p)
+			default:
+				if f.Staged != ' ' && f.Staged != '.' {
+					mStaged = append(mStaged, p)
+				}
+				if f.Worktree != ' ' && f.Worktree != '.' {
+					mChanges = append(mChanges, p)
+				}
 			}
 		}
-		sort.Strings(out)
-		return out
+		sort.Strings(mConflicts)
+		sort.Strings(mStaged)
+		sort.Strings(mChanges)
+		sort.Strings(mUntracked)
 	}
-	conflictsOf := func() []string {
-		st := a.gitState.status.Get()
-		if st == nil || st.NotRepo {
-			return nil
-		}
-		var out []string
-		for p, f := range st.Files {
-			if f.Conflict {
-				out = append(out, p)
-			}
-		}
-		sort.Strings(out)
-		return out
-	}
-	changesOf := func() []string {
-		st := a.gitState.status.Get()
-		if st == nil || st.NotRepo {
-			return nil
-		}
-		var out []string
-		for p, f := range st.Files {
-			// Untracked gets its own group; conflicts have their
-			// own group above (priority: conflict > staged/worktree),
-			// so a conflicted file is never double-counted here.
-			if !f.Conflict && !f.Untracked && f.Worktree != ' ' && f.Worktree != '.' {
-				out = append(out, p)
-			}
-		}
-		sort.Strings(out)
-		return out
-	}
-	untrackedOf := func() []string {
-		st := a.gitState.status.Get()
-		if st == nil || st.NotRepo {
-			return nil
-		}
-		var out []string
-		for p, f := range st.Files {
-			if f.Untracked {
-				out = append(out, p)
-			}
-		}
-		sort.Strings(out)
-		return out
-	}
+	stagedOf := func() []string { groups(); return mStaged }
+	conflictsOf := func() []string { groups(); return mConflicts }
+	changesOf := func() []string { groups(); return mChanges }
+	untrackedOf := func() []string { groups(); return mUntracked }
 
 	ui.Column().Style(fill, s.Padding(8), s.Gap(8)).Children(func() {
 		ui.Text("SOURCE CONTROL").Style(sectionHead)
@@ -172,6 +158,30 @@ func (a *App) gitView() {
 				})
 				ui.Text("COMMITS").Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Padding(8, 4, 2))
 				a.gitCommitList()
+				// Hunks of the selected file (unstaged only;
+				// untracked and conflicted files never reach
+				// here — see loadFileHunks). Inside the scroll
+				// column (batch34 W1): a file with many hunks
+				// scrolls with the groups instead of crushing
+				// Staged/Changes/Commits to zero height.
+				ui.Show(func() bool { return len(a.gitState.hunks.Get()) > 0 }, func() {
+					ui.Column().Style(s.Gap(2), s.Padding(0, 4)).Children(func() {
+						ui.Text(func() string {
+							return fmt.Sprintf("Hunks (%d)", len(a.gitState.hunks.Get()))
+						}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText), s.Padding(2, 0, 0))
+						ui.Dynamic(func() {
+							for _, h := range a.gitState.hunks.Get() {
+								h := h
+								ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+									ui.Text(fmt.Sprintf("%s  -%d,%d → +%d,%d", truncRunes(h.Header, 26), h.OldStart, h.OldLines, h.NewStart, h.NewLines)).
+										Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+									a.scmAction("Stage Hunk", "Stage this hunk only", func() { a.gitStageHunk(h) })
+									a.scmAction("Revert Hunk", "Discard this hunk from the worktree", func() { a.gitRevertHunk(h) })
+								})
+							}
+						})
+					})
+				})
 			})
 		})
 		// Selected-file extras. Stage/Unstage/Discard live on the
@@ -188,26 +198,6 @@ func (a *App) gitView() {
 			ui.Button("Blame").Style(styleBoxButton, s.Height(24)).
 				Tooltip("Blame the selected file (committed version)").Disabled(func() bool { return a.gitState.sel.Get() == "" }).
 				OnClick(func() { a.blameFile(a.gitState.sel.Peek()) })
-		})
-		// Hunks of the selected file (unstaged only; untracked and
-		// conflicted files never reach here — see loadFileHunks).
-		ui.Show(func() bool { return len(a.gitState.hunks.Get()) > 0 }, func() {
-			ui.Column().Style(s.Gap(2), s.Padding(0, 4)).Children(func() {
-				ui.Text(func() string {
-					return fmt.Sprintf("Hunks (%d)", len(a.gitState.hunks.Get()))
-				}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText), s.Padding(2, 0, 0))
-				ui.Dynamic(func() {
-					for _, h := range a.gitState.hunks.Get() {
-						h := h
-						ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-							ui.Text(fmt.Sprintf("%s  -%d,%d → +%d,%d", truncRunes(h.Header, 26), h.OldStart, h.OldLines, h.NewStart, h.NewLines)).
-								Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-							a.scmAction("Stage Hunk", "Stage this hunk only", func() { a.gitStageHunk(h) })
-							a.scmAction("Revert Hunk", "Discard this hunk from the worktree", func() { a.gitRevertHunk(h) })
-						})
-					}
-				})
-			})
 		})
 		ui.Text("Click files for diffs · commits for stats.").Style(mutedText)
 	})

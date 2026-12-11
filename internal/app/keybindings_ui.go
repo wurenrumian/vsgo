@@ -383,9 +383,7 @@ func (a *App) openKeybindingsPage() {
 func (a *App) closeKeybindingsPage() {
 	a.kbPageOpen.Set(false)
 	a.kbRecordingID.Set("")
-	if a.editorEl.Valid() {
-		a.editorEl.Focus()
-	}
+	a.focusActiveEditor()
 }
 
 // kbConflictTooltip expands a conflict: the tier semantics plus
@@ -477,35 +475,45 @@ func (a *App) keybindingsPanel() {
 		s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
 			s.Background(s.RGBA(0, 0, 0, 0.22))).OnClick(func() { a.closeKeybindingsPage() })
-		ui.Dynamic(func() { a.keybindingsCard() })
+		a.keybindingsCard()
 	})
 }
 
-func (a *App) keybindingsCard() {
-	_ = a.kbReloadVer.Get() // rebuild when the model reload lands
-	// kbRecordingID is deliberately NOT read here: rebuilding the
-	// card on record start would unmount the live recorder.
-	query := strings.TrimSpace(a.kbPageQuery.Get())
-	words := matchWords(query)
-	all := a.buildKbRows()
-	filtered := make([]kbCommandRow, 0, len(all))
-	for _, r := range all {
+// kbFilteredRows computes the visible app/editor rows for the
+// current search query (tracked read of kbPageQuery).
+func (a *App) kbFilteredRows() ([]kbCommandRow, []editorKbRow) {
+	words := matchWords(strings.TrimSpace(a.kbPageQuery.Get()))
+	var filtered []kbCommandRow
+	for _, r := range a.buildKbRows() {
 		if kbRowMatches(r, words) {
 			filtered = append(filtered, r)
 		}
 	}
-	allEditor := a.buildEditorKbRows()
-	filteredEditor := make([]editorKbRow, 0, len(allEditor))
-	for _, r := range allEditor {
+	var filteredEditor []editorKbRow
+	for _, r := range a.buildEditorKbRows() {
 		if editorKbRowMatches(r, words) {
 			filteredEditor = append(filteredEditor, r)
 		}
 	}
+	return filtered, filteredEditor
+}
 
+func (a *App) keybindingsCard() {
+	// The card chrome (header, search field, footer) is built
+	// ONCE; only the scrolling rows body lives in ui.Dynamic, so
+	// typing in the search field never remounts the SearchField
+	// itself (batch34 W1, T-0084A fix 3). kbRecordingID is
+	// deliberately NOT read here: rebuilding the rows on record
+	// start would unmount the live recorder.
+	//
 	// 760x560: narrower/shorter than the settings card (880x600) —
 	// the content is one scrolling list column, so the width only
 	// needs title+ID, the 168px recorder, pill, warning and Reset.
-	card := ui.Column().Style(s.Width(760), s.Height(560), s.Padding(12), s.Gap(8),
+	// Both dimensions clamp to the window (fix 4).
+	card := ui.Column().Style(
+		s.Dynamic(func() s.Attr {
+			return s.Of(s.Width(a.cardWidth(760, 32, 360)), s.Height(a.cardHeight(560, 32, 280)))
+		}), s.Padding(12), s.Gap(8),
 		s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
 		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}))
 	card.OverlayShortcut(0, ui.KeyEscape, func() { a.closeKeybindingsPage() })
@@ -531,6 +539,8 @@ func (a *App) keybindingsCard() {
 			field.Ref(&a.kbPageInputEl)
 			search := field.Style(s.Width(240), s.Height(28), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Background(colInputBG))
+			// Focused once at mount; the field stays mounted while
+			// typing (only the rows body below rebuilds).
 			search.Focus()
 			search.OnKey(func(k ui.KeyEvent) bool {
 				if k.Key == ui.KeyEscape {
@@ -539,32 +549,41 @@ func (a *App) keybindingsCard() {
 				}
 				return false
 			})
-			ui.Text(fmt.Sprintf("%d commands", len(filtered)+len(filteredEditor))).
-				Style(s.FontSize(12), s.TextColor(colChromeMuted))
+			ui.Text(func() string {
+				_ = a.kbReloadVer.Get()
+				filtered, filteredEditor := a.kbFilteredRows()
+				return fmt.Sprintf("%d commands", len(filtered)+len(filteredEditor))
+			}).Style(s.FontSize(12), s.TextColor(colChromeMuted))
 			ui.Button("×").Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
 				s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).
 				FocusRing(false).OnClick(func() { a.closeKeybindingsPage() })
 		})
+		// Rows body: the ONLY region rebuilt on query/model
+		// changes — header, search field and footer stay mounted.
 		ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-				if len(filtered) > 0 {
-					ui.Text("Application").Style(s.FontSize(12), s.FontWeight(s.Bold),
-						s.TextColor(colChromeMuted), s.Padding(8, 4, 0, 2))
-					for _, row := range filtered {
-						a.kbRowEl(row)
+				ui.Dynamic(func() {
+					_ = a.kbReloadVer.Get() // rebuild when the model reload lands
+					filtered, filteredEditor := a.kbFilteredRows()
+					if len(filtered) > 0 {
+						ui.Text("Application").Style(s.FontSize(12), s.FontWeight(s.Bold),
+							s.TextColor(colChromeMuted), s.Padding(8, 4, 0, 2))
+						for _, row := range filtered {
+							a.kbRowEl(row)
+						}
 					}
-				}
-				if len(filteredEditor) > 0 {
-					ui.Text("Editor").Style(s.FontSize(12), s.FontWeight(s.Bold),
-						s.TextColor(colChromeMuted), s.Padding(8, 4, 0, 2))
-					for _, row := range filteredEditor {
-						a.kbEditorRowEl(row)
+					if len(filteredEditor) > 0 {
+						ui.Text("Editor").Style(s.FontSize(12), s.FontWeight(s.Bold),
+							s.TextColor(colChromeMuted), s.Padding(8, 4, 0, 2))
+						for _, row := range filteredEditor {
+							a.kbEditorRowEl(row)
+						}
 					}
-				}
-				if len(filtered) == 0 && len(filteredEditor) == 0 {
-					ui.Text("No matching commands").Style(mutedText, s.Padding(0, 10, 0, 4))
-				}
+					if len(filtered) == 0 && len(filteredEditor) == 0 {
+						ui.Text("No matching commands").Style(mutedText, s.Padding(0, 10, 0, 4))
+					}
+				})
 			})
 		})
 		ui.Column().Style(s.Gap(2)).Children(func() {
@@ -576,15 +595,16 @@ func (a *App) keybindingsCard() {
 				ui.Text("keybindings.json: "+path).
 					Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
 			}
-			ui.Text(fmt.Sprintf("%d unrecognized rows kept but inactive · %d two-part app rows not registered · %d editor bindings in keybindings.json",
-				a.kbModel.UnrecognizedCount, a.kbModel.AppTwoCount, a.kbModel.EditorCount)).
-				Style(s.FontSize(11), s.TextColor(colChromeMuted))
+			ui.Text(func() string {
+				_ = a.kbReloadVer.Get()
+				return fmt.Sprintf("%d unrecognized rows kept but inactive · %d two-part app rows not registered · %d editor bindings in keybindings.json",
+					a.kbModel.UnrecognizedCount, a.kbModel.AppTwoCount, a.kbModel.EditorCount)
+			}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
 			ui.Text("Changes made here apply immediately. Edits made directly in keybindings.json take effect after restarting the app (hot reload is deferred).").
 				Style(s.FontSize(11), s.TextColor(colChromeMuted))
 		})
 	})
 }
-
 func (a *App) kbRowEl(row kbCommandRow) {
 	cmd, sig := row.Cmd, a.kbRecSig(row.Cmd.ID)
 	ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center),
