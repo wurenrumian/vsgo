@@ -113,7 +113,7 @@ func (a *App) splitFocusedGroup(axis string) {
 		return
 	}
 	var copyTab groupTab
-	if t, ok := target.activeTab(); ok && t.Kind == tabFile {
+	if t, ok := target.activeTab(); ok {
 		copyTab = t
 	}
 	fresh := a.newGroup()

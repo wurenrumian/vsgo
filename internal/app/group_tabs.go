@@ -159,13 +159,17 @@ func (a *App) groupTabMenu(m *ui.Menu, g *editorGroup, t groupTab, doc *buffers.
 	if t.Kind == tabFile && doc != nil {
 		m.Item("Open to the Side").OnClick(func() { a.openFileToSide(t.Rel) })
 		if a.groupCount() > 1 {
-			move := func(delta int) {
+			move := func(delta int, wrap bool) {
 				a.activateTabInGroup(g, t.ID)
-				a.moveActiveTabByGroup(delta)
+				if wrap {
+					a.moveActiveTabByGroup(delta)
+					return
+				}
+				a.moveActiveTabDirection(delta)
 			}
-			m.Item("Move to Next Group").OnClick(func() { move(1) })
-			m.Item("Move to Left Group").OnClick(func() { move(-1) })
-			m.Item("Move to Right Group").OnClick(func() { move(1) })
+			m.Item("Move to Next Group").OnClick(func() { move(1, true) })
+			m.Item("Move to Left Group").OnClick(func() { move(-1, false) })
+			m.Item("Move to Right Group").OnClick(func() { move(1, false) })
 		}
 		m.Separator()
 	}

@@ -397,8 +397,18 @@ func (a *App) moveTabBetweenGroups(from, to *editorGroup, id string) bool {
 }
 
 // moveActiveTabByGroup moves the focused tab by delta groups in
-// preorder (next group = +1).
+// preorder (next group = +1), wrapping at the ends.
 func (a *App) moveActiveTabByGroup(delta int) bool {
+	return a.moveActiveTabByGroupMode(delta, true)
+}
+
+// moveActiveTabDirection moves left/right without wrapping: at the
+// first/last group there is nowhere to move.
+func (a *App) moveActiveTabDirection(delta int) bool {
+	return a.moveActiveTabByGroupMode(delta, false)
+}
+
+func (a *App) moveActiveTabByGroupMode(delta int, wrap bool) bool {
 	from := a.focusedGroupPeek()
 	if from == nil {
 		return false
@@ -418,7 +428,13 @@ func (a *App) moveActiveTabByGroup(delta int) bool {
 			break
 		}
 	}
-	to := groups[((idx+delta)%len(groups)+len(groups))%len(groups)]
+	next := idx + delta
+	if wrap {
+		next = ((next % len(groups)) + len(groups)) % len(groups)
+	} else if next < 0 || next >= len(groups) {
+		return false
+	}
+	to := groups[next]
 	if to == nil || to.ID == from.ID {
 		return false
 	}

@@ -97,11 +97,15 @@ func TestGroupMoveDuplicateCollapsesToOneView(t *testing.T) {
 	if right.States["main.go"] == nil {
 		t.Fatal("precondition: right is a secondary view")
 	}
+	sec := right.States["main.go"]
 	a.focusGroup(left)
 	if !a.runCommandByID("workbench.action.moveEditorToRightGroup") {
 		t.Fatal("moveEditorToRightGroup not registered")
 	}
 	tt.Advance(100 * time.Millisecond)
+	if a.wiredStates[sec] {
+		t.Fatal("collapsed secondary State stayed in wiredStates")
+	}
 	if len(left.Tabs) != 0 {
 		t.Fatalf("left tabs = %+v, want empty", left.Tabs)
 	}
@@ -303,6 +307,29 @@ func TestGroupMoveDiffTabKeepsState(t *testing.T) {
 	}
 	if right.Diffs[tab.ID] != ds {
 		t.Fatal("moving a diff tab dropped its DiffState")
+	}
+}
+
+func TestMoveDirectionStopsAtEdges(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	a.splitEditorRight()
+	tt.Advance(100 * time.Millisecond)
+	left, right := a.groupAt(0), a.groupAt(1)
+	a.focusGroup(left)
+	if a.moveActiveTabDirection(-1) {
+		t.Fatal("moving left from the first group should be a no-op")
+	}
+	if _, ok := left.fileTab("main.go"); !ok {
+		t.Fatal("edge-left move removed the tab")
+	}
+	a.focusGroup(right)
+	if a.moveActiveTabDirection(1) {
+		t.Fatal("moving right from the last group should be a no-op")
+	}
+	if _, ok := right.fileTab("main.go"); !ok {
+		t.Fatal("edge-right move removed the tab")
 	}
 }
 
