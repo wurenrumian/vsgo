@@ -72,8 +72,7 @@ func TestCommandDefaultChordsGolden(t *testing.T) {
 		"workbench.action.openToSide":              {ui.Ctrl, ui.KeyEnter, true},
 		"editor.action.markdownPreviewTab":         {0, 0, false},
 		"editor.action.markdownPreview":            {0, 0, false},
-		// T-0050 A4 tranche 1: newWindow, no chord.
-		"workbench.action.newWindow": {0, 0, false},
+		"workbench.action.newWindow":               {ui.Cmd | ui.Shift, ui.KeyN, false},
 	}
 	a := New()
 	cmds := a.commandList()

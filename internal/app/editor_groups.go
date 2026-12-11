@@ -208,6 +208,9 @@ func (a *App) closeTabInGroup(g *editorGroup, id string) {
 		a.releaseTabState(g, t)
 	}
 	g.removeTab(id)
+	if a.pruneEmptyGroups() {
+		return
+	}
 	a.groupTabsChanged()
 }
 
@@ -254,6 +257,140 @@ func (a *App) closeSavedInGroup(g *editorGroup) {
 			a.closeTabInGroup(g, t.ID)
 		}
 	}
+}
+
+// refreshEditorElMirrors repoints the legacy editorEl/editorEl2
+// shortcuts at the first two surviving groups after a structural change.
+func (a *App) refreshEditorElMirrors() {
+	a.editorEl = ui.Element{}
+	a.editorEl2 = ui.Element{}
+	for i, g := range a.leafGroups() {
+		el, ok := a.editorEls[g.ID]
+		if !ok {
+			continue
+		}
+		switch i {
+		case 0:
+			a.editorEl = el
+		case 1:
+			a.editorEl2 = el
+		}
+	}
+}
+
+// removeEmptyGroup detaches one empty leaf and drops its cached UI/state.
+// Callers keep at least one group in the tree.
+func (a *App) removeEmptyGroup(g *editorGroup) {
+	if g == nil || a.layout == nil || len(g.Tabs) > 0 {
+		return
+	}
+	a.layout = removeGroupNode(a.layout, g.ID)
+	for rel, st := range g.States {
+		if st != nil {
+			delete(a.wiredStates, st)
+		}
+		delete(g.States, rel)
+		if a.primaryGroup[rel] == g.ID {
+			delete(a.primaryGroup, rel)
+		}
+	}
+	for id := range g.Diffs {
+		delete(g.Diffs, id)
+	}
+	for id := range g.Loading {
+		delete(g.Loading, id)
+	}
+	for id := range g.DiffGen {
+		delete(g.DiffGen, id)
+	}
+	for rel, p := range a.pendingGoto {
+		if p.Group == g.ID {
+			delete(a.pendingGoto, rel)
+		}
+	}
+	delete(a.editorEls, g.ID)
+	delete(a.groupTabBars, g.ID)
+	delete(a.groupContents, g.ID)
+	delete(a.tabChips, g.ID)
+	delete(a.tabTitles, g.ID)
+	if a.mdPreviewGroup == g.ID {
+		a.setMarkdownPreview(false)
+	}
+}
+
+// pruneEmptyGroups collapses empty leaves so closing the last tab of a
+// group (or moving it out) reclaims the space. It keeps one group when
+// every leaf is empty and moves focus to the neighbor at the old slot.
+func (a *App) pruneEmptyGroups() bool { return a.pruneEmptyGroupsMode(true) }
+
+func (a *App) pruneEmptyGroupsQuiet() bool { return a.pruneEmptyGroupsMode(false) }
+
+func (a *App) pruneEmptyGroupsMode(persist bool) bool {
+	if a.layout == nil {
+		return false
+	}
+	groups := a.leafGroups()
+	if len(groups) <= 1 {
+		return false
+	}
+	focused := a.focusedGroupPeek()
+	focusID, focusIdx := 0, 0
+	for i, g := range groups {
+		if g == focused {
+			focusID, focusIdx = g.ID, i
+			break
+		}
+	}
+	var remove []*editorGroup
+	for _, g := range groups {
+		if len(g.Tabs) == 0 {
+			remove = append(remove, g)
+		}
+	}
+	if len(remove) == 0 {
+		return false
+	}
+	if len(remove) == len(groups) {
+		keep := groups[0]
+		if focused != nil && len(focused.Tabs) == 0 {
+			keep = focused
+		}
+		kept := remove[:0]
+		for _, g := range remove {
+			if g != keep {
+				kept = append(kept, g)
+			}
+		}
+		remove = kept
+	}
+	for _, g := range remove {
+		a.removeEmptyGroup(g)
+	}
+	if a.layout == nil {
+		a.layout = freshNode(a.newGroup())
+	}
+	groups = a.leafGroups()
+	if len(groups) == 0 {
+		return false
+	}
+	if findEditorGroup(a.layout, focusID) == nil {
+		idx := focusIdx
+		if idx >= len(groups) {
+			idx = len(groups) - 1
+		}
+		if idx < 0 {
+			idx = 0
+		}
+		if a.focusedGroupID != nil {
+			a.focusedGroupID.Set(groups[idx].ID)
+		}
+	}
+	a.refreshEditorElMirrors()
+	a.bumpLayoutVersion()
+	if persist {
+		a.saveSessionSoon()
+	}
+	return true
 }
 
 // closeGroup removes g atomically: every last-reference dirty doc must
@@ -319,20 +456,7 @@ func (a *App) closeGroup(g *editorGroup) {
 	delete(a.groupContents, g.ID)
 	delete(a.tabChips, g.ID)
 	delete(a.tabTitles, g.ID)
-	a.editorEl = ui.Element{}
-	a.editorEl2 = ui.Element{}
-	for i, other := range groups {
-		el, ok := a.editorEls[other.ID]
-		if !ok {
-			continue
-		}
-		switch i {
-		case 0:
-			a.editorEl = el
-		case 1:
-			a.editorEl2 = el
-		}
-	}
+	a.refreshEditorElMirrors()
 	if a.mdPreviewGroup == g.ID {
 		a.setMarkdownPreview(false)
 	}
@@ -387,6 +511,7 @@ func (a *App) rekeyGroupTabs(oldRel, newRel string) {
 	} else {
 		a.primaryGroup[newRel] = a.focusedGroupPeek().ID
 	}
+	a.pruneEmptyGroups()
 	a.groupTabsChanged()
 }
 
@@ -406,6 +531,7 @@ func (a *App) removeRelTabs(rel string) {
 		}
 	})
 	delete(a.primaryGroup, rel)
+	a.pruneEmptyGroups()
 }
 
 // groupTabsChanged mirrors tab state after non-structural changes.

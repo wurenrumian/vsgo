@@ -107,6 +107,9 @@ func TestGroupMoveDuplicateCollapsesToOneView(t *testing.T) {
 	if a.wiredStates[sec] {
 		t.Fatal("collapsed secondary State stayed in wiredStates")
 	}
+	if a.groupCount() != 1 {
+		t.Fatalf("groups after merging the duplicate view = %d, want 1", a.groupCount())
+	}
 	if len(left.Tabs) != 0 {
 		t.Fatalf("left tabs = %+v, want empty", left.Tabs)
 	}
@@ -151,6 +154,9 @@ func TestGroupMoveSecondaryIntoPrimaryCollapses(t *testing.T) {
 	}
 	if a.wiredStates[sec] {
 		t.Fatal("collapsed secondary State stayed in wiredStates")
+	}
+	if a.groupCount() != 1 {
+		t.Fatalf("groups after moving the secondary view = %d, want 1", a.groupCount())
 	}
 	if a.primaryGroup["main.go"] != left.ID || doc.State == sec {
 		t.Fatal("primary view changed during a secondary-into-primary move")

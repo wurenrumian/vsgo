@@ -34,7 +34,7 @@ func TestTitleBarRightButtonsClickThrough(t *testing.T) {
 	tt := ui.NewTester(a.View, 1280, 800)
 	tt.Advance(100 * time.Millisecond)
 
-	for _, want := range []string{"Open Folder…", "Connect SSH…", "Commands", "Settings", "Theme"} {
+	for _, want := range []string{"Open Folder…", "Connect SSH…", "New Window", "Commands", "Settings", "Theme"} {
 		if !tt.HasText(want) {
 			t.Errorf("title bar missing %q; texts=%q", want, tt.Texts())
 		}

@@ -117,8 +117,8 @@ func TestOrchestratorNewWindowCommand(t *testing.T) {
 	tt2 := ui.NewTester(e2.app.View, 1200, 800)
 	tt2.Advance(200 * time.Millisecond)
 
-	// Skeleton定版: no Last restore, no session persistence — the
-	// main window remains the only Sessions writer.
+	// A blank skeleton window stays off until a project is opened: no
+	// Last restore and no session writes (see the promotion test).
 	e2.app.settings.Last = &RecentProject{Kind: "local", Path: t.TempDir()}
 	e2.app.restoreLastProject()
 	if e2.app.hasProject.Peek() {
@@ -161,6 +161,89 @@ func TestOrchestratorNewWindowCommand(t *testing.T) {
 	}
 	closeAppOnCleanup(t, e3.app)
 	o.closeWindow(e3.id)
+}
+
+// A blank independent window promotes itself when the user opens a
+// project: sessions start writing under #wN, while the process-wide
+// OpenProjects/Recent lists remain main-window owned.
+func TestSecondaryWindowPromotesOnProjectOpen(t *testing.T) {
+	tempSettingsFile(t)
+	a := New()
+	closeAppOnCleanup(t, a)
+	o := a.Orchestrator()
+	e := o.openWindow(a)
+	na := e.app
+	closeAppOnCleanup(t, na)
+	if !na.skeletonWindow || !na.secondaryWindow || na.windowID != 2 {
+		t.Fatalf("new window flags = skeleton:%v secondary:%v id:%d", na.skeletonWindow, na.secondaryWindow, na.windowID)
+	}
+
+	dir := t.TempDir()
+	na.openProjectLocal(dir)
+	// Render the clone like a real second window: this installs the
+	// UI post queue so test cleanup does not wait on headless work.
+	nt := ui.NewTester(na.View, 1200, 800)
+	nt.Advance(150 * time.Millisecond)
+	if !na.hasProject.Peek() || na.projectKey == "" {
+		t.Fatalf("project did not open: hasProject=%v key=%q", na.hasProject.Peek(), na.projectKey)
+	}
+	if na.skeletonWindow {
+		t.Fatal("opening a project did not promote the skeleton window")
+	}
+	wantKey := na.projectKey + "#w2"
+	if na.sessionKey != wantKey {
+		t.Fatalf("sessionKey = %q, want %q", na.sessionKey, wantKey)
+	}
+	na.saveSessionSoon()
+	if _, ok := na.settings.Sessions[wantKey]; !ok {
+		t.Fatalf("no session under %q: %v", wantKey, na.settings.Sessions)
+	}
+	if _, ok := na.settings.Sessions[na.projectKey]; ok {
+		t.Fatal("secondary window clobbered the main project's session key")
+	}
+	if na.bufs == nil || na.bufs == a.bufs {
+		t.Fatal("secondary window does not have an independent buffer manager")
+	}
+	o.closeWindow(e.id)
+}
+
+// The project capsule's "Open in New Window" clones the project into a
+// fresh App with its own buffers and session key; the source stays open.
+func TestOpenProjectInNewWindowClonesProject(t *testing.T) {
+	a, _ := openTreeApp(t)
+	if a.activeBundle == nil {
+		t.Fatal("precondition: no active bundle")
+	}
+	o := a.Orchestrator()
+	o.ensureRegistered(a)
+	before := o.len()
+	a.openBundleInNewWindow(a.activeBundle)
+	if o.len() != before+1 {
+		t.Fatalf("window count = %d, want %d", o.len(), before+1)
+	}
+	na := o.active()
+	if na == a {
+		t.Fatal("active window did not move to the clone")
+	}
+	closeAppOnCleanup(t, na)
+	nt := ui.NewTester(na.View, 1200, 800)
+	nt.Advance(150 * time.Millisecond)
+	if !na.hasProject.Peek() || na.projectKey != a.projectKey {
+		t.Fatalf("clone project = %q/%v, want %q", na.projectKey, na.hasProject.Peek(), a.projectKey)
+	}
+	if na.sessionKey == a.sessionKey {
+		t.Fatalf("clone reused the source session key %q", na.sessionKey)
+	}
+	if na.bufs == nil || na.bufs == a.bufs {
+		t.Fatal("clone shares the source buffer manager")
+	}
+	if na.secondaryWindow != true || na.skeletonWindow {
+		t.Fatalf("clone flags = secondary:%v skeleton:%v", na.secondaryWindow, na.skeletonWindow)
+	}
+	if !a.hasProject.Peek() {
+		t.Fatal("source window lost its project")
+	}
+	o.closeWindow(o.activeID)
 }
 
 // Exit-confirm aggregation across windows (confirmAllQuit): dirty

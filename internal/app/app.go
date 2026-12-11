@@ -297,7 +297,10 @@ type App struct {
 	lspLastPrefsHash  [32]byte
 	lspBundleSnaps    map[*projectBundle]*lspBundleSnapshot
 	restoredLast      bool
-	projectKey        string // settings session key of the current project
+	windowID          int    // orchestrator id; 0/1 is the main window
+	secondaryWindow   bool   // independent window: no global project-list writes
+	projectKey        string // project identity (bundles, recents, git)
+	sessionKey        string // per-window session key (projectKey#wN when >1)
 	previewRel        string // rel of the transient (preview) tab, "" for none
 	lastPressRel      string
 	lastPressAt       time.Time

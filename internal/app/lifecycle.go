@@ -11,8 +11,9 @@ import (
 // recordOpenProjects folds the current bundle list into the
 // persisted OpenProjects/ActiveProject pair and saves. Order is
 func (a *App) recordOpenProjects() {
-	if a.skeletonWindow {
-		// Skeleton windows never persist OpenProjects/ActiveProject:
+	if a.skeletonWindow || a.secondaryWindow {
+		// Independent windows keep their own session but never own
+		// the process-wide OpenProjects/ActiveProject list.
 		return
 	}
 	out := make([]RecentProject, 0, len(a.bundles))
@@ -534,6 +535,7 @@ func (a *App) resetToWelcome() {
 	a.hasProject.Set(false)
 	a.projectName.Set("")
 	a.projectKey = ""
+	a.sessionKey = ""
 	a.treeSel.Set("")
 	a.treeOpen.Clear()
 	a.rootsVersion.Update(func(v int) int { return v + 1 })

@@ -11,6 +11,22 @@ import (
 // row, beside every activity view. Dragging it in Explorer, Search
 // and Source Control alike moves sidebarW by exactly the drag
 // delta (one mount, no double-speed), and the width persists.
+func TestSidebarGripCentersInFrameGap(t *testing.T) {
+	a, tt := openTabDragApp(t, "main.go")
+	a.setSidebarWidth(376)
+	tt.Advance(100 * time.Millisecond)
+	grip, ok := tt.Find("sidebar-grip")
+	if !ok {
+		t.Fatal("sidebar grip pill not found")
+	}
+	bar := a.groupTabBars[a.groupAt(0).ID].Bounds()
+	want := bar.X - editorAreaInset/2
+	got := grip.X + grip.W/2
+	if absf(got-want) > 1 {
+		t.Fatalf("grip center = %.1f, want %.1f (editor left %.1f, gap %d)", got, want, bar.X, editorAreaInset)
+	}
+}
+
 func TestSidebarGripDragsInEveryActivityView(t *testing.T) {
 	a, tt := openTreeApp(t)
 	tt.Advance(100 * time.Millisecond)

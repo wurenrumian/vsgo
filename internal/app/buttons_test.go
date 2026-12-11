@@ -72,12 +72,26 @@ func buildGitFixtureTemplate() (string, error) {
 
 // writeGitFixture makes a small repo: main.go committed, untracked.go
 // present but never added (the state of most of a new project).
-func writeGitFixture(t *testing.T) string {
+func gitFixtureDir(t *testing.T) string {
 	t.Helper()
 	tpl, err := gitFixtureTemplate()
+	if err == nil {
+		if _, statErr := os.Stat(tpl); statErr == nil {
+			return tpl
+		}
+	}
+	// The OS temp cleaner can reap the shared template during a long
+	// suite; rebuild it rather than failing every later fixture.
+	tpl, err = buildGitFixtureTemplate()
 	if err != nil {
 		t.Fatal(err)
 	}
+	return tpl
+}
+
+func writeGitFixture(t *testing.T) string {
+	t.Helper()
+	tpl := gitFixtureDir(t)
 	dir := tempDirRetry(t)
 	if err := os.CopyFS(dir, os.DirFS(tpl)); err != nil {
 		t.Fatal(err)

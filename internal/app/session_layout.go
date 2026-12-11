@@ -220,11 +220,21 @@ func (a *App) applySessionLayoutKnown(ses settings.Session, known []groupDiffSta
 		a.focusedGroupID = ui.NewSignal(oldFocus)
 	}
 	a.focusedGroupID.Set(focusID)
+	oldGroups := a.leafGroups()
+	diffRemap := diffGroupIndexRemap(oldGroups)
 	a.restoreTabViews(layout, a.layout)
+	a.pruneEmptyGroupsQuiet()
 	a.bumpLayoutVersion()
 	a.syncLayoutSignals()
 	if known != nil {
-		a.applyGroupDiffs(known)
+		mapped := make([]groupDiffState, 0, len(known))
+		for _, d := range known {
+			if idx, ok := diffRemap[d.Group]; ok {
+				d.Group = idx
+				mapped = append(mapped, d)
+			}
+		}
+		a.applyGroupDiffs(mapped)
 	}
 	a.restoreGroupDiffs()
 }
@@ -391,6 +401,21 @@ type groupDiffState struct {
 	Group int
 	TabID string
 	State *editor.DiffState
+}
+
+// diffGroupIndexRemap maps preorder indices before empty-group pruning to
+// the surviving indices, keeping parked DiffStates on the right group.
+func diffGroupIndexRemap(groups []*editorGroup) map[int]int {
+	out := make(map[int]int, len(groups))
+	next := 0
+	for i, g := range groups {
+		if len(g.Tabs) == 0 {
+			continue
+		}
+		out[i] = next
+		next++
+	}
+	return out
 }
 
 // captureGroupDiffs snapshots diff tabs for bundle parking.
