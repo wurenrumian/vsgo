@@ -37,6 +37,8 @@ func (o *windowOrchestrator) ensureRegistered(a *App) *windowEntry {
 	o.nextID++
 	e := &windowEntry{id: o.nextID, app: a}
 	a.orchestrator = o
+	a.windowID = e.id
+	a.secondaryWindow = e.id > 1
 	o.entries = append(o.entries, e)
 	o.activeID = e.id
 	return e
@@ -189,6 +191,27 @@ func (a *App) openNewWindow() {
 		a.orchestrator = newWindowOrchestrator()
 	}
 	a.orchestrator.openWindow(a)
+}
+
+// openBundleInNewWindow opens an independent window on the same project.
+// It opens rather than moves: the source capsule stays untouched.
+func (a *App) openBundleInNewWindow(b *projectBundle) {
+	if b == nil {
+		return
+	}
+	e := a.Orchestrator().openWindow(a)
+	na := e.app
+	if b.desc.Kind == "ssh" {
+		na.openRecentSSH(b.desc)
+		return
+	}
+	dir := b.desc.Path
+	if b.t != nil {
+		dir = b.t.RootAbs()
+	}
+	if dir != "" {
+		na.openProjectLocal(dir)
+	}
 }
 
 // AttachWindow registers a (the main window's App) with its

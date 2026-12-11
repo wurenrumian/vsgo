@@ -72,6 +72,7 @@ func (a *App) buildCommandList() []Command {
 		{ID: "workbench.action.showCommands", Title: "Show Command Palette", Category: "Workbench", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyP,
 			Run: func() { a.openCommandsPicker() }},
 		{ID: "workbench.action.newWindow", Title: "Open New Window", Category: "Workbench",
+			DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyN,
 			Run: func() { a.openNewWindow() }},
 		{ID: "workbench.action.findInFiles", Title: "Find in Files", Category: "Search",
 			Run: func() { a.setActivity("search") }},

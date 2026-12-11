@@ -56,6 +56,8 @@ func (a *App) projectCapsuleMenu(m *ui.Menu, b *projectBundle) {
 	if b != a.activeBundle {
 		m.Item("Activate").OnClick(func() { a.activateBundleByKey(b.key) })
 	}
+	m.Item("Open in New Window").OnClick(func() { a.openBundleInNewWindow(b) })
+	m.Separator()
 	m.Item("Close Project").OnClick(func() { a.closeBundle(b) })
 	m.Item("Close Other Projects").OnClick(func() { a.closeOtherBundles(b) })
 	m.Item("Copy Path").OnClick(func() { a.copyText(a.bundlePathLabel(b)) })
@@ -312,6 +314,7 @@ func (a *App) titleBar(c *ui.Context) {
 			})
 			ui.Show(func() bool { return titleActionsVisible(int(size.Get().Width)) }, func() {
 				ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+					titleBarButton(iconWindow, func() string { return "New Window" }, "New Window ("+a.commandKeyText("workbench.action.newWindow")+")", func() { a.openNewWindow() })
 					titleBarButton(iconTerminal, func() string { return "Commands" }, fmt.Sprintf("Command Palette (%s)", a.commandKeyText("workbench.action.showCommands")), func() { a.openCommandsPicker() })
 					titleBarButton(iconSliders, func() string { return "Settings" }, fmt.Sprintf("Settings (%s)", a.commandKeyText("workbench.action.openSettings")), func() { a.openSettings() })
 					a.titleThemeButton()

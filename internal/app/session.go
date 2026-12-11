@@ -33,11 +33,29 @@ func localSessionKey(root string) string {
 
 // recordRecent folds r into the persisted recents (and Last) and saves.
 func (a *App) recordRecent(r RecentProject) {
-	if a.skeletonWindow {
+	if a.skeletonWindow || a.secondaryWindow {
 		return
 	}
 	a.settings.RecordRecent(r)
 	a.saveSettings()
+}
+
+// sessionKeyFor scopes sessions per window: the main window keeps the
+// historical project key, independent windows get a #wN suffix.
+func (a *App) sessionKeyFor(projectKey string) string {
+	if projectKey == "" || a.windowID <= 1 {
+		return projectKey
+	}
+	return fmt.Sprintf("%s#w%d", projectKey, a.windowID)
+}
+
+// currentSessionKey falls back to projectKey for Apps created before
+// the orchestrator assigned a window id (tests, headless fixtures).
+func (a *App) currentSessionKey() string {
+	if a.sessionKey != "" {
+		return a.sessionKey
+	}
+	return a.projectKey
 }
 
 // restoreLastProject reopens the project left open at quit (locally
@@ -101,7 +119,7 @@ func (a *App) restoreLastProject() {
 
 // restoreSession gives a reopened project its files back: expanded
 func (a *App) restoreSession() {
-	ses, ok := a.settings.Sessions[a.projectKey]
+	ses, ok := a.settings.Sessions[a.currentSessionKey()]
 	if !ok || a.bufs == nil {
 		return
 	}
@@ -147,7 +165,8 @@ func (a *App) restoreSession() {
 
 // saveSessionSoon snapshots the current session (open files, active
 func (a *App) saveSessionSoon() {
-	if a.skeletonWindow || a.projectKey == "" || a.bufs == nil {
+	key := a.currentSessionKey()
+	if a.skeletonWindow || key == "" || a.bufs == nil {
 		return
 	}
 	var files, transient []string
@@ -191,7 +210,7 @@ func (a *App) saveSessionSoon() {
 			delete(langs, rel)
 		}
 	}
-	a.settings.Sessions[a.projectKey] = Session{
+	a.settings.Sessions[key] = Session{
 		OpenFiles:   files,
 		Transient:   transient,
 		Active:      active,
