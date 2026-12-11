@@ -124,10 +124,15 @@ func (a *App) applySessionLayoutKnown(ses settings.Session, known []groupDiffSta
 		return
 	}
 	oldFocus := a.focusedGroupID.Peek()
+	a.cancelTabDrag()
 	a.layout = nil
 	a.groupSeq = 0
 	a.primaryGroup = map[string]int{}
 	a.editorEls = map[int]ui.Element{}
+	a.groupTabBars = map[int]ui.Element{}
+	a.groupContents = map[int]ui.Element{}
+	a.tabChips = map[int]map[string]ui.Element{}
+	a.tabTitles = map[int]map[string]ui.Element{}
 	a.wiredStates = map[*editor.State]bool{}
 	focusID := 0
 	var build func(*settings.LayoutSnapshot) *splitNode

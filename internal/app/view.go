@@ -518,6 +518,7 @@ func (a *App) mainArea() {
 				a.projectsPanel()
 			}
 		})
+		a.tabDragOverlay()
 	})
 }
 

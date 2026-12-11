@@ -101,6 +101,14 @@ type App struct {
 	groupSeq       int
 	primaryGroup   map[string]int
 	editorEls      map[int]ui.Element
+	// Tab drag (D-19): the ghost/targets render from these cached
+	// elements and the drag state signal.
+	groupTabBars  map[int]ui.Element
+	groupContents map[int]ui.Element
+	tabChips      map[int]map[string]ui.Element
+	tabTitles     map[int]map[string]ui.Element
+	tabDrag       *tabDragState
+	tabDragVer    *ui.Signal[int]
 	// Split panes: left pane activeRel, right pane pane2Rel.
 	// Invariant: activeRel != pane2Rel when both non-empty.
 	pane2Rel          *ui.Signal[string]
@@ -431,6 +439,11 @@ func New() *App {
 	a.layoutVer = ui.NewSignal(0)
 	a.focusedGroupID = ui.NewSignal(0)
 	a.editorEls = map[int]ui.Element{}
+	a.groupTabBars = map[int]ui.Element{}
+	a.groupContents = map[int]ui.Element{}
+	a.tabChips = map[int]map[string]ui.Element{}
+	a.tabTitles = map[int]map[string]ui.Element{}
+	a.tabDragVer = ui.NewSignal(0)
 	a.resetLayout()
 	a.settingsMod = settingsFileModTime(settingsFile)
 	a.captureSyncSnapshot(st)  // merge-layer sync point 1: initial load (settings_merge.go)

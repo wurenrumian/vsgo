@@ -1,0 +1,258 @@
+package app
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"vsgo/internal/transport"
+)
+
+func openTabDragApp(t *testing.T, rels ...string) (*App, *ui.Tester) {
+	t.Helper()
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	for _, rel := range rels {
+		if a.openRel(rel, nil, false) == nil {
+			t.Fatalf("openRel(%s) nil", rel)
+		}
+	}
+	tt.Advance(150 * time.Millisecond)
+	return a, tt
+}
+
+func tabChipCenter(t *testing.T, a *App, g *editorGroup, id string) ui.Point {
+	t.Helper()
+	el, ok := a.tabTitles[g.ID][id]
+	if !ok || !el.Valid() {
+		t.Fatalf("tab title %s not mounted in group %d", id, g.ID)
+	}
+	r := el.Bounds()
+	return ui.Point{X: r.X + max(14, r.W/3), Y: r.Y + r.H/2}
+}
+
+func tabBarEnd(a *App, g *editorGroup) ui.Point {
+	r := a.groupTabBars[g.ID].Bounds()
+	return ui.Point{X: r.X + r.W - 6, Y: r.Y + r.H/2}
+}
+
+func TestTabDragReordersWithinGroup(t *testing.T) {
+	a, tt := openTabDragApp(t, "main.go", "note.md", "src/sub/deep.go")
+	g := a.groupAt(0)
+	from := tabChipCenter(t, a, g, fileGroupTab("note.md").ID)
+	tt.Drag(from, tabBarEnd(a, g))
+	tt.Advance(100 * time.Millisecond)
+
+	got := make([]string, 0, len(g.Tabs))
+	for _, tab := range g.Tabs {
+		got = append(got, tab.Rel)
+	}
+	want := []string{"main.go", "src/sub/deep.go", "note.md"}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] || got[2] != want[2] {
+		t.Fatalf("tabs after reorder = %v, want %v", got, want)
+	}
+	if g.Active.Peek() != fileGroupTab("src/sub/deep.go").ID {
+		t.Fatalf("active tab changed to %q, want deep.go", g.Active.Peek())
+	}
+	if a.tabDrag != nil {
+		t.Fatal("drag state survived release")
+	}
+}
+
+func TestTabDragMovesAcrossGroups(t *testing.T) {
+	a, tt := openTabDragApp(t, "main.go")
+	a.splitEditorRight() // right = main.go copy
+	a.focusGroupIndex(0)
+	a.openRel("note.md", nil, false)
+	tt.Advance(150 * time.Millisecond)
+	left, right := a.groupAt(0), a.groupAt(1)
+	if _, ok := right.fileTab("main.go"); !ok {
+		t.Fatal("precondition: right group should show main.go")
+	}
+	from := tabChipCenter(t, a, left, fileGroupTab("note.md").ID)
+	tt.Drag(from, tabBarEnd(a, right))
+	tt.Advance(150 * time.Millisecond)
+
+	if _, ok := left.fileTab("note.md"); ok {
+		t.Fatal("note.md stayed in the source group")
+	}
+	if _, ok := right.fileTab("note.md"); !ok {
+		t.Fatalf("right tabs = %+v, want note.md", right.Tabs)
+	}
+	if right.activeRel() != "note.md" {
+		t.Fatalf("right active = %q, want note.md", right.activeRel())
+	}
+	if a.primaryGroup["note.md"] != right.ID {
+		t.Fatalf("primaryGroup(note) = %d, want moved group %d", a.primaryGroup["note.md"], right.ID)
+	}
+}
+
+func TestTabDragToEdgeSplitsGroup(t *testing.T) {
+	a, tt := openTabDragApp(t, "main.go", "note.md")
+	g := a.groupAt(0)
+	content := a.groupContents[g.ID].Bounds()
+	from := tabChipCenter(t, a, g, fileGroupTab("note.md").ID)
+	tt.Drag(from, ui.Point{X: content.X + 8, Y: content.Y + content.H/2})
+	tt.Advance(150 * time.Millisecond)
+
+	if a.groupCount() != 2 {
+		t.Fatalf("groups after edge drop = %d, want 2", a.groupCount())
+	}
+	left, right := a.groupAt(0), a.groupAt(1)
+	if _, ok := left.fileTab("note.md"); !ok {
+		t.Fatalf("new left group tabs = %+v, want note.md", left.Tabs)
+	}
+	if _, ok := right.fileTab("main.go"); !ok {
+		t.Fatalf("right group tabs = %+v, want main.go", right.Tabs)
+	}
+	if a.focusedGroupPeek().ID != left.ID {
+		t.Fatalf("focus = %d, want the new left group %d", a.focusedGroupPeek().ID, left.ID)
+	}
+	if a.layout.Axis != splitAxisRow {
+		t.Fatalf("root axis = %q, want row", a.layout.Axis)
+	}
+}
+
+func TestTabDragEdgeRespectsGroupLimit(t *testing.T) {
+	a, tt := openTabDragApp(t, "main.go")
+	tt.Resize(1800, 800)
+	tt.Advance(100 * time.Millisecond)
+	a.splitEditorRight()
+	a.splitEditorRight()
+	a.splitEditorRight()
+	tt.Advance(150 * time.Millisecond)
+	if a.groupCount() != 4 {
+		t.Fatalf("precondition groups = %d, want 4", a.groupCount())
+	}
+	g := a.focusedGroupPeek()
+	content := a.groupContents[g.ID].Bounds()
+	from := tabChipCenter(t, a, g, fileGroupTab("main.go").ID)
+	to := ui.Point{X: content.X + content.W - 8, Y: content.Y + content.H/2}
+	tt.PressButton(from, 0, 1)
+	if a.tabDrag == nil {
+		t.Fatal("press did not start a tab drag")
+	}
+	tt.MoveTo(to)
+	tt.Advance(80 * time.Millisecond)
+	if a.tabDrag == nil || a.tabDrag.Target.Kind != tabDropEdge {
+		t.Fatalf("edge target = %+v, want edge (to=%+v content=%+v active=%v)", a.tabDrag, to, content, a.tabDrag != nil && a.tabDrag.Active)
+	}
+	tt.ReleaseButton(to, 0)
+	tt.Advance(150 * time.Millisecond)
+	if a.groupCount() != 4 {
+		t.Fatalf("groups after capped edge drop = %d, want 4", a.groupCount())
+	}
+	if !tt.HasText("Editor groups are limited to 4.") {
+		t.Fatalf("limit toast missing; texts=%q", tt.Texts())
+	}
+}
+
+func TestTabDragIllegalCenterDropChangesNothing(t *testing.T) {
+	a, tt := openTabDragApp(t, "main.go", "note.md")
+	g := a.groupAt(0)
+	before := append([]groupTab(nil), g.Tabs...)
+	content := a.groupContents[g.ID].Bounds()
+	from := tabChipCenter(t, a, g, fileGroupTab("main.go").ID)
+	tt.Drag(from, ui.Point{X: content.X + content.W/2, Y: content.Y + content.H/2})
+	tt.Advance(150 * time.Millisecond)
+	if a.groupCount() != 1 || len(g.Tabs) != len(before) {
+		t.Fatalf("illegal drop changed the layout: groups=%d tabs=%+v", a.groupCount(), g.Tabs)
+	}
+	for i, tab := range g.Tabs {
+		if tab.ID != before[i].ID {
+			t.Fatalf("illegal drop reordered tabs: %+v", g.Tabs)
+		}
+	}
+}
+
+func TestTabDragWorksInNarrowWindow(t *testing.T) {
+	a, tt := openTabDragApp(t, "main.go", "note.md", "src/sub/deep.go")
+	tt.Resize(780, 800)
+	tt.Advance(150 * time.Millisecond)
+	g := a.focusedGroupPeek()
+	from := tabChipCenter(t, a, g, fileGroupTab("main.go").ID)
+	tt.Drag(from, tabBarEnd(a, g))
+	tt.Advance(150 * time.Millisecond)
+	if a.groupCount() != 1 {
+		t.Fatalf("narrow drag changed group count: %d", a.groupCount())
+	}
+	if g.Tabs[len(g.Tabs)-1].Rel != "main.go" {
+		t.Fatalf("narrow reorder = %+v, want main.go last", g.Tabs)
+	}
+	if !tt.HasText("crumb:src/sub/deep.go") {
+		t.Fatalf("narrow focused view missing; texts=%q", tt.Texts())
+	}
+}
+
+func TestTabDragCancelLeavesLayout(t *testing.T) {
+	a, tt := openTabDragApp(t, "main.go", "note.md")
+	g := a.groupAt(0)
+	from := tabChipCenter(t, a, g, fileGroupTab("note.md").ID)
+	tt.PressButton(from, 0, 1)
+	tt.MoveTo(ui.Point{X: from.X + 80, Y: from.Y + 60})
+	tt.Advance(50 * time.Millisecond)
+	if a.tabDrag == nil || !a.tabDrag.Active {
+		t.Fatal("precondition: drag did not activate")
+	}
+	a.cancelTabDrag()
+	tt.ReleaseButton(ui.Point{X: from.X + 80, Y: from.Y + 60}, 0)
+	tt.Advance(100 * time.Millisecond)
+	if a.tabDrag != nil {
+		t.Fatal("cancelled drag state survived")
+	}
+	if len(g.Tabs) != 2 || g.Tabs[0].Rel != "main.go" {
+		t.Fatalf("cancel changed tabs: %+v", g.Tabs)
+	}
+}
+
+func TestTabDragIntoEmptyGroup(t *testing.T) {
+	a, tt := openTabDragApp(t, "main.go", "note.md")
+	a.splitEditorRight() // right = note.md copy
+	tt.Advance(100 * time.Millisecond)
+	right := a.groupAt(1)
+	a.closeTabInGroup(right, fileGroupTab("note.md").ID)
+	tt.Advance(100 * time.Millisecond)
+	if len(right.Tabs) != 0 {
+		t.Fatalf("precondition right tabs = %+v, want empty", right.Tabs)
+	}
+	left := a.groupAt(0)
+	from := tabChipCenter(t, a, left, fileGroupTab("note.md").ID)
+	tt.Drag(from, tabBarEnd(a, right))
+	tt.Advance(150 * time.Millisecond)
+	if _, ok := right.fileTab("note.md"); !ok {
+		t.Fatalf("empty group drop tabs = %+v, want note.md", right.Tabs)
+	}
+	if _, ok := left.fileTab("note.md"); ok {
+		t.Fatal("note.md stayed in the source group")
+	}
+}
+
+func TestTabDragReorderPersistsSession(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	for _, rel := range []string{"main.go", "note.md", "src/sub/deep.go"} {
+		a.openRel(rel, nil, false)
+	}
+	tt.Advance(150 * time.Millisecond)
+	g := a.groupAt(0)
+	from := tabChipCenter(t, a, g, fileGroupTab("note.md").ID)
+	tt.Drag(from, tabBarEnd(a, g))
+	tt.Advance(100 * time.Millisecond)
+	a.saveSessionSoon()
+
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a2 := New()
+	closeAppOnCleanup(t, a2)
+	a2.settings.Sessions = a.settings.Sessions
+	a2.OpenProjectSoon(lt)
+	tt2 := ui.NewTester(a2.View, 1200, 800)
+	tt2.Advance(300 * time.Millisecond)
+	tabs := a2.groupAt(0).Tabs
+	if len(tabs) != 3 || tabs[0].Rel != "main.go" || tabs[1].Rel != "src/sub/deep.go" || tabs[2].Rel != "note.md" {
+		t.Fatalf("restored tab order = %+v, want main/deep/note", tabs)
+	}
+}

@@ -13,9 +13,14 @@ import (
 
 // resetLayout starts a fresh single-group layout (project open/reset).
 func (a *App) resetLayout() {
+	a.cancelTabDrag()
 	a.groupSeq = 0
 	a.primaryGroup = map[string]int{}
 	a.editorEls = map[int]ui.Element{}
+	a.groupTabBars = map[int]ui.Element{}
+	a.groupContents = map[int]ui.Element{}
+	a.tabChips = map[int]map[string]ui.Element{}
+	a.tabTitles = map[int]map[string]ui.Element{}
 	a.wiredStates = map[*editor.State]bool{}
 	g := a.newGroup()
 	a.layout = freshNode(g)
@@ -304,6 +309,10 @@ func (a *App) closeGroup(g *editorGroup) {
 		idx = 0
 	}
 	delete(a.editorEls, g.ID)
+	delete(a.groupTabBars, g.ID)
+	delete(a.groupContents, g.ID)
+	delete(a.tabChips, g.ID)
+	delete(a.tabTitles, g.ID)
 	a.editorEl = ui.Element{}
 	a.editorEl2 = ui.Element{}
 	for i, other := range groups {

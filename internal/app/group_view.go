@@ -50,10 +50,17 @@ func (a *App) groupView(g *editorGroup) {
 		})
 	wrap.Children(func() {
 		a.groupTabBar(g)
-		ui.Dynamic(func() {
-			_ = g.Ver.Get()
-			a.groupContent(g)
+		content := ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
+		content.Children(func() {
+			ui.Dynamic(func() {
+				_ = g.Ver.Get()
+				a.groupContent(g)
+			})
 		})
+		if a.groupContents == nil {
+			a.groupContents = map[int]ui.Element{}
+		}
+		a.groupContents[g.ID] = content
 	})
 }
 

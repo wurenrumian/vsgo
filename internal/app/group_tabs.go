@@ -14,12 +14,13 @@ func (a *App) groupTabBar(g *editorGroup) {
 	ui.Dynamic(func() {
 		_ = g.Ver.Get()
 		_ = a.focusedGroupID.Get()
-		ui.Row().Style(s.Background(func() s.Color {
+		bar := ui.Row().Style(s.Background(func() s.Color {
 			if a.groupCount() > 1 && a.focusedGroupPeek().ID != g.ID {
 				return colSidebarBG
 			}
 			return colFrameBG
-		}), s.Padding(4, 8, 4, 12), s.Gap(6), s.Align(s.Center)).Children(func() {
+		}), s.Padding(4, 8, 4, 12), s.Gap(6), s.Align(s.Center))
+		bar.Children(func() {
 			if a.narrowGroups() {
 				a.groupSwitchPill(g)
 			}
@@ -27,13 +28,26 @@ func (a *App) groupTabBar(g *editorGroup) {
 				ui.Box().Style(s.Width(2), s.Height(14), s.Radius(1), s.Background(s.Palette.Accent))
 			}
 			ui.ScrollView().Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(28)).Children(func() {
+				if a.tabChips == nil {
+					a.tabChips = map[int]map[string]ui.Element{}
+				}
+				if a.tabTitles == nil {
+					a.tabTitles = map[int]map[string]ui.Element{}
+				}
+				a.tabChips[g.ID] = map[string]ui.Element{}
+				a.tabTitles[g.ID] = map[string]ui.Element{}
 				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 					for _, t := range g.Tabs {
 						a.groupTabChip(g, t)
 					}
 				})
 			})
-		}).ContextMenu(func(m *ui.Menu) { a.groupBarMenu(m, g) })
+		})
+		bar.ContextMenu(func(m *ui.Menu) { a.groupBarMenu(m, g) })
+		if a.groupTabBars == nil {
+			a.groupTabBars = map[int]ui.Element{}
+		}
+		a.groupTabBars[g.ID] = bar
 	})
 }
 
@@ -68,26 +82,26 @@ func (a *App) groupTabChip(g *editorGroup, t groupTab) {
 	isPreview := t.Kind == tabMDPreview
 	active := g.Active.Peek() == t.ID
 	closeEntry := func() { a.closeTabInGroup(g, t.ID) }
-	ui.Row().Style(s.Height(28), s.Padding(0, 6, 0, 12), s.Gap(4), s.Align(s.Center), s.Radius(radiusTab), s.Cursor(s.CursorPointer), s.Background(func() s.Color {
+	chip := ui.Row().Style(s.Height(28), s.Padding(0, 6, 0, 12), s.Gap(4), s.Align(s.Center), s.Radius(radiusTab), s.Cursor(s.CursorPointer), s.Background(func() s.Color {
 		if active {
 			return colEditorBG
 		}
 		return s.Transparent
-	})).OnPointer(func(ev ui.PointerEvent) {
-		if ev.Kind == ui.PointerPress && ev.Button == 2 {
-			closeEntry()
-		}
-	}).ContextMenu(func(m *ui.Menu) {
+	}))
+	pointer := func(ev ui.PointerEvent) { a.tabChipPointer(g, t, ev) }
+	chip.OnPointer(pointer)
+	var titleEl ui.Element
+	chip.ContextMenu(func(m *ui.Menu) {
 		a.groupTabMenu(m, g, t, doc)
 	}).Children(func() {
 		if t.Kind == tabFile || t.Kind == tabMDPreview {
 			if doc != nil {
-				a.fileIcon(doc.Name())
+				a.fileIcon(doc.Name()).OnPointer(pointer)
 			}
 		} else {
 			ui.Text("±").Style(s.Width(14), s.FontSize(12), s.TextAlign(s.Center), s.TextColor(colChromeMuted))
 		}
-		ui.Button(func() string {
+		title := ui.Button(func() string {
 			_ = g.Ver.Get()
 			name := tabDisplayName(t, a.docNameForTab)
 			if t.Kind == tabFile && doc != nil {
@@ -113,26 +127,35 @@ func (a *App) groupTabChip(g *editorGroup, t groupTab) {
 				return colTabInactive
 			})).FocusRing(false).Tooltip(a.groupTabTooltip(t, doc, isPreview)).OnClick(func() {
 			a.activateTabInGroup(g, t.ID)
-		}).OnPointer(func(ev ui.PointerEvent) {
-			if ev.Kind == ui.PointerPress && ev.Button == 2 {
-				closeEntry()
-			}
-			if ev.Kind == ui.PointerPress && ev.Button == 0 && t.Kind == tabFile {
-				a.noteTabPress(t.Rel, ev)
-			}
 		})
+		title.OnPointer(pointer)
+		titleEl = title
 		if t.Kind == tabFile && doc != nil {
 			ui.Show(func() bool {
 				_ = doc.State.Version() // follow edits
 				return doc.Buffer.Modified()
 			}, func() {
-				ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(colChromeMuted))
+				ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(colChromeMuted)).OnPointer(pointer)
 			})
 		}
 		ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 			s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 			s.FontSize(13), s.TextColor(colChromeMuted)).OnClick(closeEntry)
 	})
+	if a.tabChips == nil {
+		a.tabChips = map[int]map[string]ui.Element{}
+	}
+	if a.tabChips[g.ID] == nil {
+		a.tabChips[g.ID] = map[string]ui.Element{}
+	}
+	a.tabChips[g.ID][t.ID] = chip
+	if a.tabTitles == nil {
+		a.tabTitles = map[int]map[string]ui.Element{}
+	}
+	if a.tabTitles[g.ID] == nil {
+		a.tabTitles[g.ID] = map[string]ui.Element{}
+	}
+	a.tabTitles[g.ID][t.ID] = titleEl
 }
 
 func (a *App) groupBarMenu(m *ui.Menu, g *editorGroup) {
