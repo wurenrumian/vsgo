@@ -26,12 +26,13 @@ type tabDropTarget struct {
 }
 
 type tabDragState struct {
-	Tab    groupTab
-	From   int
-	Start  ui.Point
-	Pos    ui.Point
-	Active bool
-	Target tabDropTarget
+	Tab     groupTab
+	From    int
+	Start   ui.Point
+	Pos     ui.Point
+	Active  bool
+	Outside bool
+	Target  tabDropTarget
 }
 
 func (a *App) bumpTabDrag() {
@@ -87,6 +88,7 @@ func (a *App) moveTabDrag(ev ui.PointerEvent) {
 	}
 	d.Pos = ev.Window
 	d.Target = a.resolveTabTarget(d.Pos)
+	d.Outside = d.Target.Kind == tabDropNone && a.pointOutsideWindow(d.Pos.X, d.Pos.Y)
 	a.autoScrollTabBar(d)
 	a.bumpTabDrag()
 }
@@ -102,7 +104,12 @@ func (a *App) endTabDrag(ev ui.PointerEvent) {
 		a.lastPressAt = time.Time{}
 		d.Pos = ev.Window
 		d.Target = a.resolveTabTarget(d.Pos)
-		a.dropTab(d)
+		d.Outside = d.Target.Kind == tabDropNone && a.pointOutsideWindow(d.Pos.X, d.Pos.Y)
+		if d.Outside {
+			a.dropTabOutsideWindow(d, d.Pos)
+		} else {
+			a.dropTab(d)
+		}
 	}
 	a.bumpTabDrag()
 }

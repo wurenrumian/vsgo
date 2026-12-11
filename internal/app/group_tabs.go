@@ -204,6 +204,7 @@ func (a *App) groupTabMenu(m *ui.Menu, g *editorGroup, t groupTab, doc *buffers.
 			m.Item("Move to Left Group").OnClick(func() { move(-1, false) })
 			m.Item("Move to Right Group").OnClick(func() { move(1, false) })
 		}
+		m.Item("Move to Window…").OnClick(func() { a.openMoveTabWindowPickerFor(g, t) })
 		m.Separator()
 	}
 	if t.Kind == tabFile && doc != nil {
