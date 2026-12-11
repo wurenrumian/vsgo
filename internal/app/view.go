@@ -348,13 +348,24 @@ func (a *App) View() {
 // handler (framework beforePointer), so its press snapshot of
 // "already selected" is exact; the release OnClick then activates
 // only in that case, and the first click stays solely with the
-// watch's activation (exactly one activation per click). A physical
-// double-click still ends in the list's OnActivate (pin paths).
-func armRowReclick(el ui.Element, selected func() bool, activate func()) {
+// watch's activation (exactly one activation per click).
+//
+// pinRel (may be nil for folder/header/commit/branch rows) arms the
+// batch30-W1 press gesture on the same press: a second press within
+// pressPinWindow pins pinRel()'s file synchronously at that press
+// (presspin.go), before this release's reclick activation runs —
+// the reclick entries (openPreviewRel/jump/openDiff) never demote a
+// pinned doc, so the pin survives release2 on every surface. The
+// list's OnActivate (framework Clicks==2) remains as the Enter /
+// framework-double-click path; both land pinned and idempotent.
+func (a *App) armRowReclick(el ui.Element, pinRel func() string, selected func() bool, activate func()) {
 	was := false
 	el.OnPointer(func(ev ui.PointerEvent) {
 		if ev.Kind == ui.PointerPress && ev.Button == 0 {
 			was = selected()
+			if pinRel != nil {
+				a.noteRowPress(pinRel())
+			}
 		}
 	})
 	el.OnClick(func() {
@@ -632,7 +643,7 @@ func (a *App) fileTree() {
 				// it (T-0073; the watch above only fires on a change).
 				// A pinned target stays pinned (openPreviewRel never
 				// demotes), so a double-click's pin survives release.
-				armRowReclick(r.Element(), func() bool { return a.treeSel.Peek() == n.Rel }, func() {
+				a.armRowReclick(r.Element(), func() string { return n.Rel }, func() bool { return a.treeSel.Peek() == n.Rel }, func() {
 					a.openPreviewRel(n.Rel, nil)
 				})
 			}
@@ -771,7 +782,12 @@ func (a *App) searchView() {
 				// Re-click of the already-selected row (T-0073): same
 				// entry the Select watch performs on a change —
 				// header folds, result previews at its line.
-				armRowReclick(r.Element(), func() bool { return a.search.sel.Peek() == row.ID }, func() {
+				a.armRowReclick(r.Element(), func() string {
+					if row.Header {
+						return ""
+					}
+					return row.Rel
+				}, func() bool { return a.search.sel.Peek() == row.ID }, func() {
 					if row.Header {
 						a.search.collapsed[row.Rel] = !a.search.collapsed[row.Rel]
 						a.search.foldVer.Update(func(v int) int { return v + 1 })
@@ -1640,6 +1656,12 @@ func (a *App) tabChip(d *buffers.Doc, previewOf string) {
 		tooltip := d.DisplayPath()
 		if isPreview {
 			tooltip += " (preview)"
+		} else if d.Transient {
+			// Batch30 W1 (a): the picker's single-click execution
+			// leaves no room for a physical double-click pin on the
+			// picker row itself, so the tab is the deterministic
+			// post-landing pin gesture — say so where users look.
+			tooltip += " — double-click tab to pin"
 		}
 		ui.Button(func() string {
 			name := d.Name()
@@ -1674,6 +1696,12 @@ func (a *App) tabChip(d *buffers.Doc, previewOf string) {
 		}).OnPointer(func(ev ui.PointerEvent) {
 			if ev.Kind == ui.PointerPress && ev.Button == 2 {
 				closeEntry()
+			}
+			// Batch30 W1 (a): double-press on the tab pins it at the
+			// second press (presspin.go gesture — a single press
+			// still only activates on release, T-0071 rule 3).
+			if ev.Kind == ui.PointerPress && ev.Button == 0 && !isPreview {
+				a.noteTabPress(d.Rel)
 			}
 		})
 		if !isPreview {
