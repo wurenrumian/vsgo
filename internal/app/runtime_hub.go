@@ -23,18 +23,21 @@ import (
 // one watcher, one 3-way snapshot, broadcasts to registered windows.
 // Lock only guards data; UI updates always go through App.postRun.
 type runtimeHub struct {
-	mu        sync.Mutex
-	file      string
-	snapPrefs map[string]json.RawMessage
-	snapState map[string]json.RawMessage
-	hash      *settingsHashState
-	watchStop func()
-	windows   map[*App]struct{}
-	order     []*App
-	basis     map[*App]hubBasis
-	quitting  bool
-	saveTimer *bg.Timer
-	saveSrc   *App
+	mu           sync.Mutex
+	file         string
+	snapPrefs    map[string]json.RawMessage
+	snapState    map[string]json.RawMessage
+	hash         *settingsHashState
+	watchStop    func()
+	windows      map[*App]struct{}
+	order        []*App
+	basis        map[*App]hubBasis
+	quitting     bool
+	saveTimer    *bg.Timer
+	saveSrc      *App
+	appSlot      map[*App]string
+	projectOwner map[string]string // projectKey -> owning slot
+	winStates    []isettings.WindowState
 }
 type hubBasis struct {
 	prefs map[string]json.RawMessage
@@ -49,14 +52,19 @@ func newRuntimeHub(file string) *runtimeHub {
 		file = settingsPath()
 	}
 	h := &runtimeHub{
-		file:    file,
-		hash:    &settingsHashState{},
-		windows: map[*App]struct{}{},
-		basis:   map[*App]hubBasis{},
+		file:         file,
+		hash:         &settingsHashState{},
+		windows:      map[*App]struct{}{},
+		basis:        map[*App]hubBasis{},
+		appSlot:      map[*App]string{},
+		projectOwner: map[string]string{},
 	}
 	if file != "" {
-		prefs, state := partitionSettingsMaps(loadSettings(file))
+		loaded := loadSettings(file)
+		prefs, state := partitionSettingsMaps(loaded)
 		h.snapPrefs, h.snapState = prefs, state
+		// No canonical winStates seed: until an orchestrator captures
+		// live windows, top-level fields publish as-is.
 		if data, err := os.ReadFile(file); err == nil {
 			h.hash.Store(data)
 		}
@@ -95,6 +103,15 @@ func (h *runtimeHub) register(a *App) {
 		return
 	}
 	h.mu.Lock()
+	if h.appSlot == nil {
+		h.appSlot = map[*App]string{}
+	}
+	if h.projectOwner == nil {
+		h.projectOwner = map[string]string{}
+	}
+	if a.slot != "" {
+		h.appSlot[a] = a.slot
+	}
 	if _, ok := h.windows[a]; !ok {
 		h.windows[a] = struct{}{}
 		h.order = append(h.order, a)
@@ -118,6 +135,7 @@ func (h *runtimeHub) unregister(a *App) {
 	delete(h.windows, a)
 	h.order = slices.DeleteFunc(h.order, func(x *App) bool { return x == a })
 	delete(h.basis, a)
+	delete(h.appSlot, a)
 	last := len(h.windows) == 0
 	h.mu.Unlock()
 	if last {
@@ -142,6 +160,120 @@ func (h *runtimeHub) isWatching() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.watchStop != nil
+}
+
+func (h *runtimeHub) setSlot(a *App, slot string) {
+	if a == nil || slot == "" {
+		return
+	}
+	h.mu.Lock()
+	if h.appSlot == nil {
+		h.appSlot = map[*App]string{}
+	}
+	h.appSlot[a] = slot
+	h.mu.Unlock()
+}
+
+func (h *runtimeHub) slotFor(a *App) string {
+	if a != nil && a.slot != "" {
+		return a.slot
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if s := h.appSlot[a]; s != "" {
+		return s
+	}
+	return "main"
+}
+
+func (h *runtimeHub) appForSlot(slot string) *App {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, a := range h.order {
+		if h.appSlot[a] == slot || (slot == "main" && (h.appSlot[a] == "" || a.slot == "")) {
+			return a
+		}
+	}
+	return nil
+}
+
+// claimProject records slot as key's owner when unowned or already
+// its owner; it returns the owning slot either way.
+func (h *runtimeHub) claimProject(slot, key string) string {
+	if key == "" {
+		return ""
+	}
+	if slot == "" {
+		slot = "main"
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.projectOwner == nil {
+		h.projectOwner = map[string]string{}
+	}
+	if owner, ok := h.projectOwner[key]; ok {
+		return owner
+	}
+	h.projectOwner[key] = slot
+	return slot
+}
+
+func (h *runtimeHub) projectOwnerSlot(key string) (string, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	owner, ok := h.projectOwner[key]
+	return owner, ok
+}
+
+func (h *runtimeHub) releaseProject(slot, key string) {
+	if slot == "" {
+		slot = "main"
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.projectOwner[key] == slot {
+		delete(h.projectOwner, key)
+	}
+}
+
+func (h *runtimeHub) releaseAllProjects(slot string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for k, owner := range h.projectOwner {
+		if owner == slot {
+			delete(h.projectOwner, k)
+		}
+	}
+}
+
+func (h *runtimeHub) setWindowStates(states []isettings.WindowState) {
+	h.mu.Lock()
+	h.winStates = cloneWindowStates(states)
+	h.mu.Unlock()
+}
+
+func (h *runtimeHub) windowStates() []isettings.WindowState {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return cloneWindowStates(h.winStates)
+}
+
+func (h *runtimeHub) dropWindowState(slot string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.winStates = slices.DeleteFunc(h.winStates, func(w isettings.WindowState) bool { return w.ID == slot })
+}
+
+func (h *runtimeHub) isQuitting() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.quitting
+}
+
+func (h *runtimeHub) setQuitting(v bool) {
+	h.mu.Lock()
+	h.quitting = v
+	h.mu.Unlock()
 }
 
 func (h *runtimeHub) snapshotPrefs() map[string]json.RawMessage {
@@ -179,7 +311,16 @@ func (h *runtimeHub) publishAll(src *App) {
 	}
 	refusedFuture := false
 	h.mu.Lock()
-	curPrefs, curState := partitionSettingsMaps(src.settings)
+	// Publish a copy: the canonical Windows snapshot and its main
+	// top-level mirror belong on disk, but src's own window fields
+	// (its settings copy drives its signals) must survive publish.
+	pubSettings := src.settings
+	if len(h.winStates) > 0 {
+		pubSettings.Windows = cloneWindowStates(h.winStates)
+		pubSettings.ApplyMainWindowMirror()
+		src.settings.Windows = pubSettings.Windows
+	}
+	curPrefs, curState := partitionSettingsMaps(pubSettings)
 	basis := h.basis[src]
 	snapPrefs := basis.prefs
 	if snapPrefs == nil {
@@ -197,10 +338,10 @@ func (h *runtimeHub) publishAll(src *App) {
 	}
 
 	writeWhole := func() bool {
-		if err := saveSettingsFile(h.file, src.settings); err != nil {
+		if err := saveSettingsFile(h.file, pubSettings); err != nil {
 			return false
 		}
-		prefs, state := partitionSettingsMaps(src.settings)
+		prefs, state := partitionSettingsMaps(pubSettings)
 		h.snapPrefs, h.snapState = prefs, state
 		h.basis[src] = hubBasis{prefs: cloneRawMap(curPrefs), state: cloneRawMap(curState)}
 		src.settingsMod = settingsFileModTime(h.file)

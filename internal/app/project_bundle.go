@@ -652,17 +652,24 @@ func (a *App) closeTransientPrompts() {
 }
 
 // seedStubsFromSettings creates stub bundles (desc + key only) for
-// every persisted OpenProjects entry, in persisted order. Runs
-func (a *App) seedStubsFromSettings() {
+// every persisted OpenProjects entry, in persisted order. Runs once.
+func (a *App) seedStubsFromSettings() { a.seedStubsFrom(a.settings.OpenProjects) }
+
+func (a *App) seedStubsFrom(descs []RecentProject) {
 	if a.seedStubsDone {
 		return
 	}
 	a.seedStubsDone = true
-	for _, r := range a.settings.OpenProjects {
+	hub := a.ensureHub()
+	for _, r := range descs {
 		key := sessionKeyForDesc(r)
 		if a.bundleByKey(key) != nil {
 			continue
 		}
+		if owner, ok := hub.projectOwnerSlot(key); ok && owner != a.slotID() {
+			continue // single-window ownership: another window holds it
+		}
+		hub.claimProject(a.slotID(), key)
 		a.bundles = append(a.bundles, &projectBundle{
 			key: key, desc: r, name: descRoot(r),
 		})

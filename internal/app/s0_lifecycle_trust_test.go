@@ -143,41 +143,36 @@ func TestDirtyDocsScansParkedBundles(t *testing.T) {
 	}
 }
 
-// Fix 3: a skeleton window must never rewrite OpenProjects/
-// ActiveProject or Recent/Last.
-func TestSkeletonGuardsOpenProjectsAndRecent(t *testing.T) {
-	tempSettingsFile(t)
+// Fix 3 (multi-window): a non-main slot must never rewrite the
+// top-level OpenProjects/ActiveProject mirror (that is main's);
+// its own projects live in Windows[]. Recent/Last are shared.
+func TestSecondarySlotGuardsTopLevelOpenProjects(t *testing.T) {
+	file := tempSettingsFile(t)
 	a := New()
 	closeAppOnCleanup(t, a)
-	a.skeletonWindow = true
+	o := a.Orchestrator()
+	e := o.openWindow(a)
+	na := e.app
+	closeAppOnCleanup(t, na)
 	keep := RecentProject{Kind: "local", Path: "/keep/proj"}
-	a.settings.OpenProjects = []RecentProject{keep}
-	a.settings.ActiveProject = "local|/keep/proj"
-	a.settings.Recent = []RecentProject{keep}
-	a.settings.Last = &keep
-	// A resident bundle exists but persistence must still not move:
-	// recordOpenProjects would otherwise fold the (empty) bundle list.
-	a.recordOpenProjects()
-	if len(a.settings.OpenProjects) != 1 || a.settings.OpenProjects[0].Path != "/keep/proj" {
-		t.Fatalf("skeleton recordOpenProjects rewrote OpenProjects: %v", a.settings.OpenProjects)
+	na.bundles = append(na.bundles, &projectBundle{key: "local|/keep/proj", desc: keep})
+	na.recordOpenProjects()
+	got := loadSettings(file)
+	for _, p := range got.OpenProjects {
+		if p.Path == "/keep/proj" {
+			t.Fatalf("secondary project leaked into top-level OpenProjects: %v", got.OpenProjects)
+		}
 	}
-	if a.settings.ActiveProject != "local|/keep/proj" {
-		t.Fatalf("skeleton recordOpenProjects rewrote ActiveProject: %q", a.settings.ActiveProject)
+	w, ok := got.WindowStateByID("main-2")
+	if !ok || len(w.OpenProjects) != 1 || w.OpenProjects[0].Path != "/keep/proj" {
+		t.Fatalf("main-2 snapshot = %+v ok=%v, want keep project", w, ok)
 	}
-	a.recordRecent(RecentProject{Kind: "local", Path: "/other/proj"})
-	if len(a.settings.Recent) != 1 || a.settings.Recent[0].Path != "/keep/proj" {
-		t.Fatalf("skeleton recordRecent rewrote Recent: %v", a.settings.Recent)
+	// Recent is shared state: any window may fold into it.
+	na.recordRecent(RecentProject{Kind: "local", Path: "/other/proj"})
+	if len(na.settings.Recent) == 0 || na.settings.Recent[0].Path != "/other/proj" {
+		t.Fatalf("secondary recordRecent did not persist shared Recent: %v", na.settings.Recent)
 	}
-	if a.settings.Last == nil || a.settings.Last.Path != "/keep/proj" {
-		t.Fatalf("skeleton recordRecent rewrote Last: %+v", a.settings.Last)
-	}
-
-	// Control: without the skeleton flag the same calls persist.
-	a.skeletonWindow = false
-	a.recordRecent(RecentProject{Kind: "local", Path: "/other/proj"})
-	if len(a.settings.Recent) == 0 || a.settings.Recent[0].Path != "/other/proj" {
-		t.Fatalf("non-skeleton recordRecent did not persist: %v", a.settings.Recent)
-	}
+	o.closeWindow(e.id)
 }
 
 // Fix 4: ActiveOrSelf routes to the active live window's App after

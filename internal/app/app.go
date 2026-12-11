@@ -292,10 +292,10 @@ type App struct {
 	lspLastPrefsHash  [32]byte
 	lspBundleSnaps    map[*projectBundle]*lspBundleSnapshot
 	restoredLast      bool
-	windowID          int    // orchestrator id; 0/1 is the main window
-	secondaryWindow   bool   // independent window: no global project-list writes
+	windowID          int    // orchestrator slot number; 1 is "main"
+	slot              string // stable window slot: "main", "main-2", ...
 	projectKey        string // project identity (bundles, recents, git)
-	sessionKey        string // per-window session key (projectKey#wN when >1)
+	sessionKey        string // session key of the active project (plain projectKey; single-window ownership)
 	previewRel        string // rel of the transient (preview) tab, "" for none
 	lastPressRel      string
 	lastPressAt       time.Time
@@ -316,7 +316,6 @@ type App struct {
 	appIconSig     *ui.Signal[string]
 	panelSt        *settingsPanelState
 	orchestrator   *windowOrchestrator
-	skeletonWindow bool
 }
 
 func New() *App { return newApp(nil) }

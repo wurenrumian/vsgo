@@ -33,20 +33,15 @@ func localSessionKey(root string) string {
 
 // recordRecent folds r into the persisted recents (and Last) and saves.
 func (a *App) recordRecent(r RecentProject) {
-	if a.skeletonWindow || a.secondaryWindow {
-		return
-	}
 	a.settings.RecordRecent(r)
 	a.saveSettings()
 }
 
-// sessionKeyFor scopes sessions per window: the main window keeps the
-// historical project key, independent windows get a #wN suffix.
+// sessionKeyFor is the plain project key: single-window ownership
+// means a project lives in exactly one window at a time, so its
+// session needs no per-window scoping.
 func (a *App) sessionKeyFor(projectKey string) string {
-	if projectKey == "" || a.windowID <= 1 {
-		return projectKey
-	}
-	return fmt.Sprintf("%s#w%d", projectKey, a.windowID)
+	return projectKey
 }
 
 // currentSessionKey falls back to projectKey for Apps created before
@@ -65,9 +60,6 @@ func (a *App) restoreLastProject() {
 	}
 	a.restoredLast = true
 	a.consumeCrashNotice()
-	if a.skeletonWindow {
-		return
-	}
 	a.seedStubsFromSettings()
 	if a.pendingRoot != nil || len(a.pendingFiles) > 0 {
 		return
@@ -166,7 +158,7 @@ func (a *App) restoreSession() {
 // saveSessionSoon snapshots the current session (open files, active
 func (a *App) saveSessionSoon() {
 	key := a.currentSessionKey()
-	if a.skeletonWindow || key == "" || a.bufs == nil {
+	if key == "" || a.bufs == nil {
 		return
 	}
 	var files, transient []string
@@ -229,9 +221,7 @@ func (a *App) saveSessionSoon() {
 
 // flushSessionAndSettings synchronously snapshots the active
 func (a *App) flushSessionAndSettings() {
-	if !a.skeletonWindow {
-		a.saveSessionSoon()
-	}
+	a.saveSessionSoon()
 	if a.ensureHub().cancelPendingSave(a) {
 		a.saveSettings()
 	}

@@ -1,23 +1,24 @@
 package app
 
 import (
-	"fmt"
-
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	isettings "vsgo/internal/settings"
+	"vsgo/internal/transport"
 )
 
 type windowEntry struct {
-	id  int
-	app *App
-	win *mygo.Window // nil for headless/Tester entries
+	id   int // slot number; 1 = "main"
+	slot string
+	app  *App
+	win  *mygo.Window // nil for headless/Tester entries
 }
 
 type windowOrchestrator struct {
 	hub        *runtimeHub
 	entries    []*windowEntry
 	activeID   int
-	nextID     int
 	newApp     func() *App
 	openNative func(a *App, id int) *mygo.Window
 	wired      map[*mygo.Window]bool
@@ -38,11 +39,19 @@ func (o *windowOrchestrator) ensureRegistered(a *App) *windowEntry {
 	if e := o.entryForApp(a); e != nil {
 		return e
 	}
-	o.nextID++
-	e := &windowEntry{id: o.nextID, app: a}
+	used := make(map[int]bool, len(o.entries))
+	for _, e := range o.entries {
+		used[e.id] = true
+	}
+	num := 1
+	for used[num] {
+		num++
+	}
+	slot := slotForNum(num)
+	e := &windowEntry{id: num, slot: slot, app: a}
 	a.orchestrator = o
-	a.windowID = e.id
-	a.secondaryWindow = e.id > 1
+	a.windowID = num
+	a.slot = slot
 	o.entries = append(o.entries, e)
 	o.activeID = e.id
 	if o.hub == nil {
@@ -50,8 +59,36 @@ func (o *windowOrchestrator) ensureRegistered(a *App) *windowEntry {
 	}
 	if o.hub != nil && a.hub == o.hub {
 		o.hub.register(a)
+		o.hub.setSlot(a, slot)
 	}
 	return e
+}
+
+func (o *windowOrchestrator) entryForSlot(slot string) *windowEntry {
+	for _, e := range o.entries {
+		if e.slot == slot {
+			return e
+		}
+	}
+	return nil
+}
+
+func (o *windowOrchestrator) appForSlot(slot string) *App {
+	if e := o.entryForSlot(slot); e != nil {
+		return e.app
+	}
+	if o.hub != nil {
+		return o.hub.appForSlot(slot)
+	}
+	return nil
+}
+
+func (o *windowOrchestrator) activateSlot(slot string) bool {
+	e := o.entryForSlot(slot)
+	if e == nil {
+		return o.appForSlot(slot) != nil
+	}
+	return o.activate(e.id)
 }
 
 func (o *windowOrchestrator) entryForApp(a *App) *windowEntry {
@@ -154,12 +191,14 @@ func (a *App) FocusActiveWindow() bool {
 	return a.Orchestrator().focusActive()
 }
 
-// windowStateKey is the framework window-state store key
-func windowStateKey(id int) string {
-	if id <= 1 {
+// windowStateKey is the framework window-state store key for a slot number.
+func windowStateKey(id int) string { return slotForNum(id) }
+
+func windowStateKeyForSlot(slot string) string {
+	if slot == "" {
 		return "main"
 	}
-	return fmt.Sprintf("main-%d", id)
+	return slot
 }
 
 // defaultOpenNativeWindow creates the real native window with the
@@ -180,12 +219,17 @@ func defaultOpenNativeWindow(a *App, id int) *mygo.Window {
 	})
 }
 
-// openWindow registers from (if needed), mints a skeleton App
+// openWindow registers from (if needed), mints a blank App in the
+// smallest free slot, and opens its native window when ready.
 func (o *windowOrchestrator) openWindow(from *App) *windowEntry {
 	o.ensureRegistered(from)
 	na := o.newApp()
-	na.skeletonWindow = true
+	na.restoredLast = true // blank window: startup restore is per-state, not Last-based
 	e := o.ensureRegistered(na)
+	if o.hub != nil {
+		o.hub.dropWindowState(e.slot)
+	}
+	o.captureAllWindows()
 	openNative := o.openNative
 	if openNative == nil {
 		openNative = defaultOpenNativeWindow
@@ -195,33 +239,96 @@ func (o *windowOrchestrator) openWindow(from *App) *windowEntry {
 	return e
 }
 
+// captureAllWindows snapshots every entry into the hub's canonical
+// Windows list (creation order) and mirrors it into each App.
+func (o *windowOrchestrator) captureAllWindows() []isettings.WindowState {
+	if len(o.entries) == 0 {
+		return nil
+	}
+	states := make([]isettings.WindowState, 0, len(o.entries))
+	for _, e := range o.entries {
+		states = append(states, captureWindowState(e.app))
+	}
+	if o.hub != nil {
+		o.hub.setWindowStates(states)
+	}
+	for _, e := range o.entries {
+		e.app.settings.Windows = cloneWindowStates(states)
+	}
+	return states
+}
+
+func (o *windowOrchestrator) publisherApp() *App {
+	for _, e := range o.entries {
+		if e.slot == "main" {
+			return e.app
+		}
+	}
+	if len(o.entries) > 0 {
+		return o.entries[0].app
+	}
+	return nil
+}
+
+// flushAllWindows captures every window, flushes each session, then
+// publishes the canonical Windows snapshot once more.
+func (o *windowOrchestrator) flushAllWindows() {
+	o.captureAllWindows()
+	for _, e := range o.entries {
+		e.app.flushSessionAndSettings()
+	}
+	o.captureAllWindows()
+	if pub := o.publisherApp(); pub != nil {
+		pub.saveSettings()
+	}
+}
+
+// openWindowWithState opens a window in a free slot and restores it
+// from state: locals materialize directly, the active SSH project
+// dials, non-active SSH projects stay clickable stubs.
+func (o *windowOrchestrator) openWindowWithState(from *App, state isettings.WindowState) *windowEntry {
+	e := o.openWindow(from)
+	na := e.app
+	na.applyWindowState(state)
+	na.seedStubsFrom(state.OpenProjects)
+	if na.restoreLastEnabled() {
+		for _, b := range append([]*projectBundle(nil), na.bundles...) {
+			if b.desc.Kind == "local" && !b.built {
+				if lt, err := transport.NewLocal(b.desc.Path); err == nil {
+					na.materializeBundle(b, lt)
+				}
+			}
+		}
+		target := na.bundleByKey(state.ActiveProject)
+		if target == nil && len(na.bundles) > 0 {
+			target = na.bundles[0]
+		}
+		if target != nil {
+			na.activateBundle(target)
+		}
+	}
+	o.captureAllWindows()
+	return e
+}
+
+// RestoreAdditionalWindows recreates every non-main persisted window.
+func (a *App) RestoreAdditionalWindows() {
+	o := a.Orchestrator()
+	o.ensureRegistered(a)
+	for _, st := range a.settings.Windows {
+		if st.ID == "main" || st.ID == "" {
+			continue
+		}
+		o.openWindowWithState(a, st)
+	}
+}
+
 // openNewWindow is the command action behind
 func (a *App) openNewWindow() {
 	if a.orchestrator == nil {
 		a.orchestrator = newWindowOrchestrator()
 	}
 	a.orchestrator.openWindow(a)
-}
-
-// openBundleInNewWindow opens an independent window on the same project.
-// It opens rather than moves: the source capsule stays untouched.
-func (a *App) openBundleInNewWindow(b *projectBundle) {
-	if b == nil {
-		return
-	}
-	e := a.Orchestrator().openWindow(a)
-	na := e.app
-	if b.desc.Kind == "ssh" {
-		na.openRecentSSH(b.desc)
-		return
-	}
-	dir := b.desc.Path
-	if b.t != nil {
-		dir = b.t.RootAbs()
-	}
-	if dir != "" {
-		na.openProjectLocal(dir)
-	}
 }
 
 // AttachWindow registers a (the main window's App) with its
@@ -253,6 +360,9 @@ func (o *windowOrchestrator) wireWindow(w *mygo.Window, a *App) {
 	e := o.ensureRegistered(a)
 	e.win = w
 	w.OnClose(func(ev *mygo.CloseEvent) {
+		if o.hub != nil && o.hub.isQuitting() {
+			return
+		}
 		if !o.confirmCloseFor(a) {
 			ev.PreventDefault()
 		}
@@ -261,10 +371,48 @@ func (o *windowOrchestrator) wireWindow(w *mygo.Window, a *App) {
 	w.OnFocus(func() { o.activeID = e.id })
 }
 
-// confirmCloseFor is the per-window close verdict for a's window:
-// today's confirmQuit口径 applied to that window's App only
+// confirmCloseFor is the per-window close verdict for a's window.
+// During a global quit (hub.quitting) per-window confirms are skipped:
+// confirmAllQuit already asked once for every window.
 func (o *windowOrchestrator) confirmCloseFor(a *App) bool {
+	if a.hub != nil && a.hub.isQuitting() {
+		return true
+	}
 	return a.confirmQuit()
+}
+
+// handleBeforeQuit is the mygo.App.OnBeforeQuit body: one confirm
+// round for all windows, then capture+flush every window snapshot.
+func (o *windowOrchestrator) handleBeforeQuit(e *mygo.QuitEvent) {
+	if e.SessionEnding {
+		if o.hub != nil {
+			o.hub.setQuitting(true)
+		}
+		o.flushAllWindows()
+		return
+	}
+	if !o.confirmAllQuit() {
+		e.PreventDefault()
+		return
+	}
+	o.flushAllWindows()
+}
+
+// InstallQuitHandlers wires OnBeforeQuit/OnQuitCanceled for this
+// process (main.go). A canceled quit clears the quitting flag so
+// per-window confirms resume.
+func (a *App) InstallQuitHandlers() {
+	o := a.Orchestrator()
+	o.ensureRegistered(a)
+	if o.hub == nil && a.hub != nil {
+		o.hub = a.hub
+	}
+	mygo.App.OnBeforeQuit(o.handleBeforeQuit)
+	mygo.App.OnQuitCanceled(func() {
+		if o.hub != nil {
+			o.hub.setQuitting(false)
+		}
+	})
 }
 
 func (o *windowOrchestrator) confirmAllQuit() bool {
@@ -286,9 +434,7 @@ func (o *windowOrchestrator) confirmAllQuit() bool {
 	}
 	ok := confirmAllQuitApps(apps)
 	if ok && o.hub != nil {
-		o.hub.mu.Lock()
-		o.hub.quitting = true
-		o.hub.mu.Unlock()
+		o.hub.setQuitting(true)
 	}
 	return ok
 }
@@ -318,24 +464,39 @@ func confirmAllQuitApps(apps []*App) bool {
 	return true
 }
 
-// removeEntry disposes the App for window close; disposeForClose does not persist an empty OpenProjects.
+// removeEntry disposes the App for window close. A single-window
+// close drops only that slot from Windows (its project Sessions stay);
+// closing the last window (or a global quit) retains every snapshot.
 func (o *windowOrchestrator) removeEntry(id int) bool {
 	for i, e := range o.entries {
 		if e.id != id {
 			continue
 		}
+		quitting := o.hub != nil && o.hub.isQuitting()
+		last := len(o.entries) == 1
+		o.captureAllWindows()
 		o.entries = append(o.entries[:i], o.entries[i+1:]...)
 		if e.win != nil {
 			delete(o.wired, e.win)
 		}
+		if !last && !quitting && o.hub != nil {
+			o.hub.dropWindowState(e.slot)
+			o.captureAllWindows()
+		}
 		e.app.disposeForClose()
 		if e.app.hub != nil {
+			e.app.hub.releaseAllProjects(e.slot)
 			e.app.hub.unregister(e.app)
 		}
 		if o.activeID == id {
 			o.activeID = 0
 			if n := len(o.entries); n > 0 {
 				o.activeID = o.entries[n-1].id
+			}
+		}
+		if !last && !quitting {
+			if pub := o.publisherApp(); pub != nil {
+				pub.saveSettings()
 			}
 		}
 		return true

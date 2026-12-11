@@ -180,7 +180,7 @@ func TestRuntimeHubExternalEditAndSelfEcho(t *testing.T) {
 	writeSettingsJSON(t, p, `{"themeMode":"system","editorTabSize":4}`)
 	deadline = time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if a2.settings.EditorTabSize == 4 {
+		if a1.settings.ThemeMode == "system" && a2.settings.EditorTabSize == 4 {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
