@@ -36,19 +36,27 @@ func (p *Project) Roots() []Node { return p.Children(".") }
 // Children returns the (cached) children of rel, directories first.
 // The first call for a directory lists it synchronously through the
 // transport — fast locally; the SSH transport will want a prefetch
-// cache here (see roadmap M3 notes).
+// cache here (see roadmap M3 notes). A failed List returns nil and
+// caches NOTHING: a transient error (e.g. an SSH glitch) must not
+// poison the directory into looking empty forever — the next call
+// retries. The lock is never held across List I/O.
 func (p *Project) Children(rel string) []Node {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	if kids, ok := p.cache[rel]; ok {
+		p.mu.Unlock()
 		return kids
 	}
+	p.mu.Unlock()
 	ents, err := p.T.List(rel)
 	if err != nil {
-		p.cache[rel] = []Node{}
-		return p.cache[rel]
+		return nil
 	}
 	kids := kidsOf(rel, ents)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if existing, ok := p.cache[rel]; ok {
+		return existing
+	}
 	p.cache[rel] = kids
 	return kids
 }
@@ -116,8 +124,8 @@ func (p *Project) InvalidateDir(rel string) {
 }
 
 // Cached reports whether rel's listing is already in the cache
-// (prefetch/test surface; a cached empty listing from a failed
-// synchronous Children counts as cached, matching Children).
+// (prefetch/test surface). A failed List caches nothing, so Cached
+// stays false after an error and the next Children call retries.
 func (p *Project) Cached(rel string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -125,10 +133,9 @@ func (p *Project) Cached(rel string) bool {
 	return ok
 }
 
-// Prefetch fills rel's cache off the UI thread. Unlike Children, a
-// failed List caches nothing, so the synchronous UI path still
-// retries (and its failure-to-empty behavior is unchanged) when the
-// directory is actually expanded.
+// Prefetch fills rel's cache off the UI thread. A failed List
+// caches nothing (like Children), so the synchronous UI path
+// retries when the directory is actually expanded.
 func (p *Project) Prefetch(rel string) {
 	ents, err := p.T.List(rel)
 	if err != nil {
