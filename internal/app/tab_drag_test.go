@@ -214,25 +214,25 @@ func TestTabDragCancelLeavesLayout(t *testing.T) {
 	}
 }
 
-func TestTabDragIntoEmptyGroup(t *testing.T) {
+func TestTabDragLastTabOutCollapsesGroup(t *testing.T) {
 	a, tt := openTabDragApp(t, "main.go", "note.md")
 	a.splitEditorRight() // right = note.md copy
 	tt.Advance(100 * time.Millisecond)
-	right := a.groupAt(1)
-	a.closeTabInGroup(right, fileGroupTab("note.md").ID)
-	tt.Advance(100 * time.Millisecond)
-	if len(right.Tabs) != 0 {
-		t.Fatalf("precondition right tabs = %+v, want empty", right.Tabs)
-	}
-	left := a.groupAt(0)
-	from := tabChipCenter(t, a, left, fileGroupTab("note.md").ID)
-	tt.Drag(from, tabBarEnd(a, right))
+	left, right := a.groupAt(0), a.groupAt(1)
+	from := tabChipCenter(t, a, right, fileGroupTab("note.md").ID)
+	tt.Drag(from, tabBarEnd(a, left))
 	tt.Advance(150 * time.Millisecond)
-	if _, ok := right.fileTab("note.md"); !ok {
-		t.Fatalf("empty group drop tabs = %+v, want note.md", right.Tabs)
+	if a.groupCount() != 1 {
+		t.Fatalf("groups after dragging the last tab out = %d, want 1", a.groupCount())
 	}
-	if _, ok := left.fileTab("note.md"); ok {
-		t.Fatal("note.md stayed in the source group")
+	if _, ok := left.fileTab("note.md"); !ok {
+		t.Fatalf("left tabs = %+v, want note.md", left.Tabs)
+	}
+	if a.groupAt(1) != nil {
+		t.Fatal("collapsed source group is still mounted")
+	}
+	if _, ok := a.editorEls[right.ID]; ok {
+		t.Fatal("collapsed source group left a cached editor element")
 	}
 }
 

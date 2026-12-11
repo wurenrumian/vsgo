@@ -67,17 +67,20 @@ func TestSplitOpenCloseReopen(t *testing.T) {
 	}
 }
 
-func TestSplitEmptyPanePlaceholder(t *testing.T) {
+func TestSplitWithoutFileDoesNotCreateEmptyGroup(t *testing.T) {
 	dir := writeViewsFixture(t)
 	a, tt := openViewsApp(t, dir)
 	tt.Advance(100 * time.Millisecond)
 	a.runCommandByID("workbench.action.splitEditorRight")
 	tt.Advance(150 * time.Millisecond)
-	if a.pane2Rel.Peek() != "" {
-		t.Fatalf("pane2Rel = %q, want empty placeholder (no active file)", a.pane2Rel.Peek())
+	if a.groupCount() != 1 {
+		t.Fatalf("groups = %d, want 1 (no empty split leaf)", a.groupCount())
 	}
-	if !tt.HasText("No file selected in this pane.") {
-		t.Fatalf("empty pane placeholder missing; texts=%q", tt.Texts())
+	if a.pane2Rel.Peek() != "" {
+		t.Fatalf("pane2Rel = %q, want no second group", a.pane2Rel.Peek())
+	}
+	if !tt.HasText("No active file to split.") {
+		t.Fatalf("split toast missing; texts=%q", tt.Texts())
 	}
 }
 
@@ -141,12 +144,15 @@ func TestSplitCloseDocFallback(t *testing.T) {
 	a.activateTab("main.go")
 	tt.Advance(100 * time.Millisecond)
 
-	// Closing the right group's only doc empties that group; the left
-	// view of deep.go goes with the doc.
+	// Closing the right group's only doc empties and collapses that
+	// group; the left view of deep.go goes with the doc.
 	a.CloseDoc("src/sub/deep.go")
 	tt.Advance(100 * time.Millisecond)
 	if got := a.pane2Rel.Peek(); got != "" {
-		t.Fatalf("pane2Rel = %q after close, want empty group", got)
+		t.Fatalf("pane2Rel = %q after close, want no second group", got)
+	}
+	if a.groupCount() != 1 {
+		t.Fatalf("groups after closing the only right doc = %d, want 1", a.groupCount())
 	}
 	if got := a.activeRel.Peek(); got != "main.go" {
 		t.Fatalf("activeRel = %q, want main.go intact", got)
@@ -159,7 +165,7 @@ func TestSplitCloseDocFallback(t *testing.T) {
 		t.Fatalf("activeRel = %q, want note.md fallback", got)
 	}
 	if a.pane2Rel.Peek() != "" {
-		t.Fatalf("pane2Rel = %q, want right group still empty", a.pane2Rel.Peek())
+		t.Fatalf("pane2Rel = %q, want no second group", a.pane2Rel.Peek())
 	}
 }
 

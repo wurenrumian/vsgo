@@ -21,7 +21,7 @@ func TestSessionLayoutNestedRoundTrip(t *testing.T) {
 	tt.Advance(100 * time.Millisecond)
 	a.openRel("note.md", nil, false) // second view of note.md in the bottom group
 	a.splitEditorRight()             // third group right of the bottom
-	a.closeAllInGroup(a.groupAt(2))  // leave it empty
+	a.openRel("src/sub/deep.go", nil, false)
 	tt.Advance(100 * time.Millisecond)
 	if got := a.groupCount(); got != 3 {
 		t.Fatalf("group count = %d, want 3", got)
@@ -57,10 +57,10 @@ func TestSessionLayoutNestedRoundTrip(t *testing.T) {
 		t.Fatalf("bottom group active = %q, want note.md", got)
 	}
 	if got := a2.focusedGroupPeek().ID; got != a2.groupAt(2).ID {
-		t.Fatalf("focused group = %d, want the restored empty right group %d", got, a2.groupAt(2).ID)
+		t.Fatalf("focused group = %d, want the restored right group %d", got, a2.groupAt(2).ID)
 	}
-	if len(a2.layout.Second.Second.Group.Tabs) != 0 {
-		t.Fatalf("empty group restored tabs: %+v", a2.layout.Second.Second.Group.Tabs)
+	if got := a2.groupAt(2).activeRel(); got != "src/sub/deep.go" {
+		t.Fatalf("right group active = %q, want src/sub/deep.go", got)
 	}
 }
 
@@ -96,6 +96,35 @@ func TestSessionLayoutLegacyFieldsStillRead(t *testing.T) {
 	left := a.groupAt(0)
 	if len(left.Tabs) != 1 || left.Tabs[0].Rel != "main.go" {
 		t.Fatalf("legacy left tabs = %+v, want only main.go (SplitSecond deduped)", left.Tabs)
+	}
+}
+
+func TestSessionLayoutRemapsDiffsWhenEmptyGroupPruned(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	tab := commitDiffGroupTab("cafebabe", "ghost.go")
+	ds := &editor.DiffState{}
+	layout := &settings.LayoutSnapshot{
+		Axis:  splitAxisRow,
+		Ratio: 0.5,
+		First: &settings.LayoutSnapshot{Group: &settings.GroupSnapshot{}},
+		Second: &settings.LayoutSnapshot{Group: &settings.GroupSnapshot{
+			Tabs:    []settings.TabSnapshot{{ID: tab.ID, Kind: "commitDiff", Rel: tab.Rel, Commit: tab.Commit}},
+			Active:  tab.ID,
+			Focused: true,
+		}},
+	}
+	a.applySessionLayoutKnown(settings.Session{Layout: layout}, []groupDiffState{{Group: 1, TabID: tab.ID, State: ds}})
+	tt.Advance(50 * time.Millisecond)
+	if a.groupCount() != 1 {
+		t.Fatalf("groups = %d, want 1 after pruning the empty leaf", a.groupCount())
+	}
+	g := a.focusedGroupPeek()
+	if _, ok := g.findTab(tab.ID); !ok {
+		t.Fatalf("commit diff tab dropped; tabs=%+v", g.Tabs)
+	}
+	if g.Diffs[tab.ID] != ds {
+		t.Fatalf("commit diff state = %p, want remapped %p", g.Diffs[tab.ID], ds)
 	}
 }
 

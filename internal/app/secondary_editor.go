@@ -387,6 +387,9 @@ func (a *App) moveTabBetweenGroups(from, to *editorGroup, id string) bool {
 	if !moveTab(from, to, id) {
 		return false
 	}
+	if len(from.Tabs) == 0 {
+		a.pruneEmptyGroups()
+	}
 	if t.Kind == tabFile {
 		to.shownRel = ""
 		to.focusPending = false
