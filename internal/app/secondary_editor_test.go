@@ -100,6 +100,38 @@ func TestSecondaryPromotesWhenPrimaryTabCloses(t *testing.T) {
 	}
 }
 
+func TestClosePrimaryGroupPromotesRemainingView(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	doc := a.openRel("main.go", nil, false)
+	a.splitEditorRight()
+	tt.Advance(150 * time.Millisecond)
+	left, right := a.groupAt(0), a.groupAt(1)
+	promoted := right.States["main.go"]
+	if promoted == nil {
+		t.Fatal("right secondary State missing")
+	}
+	promoted.Run(editor.Newline)
+	a.focusGroup(left)
+	a.closeGroup(left)
+	tt.Advance(150 * time.Millisecond)
+	if a.groupCount() != 1 {
+		t.Fatalf("groups = %d, want 1", a.groupCount())
+	}
+	if doc.State != promoted {
+		t.Fatal("closing the primary group did not promote the remaining view")
+	}
+	if a.primaryGroup["main.go"] != right.ID {
+		t.Fatalf("primaryGroup = %d, want %d", a.primaryGroup["main.go"], right.ID)
+	}
+	if !doc.Buffer.Modified() {
+		t.Fatal("promotion lost edits made in the secondary view")
+	}
+	if _, ok := a.bufs.Get("main.go"); !ok {
+		t.Fatal("remaining view's doc was closed with its group")
+	}
+}
+
 func TestSecondaryLastViewHonoursDirtyClose(t *testing.T) {
 	dir := writeViewsFixture(t)
 	a, tt := openViewsApp(t, dir)
@@ -159,8 +191,8 @@ func TestSecondaryPrefsAndDiagnosticsBroadcast(t *testing.T) {
 	}
 	bindings := a.editorBindings()
 	a.refreshEditorBindings()
-	if len(bindings) != len(st.Bindings) && len(st.Bindings) == 0 {
-		t.Fatal("secondary State received no editor bindings")
+	if len(st.Bindings) != len(bindings) {
+		t.Fatalf("secondary bindings = %d, want %d", len(st.Bindings), len(bindings))
 	}
 
 	a.applyDiffBase(doc, "package main\n", true)

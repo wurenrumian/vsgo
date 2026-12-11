@@ -138,6 +138,9 @@ func (a *App) openTabInGroup(g *editorGroup, t groupTab) {
 		} else {
 			g.Preview.Set("")
 		}
+		if t.Kind == tabFile {
+			a.ensureStateForTab(g, t)
+		}
 		g.bump()
 		a.syncLayoutSignals()
 		return
@@ -327,6 +330,7 @@ func (a *App) rekeyGroupTabs(oldRel, newRel string) {
 			}
 			g.Tabs[idx] = nt
 			if st := g.States[oldRel]; st != nil {
+				st.Label = newRel
 				g.States[newRel] = st
 				delete(g.States, oldRel)
 			}
