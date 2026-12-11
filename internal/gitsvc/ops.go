@@ -59,7 +59,6 @@ func (s *Service) Commit(ctx context.Context, message string) error {
 	return err
 }
 
-
 // Branch is one `git branch -a` row; Remote marks remote-tracking refs.
 type Branch struct {
 	Name     string

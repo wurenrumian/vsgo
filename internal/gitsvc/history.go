@@ -10,7 +10,6 @@ import (
 	"time"
 )
 
-
 type LogCommit struct {
 	Hash    string // full hash
 	Short   string // git's abbreviated hash
@@ -71,7 +70,6 @@ func (s *Service) ShowStat(ctx context.Context, rev string) (string, error) {
 	}
 	return string(out), nil
 }
-
 
 // BlameLine is one blamed line of the committed version.
 type BlameLine struct {
@@ -172,7 +170,6 @@ func isBlameEntryHeader(line string) bool {
 	}
 	return true
 }
-
 
 type CommitFile struct {
 	Path   string // project-relative

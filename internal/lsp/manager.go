@@ -47,7 +47,7 @@ type Manager struct {
 	docs    map[string]*trackedDoc // by URI
 	// forceSync URIs skip the 120ms debounce on the next sync pass.
 	forceSync map[string]bool
-	servers map[string]*server
+	servers   map[string]*server
 	// disabled (trust gate): blocks starts, reversible; docs stay tracked.
 	disabled bool
 	// closed: set by Close under mu; no server starts after it.
@@ -64,9 +64,9 @@ type Manager struct {
 	OnDiagnostics func(uri string, diags []editor.Diagnostic, codes []string)
 	// ConfigurationFunc answers workspace/configuration (nil = null arrays).
 	ConfigurationFunc func(section string) any
-	OnWatchedFiles func(changes []WatchedFile)
-	OnServerState  func(specName string, running bool, err error)
-	Logf           func(format string, args ...any)
+	OnWatchedFiles    func(changes []WatchedFile)
+	OnServerState     func(specName string, running bool, err error)
+	Logf              func(format string, args ...any)
 }
 
 func NewManager(t transport.Transport) *Manager {

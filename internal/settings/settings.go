@@ -105,18 +105,18 @@ type Settings struct {
 
 // Session is per-folder reopen state (open files, active, expanded, view).
 type Session struct {
-	OpenFiles []string `json:"openFiles,omitempty"`
-	Transient []string `json:"transient,omitempty"`
-	Active    string   `json:"active,omitempty"`
-	Expanded  []string `json:"expanded,omitempty"`
-	Activity  string   `json:"activity,omitempty"`
-	Cursors map[string]FileCursor `json:"cursors,omitempty"`
-	Scrolls map[string]int `json:"scrolls,omitempty"`
+	OpenFiles []string              `json:"openFiles,omitempty"`
+	Transient []string              `json:"transient,omitempty"`
+	Active    string                `json:"active,omitempty"`
+	Expanded  []string              `json:"expanded,omitempty"`
+	Activity  string                `json:"activity,omitempty"`
+	Cursors   map[string]FileCursor `json:"cursors,omitempty"`
+	Scrolls   map[string]int        `json:"scrolls,omitempty"`
 	// Languages: rel -> picked languageID; absent = auto-detect.
-	Languages map[string]string `json:"languages,omitempty"`
-	SplitOpen   bool    `json:"splitOpen,omitempty"`
-	SplitSecond string  `json:"splitSecond,omitempty"`
-	SplitRatio  float64 `json:"splitRatio,omitempty"`
+	Languages   map[string]string `json:"languages,omitempty"`
+	SplitOpen   bool              `json:"splitOpen,omitempty"`
+	SplitSecond string            `json:"splitSecond,omitempty"`
+	SplitRatio  float64           `json:"splitRatio,omitempty"`
 }
 
 // FileCursor: 0-based line, byte column.

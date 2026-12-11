@@ -64,24 +64,24 @@ func (c ConnState) String() string {
 
 // SSH is one SSH connection as a Transport (SFTP + exec sessions).
 type SSH struct {
-	cfg       SSHConfig
-	conn      *ssh.Client
-	sftp      *sftp.Client
-	root      string // absolute POSIX path on the remote
-	home      string // remote login directory (SFTP Getwd at connect)
-	lookMu    sync.Mutex
-	lookCache map[string]string // command -> resolved path ("" = not found)
+	cfg           SSHConfig
+	conn          *ssh.Client
+	sftp          *sftp.Client
+	root          string // absolute POSIX path on the remote
+	home          string // remote login directory (SFTP Getwd at connect)
+	lookMu        sync.Mutex
+	lookCache     map[string]string // command -> resolved path ("" = not found)
 	keepAliveStop chan struct{}
 	keepAliveOnce sync.Once
 	// keepAlivePaused: parked bundles do not probe or report disconnect.
 	keepAlivePaused atomic.Bool
-	closeOnce sync.Once
-	closeErr  error
-	closed    atomic.Bool
+	closeOnce       sync.Once
+	closeErr        error
+	closed          atomic.Bool
 	// intentionalClose: only keepalive teardown may fire onDisconnect.
 	intentionalClose atomic.Bool
-	connState atomic.Int32
-	agentConn io.Closer
+	connState        atomic.Int32
+	agentConn        io.Closer
 	// onDisconnect: fired at most once, never on intentional Close.
 	disconnectMu   sync.Mutex
 	onDisconnect   func(error)

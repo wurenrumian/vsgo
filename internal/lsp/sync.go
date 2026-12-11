@@ -341,8 +341,7 @@ func (m *Manager) handleNotify(s *server, method string, params json.RawMessage)
 	}
 	td := m.doc(p.URI)
 	if td == nil {
-		// Servers may normalize URIs (drive-letter case, escaping);
-		// fall back to matching by project-relative path.
+		// Servers may normalize URIs; fall back to rel-path match.
 		if rel, ok := m.t.URIToRel(p.URI); ok {
 			td = m.doc(m.t.RelURI(rel))
 		}

@@ -41,7 +41,6 @@ type restartState struct {
 	lastStart    time.Time
 }
 
-
 func restartBackoff(failures int) time.Duration {
 	switch {
 	case failures <= 1:

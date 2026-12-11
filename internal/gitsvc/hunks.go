@@ -15,7 +15,6 @@ import (
 	"vsgo/internal/transport"
 )
 
-
 // Hunk is one @@ block with full patch text for `git apply`.
 type Hunk struct {
 	Header   string // "@@ -a,b +c,d @@ ..."

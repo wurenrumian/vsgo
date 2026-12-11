@@ -111,7 +111,6 @@ func lastRune(s string) (rune, int) {
 	return r, size
 }
 
-
 func (m *Manager) serverForURI(uri string) (*trackedDoc, *server) {
 	td := m.doc(uri)
 	if td == nil {

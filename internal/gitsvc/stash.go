@@ -7,7 +7,6 @@ import (
 	"strings"
 )
 
-
 // StashEntry is one `git stash list` row (ref, index, message).
 type StashEntry struct {
 	Ref     string
