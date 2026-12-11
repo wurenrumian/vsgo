@@ -66,9 +66,16 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 		return
 	}
 	a.wiredStates[st] = true
-	ctx := a.lspCtx
-	mgr := a.lspm
+	wireBundle := a.activeBundle
+	wireMgr, wireCtx := a.lspm, a.lspCtx
+	lspNow := func() (*lsp.Manager, context.Context) {
+		if a.bundleIsActive(wireBundle) {
+			return a.lspm, a.lspCtx
+		}
+		return wireMgr, wireCtx
+	}
 	st.OnCompletion = func(r editor.CompletionRequest) {
+		mgr, ctx := lspNow()
 		if mgr == nil || d.Untitled() {
 			return
 		}
@@ -83,6 +90,7 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 		})
 	}
 	st.OnHover = func(r editor.HoverRequest) {
+		mgr, ctx := lspNow()
 		if mgr == nil || d.Untitled() {
 			return
 		}
@@ -234,7 +242,7 @@ func (a *App) openRelMode(rel string, pos *editor.Pos, pushJump, quiet bool) *bu
 	a.gitState.diffRel.Set("")
 	a.clearMarkdownPreviewInGroup(a.focusedGroupPeek().ID)
 	if pos != nil && !d.IsImage {
-		a.pendingGoto[rel] = *pos
+		a.markPendingGoto(rel, *pos, a.focusedGroupPeek())
 	}
 	d.Transient = false
 	if a.previewRel == rel {
@@ -342,7 +350,7 @@ func (a *App) pushCurrent() {
 	if cur == nil {
 		return
 	}
-	a.backStack = append(a.backStack, jumpEntry{rel: cur.Rel, pos: cur.State.CursorPos()})
+	a.backStack = append(a.backStack, jumpEntry{rel: cur.Rel, pos: a.activeEditorCursor(cur)})
 	if len(a.backStack) > 50 {
 		a.backStack = a.backStack[1:]
 	}
@@ -518,10 +526,8 @@ func (a *App) gotoLocation(d *buffers.Doc, loc lsp.Location) {
 		}
 	}
 	pos := editor.Pos{Line: loc.Line, Col: byteCol}
-	if a.pendingGoto == nil {
-		a.pendingGoto = map[string]editor.Pos{}
-	}
-	a.pendingGoto[d.Rel] = pos
+	g := a.focusedGroupPeek()
+	a.markPendingGoto(d.Rel, pos, g)
 	if st := a.focusedEditorStateFor(d); st != nil {
 		st.GoTo(pos)
 	}

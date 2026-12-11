@@ -353,7 +353,7 @@ func (a *App) applyEditorPrefs() {
 		if d.State == nil {
 			continue
 		}
-		a.forEachEditorState(d.Rel, func(st *editor.State) {
+		a.forEachEditorState(d, func(st *editor.State) {
 			st.SoftWrap = wrap
 			st.TabSize = tab
 			st.Font.Size = float32(a.effectiveEditorFontSize())

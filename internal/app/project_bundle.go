@@ -69,8 +69,7 @@ type projectBundle struct {
 	snap *bundleSnapshot
 
 	wired            map[string]bool
-	pendingGoto      map[string]editor.Pos
-	pendingScroll    map[string]int
+	pendingGoto      map[string]pendingJumpPos
 	backStack        []jumpEntry
 	fwdStack         []jumpEntry
 	previewRel       string
@@ -371,7 +370,7 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 			}
 			doc.SetDiagnostics(diags)
 			doc.SetDiagnosticCodes(codes)
-			a.forEachEditorState(doc.Rel, func(st *editor.State) {
+			a.forEachEditorState(doc, func(st *editor.State) {
 				st.SetDiagnostics(doc.Buffer.Version(), diags)
 			})
 			if a.bundleIsActive(b) {
@@ -447,10 +446,8 @@ func (a *App) rebuildBundleTransport(b *projectBundle, t transport.Transport) {
 	// Editor wiring is per-Doc-object: the fresh buffers' docs must
 	a.wired = map[string]bool{}
 	b.wired = a.wired
-	a.pendingGoto = map[string]editor.Pos{}
+	a.pendingGoto = map[string]pendingJumpPos{}
 	b.pendingGoto = a.pendingGoto
-	a.pendingScroll = map[string]int{}
-	b.pendingScroll = a.pendingScroll
 	a.backStack, a.fwdStack = nil, nil
 	b.backStack, b.fwdStack = nil, nil
 	a.mru, b.mru = nil, nil
@@ -572,7 +569,6 @@ func (a *App) applySnapshot(b *projectBundle) {
 func (a *App) plainToBundle(b *projectBundle) {
 	b.wired = a.wired
 	b.pendingGoto = a.pendingGoto
-	b.pendingScroll = a.pendingScroll
 	b.backStack, b.fwdStack = a.backStack, a.fwdStack
 	b.previewRel = a.previewRel
 	b.mru = a.mru
@@ -594,13 +590,10 @@ func (a *App) plainFromBundle(b *projectBundle) {
 	}
 	a.wired = b.wired
 	if b.pendingGoto == nil {
-		b.pendingGoto = map[string]editor.Pos{}
+		b.pendingGoto = map[string]pendingJumpPos{}
 	}
 	a.pendingGoto = b.pendingGoto
-	if b.pendingScroll == nil {
-		b.pendingScroll = map[string]int{}
-	}
-	a.pendingScroll = b.pendingScroll
+
 	a.backStack, a.fwdStack = b.backStack, b.fwdStack
 	a.previewRel = b.previewRel
 	a.mru = b.mru

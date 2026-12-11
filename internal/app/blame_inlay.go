@@ -99,7 +99,7 @@ func (a *App) applyBlameInlays() {
 		return
 	}
 	inlays := blameInlaysFor(a.gitState.blameLines.Peek(), d.Buffer.Snapshot(), time.Now())
-	a.forEachEditorState(rel, func(st *editor.State) {
+	a.forEachEditorState(d, func(st *editor.State) {
 		st.SetInlays(inlays)
 	})
 	a.gitState.blameInlayRel = rel
@@ -109,8 +109,8 @@ func (a *App) applyBlameInlays() {
 // clearBlameInlays resets every view of the file whose inlays it set.
 func (a *App) clearBlameInlays() {
 	if a.gitState.blameInlayRel != "" && a.bufs != nil {
-		if _, ok := a.bufs.Get(a.gitState.blameInlayRel); ok {
-			a.forEachEditorState(a.gitState.blameInlayRel, func(st *editor.State) {
+		if d, ok := a.bufs.Get(a.gitState.blameInlayRel); ok {
+			a.forEachEditorState(d, func(st *editor.State) {
 				st.SetInlays(nil)
 			})
 		}

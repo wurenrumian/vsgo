@@ -113,7 +113,7 @@ func (a *App) splitFocusedGroup(axis string) {
 		return
 	}
 	var copyTab groupTab
-	if t, ok := target.activeTab(); ok && t.Kind == tabFile {
+	if t, ok := target.activeTab(); ok {
 		copyTab = t
 	}
 	fresh := a.newGroup()
@@ -157,6 +157,24 @@ func (a *App) toggleEditorGroupLayout() {
 	}
 	a.bumpLayoutVersion()
 	a.saveSessionSoon()
+}
+
+// openSelectedToSide opens the explorer selection in a new right
+// group (Ctrl+Enter while the tree has focus).
+func (a *App) openSelectedToSide() bool {
+	if a.proj == nil || a.treeSel == nil {
+		return false
+	}
+	rel := a.treeSel.Peek()
+	if rel == "" {
+		return false
+	}
+	n, ok := a.proj.Find(rel)
+	if !ok || n.IsDir {
+		return false
+	}
+	a.openFileToSide(rel)
+	return true
 }
 
 // openActiveToSide opens the focused file in a new group on the right.

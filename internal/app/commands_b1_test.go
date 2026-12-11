@@ -69,7 +69,7 @@ func TestCommandDefaultChordsGolden(t *testing.T) {
 		"workbench.action.focusGroup3":             {ui.Ctrl, ui.Key3, false},
 		"workbench.action.focusGroup4":             {ui.Ctrl, ui.Key4, false},
 		"workbench.action.toggleEditorGroupLayout": {ui.Shift | ui.Alt, ui.Key0, false},
-		"workbench.action.openToSide":              {ui.Ctrl, ui.KeyEnter, false},
+		"workbench.action.openToSide":              {ui.Ctrl, ui.KeyEnter, true},
 		"editor.action.markdownPreviewTab":         {0, 0, false},
 		"editor.action.markdownPreview":            {0, 0, false},
 		// T-0050 A4 tranche 1: newWindow, no chord.
