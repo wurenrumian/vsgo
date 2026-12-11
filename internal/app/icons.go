@@ -66,4 +66,7 @@ var (
 		`<rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="none" ` + inkRound + `/>` +
 			`<path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" fill="none" ` + inkRound + `/>` +
 			`<path d="M12 14.5v2" fill="none" ` + inkRound + `/>`)
+	iconWindow = iconSVG(
+		`<rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" ` + inkRound + `/>` +
+			`<path d="M3.5 9h17" fill="none" ` + inkRound + `/>`)
 )

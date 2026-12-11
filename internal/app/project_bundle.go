@@ -415,7 +415,7 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 	b.disconnected = false
 	a.decideBundleTrust(b)
 	if _, isLocal := t.(*transport.Local); !isLocal {
-		a.prewarmBundleBase(b, a.sessionOpenFiles(b.key))
+		a.prewarmBundleBase(b, a.sessionOpenFiles(a.sessionKeyFor(b.key)))
 	}
 }
 
@@ -440,6 +440,7 @@ func (a *App) rebuildBundleTransport(b *projectBundle, t transport.Transport) {
 	a.lspCtx, a.lspCancel = b.ctx, b.cancel
 	a.watcher = b.watcher
 	a.projectKey = b.key
+	a.sessionKey = a.sessionKeyFor(b.key)
 	a.projectName.Set(b.name)
 	a.folder = b.folder
 	a.applyThemeNow()
@@ -630,6 +631,7 @@ func (a *App) swapInBundle(b *projectBundle) {
 	a.lspCtx, a.lspCancel = b.ctx, b.cancel
 	a.watcher = b.watcher
 	a.projectKey = b.key
+	a.sessionKey = a.sessionKeyFor(b.key)
 	a.projectName.Set(b.name)
 	a.hasProject.Set(true)
 	a.folder = b.folder
