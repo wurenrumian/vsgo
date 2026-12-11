@@ -85,6 +85,9 @@ type editorGroup struct {
 	Tabs    []groupTab
 	Active  *ui.Signal[string] // active tab ID
 	Preview *ui.Signal[string] // active Markdown preview rel (legacy mirror)
+	// States holds this group's secondary editor states, keyed by rel.
+	// The group in primaryGroup shows the doc's own State instead.
+	States  map[string]*editor.State
 	Diffs   map[string]*editor.DiffState
 	Loading map[string]bool
 	DiffGen map[string]int
@@ -108,6 +111,7 @@ func newEditorGroup(id int, active, preview *ui.Signal[string]) *editorGroup {
 		Active:  active,
 		Preview: preview,
 		Diffs:   map[string]*editor.DiffState{},
+		States:  map[string]*editor.State{},
 		Loading: map[string]bool{},
 		DiffGen: map[string]int{},
 		Ver:     ui.NewSignal(0),
@@ -395,7 +399,7 @@ func moveTab(from, to *editorGroup, tabID string) bool {
 
 // groupLayoutSnapshot serializes one group's tabs for sessions and
 // project bundles. Cursors/scrolls are filled by the caller.
-func groupLayoutSnapshot(g *editorGroup, focused bool, cursor func(string) *settings.FileCursor, scroll func(string) int, transient func(string) bool) *settings.GroupSnapshot {
+func groupLayoutSnapshot(g *editorGroup, focused bool, cursor func(*editorGroup, string) *settings.FileCursor, scroll func(*editorGroup, string) int, transient func(string) bool) *settings.GroupSnapshot {
 	if g == nil {
 		return nil
 	}
@@ -403,8 +407,8 @@ func groupLayoutSnapshot(g *editorGroup, focused bool, cursor func(string) *sett
 	for _, t := range g.Tabs {
 		ts := settings.TabSnapshot{ID: t.ID, Kind: t.Kind.snapshotKind(), Rel: t.Rel, Commit: t.Commit}
 		if t.Kind == tabFile {
-			ts.Cursor = cursor(t.Rel)
-			ts.Scroll = scroll(t.Rel)
+			ts.Cursor = cursor(g, t.Rel)
+			ts.Scroll = scroll(g, t.Rel)
 			if transient != nil {
 				ts.Transient = transient(t.Rel)
 			}

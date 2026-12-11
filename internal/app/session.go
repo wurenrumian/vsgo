@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 
-	"github.com/egoist/mygo/ui/editor"
 	"vsgo/internal/buffers"
 
 	"vsgo/internal/transport"
@@ -125,18 +124,6 @@ func (a *App) restoreSession() {
 		d := a.openRelMode(rel, nil, false, true)
 		if d == nil || d.IsImage {
 			return // images have no editor State to restore into
-		}
-		if cur, ok := ses.Cursors[rel]; ok {
-			if a.pendingGoto == nil {
-				a.pendingGoto = map[string]editor.Pos{}
-			}
-			a.pendingGoto[rel] = editor.Pos{Line: cur.Line, Col: cur.Col}
-		}
-		if line, ok := ses.Scrolls[rel]; ok {
-			if a.pendingScroll == nil {
-				a.pendingScroll = map[string]int{}
-			}
-			a.pendingScroll[rel] = line
 		}
 	}
 	for _, rel := range ses.OpenFiles {

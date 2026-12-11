@@ -3,10 +3,9 @@ package app
 import (
 	"fmt"
 	"slices"
+
 	"vsgo/internal/buffers"
 	"vsgo/internal/transport"
-
-	"github.com/egoist/mygo/ui/editor"
 )
 
 // recordOpenProjects folds the current bundle list into the
@@ -122,8 +121,7 @@ func (a *App) coldActivate(b *projectBundle) {
 	a.mruVer.Update(func(v int) int { return v + 1 })
 	a.backStack, a.fwdStack = nil, nil
 	a.wired = map[string]bool{}
-	a.pendingGoto = map[string]editor.Pos{}
-	a.pendingScroll = map[string]int{}
+	a.pendingGoto = map[string]pendingJumpPos{}
 	a.docSyms = nil
 	a.docSymsRequested = map[string]bool{}
 	a.langOverrides = nil // restoreSession repopulates from the session
@@ -552,8 +550,7 @@ func (a *App) resetToWelcome() {
 	a.mruVer.Update(func(v int) int { return v + 1 })
 	a.backStack, a.fwdStack = nil, nil
 	a.wired = map[string]bool{}
-	a.pendingGoto = map[string]editor.Pos{}
-	a.pendingScroll = map[string]int{}
+	a.pendingGoto = map[string]pendingJumpPos{}
 	a.previewRel = ""
 	// No stale Project A residual may leak into the welcome
 	a.docSyms = nil

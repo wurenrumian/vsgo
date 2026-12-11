@@ -121,8 +121,9 @@ func TestAutoSaveOnFocusChangeOnFocusPane(t *testing.T) {
 	setAutoSave(t, a, "onFocusChange")
 	d := dirtyDoc(t, a, "a.txt", "edited\n")
 	_ = a.openRel("b.txt", nil, false)
-	a.splitEditorRight()
+	a.splitEditorRight() // right = b.txt copy
 	a.focusPane(0)
+	a.activateTab("a.txt")
 	if a.focusedPanePeek() != 0 {
 		t.Fatalf("focused pane = %d, want 0", a.focusedPanePeek())
 	}

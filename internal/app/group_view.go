@@ -145,8 +145,12 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 	}
 	ui.Column().Style(editorPane).Children(func() {
 		a.breadcrumbs(doc.Rel)
-		el := editor.View(doc.State).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
-		attachEditorSmoothScroll(el, doc.State)
+		st := a.stateForTab(g, fileGroupTab(doc.Rel))
+		if st == nil {
+			st = doc.State
+		}
+		el := editor.View(st).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
+		attachEditorSmoothScroll(el, st)
 		a.editorEls[g.ID] = el
 		switch groupIndex(a.layout, g.ID) {
 		case 0:
@@ -154,13 +158,8 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 		case 1:
 			a.editorEl2 = el
 		}
-		if pos, ok := a.pendingGoto[doc.Rel]; ok {
-			delete(a.pendingGoto, doc.Rel)
-			doc.State.GoTo(pos)
-		}
-		if line, ok := a.pendingScroll[doc.Rel]; ok {
-			delete(a.pendingScroll, doc.Rel)
-			doc.State.ScrollTo(line)
+		if pos, ok := a.takePendingGoto(g, doc.Rel); ok {
+			st.GoTo(pos)
 		}
 		if first || g.focusPending {
 			if !doc.Transient && a.focusedGroupPeek().ID == g.ID {
@@ -197,6 +196,7 @@ func (a *App) groupDiffView(g *editorGroup, t groupTab) {
 			})
 			return
 		}
-		editor.DiffView(ds).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
+		el := editor.DiffView(ds).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
+		attachDiffSmoothScroll(el, ds)
 	})
 }

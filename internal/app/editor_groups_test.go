@@ -27,8 +27,8 @@ func TestEditorGroupSplitDownAndLimit(t *testing.T) {
 	if a.layout.leaf() || a.layout.Axis != splitAxisColumn {
 		t.Fatalf("root = %+v, want column branch", a.layout)
 	}
-	if got := a.pane2Rel.Peek(); got != "note.md" {
-		t.Fatalf("bottom group doc = %q, want note.md", got)
+	if got := a.pane2Rel.Peek(); got != "main.go" {
+		t.Fatalf("bottom group doc = %q, want main.go copy", got)
 	}
 
 	a.splitEditorRight()
@@ -53,22 +53,25 @@ func TestEditorGroupTabScopedClose(t *testing.T) {
 	for _, rel := range []string{"main.go", "note.md", "src/sub/deep.go", "main.go"} {
 		a.openRel(rel, nil, false)
 	}
-	a.splitEditorRight() // right = deep.go (most recent other)
+	a.splitEditorRight() // right = main.go copy
 	tt.Advance(100 * time.Millisecond)
 	left := a.groupAt(0)
 	right := a.groupAt(1)
 	if left == nil || right == nil {
 		t.Fatal("expected two groups")
 	}
-	if got := right.activeRel(); got != "src/sub/deep.go" {
-		t.Fatalf("right active = %q, want src/sub/deep.go", got)
+	if got := right.activeRel(); got != "main.go" {
+		t.Fatalf("right active = %q, want main.go", got)
 	}
+	a.focusGroupIndex(1)
+	a.openRel("src/sub/deep.go", nil, false) // right gets a second view
+	tt.Advance(50 * time.Millisecond)
 	a.focusGroupIndex(0)
 	a.activateTab("main.go")
 	a.closeTabsToRightInGroup(left, fileGroupTab("main.go").ID)
 	tt.Advance(50 * time.Millisecond)
 	if _, ok := a.bufs.Get("note.md"); ok {
-		t.Fatal("note.md should be closed from the left group")
+		t.Fatal("note.md was only in the left group and should close")
 	}
 	if _, ok := a.bufs.Get("src/sub/deep.go"); !ok {
 		t.Fatal("deep.go lives in the right group and must stay open")
@@ -88,6 +91,9 @@ func TestEditorGroupTabScopedClose(t *testing.T) {
 	}
 	if _, ok := a.bufs.Get("src/sub/deep.go"); !ok {
 		t.Fatal("right group's doc must survive left group Close All")
+	}
+	if _, ok := a.bufs.Get("main.go"); !ok {
+		t.Fatal("main.go survives in the right group after left Close All")
 	}
 }
 
@@ -232,11 +238,12 @@ func TestEditorGroupDiffAndPreviewCoexist(t *testing.T) {
 	a.openRel("main.go", nil, false)
 	a.openRel("note.md", nil, false)
 	a.openRel("main.go", nil, false)
-	a.splitEditorRight() // left main.go, right note.md
+	a.splitEditorRight() // left main.go, right main.go copy
 	a.focusGroupIndex(0)
 	a.openDiff("main.go")
 	tt.Advance(100 * time.Millisecond)
 	a.focusGroupIndex(1)
+	a.openRel("note.md", nil, false) // second view in the right group
 	a.openMarkdownPreviewTab()
 	tt.Advance(200 * time.Millisecond)
 
@@ -264,7 +271,8 @@ func TestNarrowWindowShowsFocusedGroupOnly(t *testing.T) {
 	a.openRel("main.go", nil, false)
 	a.openRel("note.md", nil, false)
 	a.openRel("main.go", nil, false)
-	a.splitEditorRight() // focus right, note.md
+	a.splitEditorRight() // focus right, main.go copy
+	a.openRel("note.md", nil, false)
 	tt.Advance(100 * time.Millisecond)
 	if !tt.HasText("crumb:main.go") || !tt.HasText("crumb:note.md") {
 		t.Fatalf("wide window should render both groups; texts=%q", tt.Texts())

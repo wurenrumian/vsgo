@@ -316,8 +316,10 @@ func (a *App) jumpToBlame(bl gitsvc.BlameLine) {
 		return
 	}
 	pos := editor.Pos{Line: bl.Line - 1, Col: 0}
-	a.pendingGoto[rel] = pos
-	d.State.GoTo(pos)
+	a.markPendingGoto(rel, pos, a.focusedGroupPeek())
+	if st := a.focusedEditorStateFor(d); st != nil {
+		st.GoTo(pos)
+	}
 	a.applyBlameInlays()
 }
 
@@ -482,17 +484,7 @@ func (a *App) prewarmBundleBase(b *projectBundle, rels []string) {
 				if !ok || d.State == nil {
 					continue
 				}
-				if f.ok {
-					if d.State.DiffBase != nil && d.State.DiffBase.String() == f.text {
-						continue
-					}
-					baseBuf := editor.NewBuffer(f.text)
-					baseBuf.SetLanguage(editor.LanguageFor(d.Rel))
-					d.State.DiffBase = baseBuf
-				} else {
-					d.State.DiffBase = nil
-				}
-				d.State.Refresh()
+				a.applyDiffBase(d, f.text, f.ok)
 			}
 		})
 	})
@@ -525,6 +517,32 @@ func (a *App) releaseBaseFlight(k baseFlightKey) {
 	a.baseFlightMu.Unlock()
 }
 
+// applyDiffBase installs (or clears) d's git base on every view.
+func (a *App) applyDiffBase(d *buffers.Doc, base string, ok bool) {
+	if d == nil || d.State == nil {
+		return
+	}
+	var baseBuf *editor.Buffer
+	a.forEachEditorState(d, func(st *editor.State) {
+		if !ok {
+			if st.DiffBase != nil {
+				st.DiffBase = nil
+				st.Refresh()
+			}
+			return
+		}
+		if st.DiffBase != nil && st.DiffBase.String() == base {
+			return
+		}
+		if baseBuf == nil {
+			baseBuf = editor.NewBuffer(base)
+			baseBuf.SetLanguage(editor.LanguageFor(d.Rel))
+		}
+		st.DiffBase = baseBuf
+		st.Refresh()
+	})
+}
+
 // baseInstaller builds the generation-guarded DiffBase install for d.
 func (a *App) baseInstaller(bundle *projectBundle, gen int32, d *buffers.Doc) func(string, bool) {
 	return func(base string, ok bool) {
@@ -534,17 +552,7 @@ func (a *App) baseInstaller(bundle *projectBundle, gen int32, d *buffers.Doc) fu
 		if d == nil || d.State == nil {
 			return
 		}
-		if !ok {
-			d.State.DiffBase = nil
-		} else {
-			if d.State.DiffBase != nil && d.State.DiffBase.String() == base {
-				return // already installed (cache-hit refresh loop)
-			}
-			baseBuf := editor.NewBuffer(base)
-			baseBuf.SetLanguage(editor.LanguageFor(d.Rel))
-			d.State.DiffBase = baseBuf
-		}
-		d.State.Refresh()
+		a.applyDiffBase(d, base, ok)
 	}
 }
 

@@ -353,11 +353,13 @@ func (a *App) applyEditorPrefs() {
 		if d.State == nil {
 			continue
 		}
-		d.State.SoftWrap = wrap
-		d.State.TabSize = tab
-		d.State.Font.Size = float32(a.effectiveEditorFontSize())
-		a.applyFontPrefsToState(d.State)
-		d.State.Refresh()
+		a.forEachEditorState(d, func(st *editor.State) {
+			st.SoftWrap = wrap
+			st.TabSize = tab
+			st.Font.Size = float32(a.effectiveEditorFontSize())
+			a.applyFontPrefsToState(st)
+			st.Refresh()
+		})
 	}
 }
 

@@ -15,11 +15,18 @@ import (
 
 // selectionRuneCount counts runes in d's non-empty selections.
 func selectionRuneCount(d *buffers.Doc) int {
-	if d == nil || d.State == nil || d.Buffer == nil {
+	return selectionRuneCountState(d, docState(d))
+}
+
+func selectionRuneCountState(d *buffers.Doc, st *editor.State) int {
+	if st == nil {
+		st = docState(d)
+	}
+	if d == nil || st == nil || d.Buffer == nil {
 		return 0
 	}
 	n := 0
-	for _, sel := range d.State.Selections() {
+	for _, sel := range st.Selections() {
 		if sel.Empty() {
 			continue
 		}
@@ -30,12 +37,19 @@ func selectionRuneCount(d *buffers.Doc) int {
 
 // lnColText is the Ln/Col status text, with a selection count suffix.
 func lnColText(d *buffers.Doc) string {
-	if d == nil || d.State == nil {
+	return lnColTextState(d, docState(d))
+}
+
+func lnColTextState(d *buffers.Doc, st *editor.State) string {
+	if st == nil {
+		st = docState(d)
+	}
+	if d == nil || st == nil {
 		return ""
 	}
-	p := d.State.CursorPos()
+	p := st.CursorPos()
 	text := fmt.Sprintf("Ln %d, Col %d", p.Line+1, p.Col+1)
-	if n := selectionRuneCount(d); n > 0 {
+	if n := selectionRuneCountState(d, st); n > 0 {
 		text += fmt.Sprintf(" (%d selected)", n)
 	}
 	return text
@@ -43,10 +57,17 @@ func lnColText(d *buffers.Doc) string {
 
 // indentLabel is the status-bar indent text for d.
 func indentLabel(d *buffers.Doc) string {
+	return indentLabelState(d, docState(d))
+}
+
+func indentLabelState(d *buffers.Doc, st *editor.State) string {
+	if st == nil {
+		st = docState(d)
+	}
 	kind, size := "Spaces", 4
-	if d != nil && d.State != nil {
-		size = docTabSize(d)
-		if d.State.Indent == editor.IndentTabs {
+	if d != nil && st != nil {
+		size = stateTabSize(d, st)
+		if st.Indent == editor.IndentTabs {
 			kind = "Tabs"
 		}
 	}
@@ -56,16 +77,39 @@ func indentLabel(d *buffers.Doc) string {
 // applyDocIndent sets d's indent style and/or tab size; IndentAuto and
 // 0 leave that field unchanged. Runtime only, never persisted.
 func applyDocIndent(d *buffers.Doc, style editor.IndentStyle, tabSize int) {
-	if d == nil || d.State == nil {
+	applyDocIndentState(d, docState(d), style, tabSize)
+}
+
+func applyDocIndentState(d *buffers.Doc, st *editor.State, style editor.IndentStyle, tabSize int) {
+	if st == nil {
+		st = docState(d)
+	}
+	if d == nil || st == nil {
 		return
 	}
 	if style != editor.IndentAuto {
-		d.State.Indent = style
+		st.Indent = style
 	}
 	if tabSize > 0 {
-		d.State.TabSize = tabSize
+		st.TabSize = tabSize
 	}
-	d.State.Refresh()
+	st.Refresh()
+}
+
+// docState peeks a doc's own editor state (the primary view's).
+func docState(d *buffers.Doc) *editor.State {
+	if d == nil {
+		return nil
+	}
+	return d.State
+}
+
+// stateTabSize is the view's tab width, else the doc's, else 4.
+func stateTabSize(d *buffers.Doc, st *editor.State) int {
+	if st != nil && st.TabSize > 0 {
+		return st.TabSize
+	}
+	return docTabSize(d)
 }
 
 // lspStatus reports the active document's language-server state
@@ -171,21 +215,21 @@ func (a *App) statusBar() {
 					Tooltip(fmt.Sprintf("Reset Zoom (%s)", a.commandKeyText("workbench.action.zoomReset"))).
 					OnClick(func() { a.resetZoom() })
 			})
-			ui.Show(func() bool { return a.activeDocPeek() != nil }, func() {
+			ui.Show(func() bool { return a.activeDocPeek() != nil && a.activeEditorState() != nil }, func() {
 				ui.Button(func() string {
-					return lnColText(a.activeDocPeek())
+					return lnColTextState(a.activeDocPeek(), a.activeEditorState())
 				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 					s.FontSize(12), s.TextColor(colChromeText)).
 					Tooltip("Go to Line/Column").
 					OnClick(func() { a.openLinePicker() })
 			})
-			ui.Show(func() bool { return a.activeDocPeek() != nil }, func() {
+			ui.Show(func() bool { return a.activeDocPeek() != nil && a.activeEditorState() != nil }, func() {
 				ui.Button(func() string {
 					if a.tabs != nil {
 						_ = a.tabs.Get() // repaint after an indent change (notifyTabs)
 					}
-					return indentLabel(a.activeDocPeek())
+					return indentLabelState(a.activeDocPeek(), a.activeEditorState())
 				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 					s.FontSize(12), s.TextColor(colChromeText)).
@@ -194,26 +238,32 @@ func (a *App) statusBar() {
 						if d == nil {
 							return ""
 						}
-						return fmt.Sprintf("Indentation (%s). Applies to the open file.", indentLabel(d))
+						return fmt.Sprintf("Indentation (%s). Applies to the open file.", indentLabelState(d, a.activeEditorState()))
 					}).
 					Menu(func(m *ui.Menu) {
 						d := a.activeDocPeek()
 						if d == nil {
 							return
 						}
+						st := a.activeEditorState()
+						if st == nil {
+							st = d.State
+						}
 						apply := func(style editor.IndentStyle, tabSize int) func() {
 							return func() {
-								applyDocIndent(d, style, tabSize)
+								a.forEachEditorState(d, func(s *editor.State) {
+									applyDocIndentState(d, s, style, tabSize)
+								})
 								a.notifyTabs()
 							}
 						}
-						m.Item("Indent Using Spaces").Checked(d.State.Indent == editor.IndentSpaces).
+						m.Item("Indent Using Spaces").Checked(st.Indent == editor.IndentSpaces).
 							OnClick(apply(editor.IndentSpaces, 0))
-						m.Item("Indent Using Tabs").Checked(d.State.Indent == editor.IndentTabs).
+						m.Item("Indent Using Tabs").Checked(st.Indent == editor.IndentTabs).
 							OnClick(apply(editor.IndentTabs, 0))
 						m.Separator()
 						for _, n := range []int{2, 4, 8} {
-							m.Item(fmt.Sprintf("Tab Size: %d", n)).Checked(docTabSize(d) == n).
+							m.Item(fmt.Sprintf("Tab Size: %d", n)).Checked(stateTabSize(d, st) == n).
 								OnClick(apply(editor.IndentAuto, n))
 						}
 					})
@@ -225,7 +275,7 @@ func (a *App) statusBar() {
 				}
 				return d.EncodingLabel()
 			}).Style(fg, small)
-			ui.Show(func() bool { return a.activeDocPeek() != nil }, func() {
+			ui.Show(func() bool { return a.activeDocPeek() != nil && a.activeEditorState() != nil }, func() {
 				ui.Button(func() string {
 					if a.tabs != nil {
 						_ = a.tabs.Get() // repaint after toggleActiveEOL's notifyTabs

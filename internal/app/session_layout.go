@@ -42,15 +42,12 @@ func (a *App) captureLayoutSnapshot() *settings.LayoutSnapshot {
 	return walk(a.layout)
 }
 
-func (a *App) tabCursor(rel string) *settings.FileCursor {
-	if a.bufs == nil {
+func (a *App) tabCursor(g *editorGroup, rel string) *settings.FileCursor {
+	st := a.stateForGroupRel(g, rel)
+	if st == nil {
 		return nil
 	}
-	d, ok := a.bufs.Get(rel)
-	if !ok || d.State == nil {
-		return nil
-	}
-	pos := d.State.CursorPos()
+	pos := st.CursorPos()
 	return &settings.FileCursor{Line: pos.Line, Col: pos.Col}
 }
 
@@ -62,15 +59,12 @@ func (a *App) tabTransient(rel string) bool {
 	return ok && d.Transient
 }
 
-func (a *App) tabScroll(rel string) int {
-	if a.bufs == nil {
+func (a *App) tabScroll(g *editorGroup, rel string) int {
+	st := a.stateForGroupRel(g, rel)
+	if st == nil {
 		return 0
 	}
-	d, ok := a.bufs.Get(rel)
-	if !ok || d.State == nil {
-		return 0
-	}
-	first, _ := d.State.VisibleLines()
+	first, _ := st.VisibleLines()
 	return first
 }
 
@@ -134,8 +128,8 @@ func (a *App) applySessionLayoutKnown(ses settings.Session, known []groupDiffSta
 	a.groupSeq = 0
 	a.primaryGroup = map[string]int{}
 	a.editorEls = map[int]ui.Element{}
+	a.wiredStates = map[*editor.State]bool{}
 	focusID := 0
-	seenFiles := map[string]bool{}
 	var build func(*settings.LayoutSnapshot) *splitNode
 	build = func(n *settings.LayoutSnapshot) *splitNode {
 		if n == nil {
@@ -156,32 +150,19 @@ func (a *App) applySessionLayoutKnown(ses settings.Session, known []groupDiffSta
 						continue
 					}
 				}
-				if t.Kind == tabFile {
-					if seenFiles[t.Rel] {
-						continue // P1: one view per rel across groups
-					}
-					seenFiles[t.Rel] = true
-				}
+
 				if _, ok := g.findTab(t.ID); ok {
 					continue
 				}
 				g.Tabs = append(g.Tabs, t)
 				if t.Kind == tabFile {
-					a.primaryGroup[t.Rel] = g.ID
+					if a.primaryGroup[t.Rel] == 0 {
+						a.primaryGroup[t.Rel] = g.ID
+					}
 					if ts.Transient {
 						if d, ok := a.bufs.Get(t.Rel); ok {
 							d.Transient = true
 							a.previewRel = t.Rel
-						}
-					}
-				}
-				if ts.Cursor != nil || ts.Scroll > 0 {
-					if t.Kind == tabFile && a.pendingGoto != nil {
-						if ts.Cursor != nil {
-							a.pendingGoto[t.Rel] = editor.Pos{Line: ts.Cursor.Line, Col: ts.Cursor.Col}
-						}
-						if ts.Scroll > 0 && a.pendingScroll != nil {
-							a.pendingScroll[t.Rel] = ts.Scroll
 						}
 					}
 				}
@@ -234,12 +215,69 @@ func (a *App) applySessionLayoutKnown(ses settings.Session, known []groupDiffSta
 		a.focusedGroupID = ui.NewSignal(oldFocus)
 	}
 	a.focusedGroupID.Set(focusID)
+	a.restoreTabViews(layout, a.layout)
 	a.bumpLayoutVersion()
 	a.syncLayoutSignals()
 	if known != nil {
 		a.applyGroupDiffs(known)
 	}
 	a.restoreGroupDiffs()
+}
+
+// restoreTabViews installs each persisted tab's caret and scroll on its
+// own group view (including same-file secondary views). Snapshot and
+// layout leaves are paired in preorder, so a branch collapsed by build
+// (one missing child) still aligns.
+func (a *App) restoreTabViews(snapshot *settings.LayoutSnapshot, node *splitNode) {
+	if snapshot == nil || node == nil {
+		return
+	}
+	var snaps []*settings.GroupSnapshot
+	var walkSnap func(*settings.LayoutSnapshot)
+	walkSnap = func(n *settings.LayoutSnapshot) {
+		if n == nil {
+			return
+		}
+		if n.Group != nil {
+			snaps = append(snaps, n.Group)
+			return
+		}
+		walkSnap(n.First)
+		walkSnap(n.Second)
+	}
+	walkSnap(snapshot)
+	var groups []*editorGroup
+	walkGroups(node, func(g *editorGroup) { groups = append(groups, g) })
+	for i := 0; i < len(groups) && i < len(snaps); i++ {
+		a.restoreGroupViews(groups[i], snaps[i])
+	}
+}
+
+func (a *App) restoreGroupViews(g *editorGroup, gs *settings.GroupSnapshot) {
+	if g == nil || gs == nil {
+		return
+	}
+	for _, ts := range gs.Tabs {
+		if groupTabKindFromSnapshot(ts.Kind) != tabFile {
+			continue
+		}
+		t := tabFromSnapshot(ts)
+		if _, ok := g.fileTab(t.Rel); !ok {
+			continue
+		}
+		st := a.ensureStateForTab(g, t)
+		if st == nil {
+			continue
+		}
+		if ts.Cursor != nil {
+			st.GoTo(editor.Pos{Line: ts.Cursor.Line, Col: ts.Cursor.Col})
+			delete(a.pendingGoto, t.Rel)
+		}
+		if ts.Scroll > 0 {
+			st.ScrollTo(ts.Scroll)
+
+		}
+	}
 }
 
 // restoreGroupDiffs starts async loads for persisted diff tabs.

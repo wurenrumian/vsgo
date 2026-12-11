@@ -160,12 +160,12 @@ func TestGroupLayoutSnapshot(t *testing.T) {
 	g.addTab(markdownPreviewGroupTab("note.md"))
 	g.Active.Set("file:a.go")
 	cur := settings.FileCursor{Line: 3, Col: 2}
-	gs := groupLayoutSnapshot(g, true, func(rel string) *settings.FileCursor {
+	gs := groupLayoutSnapshot(g, true, func(_ *editorGroup, rel string) *settings.FileCursor {
 		if rel == "a.go" {
 			return &cur
 		}
 		return nil
-	}, func(rel string) int { return 7 }, func(rel string) bool { return rel == "a.go" })
+	}, func(_ *editorGroup, rel string) int { return 7 }, func(rel string) bool { return rel == "a.go" })
 	if gs == nil || !gs.Focused || gs.Active != "file:a.go" || len(gs.Tabs) != 2 {
 		t.Fatalf("snapshot = %+v", gs)
 	}
