@@ -12,9 +12,10 @@ import (
 	"time"
 )
 
-// SchemaVersion: 3 current (missing=1, 2=single file, 3=split into
-// settings.json + state.json). Load normalizes; save stamps current.
-const SchemaVersion = 3
+// SchemaVersion: 4 current (missing=1, 2=single file, 3=split into
+// settings.json + state.json, 4=adds Session.Layout + Settings.Windows).
+// Load normalizes/migrates; save stamps current.
+const SchemaVersion = 4
 
 // FolderSettingsRel is read via the project Transport; only FolderPrefs subset honored.
 const FolderSettingsRel = ".vsgo/settings.json"
@@ -64,8 +65,8 @@ func clampBottomPanelHeight(v float32) float32 {
 	return v
 }
 
-// Settings: Prefs -> settings.json, State -> state.json (v3); schemaVersion
-// stamped per save. Pre-v3 single files still load (first save splits).
+// Settings: Prefs -> settings.json, State -> state.json (v4); schemaVersion
+// stamped per save. Pre-v4 single files still load (first save splits).
 type Settings struct {
 	SchemaVersion int `json:"schemaVersion"` // 0 in old files = v1; always CURRENT on save
 
@@ -101,6 +102,7 @@ type Settings struct {
 	ActiveProject string          `json:"activeProject,omitempty"`
 	// TrustedProjects: trusted project keys; absent = never decided.
 	TrustedProjects map[string]bool `json:"trustedProjects,omitempty"`
+	Windows         []WindowState   `json:"windows,omitempty"` // v4 multi-window snapshots; "main" mirrors top-level window fields
 }
 
 // Session is per-folder reopen state (open files, active, expanded, view).
@@ -117,6 +119,7 @@ type Session struct {
 	SplitOpen   bool              `json:"splitOpen,omitempty"`
 	SplitSecond string            `json:"splitSecond,omitempty"`
 	SplitRatio  float64           `json:"splitRatio,omitempty"`
+	Layout      *LayoutSnapshot   `json:"layout,omitempty"`
 }
 
 // FileCursor: 0-based line, byte column.
@@ -153,7 +156,9 @@ func (r RecentProject) Label() string {
 }
 
 func Default() Settings {
-	return Settings{SidebarWidth: defaultSidebarWidth, BottomPanelHeight: defaultBottomPanelHeight, AppIcon: defaultAppIconID}
+	s := Settings{SidebarWidth: defaultSidebarWidth, BottomPanelHeight: defaultBottomPanelHeight, AppIcon: defaultAppIconID}
+	s.Windows = []WindowState{mainWindowStateFrom(s)}
+	return s
 }
 
 func NormalizeEditorFontWeight(v int) int {
@@ -267,6 +272,12 @@ func Load(path string, prefsKeys, stateKeys []string) Settings {
 	case "", "dark", "light", "system":
 	default:
 		loaded.ThemeMode = "system"
+	}
+	for key, ses := range loaded.Sessions {
+		loaded.Sessions[key] = normalizeSessionLayout(ses)
+	}
+	if len(loaded.Windows) == 0 {
+		loaded.Windows = []WindowState{mainWindowStateFrom(loaded)}
 	}
 	loaded.SchemaVersion = SchemaVersion
 	return loaded

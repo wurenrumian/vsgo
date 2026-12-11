@@ -25,6 +25,14 @@ var ErrFutureVersion = errors.New("settings file is from a newer version")
 // PartitionMaps splits s into prefs (settings.json) and state (state.json) raw maps.
 func PartitionMaps(s Settings, prefsKeys, stateKeys []string) (prefs, state map[string]json.RawMessage) {
 	s.SchemaVersion = SchemaVersion
+	if len(s.Sessions) > 0 {
+		sessions := make(map[string]Session, len(s.Sessions))
+		for k, ses := range s.Sessions {
+			mirrorSessionLegacy(&ses)
+			sessions[k] = ses
+		}
+		s.Sessions = sessions
+	} // legacy split fields mirrored from Layout on save only
 	full := JSONMap(s)
 	prefs = map[string]json.RawMessage{"schemaVersion": full["schemaVersion"]}
 	for _, k := range prefsKeys {
