@@ -88,8 +88,17 @@ func (a *App) treeTargetDir() string {
 	return "."
 }
 
+// newInPromptTitle names the target directory for the
+// create prompts: "New File in src/" vs plain "New File" at root.
+func newInPromptTitle(kind, dir string) string {
+	if dir == "" || dir == "." {
+		return kind
+	}
+	return kind + " in " + strings.TrimSuffix(dir, "/") + "/"
+}
+
 func (a *App) promptNewFile(dir string) {
-	a.openPrompt("New File", "", func(name string) {
+	a.openPrompt(newInPromptTitle("New File", dir), "", func(name string) {
 		if name == "" || a.proj == nil || a.proj.T == nil {
 			return
 		}
@@ -156,7 +165,7 @@ func (a *App) promptNewFile(dir string) {
 }
 
 func (a *App) promptNewFolder(dir string) {
-	a.openPrompt("New Folder", "", func(name string) {
+	a.openPrompt(newInPromptTitle("New Folder", dir), "", func(name string) {
 		if name == "" || a.proj == nil || a.proj.T == nil {
 			return
 		}
@@ -210,27 +219,38 @@ func (a *App) promptRename(n workspace.Node) {
 			a.toastMsg(err.Error())
 			return
 		}
-		// Open documents under the old path gate the rename: a clean
-		// file is closed (reopened at the new path), a dirty one or
-		// files inside a renamed folder must be dealt with first.
-		wasOpen := false
+		// Open documents under the old path gate the rename: only a
+		// dirty doc refuses. Clean docs (the file itself, or any
+		// inside a renamed folder) close before the rename and
+		// reopen at their new paths afterwards.
+		var reopen []string
+		wasActive := ""
 		if a.bufs != nil {
+			active := ""
+			if d := a.activeDocPeek(); d != nil {
+				active = d.Rel
+			}
 			for _, d := range a.bufs.Docs() {
 				if d.Rel == n.Rel || strings.HasPrefix(d.Rel, n.Rel+"/") {
 					if d.Buffer.Modified() {
 						a.toastMsg("Save the file before renaming it.")
 						return
 					}
-					if n.IsDir {
-						a.toastMsg("Close files inside the folder before renaming it.")
-						return
+					reopen = append(reopen, d.Rel)
+					if d.Rel == active {
+						wasActive = d.Rel
 					}
-					wasOpen = true
 				}
 			}
 		}
-		if wasOpen {
-			a.closeDocNow(n.Rel)
+		for _, rel := range reopen {
+			a.closeDocNow(rel)
+		}
+		newPathOf := func(old string) string {
+			if old == n.Rel {
+				return newRel
+			}
+			return newRel + strings.TrimPrefix(old, n.Rel)
 		}
 		// Windows: fsnotify holds an open handle on every watched
 		// dir — release the subtree watch before the OS rename, or
@@ -245,8 +265,19 @@ func (a *App) promptRename(n workspace.Node) {
 				a.treeOpen.Add(p)
 			}
 			a.saveSessionSoon()
-			if wasOpen {
-				a.openRel(newRel, nil, false)
+			// Reopen the formerly-active doc last so it ends active.
+			ordered := reopen
+			if wasActive != "" {
+				ordered = nil
+				for _, rel := range reopen {
+					if rel != wasActive {
+						ordered = append(ordered, rel)
+					}
+				}
+				ordered = append(ordered, wasActive)
+			}
+			for _, rel := range ordered {
+				a.openRel(newPathOf(rel), nil, false)
 			}
 		}
 		if _, isLocal := t.(*transport.Local); !isLocal {
