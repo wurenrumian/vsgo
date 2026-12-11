@@ -7,16 +7,10 @@ import (
 )
 
 // Classic VS Code chrome colors (Dark Modern / Light Modern of the
-// pre-redesign UI), as light/dark pairs so every surface follows the
-// window theme. The editor background of each pair is the active
-// tab's background, which is what makes the tab bar read as one
-// connected strip in classic VS Code.
+// pre-redesign UI), as light/dark pairs so every surface follows
 var (
-	colEditorBG  = s.LightDark(s.Hex("#ffffff"), s.Hex("#1e1e1e"))
-	colSidebarBG = s.LightDark(s.Hex("#f3f3f3"), s.Hex("#252526"))
-	// Frame tone behind every floating card (rail, sidebar, editor,
-	// status bar): one step darker than the sidebar card in light,
-	// one step lighter in dark, so each card separates by bg alone.
+	colEditorBG      = s.LightDark(s.Hex("#ffffff"), s.Hex("#1e1e1e"))
+	colSidebarBG     = s.LightDark(s.Hex("#f3f3f3"), s.Hex("#252526"))
 	colFrameBG       = s.LightDark(s.Hex("#e2e2e2"), s.Hex("#2b2b2e"))
 	colActivityBG    = s.Hex("#333333")
 	colTitleBG       = s.LightDark(s.Hex("#dddddd"), s.Hex("#3c3c3c"))
@@ -26,25 +20,16 @@ var (
 	colChromeMuted   = s.LightDark(s.Hex("#767676"), s.Hex("#8b8b8b"))
 	colTabActiveText = s.LightDark(s.Hex("#333333"), s.Hex("#ffffff"))
 	colTabInactive   = s.LightDark(s.Hex("#666666"), s.Hex("#999999"))
-	// Quiet slate for chosen list rows (tree/search/git/picker): the
-	// framework's SelectionColor slot exists exactly so a file tree
-	// beside an editor doesn't shout in the accent blue.
 	colSelection     = s.LightDark(s.Hex("#dfe6ee"), s.Hex("#3d4652"))
 	colChromeHover   = s.LightDark(s.RGBA(0, 0, 0, 0.08), s.RGBA(255, 255, 255, 0.10))
 	colChromePressed = s.LightDark(s.RGBA(0, 0, 0, 0.14), s.RGBA(255, 255, 255, 0.16))
 	colButtonBG      = s.LightDark(s.Hex("#f3f3f3"), s.Hex("#3c3c3c"))
 	colButtonHover   = s.LightDark(s.Hex("#e5e5e5"), s.Hex("#505050"))
-	// Problems panel severity ink: softened classic VS Code red/yellow
-	// (the editor theme's Error/Warning tokens, slightly muted for text).
-	colError   = s.LightDark(s.Hex("#cd3131"), s.Hex("#f44747"))
-	colWarning = s.LightDark(s.Hex("#bf8803"), s.Hex("#e6c419"))
+	colError         = s.LightDark(s.Hex("#cd3131"), s.Hex("#f44747"))
+	colWarning       = s.LightDark(s.Hex("#bf8803"), s.Hex("#e6c419"))
 )
 
 // Corner-radius scale. The layout and keyboard model stay classic
-// VS Code, but the corners follow MyGo's own softer register instead
-// of VS Code's hard 2px: controls 6, tabs 8, floating cards 12.
-// Edge-to-edge structural rails (activity bar, status bar, editor
-// face) stay square — rounding only reads well on inset surfaces.
 const (
 	radiusControl = 6
 	radiusTab     = 8
@@ -52,8 +37,6 @@ const (
 )
 
 // Flat title-bar / toolbar button: no pill, no border, soft corners.
-// CursorPointer: an unset cursor inherits the ancestor's (the
-// editor's text cursor otherwise leaks over every button).
 var styleFlatButton = s.Of(
 	s.Height(24), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 	s.Background(s.Transparent), s.FontSize(13), s.TextColor(colChromeText),
@@ -61,22 +44,15 @@ var styleFlatButton = s.Of(
 	s.Pressed(s.Background(colChromePressed)),
 )
 
-// Secondary button for panels and the empty state: a filled,
-// borderless rounded rectangle (classic VS Code buttons carry no
-// outline). Softer than the control radius scale and a touch
-// taller so box buttons read as buttons, not small squares.
+// Secondary button for panels and the empty state: a filled
 var styleBoxButton = s.Of(
 	s.Height(28), s.Padding(0, 12), s.Radius(9), s.BorderWidth(0), s.Cursor(s.CursorPointer),
-	// Base fill is the button-hover tone: colButtonBG equals the
-	// overlay/sidebar card tone in light theme, which made box
-	// buttons read as bare text there.
 	s.Background(colButtonHover),
 	s.FontSize(13), s.TextColor(colChromeText),
 	s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
 )
 
-// effectiveWindowFontSize resolves a window font size setting: 0 is
-// the framework default (13).
+// effectiveWindowFontSize resolves a window font size setting: 0
 func effectiveWindowFontSize(fontSize int) int {
 	if fontSize == 0 {
 		return 13
@@ -86,7 +62,6 @@ func effectiveWindowFontSize(fontSize int) int {
 
 // vscodeDarkTheme is the classic Dark Modern palette mapped onto the
 // framework theme tokens (Background is the editor face). fontSize 0
-// means the default 13.
 func vscodeDarkTheme(fontSize int) *ui.Theme {
 	return &ui.Theme{
 		Dark:            true,
@@ -117,7 +92,6 @@ func vscodeDarkTheme(fontSize int) *ui.Theme {
 }
 
 // vscodeLightTheme is the classic Light Modern palette. fontSize 0
-// means the default 13.
 func vscodeLightTheme(fontSize int) *ui.Theme {
 	return &ui.Theme{
 		Background:      s.Hex("#ffffff"),
@@ -147,8 +121,7 @@ func vscodeLightTheme(fontSize int) *ui.Theme {
 }
 
 // applyTheme installs the classic light/dark themes for mode:
-// "dark" / "light" force one; "system" (and unset "") follows the
-// OS appearance live via SetThemes.
+// "dark" / "light" force one; "system" (and unset "") follows
 func (a *App) applyTheme(c *ui.Context) {
 	fs := a.settings.UiFontSize
 	switch a.effectiveThemeMode() {
@@ -163,8 +136,6 @@ func (a *App) applyTheme(c *ui.Context) {
 
 // themeAppearanceDark resolves a mode to the appearance it shows:
 // forced modes are their own appearance; follow-system (and unset)
-// shows whatever the OS appearance is. Pure so the button matrix
-// (T-0077) can assert every state without a live window.
 func themeAppearanceDark(mode string, systemDark bool) bool {
 	switch mode {
 	case "dark":
@@ -175,13 +146,7 @@ func themeAppearanceDark(mode string, systemDark bool) bool {
 	return systemDark
 }
 
-// themeStateIcon is the theme buttons' state glyph (T-0077): it
-// shows the appearance currently on screen — moon for dark, sun
-// for light — in every mode, follow-system included. (The old
-// mapping was action-based: sun while forced dark, moon while
-// forced light, monitor while following the system, so the icon
-// showed bright while the window was dark and named no appearance
-// at all in system mode.)
+// themeStateIcon is the theme buttons' state glyph
 func themeStateIcon(dark bool) *ui.SVG {
 	if dark {
 		return iconMoon
@@ -191,8 +156,6 @@ func themeStateIcon(dark bool) *ui.SVG {
 
 // themeButtonTip is the theme buttons' tooltip for one state: the
 // mode line (themeModeTip, which already names the current
-// appearance in follow-system mode) plus the folder-override
-// suffix when the folder setting is the one in force.
 func themeButtonTip(mode string, darkNow, folderOverride bool) string {
 	tip := themeModeTip(mode, darkNow)
 	if folderOverride {
@@ -202,8 +165,6 @@ func themeButtonTip(mode string, darkNow, folderOverride bool) string {
 }
 
 // effectiveDarkMode resolves one mode to the appearance on screen
-// (see themeAppearanceDark), reading the OS theme only on the
-// follow-system path.
 func (a *App) effectiveDarkMode(mode string) bool {
 	switch mode {
 	case "dark":
@@ -215,27 +176,17 @@ func (a *App) effectiveDarkMode(mode string) bool {
 }
 
 // effectiveDark reports the theme the window currently shows: the
-// folder override when set, else the user's forced mode, else the
-// system-following theme's Dark flag. Safe inside bindings
-// (Theme() subscribes) and handlers alike. (T-0077: this used to
-// read only the user mode, so under a folder override it named
-// the wrong appearance in tooltips and in the toggle cycle.)
+// folder override when set, else the user's forced mode, else
 func (a *App) effectiveDark() bool {
 	return a.effectiveDarkMode(a.effectiveThemeMode())
 }
 
 // effectiveDarkBound is effectiveDark for bindings: the mode read
-// goes through effectiveThemeModeBound so a Dynamic re-runs when
-// the user mode changes (under a folder override the appearance
-// cannot change with the user mode, so no subscription is needed).
 func (a *App) effectiveDarkBound() bool {
 	return a.effectiveDarkMode(a.effectiveThemeModeBound())
 }
 
 // nextThemeMode is the rail toggle's cycle: system -> forced
-// opposite of what's showing -> the other forced mode -> system.
-// Starting from system it first forces the opposite of the current
-// appearance, so the first click always visibly flips.
 func nextThemeMode(mode string, darkNow bool) string {
 	switch mode {
 	case "dark":
@@ -267,10 +218,7 @@ func themeModeTip(mode string, darkNow bool) string {
 }
 
 // toggleTheme advances the theme mode cycle (system/dark/light):
-// from "system" it forces the opposite of the current appearance,
-// otherwise it rotates. The write is folder-override aware like
-// cycleThemeSetting: when the folder sets themeMode the next value
-// goes to the folder file, else to the user preference.
+// from "system" it forces the opposite of the current appearance
 func (a *App) toggleTheme() {
 	next := nextThemeMode(a.effectiveThemeMode(), a.effectiveDark())
 	if a.folderHas("themeMode") {
@@ -286,9 +234,6 @@ func (a *App) toggleTheme() {
 }
 
 // classicEditorTheme is one editor theme whose colors are light/dark
-// pairs of the classic VS Code token colors, so every open document
-// follows the window theme without being rebuilt. Assigned to each
-// doc's State in wireEditor.
 var classicEditorTheme = makeClassicEditorTheme()
 
 func makeClassicEditorTheme() *editor.Theme {

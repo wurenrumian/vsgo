@@ -15,7 +15,6 @@ import (
 )
 
 // clearTrustPrompt hides both host-key prompts and drops the retained
-// dial copy (which may hold the password).
 func (a *App) clearTrustPrompt() {
 	a.sshTrustUnknown.Set(nil)
 	a.sshTrustMismatch.Set(nil)
@@ -23,19 +22,14 @@ func (a *App) clearTrustPrompt() {
 	a.sshPendingHost = ""
 }
 
-// closeSSHPanel closes the connect form and every sub-state that
-// holds a dial copy (trust prompts, the folder browser's temporary
-// connection). The password signal is left as typed; it is dropped
-// at the next connect attempt per existing policy.
+// closeSSHPanel closes the connect form and every sub-state
 func (a *App) closeSSHPanel() {
 	a.sshOpen.Set(false)
 	a.clearTrustPrompt()
 	a.closeSSHBrowser()
 }
 
-// sshFormMode reports the panel state: true = manual form,
-// false = saved-hosts list (T-0052). A nil signal (hand-built
-// Apps in tests) reads as form, the pre-T-0052 behavior.
+// sshFormMode reports the panel state: true = manual form
 func (a *App) sshFormMode() bool {
 	return a.sshPanelForm == nil || a.sshPanelForm.Get()
 }
@@ -54,8 +48,7 @@ func (a *App) showSSHList() {
 	}
 }
 
-// sshHasSavedHosts reports whether either saved-host source has
-// entries (OpenSSH config signal tracked for rendering).
+// sshHasSavedHosts reports whether either saved-host source
 func (a *App) sshHasSavedHosts() bool {
 	if a.sshImportedHosts != nil && len(a.sshImportedHosts.Get()) > 0 {
 		return true
@@ -64,9 +57,6 @@ func (a *App) sshHasSavedHosts() bool {
 }
 
 // resetSSHPanelMode picks the state for a fresh panel open
-// (T-0052): saved hosts -> list, none -> straight to the form.
-// Peek-based: it runs inside the sshOpen watch apply, where a
-// tracked read would subscribe the wrong watcher.
 func (a *App) resetSSHPanelMode() {
 	if a.sshPanelForm == nil {
 		return
@@ -78,8 +68,7 @@ func (a *App) resetSSHPanelMode() {
 	a.sshPanelForm.Set(imported == 0 && len(a.sshRecentHosts()) == 0)
 }
 
-// sshRecentHosts is the panel's recent-host list: SSH profiles from
-// settings.Recent (most recent first), capped at 5.
+// sshRecentHosts is the panel's recent-host list: SSH profiles
 func (a *App) sshRecentHosts() []RecentProject {
 	var out []RecentProject
 	for _, r := range a.settings.Recent {
@@ -94,15 +83,10 @@ func (a *App) sshRecentHosts() []RecentProject {
 	return out
 }
 
-// sshImportedPanelMax caps the OpenSSH config rows in the panel;
-// the rest collapse into one muted "+N more" line (the panel has
-// limited height — batch 1 already had to fix clipping there).
+// sshImportedPanelMax caps the OpenSSH config rows in the panel
 const sshImportedPanelMax = 6
 
-// refreshSSHImportedHosts re-reads the ssh_config alias list into
-// its signal. Called from the sshOpen watch in View (view.go), never
-// from rendering. Any read error just empties the list: the section
-// hides and the rest of the panel is unaffected.
+// refreshSSHImportedHosts re-reads the ssh_config alias list
 func (a *App) refreshSSHImportedHosts() {
 	if a.sshImportedHosts == nil {
 		return
@@ -122,9 +106,6 @@ func (a *App) refreshSSHImportedHosts() {
 }
 
 // browseIdentityFile picks a local identity file with the native
-// dialog. mygo's OpenDialogOptions.Directory=false (the default)
-// selects files, unlike openFolder's Directory=true; the seam
-// replaces it in tests.
 func (a *App) browseIdentityFile() {
 	var path string
 	var ok bool
@@ -143,9 +124,7 @@ func (a *App) browseIdentityFile() {
 }
 
 // buildSSHFormConfig reads the panel fields into a dial config:
-// ssh_config alias fields visibly fill the empty form fields, the
-// port is validated, and the password is peeked (not cleared, not
-// retained by the App). ok=false already toasted the reason.
+// ssh_config alias fields visibly fill the empty form fields
 func (a *App) buildSSHFormConfig() (cfg transport.SSHConfig, typedHost string, ok bool) {
 	host := strings.TrimSpace(a.sshHost.Peek())
 	if host == "" {
@@ -193,7 +172,6 @@ func (a *App) buildSSHFormConfig() (cfg transport.SSHConfig, typedHost string, o
 }
 
 // cancelSSHConnect aborts the in-flight panel dial; its completion
-// (context.Canceled) runs the cancelled cleanup in dialPanelSSH.
 func (a *App) cancelSSHConnect() {
 	if a.sshDialCancel != nil {
 		a.sshDialCancel()
@@ -212,7 +190,6 @@ func (a *App) sshConfigFile() string {
 }
 
 // resolveSSHHostAlias resolves host (an ssh_config alias or a literal
-// “host”) against ~/.ssh/config. found is false when nothing matched.
 func (a *App) resolveSSHHostAlias(host string) (transport.SSHConfigHost, bool) {
 	path := a.sshConfigFile()
 	if path == "" {
@@ -225,9 +202,7 @@ func (a *App) resolveSSHHostAlias(host string) (transport.SSHConfigHost, bool) {
 	return res, true
 }
 
-// applySSHConfigAlias fills cfg from the ssh_config resolution of
-// cfg.Host: HostName becomes the dial address; User/Port/IdentityFile
-// only fill fields the caller left empty.
+// applySSHConfigAlias fills cfg from the ssh_config resolution
 func (a *App) applySSHConfigAlias(cfg transport.SSHConfig) transport.SSHConfig {
 	res, found := a.resolveSSHHostAlias(cfg.Host)
 	if !found {
@@ -248,12 +223,7 @@ func (a *App) applySSHConfigAlias(cfg transport.SSHConfig) transport.SSHConfig {
 	return cfg
 }
 
-// connectSSH dials in a background goroutine and opens the project on
-// success. The password signal is cleared at attempt time (existing
-// policy); the cfg copy is retained only while a trust retry may need
-// it. On failure the typed form fields are preserved and the panel
-// stays open; unknown/mismatched host keys surface as trust prompts
-// instead of a raw toast.
+// connectSSH dials in a background goroutine and opens the project
 func (a *App) connectSSH() {
 	if a.sshConnecting.Peek() {
 		return
@@ -271,22 +241,10 @@ func (a *App) connectSSH() {
 }
 
 // dialPanelSSH connects for the panel flow (connectSSH and trust
-// retries). originalHost is what the user typed (alias or literal):
-// it is what the recent-project profile and the status line record,
-// even when cfg.Host is the resolved dial address.
 func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
-	// Connecting… and any trust prompt live in the form state
-	// (T-0052): a dial can only be in flight from there, but pin
-	// it so no path (retry, programmatic) strands them in list.
 	a.showSSHForm()
-	// A failed dial while an existing remote project is still live
-	// must not mark that session disconnected (the panel is an
-	// overlay over the current project).
 	prevState := a.remoteState.Peek()
 	a.closeSSHBrowser()
-	// A panel connect is the newest intent: supersede handled
-	// dials (stub activation/recent/restore/reconnect) still in
-	// flight so their landings cannot hijack this switch.
 	a.dialSeq++
 	ctx, cancel := context.WithCancel(context.Background())
 	a.sshDialGen++
@@ -304,19 +262,12 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 				}
 				return
 			}
-			// Capture cancellation BEFORE cancel() below: after it,
-			// ctx.Err() is Canceled for every outcome.
 			wasCancelled := errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled)
 			a.sshConnecting.Set(false)
 			a.sshDialCancel = nil
 			cancel()
 			if err != nil {
 				if wasCancelled {
-					// Cancelled dial: fields stay, panel stays, and
-					// the pre-dial state is restored — a first
-					// connect goes back to "" (no session, hence
-					// no disconnect banner), a live session keeps
-					// its state. The retained password copy drops.
 					a.remoteState.Set(prevState)
 					a.serverText.Set("")
 					a.clearTrustPrompt()
@@ -334,10 +285,6 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 				a.handlePanelDialError(cfg, originalHost, err)
 				return
 			}
-			// Dial succeeded: openProject parks the outgoing bundle
-			// (T-0061) — a switch never destroys documents, so no
-			// discard confirm runs here; prevState above still
-			// serves only the cancelled/failed-dial restores.
 			a.sshOpen.Set(false)
 			a.clearTrustPrompt()
 			a.openProjectIntent(t, trustIntentExplicitRemote)
@@ -352,13 +299,10 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 }
 
 // handlePanelDialError runs on the UI thread after a panel dial
-// failure. Form fields are never cleared here (only the password
-// signal, at attempt time, per existing policy); host-key failures
-// become trust prompts and everything keeps the panel open for retry.
 func (a *App) handlePanelDialError(cfg transport.SSHConfig, originalHost string, err error) {
 	a.serverText.Set("")
 	a.sshOpen.Set(true)
-	a.showSSHForm() // trust prompts (below) render in the form state (T-0052)
+	a.showSSHForm() // trust prompts (below) render in the form state
 	var unk *transport.UnknownHostKeyError
 	var mism *transport.HostKeyMismatchError
 	switch {
@@ -389,9 +333,7 @@ func (a *App) knownHostsFileFor(cfg transport.SSHConfig) (string, error) {
 }
 
 // trustSSHHostKey handles "Trust & Remember" (replace=false) and
-// "Replace & Trust" (replace=true): write (after removing, for a
-// changed key) the presented key to known_hosts, then retry the
-// retained dial verbatim.
+// "Replace & Trust" (replace=true): write (after removing
 func (a *App) trustSSHHostKey(replace bool) {
 	cfg := a.sshPendingCfg
 	originalHost := a.sshPendingHost
@@ -429,18 +371,13 @@ func (a *App) trustSSHHostKey(replace bool) {
 	a.dialPanelSSH(cfg, originalHost)
 }
 
-// dialNewTransport is the SSH dial seam: tests inject dialTransport,
-// production falls through to transport.NewSSH. The app-layer
-// keepalive default is applied here (transport 0 means disabled, so
-// only this layer knows the production value).
+// dialNewTransport is the SSH dial seam: tests inject dialTransport
 func (a *App) dialNewTransport(cfg transport.SSHConfig) (transport.Transport, error) {
 	return a.dialNewTransportCtx(context.Background(), cfg)
 }
 
 // dialNewTransportCtx is dialNewTransport with the attempt context:
-// the ctx seam wins, then the legacy seam (which cannot abort — the
-// panel flow gen-guards its late result instead), then the real
-// cancellable transport dial.
+// the ctx seam wins, then the legacy seam (which cannot abort —
 func (a *App) dialNewTransportCtx(ctx context.Context, cfg transport.SSHConfig) (transport.Transport, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -461,8 +398,7 @@ func (a *App) dialNewTransportCtx(ctx context.Context, cfg transport.SSHConfig) 
 }
 
 // sshDialWaiter is one caller's claim on a shared dial. seq is the
-// dialSeq intent taken at call time; only the waiter whose seq is
-// still dialSeq at landing is current.
+// dialSeq intent taken at call time; only the waiter whose seq
 type sshDialWaiter struct {
 	seq       int
 	onSuccess func(transport.Transport)
@@ -470,15 +406,11 @@ type sshDialWaiter struct {
 }
 
 // sshDialCall is the single in-flight dial for one connection
-// identity. Waiters join it instead of dialing again.
 type sshDialCall struct {
 	waiters []sshDialWaiter
 }
 
 // sshDialIdentity keys the single flight: the connection-defining
-// parts of cfg, with port 0 normalized to 22 and the password
-// represented by a short in-memory hash (two different passwords
-// must never share a dial; the hash never leaves this process).
 func sshDialIdentity(cfg transport.SSHConfig) string {
 	port := cfg.Port
 	if port == 0 {
@@ -490,17 +422,7 @@ func sshDialIdentity(cfg transport.SSHConfig) string {
 }
 
 // dialSSHHandled connects in the background and runs onSuccess on the
-// UI thread with the opened transport (shared by the connect panel,
-// the recent-projects list, and startup restore); nil onError keeps
-// the original behavior (clear the connecting text, toast the error).
-//
-// Single flight + generation (T-0072): concurrent calls for the
-// same connection identity share one dial; every call takes a new
-// dialSeq, and at landing only the newest intent's callback runs.
-// A superseded success transport is closed (never leaked, never
-// activates the wrong bundle); a superseded failure is silent.
-// dialPanelSSH (its own cancellable path) and clearRemoteProject
-// bump dialSeq so they supersede handled intents as well.
+// UI thread with the opened transport (shared by the connect panel
 func (a *App) dialSSHHandled(cfg transport.SSHConfig, onSuccess func(transport.Transport), onError func(error)) {
 	a.dialSeq++
 	seq := a.dialSeq
@@ -548,8 +470,6 @@ func (a *App) dialSSHHandled(cfg transport.SSHConfig, onSuccess func(transport.T
 }
 
 // openRecentSSH dials a saved SSH recent entry. The profile stores
-// the alias as typed, so resolving it again here (and only filling
-// empty profile fields) keeps recents dialable by alias.
 func (a *App) openRecentSSH(r RecentProject) {
 	cfg := transport.SSHConfig{
 		Host: r.Host, User: r.User, Port: r.Port,
@@ -562,21 +482,13 @@ func (a *App) openRecentSSH(r RecentProject) {
 	a.serverText.Set("connecting to " + r.Host + "…")
 	a.remoteState.Set(remoteStateConnecting)
 	a.dialSSHHandled(cfg, func(t transport.Transport) {
-		// Dial succeeded: openProject parks the outgoing bundle
-		// (T-0061) — no discard confirm on a switch. prevState
-		// remains only for the onError trust-flow restore below.
 		a.openProjectIntent(t, trustIntentExplicitRemote)
 		a.recordRecent(r)
 		a.markRemoteConnected(cfg, r.Host, t)
 		a.serverText.Set("SSH " + a.remoteHost.Peek())
 	}, func(err error) {
-		// Host-key failures join the panel trust flow (T-0060):
-		// handlePanelDialError opens the panel in form state,
-		// sets the trust prompt, and retains cfg/originalHost so
-		// Trust retries through dialPanelSSH (park-only switch).
-		// Restore the pre-dial remote state first, exactly as
-		// dialPanelSSH's failure path does, so a live session is
-		// not mislabeled disconnected under the trust prompt.
+		// Host-key failures join the panel trust flow:
+		// handlePanelDialError opens the panel in form state
 		var unk *transport.UnknownHostKeyError
 		var mism *transport.HostKeyMismatchError
 		if errors.As(err, &unk) || errors.As(err, &mism) {

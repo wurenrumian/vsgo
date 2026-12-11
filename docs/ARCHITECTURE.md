@@ -1,7 +1,8 @@
 # VSGO 架构
 
 本文记录 VSGO 的实际架构：包边界、并发模型、MyGo 反应式规则与质量门禁。
-约束总表见 `AGENTS.md`；本文与代码冲突时以代码为准，并应回修本文。
+跨包接口、数据模式与硬不变量见 `CONTRACTS.md`；约束总表见 `AGENTS.md`；
+本文与代码冲突时以代码为准，并应回修本文。
 
 ## 1. 设计原则与硬约束
 
@@ -35,7 +36,7 @@
 | `internal/lsp` | LSP 管理：服务器进程、JSON-RPC、文档同步、位置换算与编辑器能力 |
 | `internal/bg` | 后台任务基础设施：panic 恢复与崩溃日志 |
 | `internal/procutil` | 子进程启动（主要是 Windows 无窗口） |
-| `internal/settings` | 设置持久化/合并层（从 `internal/app` 抽出，随本批并行落地） |
+| `internal/settings` | 独立设置存储/合并层：数据模型、规范化、原子分区读写（settings.json / state.json）、3-way 合并与自写哈希抑制 |
 | `internal/app` | 编辑器外壳：窗口、视图、命令、设置/键位 UI、Git/SSH 面板 |
 
 版本双写：`mygo.json` 的 `version` 与 `main.go` 的 `appVersion` 常量必须同步；
@@ -85,27 +86,24 @@ identifier 为 `io.github.wurenrumian.vsgo`。
 - `procutil`：Windows 下用 `CREATE_NO_WINDOW` + `HideWindow` 启动子进程；
   非 Windows 平台为无操作实现。新增外部进程启动必须走这里。
 
-### 2.6 `internal/settings`（设置层，抽出中）
+### 2.6 `internal/settings`
 
-设置文件读写、用户/文件夹作用域合并、防抖落盘与外部变更监视的逻辑正从
-`internal/app`（`settings.go`、`settings_merge.go`、`settings_watch.go`）抽到独立包，
-供 UI 与恢复逻辑共用。当前批次内两处并存时，以 `internal/app` 文件为生效实现。
+独立的纯标准库设置包（无 UI 依赖）：提供 `Settings`/`Session`/`FileCursor`/`RecentProject`/`FolderPrefs` 数据模型、字段规范化（字重/行高/标尺/字体回退）、v1/v2/v3 兼容加载与原子分区写入（`settings.json` + `state.json`）、多实例 3-way JSON-map 合并引擎（含新版本拒绝写入保护）与 `HashState` 自写抑制。`internal/app` 直接通过类型别名复用其数据结构，只保留 UI 有效值计算与防抖/监视接线。
 
 ### 2.7 `internal/app`：按域分组的外壳
 
-`internal/app` 是单包 UI 外壳，文件按域组织（包内互访零成本，拆分只以行为不变的
-文件级搬迁进行）：
+`internal/app` 是单包 UI 外壳，文件按域组织（包内互访零成本，所有文件保持在 ~990 行以内）：
 
 - **外壳/生命周期**：`app.go`、`view.go`、`window_orchestrator.go`、`instance.go`
-  （单实例）、`project.go`、`project_bundle.go`、`session.go`、`resize.go`、`zoom.go`。
+  （单实例）、`project.go`、`project_bundle.go`（bundle 表与切换）、`lifecycle.go`（启动恢复/关闭/欢迎页）、`session.go`、`resize.go`、`zoom.go`。
 - **视图**：`explorer_view.go`、`search_view.go`、`gitview.go`、`tabs.go`、`tabs_view.go`、
   `statusbar.go`、`titlebar.go`、`picker.go`、`split.go`、`theme.go`、`icons.go`、`fileicons.go`。
 - **设置/键位**：`settings.go`、`settings_schema.go`、`settings_merge.go`、`settings_watch.go`、
   `settings_ui.go`（面板生命周期/容器）、`settings_rows.go`（schema 行与控件）、
   `keybindings.go`、`keybindings_ui.go`。
-- **编辑/LSP 接线**：`editorwire.go`、`edits.go`、`commands.go`、`editor_cmds_table.go`、
+- **编辑/LSP 接线**：`editorwire.go`、`edits.go`、`search_actions.go`、`lsp_actions.go`、`commands.go`、`editor_cmds_table.go`、
   `problems.go`、`docsymbols.go`、`blame_inlay.go`、`lsp_configuration.go`、`language.go`。
-- **Git/远程**：`git_actions.go`、`sshpanel.go`（状态/拨号编排）、`sshpanel_view.go`
+- **Git/远程**：`git_actions.go`、`git_diff_actions.go`、`sshpanel.go`（状态/拨号编排）、`sshpanel_view.go`
   （overlay 渲染）、`remote_open.go`、`remote_reconnect.go`、`trust.go`、`watcher.go`。
 
 单文件规模保持在 ~990 行以内；拆分必须是纯文件级搬迁（符号集不变、行为不变）。

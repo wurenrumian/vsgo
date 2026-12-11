@@ -5,20 +5,16 @@ import (
 	"unicode/utf8"
 )
 
-// Position encoding conversion between the editor (UTF-8 byte columns)
-// and LSP (UTF-16 code units by default). All conversions are line-local:
-// line must not include its newline (TrimLineEnding first).
+// Conversions are line-local (editor UTF-8 bytes <-> LSP UTF-16 units);
+// strip the newline first (TrimLineEnding).
 
-// TrimLineEnding strips a trailing \r\n, \n or \r from a line of text.
 func TrimLineEnding(s string) string {
 	s = strings.TrimSuffix(s, "\n")
 	s = strings.TrimSuffix(s, "\r")
 	return s
 }
 
-// ByteColToUTF16 returns the UTF-16 code-unit column for a UTF-8 byte
-// column within one line. The byte column is clamped to the line, and a
-// column inside a multi-byte rune snaps to that rune's start.
+// ByteColToUTF16 converts a byte column; mid-rune columns snap to rune start.
 func ByteColToUTF16(line string, byteCol int) int {
 	if byteCol <= 0 {
 		return 0
@@ -45,9 +41,7 @@ func ByteColToUTF16(line string, byteCol int) int {
 	return units
 }
 
-// UTF16ColToByteCol returns the UTF-8 byte column for a UTF-16 code-unit
-// column within one line. A unit inside a surrogate pair snaps to the
-// start of that rune.
+// UTF16ColToByteCol converts a UTF-16 column; mid-pair snaps to rune start.
 func UTF16ColToByteCol(line string, u16 int) int {
 	if u16 <= 0 {
 		return 0

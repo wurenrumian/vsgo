@@ -28,10 +28,7 @@ func (s *SSH) List(rel string) ([]DirEntry, error) {
 	for _, fi := range fis {
 		isDir, size := fi.IsDir(), fi.Size()
 		if fi.Mode()&os.ModeSymlink != 0 {
-			// SFTP ReadDir reports the link itself: follow it so
-			// a symlinked directory lists as a directory (and a
-			// broken symlink keeps IsDir=false without failing
-			// the whole listing).
+			// Follow symlinks so a linked directory lists as a directory.
 			if tgt, err := s.sftp.Stat(s.RelToAbs(path.Join(rel, fi.Name()))); err == nil {
 				isDir, size = tgt.IsDir(), tgt.Size()
 			}
@@ -52,8 +49,7 @@ func (s *SSH) Stat(rel string) (Info, error) {
 	return Info{IsDir: fi.IsDir(), Size: fi.Size(), ModTime: fi.ModTime()}, nil
 }
 
-// ReadAbs reads abs (a remote absolute POSIX path, possibly outside
-// the project root) over SFTP.
+// ReadAbs reads a remote absolute POSIX path over SFTP.
 func (s *SSH) ReadAbs(abs string) ([]byte, error) {
 	if s.closed.Load() {
 		return nil, errClosed
@@ -104,12 +100,8 @@ func (s *SSH) Write(rel string, data []byte) error {
 	return nil
 }
 
-// renameOver renames, replacing the destination when it exists. Plain
-// SSH_FXP_RENAME refuses to overwrite on OpenSSH servers; the
-// posix-rename@openssh.com extension overwrites atomically. The last
-// resort is a backup swap: move the destination aside to a unique
-// sibling, rename the source in, and put the destination back if
-// that rename fails — the destination is never deleted mid-flight.
+// renameOver overwrites: posix-rename extension, else backup swap
+// (destination restored on failure, never deleted mid-flight).
 func (s *SSH) renameOver(oldPath, newPath string) error {
 	if err := s.sftp.PosixRename(oldPath, newPath); err == nil {
 		return nil
@@ -119,12 +111,10 @@ func (s *SSH) renameOver(oldPath, newPath string) error {
 		return nil
 	}
 	if _, err := s.sftp.Stat(newPath); err != nil {
-		// No destination to preserve: surface the rename failure.
 		return origErr
 	}
 	backupPath := newPath + ".vsgo-backup-" + randomSuffix()
 	if err := s.sftp.Rename(newPath, backupPath); err != nil {
-		// Destination untouched: never got moved aside.
 		return origErr
 	}
 	if err := s.sftp.Rename(oldPath, newPath); err != nil {
@@ -150,10 +140,8 @@ func (s *SSH) MkdirAll(rel string) error {
 	return s.sftp.MkdirAll(s.RelToAbs(rel))
 }
 
-// Remove deletes rel under the project root. Empty, root ("."),
-// escaping ("../x") and absolute rels are refused before any SFTP
-// call: RelToAbs maps all of them onto the root itself, so a direct
-// RemoveAll(RelToAbs(rel)) would delete the whole remote project.
+// Remove refuses empty/root/escaping/absolute rels before any SFTP
+// call: RelToAbs would map them onto the root itself.
 func (s *SSH) Remove(rel string) error {
 	cleaned, err := CleanRel(rel)
 	if err != nil || cleaned == "." || cleaned == "" {
@@ -172,7 +160,6 @@ func (s *SSH) Rename(oldRel, newRel string) error {
 	return s.renameOver(s.RelToAbs(oldRel), s.RelToAbs(newRel))
 }
 
-// shellQuote quotes one argument for a POSIX shell command line.
 func shellQuote(s string) string {
 	if s == "" {
 		return "''"
@@ -185,15 +172,8 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// newSession opens an exec session and honours ctx cancellation:
-// when ctx is done the session is closed. The returned stop func
-// MUST be called when the session is finished — it unregisters the
-// cancellation hook. The old goroutine-per-session design leaked
-// one goroutine per exec forever when ctx was Background (its Done
-// channel is nil, so the goroutine blocked for the process life)
-// and until bundle teardown for cancellable ctxs; context.AfterFunc
-// parks no goroutine while waiting and the stop func bounds its
-// registration to the session's life.
+// newSession honours ctx via context.AfterFunc (no parked goroutine);
+// the returned stop MUST be called to unregister the hook.
 func (s *SSH) newSession(ctx context.Context, dirRel string) (*ssh.Session, func(), error) {
 	if s.closed.Load() {
 		return nil, nil, errClosed
@@ -211,7 +191,6 @@ func (s *SSH) newSession(ctx context.Context, dirRel string) (*ssh.Session, func
 	return sess, stop, nil
 }
 
-// execCommand builds the remote command line: cd into the dir, then run.
 func (s *SSH) execCommand(dirRel, name string, args []string) string {
 	parts := make([]string, 0, len(args)+1)
 	parts = append(parts, shellQuote(name))
@@ -286,10 +265,8 @@ func (s *SSH) Launch(ctx context.Context, dirRel, name string, args ...string) (
 
 func (s *SSH) LookPath(name string) bool { return s.resolve(name) != "" }
 
-// resolve finds a command on the remote: PATH first, then the usual
-// install locations that a non-login SSH session's PATH misses
-// (~/go/bin is the classic: `go install` lands there, sshd's PATH
-// typically does not include it).
+// resolve finds a command: PATH first, then install locations a
+// non-login SSH session's PATH misses (e.g. ~/go/bin).
 func (s *SSH) resolve(name string) string {
 	if strings.Contains(name, "/") {
 		return name
@@ -297,32 +274,22 @@ func (s *SSH) resolve(name string) string {
 	if s.closed.Load() {
 		return ""
 	}
-	// Single flight per name: lookMu is held across the probe, so
-	// concurrent first-time Runs for the same command share one
-	// probe sequence instead of racing duplicate exec sessions
-	// (runRaw never takes lookMu, so no re-entry deadlock). Probes
-	// for different names serialize too — first-probe cost only,
-	// every later call is a cache hit.
+	// lookMu held across the probe: single-flight per name (runRaw avoids re-entry).
 	s.lookMu.Lock()
 	defer s.lookMu.Unlock()
 	if cached, seen := s.lookCache[name]; seen {
 		return cached
 	}
 	resolved := ""
-	// Bounded probe: one 5s context for the whole sequence (the
-	// old Background context could hang lookMu — and every Run
-	// queued behind it — forever on a stalled server).
+	// One 5s context bounds the whole probe sequence.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	// ranClean separates "the probe session ran and exited nonzero"
-	// (command genuinely absent — cacheable) from transport /
-	// session-open / timeout failures (transient — NEVER cache "",
-	// the old code poisoned the cache for the session's life).
+	// ranClean (exit nonzero) is cacheable absence; transport/timeout
+	// failures are transient and must never cache "".
 	ranClean := func(err error) bool {
 		var exitErr *ssh.ExitError
 		return errors.As(err, &exitErr)
 	}
-	// Raw probe without resolve() recursion: run the session directly.
 	out, err := s.runRaw(ctx, ".", "command", "-v", name)
 	found := false
 	if err == nil && len(bytes.TrimSpace(out)) > 0 {
@@ -358,7 +325,6 @@ func (s *SSH) resolve(name string) string {
 	return resolved
 }
 
-// runRaw is Run without command resolution (used by resolve itself).
 func (s *SSH) runRaw(ctx context.Context, dirRel, name string, args ...string) ([]byte, error) {
 	sess, stop, err := s.newSession(ctx, dirRel)
 	if err != nil {

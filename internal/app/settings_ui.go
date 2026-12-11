@@ -12,28 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Settings panel: a floating card opened with Ctrl+, in the picker's
-// visual register (absolute overlay, Esc closes). Rows are derived
-// from settingsSchema (the single source of truth): the left rail
-// lists categories with modified-count badges, the main area shows
-// the selected category's rows (or cross-category search results),
-// and every write goes through setUserPref / setFolderPref /
-// clearFolderPref so applySettingsKey side effects stay in one place.
-//
-// Scopes: "User" edits settings.json; "Folder" (only with a project
-// open) edits the project's .vsgo/settings.json through its
-// Transport and shows only schema Folder=true keys. In the User
-// scope a folder-overridden row shows the effective value with a
-// "folder" badge and a disabled control, as before.
-//
-// Panel-local UI state (scope, category, control signals) lives in
-// a per-App field rather than a package registry (T-0050 A4
-// tranche 1; was a sync.Map keyed by *App, which retained every
-// closed App forever): the struct field keeps every panel signal
-// together with the panel that reads them, and a second App in the
-// same process shares none of it. Lazy-initialized by panelState
-// (App literals in tests bypass New).
-
 const (
 	panelScopeUser   = "user"
 	panelScopeFolder = "folder"
@@ -43,11 +21,9 @@ const (
 const zoomRowKey = "zoom"
 
 // kbRowKey is the synthetic (Window, non-schema) Keyboard
-// Shortcuts row's match key (B3), beside the manual Zoom row.
 const kbRowKey = "keyboardShortcuts"
 
 // zoomRowHint renders the manual Zoom row's hint from the zoom
-// commands' registered chords (no hand-written keybinding text).
 func (a *App) zoomRowHint() string {
 	return fmt.Sprintf("Window zoom level; %s / %s step, %s resets.",
 		a.commandKeyText("workbench.action.zoomIn"),
@@ -56,12 +32,9 @@ func (a *App) zoomRowHint() string {
 }
 
 // fontDefaultLabel is the editorFontFamily dropdown entry standing
-// for the stored empty value (framework monospace generic).
 const fontDefaultLabel = "Default (monospace generic)"
 
 // panelCategoryOrder is the rail's preferred category order; any
-// category the schema adds later slots in after these, in schema
-// order, so the rail is fully derived from the schema.
 var panelCategoryOrder = []string{
 	settingsCategoryAppearance, "fonts", settingsCategoryEditor,
 	"git", settingsCategoryWindow, "general",
@@ -93,8 +66,6 @@ func (a *App) panelState() *settingsPanelState {
 }
 
 // Control signal getters take the value to seed a just-created
-// signal with: the panel owns these signals (not the App struct),
-// and seeding at creation keeps view bodies free of signal writes.
 func (st *settingsPanelState) boolSig(id string, initial bool) *ui.Signal[bool] {
 	if sig, ok := st.bools[id]; ok {
 		return sig
@@ -126,12 +97,7 @@ func (a *App) panelBump() {
 	a.panelState().ver.Set(a.panelState().ver.Peek() + 1)
 }
 
-// --- open/close (unchanged contract) ---
-
 func (a *App) openSettings() {
-	// Re-read the user file first: an editor outside vsgo may have
-	// changed it (fsnotify also applies external edits live; the
-	// mtime path stays as the open-time fallback).
 	a.reloadSettingsIfChanged()
 	st := a.panelState()
 	st.scope.Set(0)
@@ -155,11 +121,7 @@ func (a *App) toggleSettings() {
 	a.openSettings()
 }
 
-// applyThemeNow re-applies the current effective theme. Called after a
-// project opens (its folder settings may force a mode). It uses the
-// window context captured by View, so calls that run outside a View
-// build (a direct openProject in a test) still work; before the first
-// View there is nothing to theme.
+// applyThemeNow re-applies the current effective theme. Called after
 func (a *App) applyThemeNow() {
 	if a.viewCtx == nil {
 		return
@@ -167,11 +129,7 @@ func (a *App) applyThemeNow() {
 	a.applyTheme(a.viewCtx)
 }
 
-// reloadSettingsIfChanged reloads the user settings file when it was
-// modified after our last load/save. Signals that mirror settings are
-// refreshed and editor/theme preferences re-applied; the folder
-// override (a separate project file) is untouched. The panel (when
-// open) rebuilds via the ver bump; no extra toast is shown here.
+// reloadSettingsIfChanged reloads the user settings file
 func (a *App) reloadSettingsIfChanged() {
 	if a.settingsFile == "" {
 		return
@@ -181,9 +139,6 @@ func (a *App) reloadSettingsIfChanged() {
 		return
 	}
 	st := loadSettings(a.settingsFile)
-	// Prefs-only merge (settings_watch.go): live State survives, and
-	// the Prefs merge snapshot advances with the external edit so it
-	// is never mistaken for local dirty keys on the next save.
 	a.mergePrefsFromLoaded(st)
 	a.settingsMod = info.ModTime()
 	a.setSidebarWidth(a.settings.SidebarWidth)
@@ -197,10 +152,7 @@ func (a *App) reloadSettingsIfChanged() {
 	a.panelBump()
 }
 
-// --- writes: the only paths panel/bypass edits take ---
-
 // panelWriteScoped writes one key in a scope; failures toast (never
-// silent) and the caller-visible error is returned.
 func (a *App) panelWriteScoped(key string, raw json.RawMessage, scope string) error {
 	var err error
 	if scope == panelScopeFolder {
@@ -219,7 +171,6 @@ func (a *App) panelWriteScoped(key string, raw json.RawMessage, scope string) er
 
 // panelReset restores a row's default (User: write null; Folder:
 // delete the key so it inherits) and offers Undo via the framework
-// toast action.
 func (a *App) panelReset(row settingsRow, scope string) {
 	if row.ManualZoom {
 		a.resetZoom()
@@ -262,8 +213,6 @@ func (a *App) panelReset(row settingsRow, scope string) {
 }
 
 // panelUndoToast shows an action toast (framework ToastAction
-// carries an Undo button, 8s); without a window context it degrades
-// to a plain toast.
 func (a *App) panelUndoToast(msg string, undo func()) {
 	if a.viewCtx != nil {
 		a.viewCtx.ToastAction(msg, "Undo", undo)
@@ -273,7 +222,6 @@ func (a *App) panelUndoToast(msg string, undo func()) {
 }
 
 // nextThemeCycle is the panel/bypass theme cycle on the effective
-// mode: system (-> dark) -> light -> system.
 func nextThemeCycle(mode string) string {
 	switch mode {
 	case "dark":
@@ -286,10 +234,6 @@ func nextThemeCycle(mode string) string {
 }
 
 // cycleThemeSetting advances the theme by one step. When the folder
-// overrides themeMode it writes the folder file (next step from the
-// effective mode); otherwise it writes the user preference. This is
-// the single writer behind the activity-bar theme button and bypass
-// toggling; failures toast.
 func (a *App) cycleThemeSetting() {
 	next := nextThemeCycle(a.effectiveThemeMode())
 	if a.folderHas("themeMode") {
@@ -305,10 +249,6 @@ func (a *App) cycleThemeSetting() {
 }
 
 // toggleWordWrapSetting flips word wrap. When the folder overrides
-// editorSoftWrap it writes the negated effective value to the folder
-// file; otherwise it takes the existing user-level path. Single
-// writer behind Alt+Z and the palette wrap toggle's panel-side
-// entry; failures toast.
 func (a *App) toggleWordWrapSetting() {
 	if a.folderHas("editorSoftWrap") {
 		next := !a.effectiveSoftWrapOn()
@@ -323,16 +263,12 @@ func (a *App) toggleWordWrapSetting() {
 }
 
 // setSidebarVisible keeps its historical signature (manual sidebar
-// toggle paths and tests call it); the write itself now goes
-// through setUserPref like every other panel write.
 func (a *App) setSidebarVisible(visible bool) {
 	a.noteManualSidebar()
 	if err := a.setUserPref("sidebarHidden", jsonBoolRaw(!visible)); err != nil {
 		a.toastError(fmt.Sprintf("Settings: sidebarHidden: %v", err))
 	}
 }
-
-// --- signal syncing (existing control signals follow the prefs) ---
 
 // panelScopeBound reports the current scope for builds (tracked read).
 func (a *App) panelScopeBound() string {
@@ -348,8 +284,6 @@ func (a *App) panelScopeBound() string {
 func panelSignalID(scope, key string) string { return scope + ":" + key }
 
 // panelSyncSignals pushes current scope values into the persistent
-// control signals (only ones already created by a build). A text
-// field being edited keeps its draft.
 func (a *App) panelSyncSignals() {
 	st := a.panelState()
 	for _, scope := range []string{panelScopeUser, panelScopeFolder} {
@@ -403,8 +337,6 @@ func (a *App) panelSyncSignals() {
 	}
 }
 
-// --- search ---
-
 // matchWords splits the query into lowercase words; empty = no filter.
 func matchWords(query string) []string {
 	return strings.Fields(strings.ToLower(query))
@@ -422,7 +354,6 @@ func settingsRowMatches(row settingsRow, words []string) bool {
 }
 
 // panelFilteredRows returns rows in scope matching every query word
-// (multi-word AND over key/title/hint/category, lowercase substring).
 func (a *App) panelFilteredRows(scope string) []settingsRow {
 	words := matchWords(a.settingsQuery.Get())
 	var out []settingsRow
@@ -434,15 +365,9 @@ func (a *App) panelFilteredRows(scope string) []settingsRow {
 	return out
 }
 
-// --- panel rendering ---
-
 func (a *App) settingsPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(60),
 		s.Justify(s.Center), s.Align(s.Center)).Children(func() {
-		// Modal scrim behind the card: a click outside the card
-		// closes the panel. Absolute so it stays out of the
-		// centering row's flow; the card paints (and hit-tests)
-		// above it.
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
 			s.Background(s.RGBA(0, 0, 0, 0.22))).OnClick(func() { a.closeSettings() })
 		a.settingsCard()
@@ -450,14 +375,7 @@ func (a *App) settingsPanel() {
 }
 
 func (a *App) settingsCard() {
-	// The card chrome (header, search field, scope switch, footer)
-	// is built ONCE here; only the rows body and the category rail
-	// live in ui.Dynamic below. The old whole-card Dynamic rebuilt
-	// the SearchField on every keystroke (killing cursor/IME) and
-	// called panelSyncSignals() — signal mutation — inside the
-	// Dynamic body. Sync now runs from explicit sites: openSettings,
-	// this scope Watch, panelReset, and reloadSettingsIfChanged
-	// (batch34 W1, T-0084A fix 3).
+	// Only the rows body lives in ui.Dynamic: mutating signals inside Dynamic is unsafe.
 	st := a.panelState()
 	ui.Watch(func() int { return st.scope.Get() }, func(_, _ int) {
 		a.panelSyncSignals()
@@ -468,14 +386,7 @@ func (a *App) settingsCard() {
 		}), s.Padding(10), s.Gap(10),
 		s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
 		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}))
-	// Global Esc (T-0032②, same pattern as the picker): takes Esc
-	// wherever the focus is after the search field's own OnKey,
-	// so the panel closes even after focus leaves the field.
 	card.OverlayShortcut(0, ui.KeyEscape, func() { a.closeSettings() })
-	// Card-level OnKey Esc fallback (the keybindings card's T-0030
-	// pattern): a focused regular button inside the card takes
-	// Escape through this before any shadowed global registration,
-	// so Esc closes the panel cleanly from anywhere in the card.
 	card.OnKey(func(k ui.KeyEvent) bool {
 		if k.Key == ui.KeyEscape && k.Mods == 0 {
 			a.closeSettings()
@@ -484,9 +395,6 @@ func (a *App) settingsCard() {
 		return false
 	})
 	card.Children(func() {
-		// Sidebar: title, search, category navigation, scope switch.
-		// It is its own rounded pane on the card background — the
-		// two panes separate by background color alone (no lines).
 		ui.Column().Style(s.Width(232), s.Height(s.Fill), s.Padding(12), s.Gap(8),
 			s.Background(colEditorBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault)).Children(func() {
 			ui.Text("Settings").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(colChromeText))
@@ -495,9 +403,6 @@ func (a *App) settingsCard() {
 			field.Ref(&a.settingsInputEl)
 			search := field.Style(s.Width(s.Fill), s.Height(28), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Background(colInputBG))
-			// Focused once at mount: the field now stays mounted
-			// while typing (only the rows body rebuilds), so no
-			// per-build refocus is needed or wanted.
 			search.Focus()
 			search.OnKey(func(k ui.KeyEvent) bool {
 				if k.Key == ui.KeyEscape {
@@ -506,9 +411,6 @@ func (a *App) settingsCard() {
 				}
 				return false
 			})
-			// Category rail: small enough to rebuild on
-			// ver/cat/scope/query changes; the SearchField above
-			// is its stable sibling and never remounts.
 			ui.Dynamic(func() {
 				_ = st.ver.Get()
 				cat := st.cat.Get()
@@ -517,20 +419,6 @@ func (a *App) settingsCard() {
 				a.panelNavEl(scope, cat, searching)
 			})
 			ui.Column().Style(s.Grow(1))
-			// Scope switch: User always; Folder only with a project.
-			// One-pill look matching the steppers: the track is a
-			// full-radius pill and the chosen segment a fill-radius
-			// pill inside it. Track/segment colors are picked off the
-			// sidebar pane (colEditorBG), NOT the search field's
-			// colInputBG: light colInputBG and colEditorBG are both
-			// white, so that pair would read white-on-white here;
-			// colButtonHover (light #e5e5e5 / dark #505050) keeps a
-			// step of separation from the pane in both themes, and
-			// colEditorBG as the chosen fill keeps a step from the
-			// track in both (white on the light grey, near-black on
-			// the dark grey). The framework resolves Checked after
-			// Hover/Pressed, so hovering the chosen segment never
-			// washes its fill away (T-0042/T-0043).
 			if a.proj != nil {
 				seg := ui.Segmented(st.scope, "User", "Folder")
 				seg.Label("Settings scope")
@@ -561,7 +449,6 @@ func (a *App) settingsCard() {
 				return "User scope: your settings.json"
 			}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
 		})
-		// Main pane: current category (or search results) + rows.
 		ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Padding(6, 6, 6, 2), s.Gap(8)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(func() string {
@@ -585,9 +472,6 @@ func (a *App) settingsCard() {
 					s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).
 					FocusRing(false).OnClick(func() { a.closeSettings() })
 			})
-			// Rows body: the ONLY region that rebuilds on
-			// ver/cat/scope/query changes — header, search field
-			// and footer above/below stay mounted.
 			ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 					ui.Dynamic(func() {
@@ -666,7 +550,6 @@ func (a *App) panelCategoryRowsEl(scope, cat string) {
 }
 
 // panelSearchResultsEl renders cross-category matches grouped under
-// category headers (no deep-jump/highlight, by design).
 func (a *App) panelSearchResultsEl(filtered []settingsRow) {
 	scope := a.panelScopeBound()
 	for _, c := range a.panelCategories() {
@@ -688,9 +571,6 @@ func (a *App) panelSearchResultsEl(filtered []settingsRow) {
 }
 
 // settingsRowEl lays out one row: title, json key, hint and status
-// on the left; the kind control plus Reset/Inherit on the right.
-// In the User scope a folder-overridden control is disabled with a
-// tooltip saying why.
 func (a *App) settingsRowEl(row settingsRow, scope string) {
 	overridden := scope == panelScopeUser && !row.ManualZoom && !row.ManualKeybindings && a.folderHas(row.Key())
 	hint := row.Hint()
@@ -715,7 +595,6 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 			}
 		})
 		a.panelControlEl(row, scope, overridden)
-		// Reset / Inherit, only when there is something to undo.
 		switch {
 		case row.ManualZoom && scope == panelScopeUser:
 			ui.Button("Reset").Style(styleBoxButton).Label(row.Title + " reset").

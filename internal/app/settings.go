@@ -18,16 +18,10 @@ import (
 	"vsgo/internal/transport"
 )
 
-// underTest is set by settings_detect_test.go's init (test binaries of
-// this package only). Production code must not import testing just to
-// ask whether it runs under `go test`.
+// underTest is set by settings_detect_test.go's init; production code must not import testing to check it.
 var underTest bool
 
 // runningUnderTest reports whether this process is a test binary.
-// The underTest flag covers this package's own tests; the argv[0]
-// suffix covers other packages' test binaries that call app.New
-// (e.g. the root main tests) without compiling this package's
-// _test.go files.
 func runningUnderTest() bool {
 	if underTest {
 		return true
@@ -37,156 +31,23 @@ func runningUnderTest() bool {
 }
 
 // settingsSchemaVersion is the current on-disk schema:
-// 1 = a historical file with no schemaVersion field,
-// 2 = Prefs and State together in the single settings.json,
-// 3 = the split: settings.json carries Prefs + schemaVersion,
-// state.json (same directory) carries the State group.
-// Loading treats a missing/zero value as v1 and normalizes it in
-// memory; saving always writes the current version, to both files.
+// 1 = a historical file with no schemaVersion field
 const settingsSchemaVersion = isettings.SchemaVersion
 
 // folderSettingsRel is a project folder's settings file, read through
-// the project's Transport (a remote project's file lives on the remote
-// machine). Only the window-independent subset documented on
-// folderPrefs is honored.
 const folderSettingsRel = isettings.FolderSettingsRel
 
-// Settings is the persisted app state, VS Code style. The fields are
-// grouped by intent, and since schema v3 the groups live in separate
-// files (the in-memory struct and every a.settings.* call site are
-// unchanged, so the split touches only load/save):
-//
-//	Prefs (user preferences): ThemeMode, EditorSoftWrap, EditorTabSize,
-//	  EditorFontSize, EditorFontFamily, EditorFontWeight, EditorLineHeight,
-//	  EditorFontFeatures, ColumnGuides, PreviewMermaid, UiFontSize,
-//	  AppIcon, SidebarHidden, ConfirmBeforeQuit, RestoreLastProject,
-//	  ScmAllBranches — the settingsSchema rows — written to
-//	  settings.json with schemaVersion.
-//	State (window/session bookkeeping): SidebarWidth, BottomPanelHeight,
-//	  Zoom, Recent, Last, Sessions, ServerOverrides. These describe
-//	  the window and the projects it has seen, and are written to
-//	  state.json beside settings.json.
-//	Version: SchemaVersion, written on every save (settings.json).
-//
-// A pre-v3 single file still loads: State keys come from state.json
-// when present, else from the old settings.json body as a fallback;
-// the first save after load completes the split.
-type Settings struct {
-	SchemaVersion int `json:"schemaVersion"` // 0 in old files = v1; always CURRENT on save
+// Settings, Session, FileCursor, and RecentProject are direct type
+// aliases to the standalone vsgo/internal/settings package: zero
+type Settings = isettings.Settings
 
-	// Prefs: user preferences.
-	ThemeMode             string  `json:"themeMode,omitempty"`             // "system" (default) | "dark" | "light"
-	EditorSoftWrap        *bool   `json:"editorSoftWrap,omitempty"`        // nil = framework default (off)
-	EditorTabSize         int     `json:"editorTabSize,omitempty"`         // 0 = framework default
-	EditorFontSize        int     `json:"editorFontSize,omitempty"`        // 0 = framework default (13)
-	EditorFontFamily      string  `json:"editorFontFamily,omitempty"`      // stored verbatim; "" = framework default (monospace generic added at apply time)
-	EditorFontWeight      int     `json:"editorFontWeight,omitempty"`      // 0 = unset (400)
-	EditorLineHeight      float32 `json:"editorLineHeight,omitempty"`      // 0 = unset sentinel, framework default 1.5 applies
-	EditorFontFeatures    string  `json:"editorFontFeatures,omitempty"`    // comma-separated OpenType features, e.g. calt=0, liga=0
-	ColumnGuides          []int   `json:"columnGuides,omitempty"`          // column ruler positions; empty hides
-	PreviewMermaid        *bool   `json:"previewMermaid,omitempty"`        // nil = render enabled (framework behaviour)
-	FormatOnSave          *bool   `json:"formatOnSave,omitempty"`          // nil = off; save-chain format step
-	OrganizeImportsOnSave *bool   `json:"organizeImportsOnSave,omitempty"` // nil = off; save-chain organize-imports step
-	FixAllOnSave          *bool   `json:"fixAllOnSave,omitempty"`          // nil = off; save-chain fix-all step
-	ConfirmBeforeQuit     bool    `json:"confirmBeforeQuit,omitempty"`
-	RestoreLastProject    *bool   `json:"restoreLastProject,omitempty"` // nil = restore last project on startup
-	ScmAllBranches        bool    `json:"scmAllBranches,omitempty"`
-	UiFontSize            int     `json:"uiFontSize,omitempty"`    // window UI font size, 0 = framework default (13); window-level like Zoom, no folder override
-	AppIcon               string  `json:"appIcon,omitempty"`       // candidate ID (appicon.go); ""/unknown = default a3; user-level only, no folder override
-	SidebarHidden         bool    `json:"sidebarHidden,omitempty"` // activity-bar sidebar folded away
-
-	// State: window/session bookkeeping.
-	SidebarWidth      float32            `json:"sidebarWidth,omitempty"`
-	BottomPanelHeight float32            `json:"bottomPanelHeight,omitempty"` // bottom panel area height, 0 = default (180)
-	Zoom              float32            `json:"zoom,omitempty"`              // window zoom, 0 = 100%
-	Recent            []RecentProject    `json:"recent,omitempty"`
-	Last              *RecentProject     `json:"last,omitempty"`
-	Sessions          map[string]Session `json:"sessions,omitempty"`
-	ServerOverrides   map[string]string  `json:"serverOverrides,omitempty"`
-	// OpenProjects/ActiveProject (T-0061): the resident bundle list
-	// in first-open order and the active bundle's session key, so
-	// the next launch seeds one stub per project and cold-activates
-	// only the active one. Absent in old files = empty (the
-	// Last-based restore path then applies).
-	OpenProjects  []RecentProject `json:"openProjects,omitempty"`
-	ActiveProject string          `json:"activeProject,omitempty"`
-	// TrustedProjects (T-0065, trust mode policy A): project keys
-	// (projectKeyFor form) the user has trusted. Absent key = never
-	// decided. Merges per entry like Sessions.
-	TrustedProjects map[string]bool `json:"trustedProjects,omitempty"`
-}
-
-// Session and FileCursor are aliased to the standalone settings
-// package: they have no unexported fields or methods, so aliasing is
-// source-compatible. Settings/RecentProject/folderPrefs below stay
-// app-local types because unowned app files call unexported helpers
-// on them (picker.go: r.key(), session.go: a.settings.recordRecent,
-// and has* folderPrefs fields) which cannot be defined on a type
-// alias of a foreign type; the app layer converts via JSON at the
-// persistence boundary (toPkgSettings/fromPkgSettings).
 type Session = isettings.Session
 
 type FileCursor = isettings.FileCursor
 
-// RecentProject is one reopenable project: a local directory, or an
-// SSH target sufficient to reconnect (agent/default keys; the password
-// is never stored).
-type RecentProject struct {
-	Kind       string `json:"kind"` // "local" | "ssh"
-	Path       string `json:"path,omitempty"`
-	Host       string `json:"host,omitempty"`
-	User       string `json:"user,omitempty"`
-	Port       int    `json:"port,omitempty"`
-	Key        string `json:"key,omitempty"`
-	Root       string `json:"root,omitempty"`
-	LastOpened int64  `json:"lastOpened,omitempty"`
-}
-
-func (r RecentProject) key() string {
-	if r.Kind == "ssh" {
-		return fmt.Sprintf("ssh|%s|%d|%s|%s", r.Host, r.Port, r.User, r.Root)
-	}
-	return "local|" + r.Path
-}
-// IdentityKey is key() under the settings package's exported name.
-func (r RecentProject) IdentityKey() string { return r.key() }
-
-// toPkgSettings converts the app-local Settings to the standalone
-// package's type. The JSON tags are identical, so a round trip is
-// lossless (and settings files are tiny; this runs only at the
-// persistence boundary).
-func toPkgSettings(s Settings) isettings.Settings {
-	data, err := json.Marshal(s)
-	if err != nil {
-		return isettings.Settings{}
-	}
-	var out isettings.Settings
-	_ = json.Unmarshal(data, &out)
-	return out
-}
-
-func fromPkgSettings(s isettings.Settings) Settings {
-	data, err := json.Marshal(s)
-	if err != nil {
-		return Settings{}
-	}
-	var out Settings
-	_ = json.Unmarshal(data, &out)
-	return out
-}
-
-// Label is the one-line display name for recent-project rows.
-func (r RecentProject) Label() string {
-	if r.Kind == "ssh" {
-		return fmt.Sprintf("%s@%s:%s", r.User, r.Host, r.Root)
-	}
-	return r.Path
-}
+type RecentProject = isettings.RecentProject
 
 // settingsPath resolves the settings file: $VSGO_SETTINGS when set
-// (tests point it at a temp file), disabled under `go test` otherwise
-// so test runs never touch the real user config, else
-// <UserConfigDir>/vsgo/settings.json.
 func settingsPath() string {
 	if p := os.Getenv("VSGO_SETTINGS"); p != "" {
 		return p
@@ -203,10 +64,6 @@ func settingsPath() string {
 
 // CrashLogDir is where main's top-level crash handler writes panic
 // logs: <dir of settingsPath>/crashlogs, i.e. next to settings.json
-// under <UserConfigDir>/vsgo. Deriving it from settingsPath keeps the
-// test isolation identical: $VSGO_SETTINGS redirects both, and with
-// settings disabled (bare `go test`) it is "" and crash logging is a
-// silent no-op.
 func CrashLogDir() string {
 	p := settingsPath()
 	if p == "" {
@@ -231,64 +88,27 @@ func statePathFor(path string) string { return isettings.StatePathFor(path) }
 
 func readJSONObject(path string) map[string]json.RawMessage { return isettings.ReadJSONObject(path) }
 
-// loadSettings delegates to the standalone package (see
-// isettings.Load for the v1/v2/v3 semantics) and converts the
-// result to the app-local Settings type.
+// loadSettings delegates directly to isettings.Load (v1/v2/v3).
 func loadSettings(path string) Settings {
-	return fromPkgSettings(isettings.Load(path, prefsKeys(), stateSettingKeys()))
+	return isettings.Load(path, prefsKeys(), stateSettingKeys())
 }
 
 func saveSettingsFile(path string, s Settings) error {
-	return isettings.SaveFile(path, toPkgSettings(s), prefsKeys(), stateSettingKeys())
+	return isettings.SaveFile(path, s, prefsKeys(), stateSettingKeys())
 }
 
 func writeFileAtomic(path string, data []byte, pattern string) error {
 	return isettings.WriteFileAtomic(path, data, pattern)
 }
 
-// recordRecentLocked folds r into Recent (most-recent-first, capped)
-// and Last. Caller saves.
-func (s *Settings) recordRecent(r RecentProject) {
-	r.LastOpened = time.Now().Unix()
-	k := r.key()
-	out := []RecentProject{r}
-	for _, e := range s.Recent {
-		if e.key() != k {
-			out = append(out, e)
-		}
-	}
-	if len(out) > 8 {
-		out = out[:8]
-	}
-	s.Recent = out
-	cp := r
-	s.Last = &cp
-}
-
 // saveSettings persists the app's current settings snapshot through
-// the lightweight merge layer (settings_merge.go): changes made
-// since the last synced snapshot are spliced into the on-disk
-// partitions instead of overwriting them wholesale, so a second
-// instance's or a hand editor's unrelated edits survive. Errors
-// are deliberately quiet (a future-version refusal toasts instead):
-// a settings write failure must never interrupt editing (callers
-// may run on drag/toggle paths). A disabled settings path (""
-// under bare `go test`) is a no-op, as saveSettingsFile's was.
 func (a *App) saveSettings() {
 	if a.settingsFile == "" {
 		return
 	}
 	a.saveSettingsMerged()
-	// UI thread (saveSettingsSoon posts here): refresh the LSP
-	// snapshot and the active bundle's snapshot (a trust flip lands
-	// here via its debounced save) before any notify.
 	a.refreshLSPUserSnapshot()
 	a.refreshLSPBundleSnapshot(a.activeBundle)
-	// T-0036: after the write lands, tell the active bundle's
-	// servers to re-pull workspace/configuration — but ONLY when
-	// the Prefs partition changed. State-only saves (tab clicks,
-	// session saves, sidebar drags) must not spam every server on
-	// every switch.
 	if !a.prefsChangedSinceNotified() {
 		return
 	}
@@ -302,14 +122,10 @@ func (a *App) saveSettings() {
 }
 
 // saveSettingsSoon debounces settings writes (sidebar drags fire many
-// width changes in a row).
 func (a *App) saveSettingsSoon() {
 	if a.saveTimer != nil {
 		a.saveTimer.Stop()
 	}
-	// The timer fires off-UI-thread: never touch a.settings, signals
-	// or LSP state there. postRun lands the save on the UI thread
-	// (inline only when no post func is wired, i.e. headless tests).
 	a.saveTimer = bg.AfterFunc(400*time.Millisecond, func() {
 		a.postRun(func() { a.saveSettings() })
 	})
@@ -318,10 +134,6 @@ func (a *App) saveSettingsSoon() {
 func settingsFileModTime(path string) time.Time { return isettings.FileModTime(path) }
 
 // folderPrefs is the subset of a project folder's .vsgo/settings.json
-// that may override user preferences. Window-level fields (zoom,
-// sidebar, recents, sessions) deliberately never come from a folder.
-// The has* flags record explicit presence, so "the folder did not set
-// TabSize" is distinct from "the folder set TabSize to the default".
 type folderPrefs struct {
 	hasTheme                 bool
 	ThemeMode                string
@@ -340,9 +152,6 @@ type folderPrefs struct {
 }
 
 // loadFolderPrefs reads .vsgo/settings.json through the project's own
-// Transport: a remote project's folder settings live on the remote
-// machine, so os.ReadFile would be wrong. A missing, unreadable or
-// malformed file is ignored silently (the project still opens).
 func loadFolderPrefs(t transport.Transport) folderPrefs {
 	if t == nil {
 		return folderPrefs{}
@@ -386,7 +195,6 @@ func (a *App) effectiveThemeMode() string {
 }
 
 // effectiveThemeModeBound is effectiveThemeMode for bindings: it reads
-// the signal with Get so a Dynamic re-runs when the user changes mode.
 func (a *App) effectiveThemeModeBound() string {
 	if f := a.folderEffective(); f.hasTheme {
 		return f.ThemeMode
@@ -405,14 +213,12 @@ func (a *App) effectiveSoftWrapPtr() *bool {
 }
 
 // effectiveSoftWrapOn reports the wrap state with the framework's
-// default (off) applied.
 func (a *App) effectiveSoftWrapOn() bool {
 	p := a.effectiveSoftWrapPtr()
 	return p != nil && *p
 }
 
 // effectiveTabSize is the tab width in force: folder, else user, else
-// 0 meaning the editor's per-language/auto default.
 func (a *App) effectiveTabSize() int {
 	if f := a.folderEffective(); f.hasTabSize {
 		return f.TabSize
@@ -422,21 +228,16 @@ func (a *App) effectiveTabSize() int {
 
 // effectiveEditorFontSize is the user editor font size in force:
 // 0 meaning the framework default (13). User-level only (no folder
-// override in this batch).
 func (a *App) effectiveEditorFontSize() int {
 	return a.settings.EditorFontSize
 }
 
 // effectiveUiFontSize is the user window font size in force: 0 meaning
-// the framework default (13). Window-level only (like Zoom): no folder
-// override, by design.
 func (a *App) effectiveUiFontSize() int {
 	return a.settings.UiFontSize
 }
 
 // effectiveColumnGuides is the ruler in force: the folder's value
-// when it set one (an explicit empty hides the user's), else the
-// user's. The result is a clone; nil/empty hides the guides.
 func (a *App) effectiveColumnGuides() []int {
 	if f := a.folderEffective(); f.hasColumnGuides {
 		return slices.Clone(f.ColumnGuides)
@@ -452,8 +253,7 @@ func (a *App) effectiveFontFamily() string {
 	return monoFallback(a.settings.EditorFontFamily)
 }
 
-// effectivePreviewMermaid reports whether Mermaid diagrams render in
-// the Markdown preview: nil keeps the framework behaviour (render).
+// effectivePreviewMermaid reports whether Mermaid diagrams render
 func (a *App) effectivePreviewMermaid() bool {
 	if a.settings.PreviewMermaid == nil {
 		return true
@@ -462,7 +262,6 @@ func (a *App) effectivePreviewMermaid() bool {
 }
 
 // folderOrUserBool resolves a *bool save-chain pref: the folder's
-// explicit value wins, else the user value, else false (nil).
 func folderOrUserBool(has bool, folderVal bool, user *bool) bool {
 	if has {
 		return folderVal
@@ -490,7 +289,6 @@ func (a *App) effectiveFixAllOnSave() bool {
 }
 
 // restoreLastEnabled reports whether startup reopens the last
-// project: nil means yes.
 func (a *App) restoreLastEnabled() bool {
 	if a.settings.RestoreLastProject == nil {
 		return true
@@ -499,11 +297,6 @@ func (a *App) restoreLastEnabled() bool {
 }
 
 // applyFontPrefsToState pushes the five font/ruler preferences onto
-// an editor state (shared by applyFontPrefsToState's callers:
-// applyEditorPrefs and wireEditor). Family/Weight/LineHeight/
-// Features use the non-empty/non-zero guard (framework defaults
-// stay when unset); WrapGuides is always set, so clearing the
-// guides hides them on already-open docs.
 func (a *App) applyFontPrefsToState(st *editor.State) {
 	if st == nil {
 		return
@@ -524,8 +317,6 @@ func (a *App) applyFontPrefsToState(st *editor.State) {
 }
 
 // applyEditorFontToDiffState fills a DiffState's font/line-height
-// from the effective editor preferences (DiffState has no
-// WrapGuides field, so rulers are not carried over).
 func (a *App) applyEditorFontToDiffState(ds *editor.DiffState) {
 	if ds == nil {
 		return
@@ -546,8 +337,6 @@ func (a *App) applyEditorFontToDiffState(ds *editor.DiffState) {
 }
 
 // applyEditorPrefs pushes the effective wrap/tab preferences onto every
-// open document (the settings panel's edit path; wireEditor does the
-// same for newly opened docs).
 func (a *App) applyEditorPrefs() {
 	if a.bufs == nil {
 		return
@@ -566,15 +355,12 @@ func (a *App) applyEditorPrefs() {
 	}
 }
 
-// --- Prefs accessors (settings panel read/write paths) ---
-
 // settingsJSONMap marshals s and splits it into raw per-key values.
 func settingsJSONMap(s Settings) map[string]json.RawMessage {
-	return isettings.JSONMap(toPkgSettings(s))
+	return isettings.JSONMap(s)
 }
 
 // prefJSONValue returns the current user-level encoding of a Prefs
-// key, or "null" when the field is absent (its zero value).
 func (a *App) prefJSONValue(key string) json.RawMessage {
 	if v, ok := settingsJSONMap(a.settings)[key]; ok {
 		return v
@@ -583,7 +369,6 @@ func (a *App) prefJSONValue(key string) json.RawMessage {
 }
 
 // decodePrefJSON decodes raw into a T; a JSON null yields T's zero
-// value (the reset-to-default path).
 func decodePrefJSON[T any](raw json.RawMessage) (T, error) {
 	var z T
 	var p *T
@@ -597,7 +382,6 @@ func decodePrefJSON[T any](raw json.RawMessage) (T, error) {
 }
 
 // normalizeUserPref applies loadSettings' range rules to the one
-// field setUserPref just wrote.
 func (a *App) normalizeUserPref(key string) {
 	switch key {
 	case "themeMode":
@@ -630,9 +414,6 @@ func (a *App) normalizeUserPref(key string) {
 }
 
 // setUserPref decodes raw into the user-level field for a schema
-// key, normalizes it like loadSettings, persists (debounced) and
-// applies side effects. Unknown keys and decode failures error
-// without changing state.
 func (a *App) setUserPref(key string, raw json.RawMessage) error {
 	switch key {
 	case "themeMode":
@@ -760,8 +541,6 @@ func (a *App) setUserPref(key string, raw json.RawMessage) error {
 }
 
 // applySettingsKey runs a Prefs key's immediate side effects.
-// Keys with no live consumer (previewMermaid, confirmBeforeQuit,
-// restoreLastProject, scmAllBranches) intentionally do nothing.
 func (a *App) applySettingsKey(key string) {
 	switch key {
 	case "themeMode":
@@ -785,8 +564,6 @@ func (a *App) applySettingsKey(key string) {
 }
 
 // isPrefDefault reports whether a Prefs key's current user encoding
-// equals defaultSettings()' (absent == "null" on both sides; a
-// *bool false encodes "false", distinct from the nil default).
 func (a *App) isPrefDefault(key string) bool {
 	if _, ok := fieldOf(key); !ok {
 		return false
@@ -798,10 +575,7 @@ func (a *App) isPrefDefault(key string) bool {
 	return string(a.prefJSONValue(key)) == string(def)
 }
 
-// folderHas reports whether the current folder explicitly sets a
-// folder-scoped key. Restricted projects (T-0065) report no folder
-// overrides: the folder layer is not in force, so the settings
-// panel shows user values and no folder badge.
+// folderHas reports whether the current folder explicitly sets
 func (a *App) folderHas(key string) bool {
 	f := a.folderEffective()
 	switch key {
@@ -832,8 +606,6 @@ func isNotExistErr(err error) bool {
 }
 
 // readFolderSettingsMap reads .vsgo/settings.json as raw key/value
-// pairs, preserving unknown keys. A missing file starts empty;
-// other read errors and malformed JSON propagate (never clobbered).
 func readFolderSettingsMap(t transport.Transport) (map[string]json.RawMessage, error) {
 	data, err := t.Read(folderSettingsRel)
 	if err != nil {
@@ -855,12 +627,7 @@ func readFolderSettingsMap(t transport.Transport) (map[string]json.RawMessage, e
 	return m, nil
 }
 
-// mutateFolderPref sets (raw != nil) or deletes (clear) one key in
-// the current project's folder settings file, then refreshes
-// a.folder and applies side effects. Transport.Write creates its
-// temp file in the target directory (local: os.CreateTemp, SSH:
-// sftp Create) and fails when it is missing, so .vsgo is created
-// first via the interface's MkdirAll.
+// mutateFolderPref sets (raw != nil) or deletes (clear) one key
 func (a *App) mutateFolderPref(key string, raw json.RawMessage, clear bool) error {
 	if a.proj == nil || a.proj.T == nil {
 		return fmt.Errorf("no project open")
@@ -899,13 +666,11 @@ func (a *App) mutateFolderPref(key string, raw json.RawMessage, clear bool) erro
 }
 
 // setFolderPref writes one key of the current project's
-// .vsgo/settings.json through its Transport.
 func (a *App) setFolderPref(key string, raw json.RawMessage) error {
 	return a.mutateFolderPref(key, raw, false)
 }
 
-// clearFolderPref deletes one key from the folder settings file,
-// inheriting the user value again.
+// clearFolderPref deletes one key from the folder settings file
 func (a *App) clearFolderPref(key string) error {
 	return a.mutateFolderPref(key, nil, true)
 }

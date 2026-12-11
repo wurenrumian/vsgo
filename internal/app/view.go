@@ -16,23 +16,15 @@ var (
 	fill        = s.Of(s.Width(s.Fill), s.Height(s.Fill))
 	mutedText   = s.Of(s.FontSize(13), s.TextColor(colChromeMuted))
 	sectionHead = s.Of(s.FontSize(11), s.TextColor(colChromeMuted), s.Padding(10, 12, 4))
-	// The editor surface as an inset floating pane: 8px air on every
-	// side over the frame, card radius clipped so the breadcrumb
-	// strip and editor face follow the corners — left and right
-	// corners alike, one card. Horizontal air comes from the main
-	// column's side padding, NOT this pane's margins: with Fill
-	// width, margins offset the box but don't shrink it, so the
-	// right edge overflowed to the window edge (pixel-measured).
+	// Horizontal air comes from the parent padding, not margins: with Fill width,
+	// margins do not shrink the box and the right edge overflows.
 	editorPane = s.Of(s.Width(s.Fill), s.Height(s.Fill),
 		s.MarginTop(4), s.MarginBottom(8), s.Radius(radiusCard),
 		s.Overflow(s.Clip), s.Background(colEditorBG))
 )
 
 // cardWidth/cardHeight clamp an overlay card's size to the window:
-// min(maxW, max(minW, win-margin)). Read inside style bindings, so
-// they subscribe to winSize and cards re-clamp on window resize
-// without rebuilding (batch34 W1, T-0084A fix 4). Before the first
-// View assigns winSize they report the unconstrained max.
+// min(maxW, max(minW, win-margin)). Read inside style bindings
 func (a *App) cardWidth(maxW, margin, minW float32) float32 {
 	w := maxW
 	if a.winSize != nil {
@@ -58,21 +50,16 @@ var (
 )
 
 // View is the window's interface. It runs once when the window opens.
-// Layout follows VS Code: activity bar | primary sidebar | editor area,
-// with a full-width status bar at the bottom.
+// Layout follows VS Code: activity bar | primary sidebar | editor area
 func (a *App) View() {
 	c := ui.Current()
 	a.post = c.Post
 	a.toast = c.Toast
 	a.toastAction = c.ToastAction
 	a.viewCtx = c
-	// Startup icon (T-0031): push the persisted candidate to the
-	// live window/Dock icons (no-op under ui.Tester).
 	a.applyAppIcon()
 	a.wireQuitConfirm()
 
-	// Classic VS Code light/dark themes: follow the system unless the
-	// user forced one (toggle at the activity bar's foot, or VSGO_THEME).
 	a.applyTheme(c)
 	if a.settings.Zoom != 0 && a.settings.Zoom != 1 {
 		c.SetZoom(a.settings.Zoom)
@@ -84,10 +71,6 @@ func (a *App) View() {
 			a.applyTheme(c)
 		}
 	})
-	// Persist the sidebar width as it is dragged (debounced inside).
-	// The split's Limits already clamp drags; clamp again here so a
-	// programmatic write outside the range persists (and reads back)
-	// in range — the signal is pulled back to the clamped value.
 	ui.Watch(func() float32 { return a.sidebarW.Get() }, func(w, prev float32) {
 		clamped := clampSidebarWidth(w)
 		if clamped != w {
@@ -98,7 +81,6 @@ func (a *App) View() {
 			a.saveSettingsSoon()
 		}
 	})
-	// Persist the bottom panel area height the same way (T-0048).
 	ui.Watch(func() float32 { return a.bottomPanelH.Get() }, func(h, prev float32) {
 		clamped := clampBottomPanelHeight(h)
 		if clamped != h {
@@ -109,8 +91,6 @@ func (a *App) View() {
 			a.saveSettingsSoon()
 		}
 	})
-	// Auto-search: re-run a short pause after the query or the
-	// include/exclude globs change.
 	ui.Watch(func() string { return a.search.query.Get() }, func(q, prev string) {
 		a.scheduleSearch()
 	})
@@ -120,11 +100,6 @@ func (a *App) View() {
 	ui.Watch(func() string { return a.search.exclude.Get() }, func(v, prev string) {
 		a.scheduleSearch()
 	})
-	// Picker choice: a changed query/mode/candidate set re-chooses
-	// the first row. In files mode a leading ">", "@" or ":" switches
-	// the picker to commands/symbols/line mode and is stripped from
-	// the query (setting the query again re-fires this watch, which
-	// then just resets).
 	ui.Watch(func() string { return a.pickerQuery.Get() }, func(q, prev string) {
 		if a.pickerMode.Peek() == "files" && q != "" {
 			switch q[0] {
@@ -154,24 +129,13 @@ func (a *App) View() {
 	ui.Watch(func() int { return a.symVer.Get() }, func(v, prev int) {
 		a.resetPickerSelection()
 	})
-	// SSH panel opened: refresh the live ~/.ssh/config alias list
-	// (sshpanel.go). Centralized here so every sshOpen.Set(true)
-	// path (buttons, command toggle, reconnect) refreshes alike.
 	ui.Watch(func() bool { return a.sshOpen.Get() }, func(open, prev bool) {
 		if open {
 			a.refreshSSHImportedHosts()
 		}
 	})
-	// Narrow window (T-0030): fold the sidebar below 900px and
-	// restore it at >=960px when the rule hid it. WatchFunc's equal
-	// compares width bands, so apply runs on band crossings (and
-	// once at registration, which is the startup-narrow edge) rather
-	// than per pixel; writing sidebarVisible in apply is legal.
 	winSize := c.Size()
 	a.winSize = winSize
-	// Persist the split divider ratio with the project session
-	// (batch25 W1): dragging writes splitPct; the snapshot rides
-	// saveSessionSoon like the other session fields.
 	ui.Watch(func() float32 { return a.splitPct.Get() }, func(pct, prev float32) {
 		if pct != prev && a.splitOpen.Peek() {
 			a.saveSessionSoon()
@@ -181,7 +145,6 @@ func (a *App) View() {
 		a.applyNarrowSidebar(w)
 	}, func(x, y int) bool { return narrowBand(x) == narrowBand(y) })
 
-	// Reopen last session's project unless one was handed to us.
 	a.restoreLastProject()
 	if a.pendingRoot != nil {
 		t := a.pendingRoot
@@ -196,16 +159,6 @@ func (a *App) View() {
 		a.openLaunchFiles(files)
 	}
 
-	// VS Code keybindings: the command registry is the single
-	// source for default chords (B1). Every entry with a default
-	// key registers here through its Run, except EditorHandled
-	// entries (framework-editor-native chords such as F12, see
-	// commands.go). The component-level Escape bindings stay
-	// hand-driven from escShortcutOccupancy (settings panel,
-	// keyboard shortcuts page, markdown preview — component
-	// semantics, not commands), in table order so the
-	// later-registered markdown close still wins a shared
-	// Escape exactly as before.
 	for _, c := range a.commandList() {
 		if c.DefaultKey == 0 || c.EditorHandled {
 			continue
@@ -216,13 +169,8 @@ func (a *App) View() {
 	for _, e := range a.escShortcutOccupancy() {
 		ui.Shortcut(e.Mods, e.Key, e.Run)
 	}
-	// keybindings.json (VS Code format) on top of the defaults:
-	// registered last, so its rows win a shared chord (commands.go).
 	a.registerKeybindings()
 
-	// Single-click activation for the Search and Source Control lists,
-	// via their Select signals (same reliable channel as the tree):
-	// VS Code opens the hit/diff on the first click, not the second.
 	ui.Watch(func() string { return a.gitState.sel.Get() }, func(rel, prev string) {
 		if rel == "" || rel == prev {
 			return
@@ -230,8 +178,6 @@ func (a *App) View() {
 		a.loadFileHunks(rel)
 		a.openDiff(rel)
 	})
-	// Branch panel choice (same Select channel as the SCM file lists:
-	// clicking a row's text must still select the row).
 	ui.Watch(func() string { return a.gitState.branchSel.Get() }, func(name, prev string) {
 		if name == "" || name == prev {
 			return
@@ -243,16 +189,12 @@ func (a *App) View() {
 			}
 		}
 	})
-	// A single click on a COMMITS row opens its `git show --stat` card
-	// (the list's OnActivate needs a double click / Enter).
 	ui.Watch(func() string { return a.gitState.commitSel.Get() }, func(hash, prev string) {
 		if hash == "" || hash == prev {
 			return
 		}
 		a.showCommitStat(hash)
 	})
-	// Problems list selection jumps to the diagnostic (same reliable
-	// Select channel as search/git: row children swallow clicks).
 	ui.Watch(func() string { return a.problemSel.Get() }, func(id, prev string) {
 		if id == "" || id == prev {
 			return
@@ -264,8 +206,6 @@ func (a *App) View() {
 			}
 		}
 	})
-	// Blame list selection jumps to the blamed line (same Select
-	// channel as Problems).
 	ui.Watch(func() string { return a.gitState.blameSel.Get() }, func(id, prev string) {
 		if id == "" || id == prev {
 			return
@@ -296,14 +236,6 @@ func (a *App) View() {
 		}
 	})
 
-	// Tree selection drives file preview: a click (or arrow-key
-	// move) onto a file previews it (transient tab); editing,
-	// Enter/double-click pins it permanently. Folder toggle is
-	// NOT here: a selection watch fires only when the choice
-	// changes, so re-clicking the already-selected folder would
-	// never collapse it (T-0054). The toggle lives on the row
-	// element's OnClick in fileTree, which the framework runs on
-	// every row click, selected or not.
 	ui.Watch(func() string { return a.treeSel.Get() }, func(rel, prev string) {
 		if rel == "" || rel == prev || a.proj == nil || a.revealGuard {
 			return
@@ -313,42 +245,22 @@ func (a *App) View() {
 		}
 	})
 
-	// The root takes the frame color: it is what shows in the 8px air
-	// around every floating card (rail, sidebar, editor, status bar).
 	ui.Column().Style(fill, s.Background(colFrameBG), s.Cursor(s.CursorDefault)).Children(func() {
 		a.titleBar(c)
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 			a.activityBar()
-			// mainArea is mounted ONCE as a stable sibling of the
-			// sidebar Show: branching both Show arms around it (the
-			// old Split vs folded Row) destroyed and recreated every
-			// overlay/editor widget on each Ctrl+B toggle or 900px
-			// crossing. The sidebar pane carries its own drag strip
-			// (see sidebarPane) so divider resizing survives without
-			// the framework Split (batch34 W1, T-0084A fix 2).
 			ui.Show(func() bool { return a.sidebarVisible.Get() }, func() {
 				a.sidebarPane()
 			})
 			a.mainArea()
-			// Sidebar grip pill (T-0075): mounted once on this
-			// shared row — the one container every activity view
-			// (Explorer/Search/Source Control) renders beside —
-			// instead of inside mainArea, so its hit rect is
-			// view-independent by construction. It tracks the
-			// split divider through the sidebarW binding.
 			ui.Show(func() bool { return a.sidebarVisible.Get() }, func() {
 				a.sidebarGrip()
 			})
 		})
-		// Status card inset by wrapper padding, not its own margins:
-		// Fill-width rows show the same margin-overflow-to-edge bug
-		// as the editor pane did (pixel-measured at the right edge).
+		// Inset by wrapper padding, not own margins: Fill-width margins overflow the right edge.
 		ui.Column().Style(s.Padding(0, 8, 8, 8)).Children(func() {
 			a.statusBar()
 		})
-		// Settings (Ctrl+,) is mounted at the root so its absolute
-		// overlay centers on the whole window, not just the editor
-		// pane it used to overlay from inside mainArea.
 		ui.Show(func() bool { return a.settingsOpen.Get() }, func() {
 			a.settingsPanel()
 		})
@@ -359,24 +271,13 @@ func (a *App) View() {
 }
 
 // Activity-bar card geometry, shared with the title-bar logo cell
-// (T-0068): the card sits 8px inside the frame air and is 48px
-// wide, so its icon column spans absolute x 8..56 — the title-bar
-// logo centers on the same span (see logoCellWidth in titlebar.go).
 const (
 	activityCardInset = 8
 	activityCardWidth = 48
 )
 
 // activityBar is the narrow icon strip on the far left (classic
-// VS Code: a dark 48px bar in both themes, line icons, the theme
-// toggle at its foot where VS Code keeps its gear) — as a floating
-// card like the sidebar, editor pane and status bar: 8px air on
-// the frame, buttons inset as rounded pills inside it.
 func (a *App) activityBar() {
-	// Card-in-frame via padding (not margins): with margins on the
-	// stretched row child, this card's bottom corners painted square
-	// with a spike artifact. The frame is the outer padding; the
-	// pill buttons inset by the inner padding paint nothing outside.
 	ui.Column().Style(s.Height(s.Fill), s.Padding(activityCardInset)).Children(func() {
 		ui.Column().Style(s.Width(activityCardWidth), s.Height(s.Fill), s.Background(colActivityBG),
 			s.Radius(radiusCard), s.Padding(8, 4, 8, 4), s.Align(s.Center), s.Gap(4)).Children(func() {
@@ -397,9 +298,6 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 		}
 		return s.Hex("#a8a8a8")
 	}
-	// Inset pill button: the active view is a soft white-wash fill.
-	// (The old 2px edge bar was sliced by the card's rounded corner
-	// into a detached white tick — user-reported as weird.)
 	el := ui.Button("").Style(
 		s.Width(40), s.Height(40), s.Radius(10), s.BorderWidth(0), s.Padding(0), s.Cursor(s.CursorPointer),
 		s.Justify(s.Center), s.Align(s.Center),
@@ -411,15 +309,11 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 		}),
 		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.08))),
 		s.Pressed(s.Background(s.RGBA(255, 255, 255, 0.18))),
-		// Checked merges over Hover: hovering the active pill must
-		// keep its fill, not dim to the inactive hover tint (T-0043).
 		s.Checked(s.Background(s.RGBA(255, 255, 255, 0.14))),
 	)
 	el.Children(func() {
 		ui.ZStack().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			ui.Icon(icon).Style(s.Width(24), s.Height(24), s.TextColor(ink))
-			// Source Control is the only rail view with a count badge
-			// (VS Code's SCM badge); Explorer and Search stay plain.
 			if id == "git" {
 				ui.Show(func() bool { return gitChangeCount(a.gitState.status.Get()) > 0 }, func() {
 					ui.Text(func() string { return badgeCount(gitChangeCount(a.gitState.status.Get())) }).Style(
@@ -437,9 +331,6 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 }
 
 func (a *App) mainArea() {
-	// Side padding 8 is the frame air for everything in this
-	// column (tab bar, panels, editor pane) — see editorPane for
-	// why padding, not child margins, insets a Fill-width card.
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Background(colFrameBG), s.Padding(0, 8, 0, 8)).Children(func() {
 		a.tabBar()
 		ui.Show(func() bool { return a.renameOpen.Get() }, func() {
@@ -451,24 +342,14 @@ func (a *App) mainArea() {
 		ui.Show(func() bool { return a.sshOpen.Get() }, func() {
 			a.sshPanel()
 		})
-		// Remote folder browser (remote_open.go): same overlay
-		// layer as the SSH panel / picker, above the editor.
 		ui.Show(func() bool { return a.remoteBrowse.open.Get() }, func() {
 			a.remoteFolderBrowserView()
 		})
-		// Remote disconnect banner (T-0025): its own Show above the
-		// editor, independent of the Problems slot at the bottom.
 		ui.Show(func() bool { return a.remoteBannerVisible() }, func() {
 			a.remoteBanner()
 		})
-		// The editor area as a closure mounted ONCE above the
-		// bottom-panel slot. DynamicOn keyed on the comparable
-		// {twoPanes, displayedPane} pair only: the old ui.Dynamic
-		// read winSize through splitTwoPanes, so EVERY pixel of a
-		// window resize while splitOpen destroyed and remounted
-		// the SplitPercent and both editor.Views. Pixel drags that
-		// do not flip twoPanes (or the displayed pane in narrow
-		// single-pane mode) now rebuild nothing (batch34 W1).
+		// DynamicOn keyed on {twoPanes, displayedPane} only: a plain Dynamic read winSize
+		// and remounted editors on every resize pixel.
 		editorArea := func() {
 			type editorAreaKey struct {
 				twoPanes bool
@@ -493,15 +374,6 @@ func (a *App) mainArea() {
 				a.paneView(k.pane)
 			})
 		}
-		// Bottom panel area (Problems Ctrl+Shift+M, Errors, Blame;
-		// T-0048): editorArea() is a stable sibling mounted once;
-		// the panel slot below it shows/hides without remounting
-		// the editor (the old two-branch Show around a
-		// SplitVertical recreated the editor View on every toggle).
-		// The slot's height binds bottomPanelH directly (clamped);
-		// the grip pill below still drags it, double-click resets.
-		// With several panels open they split the slot equally
-		// (each panel Grow(1)s inside); a single panel takes it all.
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			editorArea()
 			ui.Show(func() bool { return a.anyBottomPanelOpen() }, func() {
@@ -522,15 +394,6 @@ func (a *App) mainArea() {
 				})
 			})
 		})
-		// The bottom-panel grip pill lives in mainArea's layer,
-		// centered on the editor/panel divider line, so neither
-		// card's clipping can cut it. It shows on hover over the
-		// pill itself and drives its split through its own
-		// OnPointer drag (press captures the pointer); the
-		// framework grips keep working along the divider lines
-		// themselves. Double-click resets to the default size.
-		// (The sidebar pill lives on the View root row instead —
-		// see sidebarGrip, T-0075.)
 		ui.Show(func() bool { return a.anyBottomPanelOpen() }, func() {
 			grip := ui.Box().Style(s.Position(s.Absolute), s.Left(s.Percent(50)), s.MarginLeft(-16),
 				s.Dynamic(func() s.Attr { return s.Of(s.Bottom(a.bottomPanelH.Get() + 8 - 3)) }),
@@ -555,27 +418,9 @@ func (a *App) mainArea() {
 				}
 			})
 		})
-		// Commit summary card (parsed `git show --stat` from the
-		// COMMITS list): subject, hash·author·date meta, the
-		// totals line, then clickable files with status chips —
-		// not the raw stat text dump, which duplicated every path
-		// the file list below it already showed. Dismissed with ×,
-		// Esc, leaving Source Control, or a click outside the
-		// card (T-0069); not a tab, not a vanishing toast.
-		// path row: the wrapper now spans the whole mainArea
-		// (Top/Bottom 0), so its top padding is the old
-		// Top(36)+Padding(36) combined — card position unchanged.
 		ui.Show(func() bool { return a.commitStatVisible() }, func() {
 			ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(40),
 				s.Padding(72, 24, 0), s.Justify(s.Center)).Children(func() {
-				// Click-outside scrim (T-0069, the picker's
-				// T-0055 pattern): a transparent full-area layer
-				// under the card. Like the picker/settings
-				// scrims it CONSUMES the outside click — the
-				// card closes and the click does not penetrate
-				// to the editor/tab bar underneath. The card
-				// hit-tests above it, so clicks inside (file
-				// rows into diffs) are unchanged.
 				ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
 					s.Background(s.Transparent)).OnClick(func() { a.closeCommitStat() })
 				card := ui.Column().Style(
@@ -627,10 +472,6 @@ func (a *App) mainArea() {
 								}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText), s.Padding(4, 0, 0))
 							})
 							ui.Dynamic(func() {
-								// Tracked read inside the Dynamic: the
-								// file rows rebuild when the selected
-								// commit changes, instead of capturing
-								// a stale Peek() hash at build time.
 								hash := a.gitState.commitSel.Get()
 								for _, f := range a.gitState.commitFiles.Get() {
 									f := f
@@ -653,17 +494,10 @@ func (a *App) mainArea() {
 				})
 			})
 		})
-		// Quick-pick last (paints on top) and absolutely positioned
-		// in pickerPanel: overlays the editor instead of squeezing
-		// it — VS Code's quick input floats, the editor stays put.
 		ui.Show(func() bool { return a.pickerOpen.Get() }, func() {
 			a.pickerPanel()
 		})
-		// Narrow-window project list card (T-0061), same overlay
-		// slot as the quick-pick. DynamicOn on (open, bundlesVer):
-		// a Show(open) bool never flips when a project closes
-		// while 3+ remain, leaving a dead row; the ver key forces
-		// the row list to rebuild on every bundle change.
+		// Narrow-window project list card, same overlay
 		type projectsPanelKey struct {
 			open bool
 			ver  int
@@ -675,16 +509,10 @@ func (a *App) mainArea() {
 				a.projectsPanel()
 			}
 		})
-		// Settings panel: mounted at the View root (see View) so it
-		// centers on the whole window.
 	})
 }
 
-// paneView renders one editor pane (0 left, 1 right; batch25 W1).
-// Its surface follows the pane's effective doc: a Markdown preview
-// tab shown in the pane wins, then the whole-pane surfaces
-// (commit diff on the focused pane, per-doc diff, image, binary,
-// whole-pane Markdown preview), then the editor itself.
+// paneView renders one editor pane (0 left, 1 right; W1).
 func (a *App) paneView(pane int) {
 	wrap := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).
 		OnPointer(func(ev ui.PointerEvent) {
@@ -702,12 +530,6 @@ func (a *App) paneView(pane int) {
 			}
 			focused := a.focusedPanePeek() == pane
 			if a.gitState.commitDiff.Peek() != "" {
-				// Reactive focus read for commit-diff visibility:
-				// while a commit diff is open, paneFocus flips
-				// rerun this pane so the diff surface follows the
-				// focused pane (batch34 W1). Scoped to the diff
-				// branch so ordinary focus flips do not rebuild
-				// (and remount) both editors.
 				focusedPane := 0
 				if a.splitOpen.Get() && a.paneFocus.Get() == 1 {
 					focusedPane = 1
@@ -803,11 +625,6 @@ func (a *App) paneView(pane int) {
 					delete(a.pendingScroll, doc.Rel)
 					doc.State.ScrollTo(line)
 				}
-				// Preview tabs don't steal the keyboard: focus stays in
-				// the tree/search that opened them (arrows keep moving
-				// through previews, Enter pins). Permanent opens focus
-				// the editor of the FOCUSED pane only — in a split the
-				// other pane's editor must not steal it on mount.
 				if !doc.Transient && (focused || !a.splitOpen.Peek()) {
 					el.Focus()
 				}
@@ -850,9 +667,7 @@ func confirmClose(a *App, d *buffers.Doc) (int, error) {
 	return res.Button, nil
 }
 
-// Save-conflict dialog button indexes (A3/T-0080): the production
-// layout is Cancel / Overwrite / Reload / Save As, with Cancel as
-// both the default (Enter) and escape button — Esc aborts the save.
+// Save-conflict dialog button indexes: the production
 const (
 	saveConflictCancel    = 0
 	saveConflictOverwrite = 1
@@ -861,9 +676,7 @@ const (
 )
 
 // askSaveConflict confirms a save whose on-disk file changed (or
-// vanished) since the doc's snapshot. Native message dialog in
-// production (mygo.Dialog.Message, the confirmClose pattern);
-// saveConflictDialog seam in tests. Returns a saveConflict* index.
+// vanished) since the doc's snapshot. Native message dialog
 func (a *App) askSaveConflict(message string) int {
 	if a.saveConflictDialog != nil {
 		return a.saveConflictDialog(message)
@@ -883,26 +696,11 @@ func (a *App) askSaveConflict(message string) int {
 }
 
 // quitNeedsExtraConfirm is the pure quit-confirm decision: an extra
-// total confirmation is due only when the setting asks for it and
-// there are no dirty documents (dirty docs always run the existing
-// per-document confirmClose flow first, never both).
 func quitNeedsExtraConfirm(confirmBeforeQuit bool, dirtyCount int) bool {
 	return confirmBeforeQuit && dirtyCount == 0
 }
 
-// wireQuitConfirm registers the window-close veto once (from View,
-// the only place a live window is reachable without main.go handing
-// us its handle: mygo.Windows()). Window.OnClose is a true veto —
-// PreventDefault keeps the window open — except on OS session end,
-// where the framework ignores prevention by design.
-//
-// Multi-window (T-0050 A4 tranche 1): every New()-built App owns an
-// orchestrator, and this funnels through its wired-window set so a
-// window never carries two quit handlers (View's pass and
-// AttachWindow/openWindow's pass are the same registration). The
-// handler itself is the orchestrator's per-window verdict
-// (confirmCloseFor); Apps bypassing New keep the legacy direct
-// registration on every live window.
+// wireQuitConfirm registers the window-close veto once (from View
 func (a *App) wireQuitConfirm() {
 	if a.quitWired {
 		return
@@ -926,11 +724,6 @@ func (a *App) handleWindowClose(e *mygo.CloseEvent) {
 }
 
 // dirtyDocs lists every modified open document across ALL bundles
-// (active mirrored in a.bufs plus every parked bundle), deduplicated
-// by Doc pointer so the active bundle's docs are not listed twice.
-// The quit paths' shared scan; the orchestrator's confirmAllQuit
-// aggregates it across windows. Scanning only a.bufs would silently
-// destroy a parked project's unsaved edits on window close.
 func (a *App) dirtyDocs() []*buffers.Doc {
 	var dirty []*buffers.Doc
 	seen := map[*buffers.Doc]bool{}
@@ -959,9 +752,7 @@ func (a *App) dirtyDocs() []*buffers.Doc {
 }
 
 // confirmQuit decides a window close: dirty documents run the
-// existing per-document discard flow (any cancel aborts the quit,
-// no second total confirm after they all pass); a clean tree asks
-// once more only when confirmBeforeQuit asks.
+// existing per-document discard flow (any cancel aborts the quit
 func (a *App) confirmQuit() bool {
 	dirty := a.dirtyDocs()
 	if len(dirty) > 0 {

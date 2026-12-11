@@ -18,8 +18,6 @@ type imageCacheEntry struct {
 }
 
 // imageCacheKey scopes a decoded image to one project and one exact
-// byte version: two projects serving the same rel (logo.png) never
-// collide, and an external edit (new bytes) decodes afresh.
 type imageCacheKey struct {
 	projKey string
 	rel     string
@@ -31,10 +29,6 @@ type imageCacheKey struct {
 const maxDecodedImages = 32
 
 // imageSourceFor decodes (once per imported bytes version) the picture
-// in d.ImageData: ui.DecodeImage covers PNG/JPEG/GIF bitmaps and SVG
-// from bytes — the same Transport path for local and remote projects.
-// nil means the framework cannot decode this format (e.g. WebP/BMP);
-// the view then shows an unsupported placeholder instead of failing.
 func (a *App) imageSourceFor(d *buffers.Doc) ui.ImageSource {
 	if d == nil || !d.IsImage {
 		return nil
@@ -72,8 +66,6 @@ func (a *App) evictImageCacheRel(rel string) {
 }
 
 // remoteBannerVisible reports whether the disconnect banner belongs
-// above the editor: only an established remote session that lost its
-// connection (or is retrying) has one.
 func (a *App) remoteBannerVisible() bool {
 	if a.remoteHost.Get() == "" {
 		return false
@@ -83,8 +75,6 @@ func (a *App) remoteBannerVisible() bool {
 }
 
 // remoteBanner is the in-flow strip above the editor: state + target
-// host + Reconnect. It separates by background color only (no rule),
-// like every other panel seam in this window.
 func (a *App) remoteBanner() {
 	ui.Row().Style(s.Width(s.Fill), s.Height(34), s.MarginBottom(4), s.Padding(0, 12), s.Gap(10),
 		s.Align(s.Center), s.Background(colInputBG), s.Radius(radiusControl), s.Cursor(s.CursorDefault),
@@ -105,17 +95,7 @@ func (a *App) remoteBanner() {
 }
 
 func (a *App) tabBar() {
-	// Padded strip with a gap between tabs: the tabs are soft
-	// floating chips on it (radiusTab), not a flush tessellation.
-	// Vertical padding is tight (4px), and the left padding 12
-	// aligns the first chip's edge with the breadcrumb text.
-	// Batch25 W1: Markdown preview tabs (keyed by source rel) ride
-	// directly after their source tab in this one shared bar.
 	ui.Row().Style(s.Background(colFrameBG), s.Padding(4, 8, 4, 12), s.Gap(6), s.Align(s.Center)).Children(func() {
-		// Horizontal scroll: many tabs stay reachable instead of
-		// overflowing the editor header (Overflow ScrollX on the
-		// ScrollView; chip height 28 + the strip's 4px padding
-		// keeps the bar's previous height).
 		ui.ScrollView().Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(28)).Children(func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Dynamic(func() {
@@ -143,10 +123,7 @@ func indexOfString(list []string, s string) int {
 }
 
 // tabChip is one tab-bar chip: a source doc tab (previewOf "") or
-// its Markdown preview tab (previewOf = source rel). Clicking the
-// source activates it in the focused pane; clicking the preview
-// shows the rendering in the focused pane. Each × closes only its
-// own entry (source close cascades to its preview tab).
+// its Markdown preview tab (previewOf = source rel). Clicking
 func (a *App) tabChip(d *buffers.Doc, previewOf string) {
 	isPreview := previewOf != ""
 	active := func() bool {
@@ -189,10 +166,6 @@ func (a *App) tabChip(d *buffers.Doc, previewOf string) {
 		m.Item("Save").Shortcut(saveCmd.DefaultMods, saveCmd.DefaultKey).OnClick(func() { a.saveDoc(d) })
 	}).Children(func() {
 		a.fileIcon(d.Name())
-		// Tooltip is a live binding (batch34 W1): it reads tabs, so
-		// the "double-click tab to pin" hint drops the moment the
-		// doc pins (W2 bumps a.tabs in pinEditedPreview) instead
-		// of sticking to a stale build-time Transient snapshot.
 		tooltip := func() string {
 			_ = a.tabs.Get()
 			_ = d.State.Version()
@@ -240,9 +213,6 @@ func (a *App) tabChip(d *buffers.Doc, previewOf string) {
 			if ev.Kind == ui.PointerPress && ev.Button == 2 {
 				closeEntry()
 			}
-			// Batch30 W1 (a): double-press on the tab pins it at the
-			// second press (presspin.go gesture — a single press
-			// still only activates on release, T-0071 rule 3).
 			if ev.Kind == ui.PointerPress && ev.Button == 0 && !isPreview {
 				a.noteTabPress(d.Rel)
 			}
@@ -281,12 +251,7 @@ func (a *App) renamePanel() {
 }
 
 // breadcrumbs is the classic path strip under the tabs
-// (src › sub › deep.go), on the editor background with no rule line.
 func (a *App) breadcrumbs(rel string) {
-	// External docs (T-0032③): plain-text absolute-path segments, no
-	// clicks (there is no project directory to pick from). This
-	// entry branch returns before the project path rendering below
-	// (W2's symbol segments live there and are unaffected).
 	if buffers.IsExternalKey(rel) {
 		abs := strings.TrimPrefix(rel, buffers.ExtKeyPrefix)
 		if d, ok := a.bufs.Get(rel); ok && d.Abs != "" {
@@ -338,14 +303,6 @@ func (a *App) breadcrumbs(rel string) {
 					a.openFilesPickerAt(strings.Join(parts[:i+1], "/") + "/")
 				})
 		}
-		// Symbol segments (T-0063): the cached outline chain at the
-		// caret, after the path segments. DynamicOn keyed on a
-		// comparable chain signature (rel + symbol names/lines):
-		// outline loads (docSymsVer) and caret moves re-evaluate
-		// the key, but moving the caret WITHIN the same symbol
-		// leaves the signature (and therefore the buttons) alone
-		// instead of tearing them down on every keystroke.
-		// Unknown rels / no cache degrade to the path strip alone.
 		ui.DynamicOn(func() string {
 			sig := rel + "|"
 			if a.docSymsVer != nil {
@@ -366,10 +323,7 @@ func (a *App) breadcrumbs(rel string) {
 			}
 			return sig + strings.Join(parts, ",")
 		}, func(string) {
-			// DynamicOn's fn runs untracked: breadcrumbSymbolChain
-			// reads the caret (State.CursorPos -> editor track),
-			// which would report as an untracked read here. The
-			// key func above already tracked it; render untracked.
+			// DynamicOn's fn runs untracked; the key func already tracked the caret read.
 			ui.Untrack(func() struct{} {
 				if a.bufs == nil {
 					return struct{}{}
@@ -395,7 +349,6 @@ func (a *App) breadcrumbs(rel string) {
 }
 
 // formatBytes is the short size label for binary previews
-// ("1.2 MiB"). Sub-KiB sizes stay exact.
 func formatBytes(n int64) string {
 	switch {
 	case n < 1024:
@@ -424,10 +377,6 @@ func (a *App) welcomeView() {
 		ui.Text(fmt.Sprintf("%s Quick Open  ·  %s Command Palette  ·  %s Settings", a.commandKeyText("workbench.action.quickOpen"), a.commandKeyText("workbench.action.showCommands"), a.commandKeyText("workbench.action.openSettings"))).Style(s.FontSize(12), s.TextColor(colChromeMuted))
 		if len(a.settings.Recent) > 0 {
 			ui.Text("Recent").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
-			// Bounded scroll region (batch34 W1): a long recents
-			// list in the plain centered column pushed the welcome
-			// card off small windows; cap width at the old 460 and
-			// height so the card always fits the pane.
 			ui.ScrollView().Style(s.MaxWidth(460), s.MaxHeight(220)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 					for _, r := range a.settings.Recent {
@@ -448,8 +397,6 @@ func (a *App) welcomeView() {
 
 // markdownSurface renders doc's Markdown (whole-pane preview and
 // preview-tab share it): Mermaid fences as diagrams in place, every
-// other segment the stock Markdown view, re-split on each edit via
-// State.Version. onBack returns to the editor surface.
 func (a *App) markdownSurface(doc *buffers.Doc, onBack func()) {
 	ui.Column().Style(editorPane).Children(func() {
 		a.breadcrumbs(doc.Rel)

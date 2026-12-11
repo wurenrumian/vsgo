@@ -1,7 +1,5 @@
-// Package transport abstracts "the machine where the project files live":
-// a local directory (os/exec) or a remote host over SSH (SFTP + exec).
-// Everything above this layer — buffers, LSP, git — only ever sees
-// workspace-relative paths with forward slashes, never OS paths.
+// Package transport abstracts the machine hosting the project files:
+// callers only see slash-separated paths relative to the project root.
 package transport
 
 import (
@@ -24,30 +22,21 @@ type Info struct {
 	ModTime time.Time
 }
 
-// Transport is one project's connection to the machine hosting it.
-// Rel paths are slash-separated, relative to the project root ("." is the
-// root itself). Implementations must reject rel paths escaping the root.
+// Transport is one project's connection to its hosting machine. Rel
+// paths are slash-separated; implementations must reject root escapes.
 type Transport interface {
-	// RootAbs is the project root in the hosting machine's own path form
-	// (a Windows path locally, a POSIX path remotely).
+	// RootAbs is the project root in the hosting machine's path form.
 	RootAbs() string
 	// RelToAbs converts a rel path to the hosting machine's absolute path.
 	RelToAbs(rel string) string
 	// AbsURI converts a hosting-machine absolute path to a file:// URI.
 	AbsURI(abs string) string
-	// URIToRel converts a file:// URI back to a rel path. ok is false when
-	// the URI is not a file URI under the project root.
+	// URIToRel converts a file:// URI under the root to a rel path.
 	URIToRel(uri string) (rel string, ok bool)
-	// AbsFromURI converts a file:// URI to an absolute path in the
-	// hosting machine's own form, whether or not it lies under the
-	// project root. ok is false when the URI cannot belong to this
-	// machine/connection (not a file URI, or — SSH — a host segment
-	// naming a different host). Callers try URIToRel first; this is
-	// the outside-the-project fallback (T-0032③).
+	// AbsFromURI converts a file:// URI to a hosting-machine absolute
+	// path; ok=false if the URI cannot belong to this machine/connection.
 	AbsFromURI(uri string) (abs string, ok bool)
-	// ReadAbs reads a whole file by absolute path in the hosting
-	// machine's own form (T-0032③ read-only external open). It is the
-	// absolute-path sibling of Read; no root-escape rule applies.
+	// ReadAbs reads a whole file by hosting-machine absolute path.
 	ReadAbs(abs string) ([]byte, error)
 	// RelURI is RelToAbs + AbsURI.
 	RelURI(rel string) string
@@ -55,18 +44,15 @@ type Transport interface {
 	List(rel string) ([]DirEntry, error)
 	Stat(rel string) (Info, error)
 	Read(rel string) ([]byte, error)
-	// Write creates or truncates the file; implementations write atomically
-	// (temp file + rename) where the protocol allows it.
+	// Write creates/truncates rel; atomic (temp+rename) where possible.
 	Write(rel string, data []byte) error
 	MkdirAll(rel string) error
 	Remove(rel string) error
 	Rename(oldRel, newRel string) error
 
-	// Run runs a short command on the hosting machine in dirRel and
-	// returns its stdout. Used for git, rg and friends.
+	// Run runs a short command in dirRel and returns stdout.
 	Run(ctx context.Context, dirRel, name string, args ...string) ([]byte, error)
-	// Launch starts a long-running command (a language server) with piped
-	// stdio. wait blocks until the process exits.
+	// Launch starts a long-running command with piped stdio.
 	Launch(ctx context.Context, dirRel, name string, args ...string) (stdin io.WriteCloser, stdout io.Reader, wait func() error, err error)
 	// LookPath reports whether a command exists on the hosting machine.
 	LookPath(name string) bool
@@ -74,8 +60,7 @@ type Transport interface {
 	Close() error
 }
 
-// CleanRel normalizes a rel path: slash-separated, no "." or ".." segments
-// escaping the root. Returns "." for the root itself.
+// CleanRel normalizes a slash rel path; "." is the root itself.
 func CleanRel(rel string) (string, error) {
 	if rel == "" || rel == "." {
 		return ".", nil

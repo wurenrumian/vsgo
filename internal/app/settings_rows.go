@@ -12,22 +12,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// settings_rows.go: schema-driven row builders, effective/display
-// value decoding, and the per-kind control widgets. Split from
-// settings_ui.go (lifecycle, scope tabs, search, panel container);
-// same package, no behavior change.
-
-// --- row model, derived from the schema ---
-
 // settingsRow is one panel line: a schema field plus its display
-// title. The manual Zoom row carries a synthesized field (State,
-// not a Prefs schema row) and ManualZoom=true.
 type settingsRow struct {
-	Field      settingsField
-	Title      string
-	ManualZoom bool
-	// ManualKeybindings marks the synthetic Keyboard Shortcuts
-	// row (B3): a plain button opening the keybindings page.
+	Field             settingsField
+	Title             string
+	ManualZoom        bool
 	ManualKeybindings bool
 }
 
@@ -36,7 +25,6 @@ func (r settingsRow) Hint() string     { return r.Field.Hint }
 func (r settingsRow) Category() string { return r.Field.Category }
 
 // settingsRowTitles overrides the camelCase humanization for keys
-// whose display title is established UI copy.
 var settingsRowTitles = map[string]string{
 	"themeMode":             "Theme",
 	"appIcon":               "App Icon",
@@ -83,8 +71,7 @@ func settingsRowTitle(key string) string {
 	return strings.ToUpper(out[:1]) + out[1:]
 }
 
-// allSettingsRows returns every row the panel can show: one per
-// schema field (schema order), plus the manual Zoom row.
+// allSettingsRows returns every row the panel can show: one
 func (a *App) allSettingsRows() []settingsRow {
 	rows := make([]settingsRow, 0, len(settingsSchema)+1)
 	for _, f := range settingsSchema {
@@ -110,8 +97,7 @@ func (a *App) allSettingsRows() []settingsRow {
 }
 
 // panelCategories is the derived category list in rail order:
-// the preferred order first, then any schema-added categories in
-// first-seen (schema) order.
+// the preferred order first, then any schema-added categories
 func (a *App) panelCategories() []string {
 	seen := map[string]bool{}
 	var firstSeen []string
@@ -144,8 +130,6 @@ func panelCategoryLabel(cat string) string {
 }
 
 // rowsForScope filters rows the scope may edit/show: Folder shows
-// only schema Folder=true rows (Zoom and the Keyboard Shortcuts
-// button are window State, never folder — the ManualZoom rule).
 func (a *App) rowsForScope(scope string) []settingsRow {
 	var out []settingsRow
 	for _, r := range a.allSettingsRows() {
@@ -158,7 +142,6 @@ func (a *App) rowsForScope(scope string) []settingsRow {
 }
 
 // categoriesForScope is panelCategories restricted to categories
-// that have at least one row in the scope.
 func (a *App) categoriesForScope(scope string) []string {
 	have := map[string]bool{}
 	for _, r := range a.rowsForScope(scope) {
@@ -182,7 +165,6 @@ func (a *App) panelFirstCategory(scope string) string {
 }
 
 // changedCount is the rail badge: User scope counts keys diverged
-// from their default; Folder scope counts keys the folder sets.
 func (a *App) changedCount(cat, scope string) int {
 	n := 0
 	for _, r := range a.rowsForScope(scope) {
@@ -200,8 +182,6 @@ func (a *App) changedCount(cat, scope string) int {
 	return n
 }
 
-// --- effective/display values per scope ---
-
 func jsonStringRaw(v string) json.RawMessage {
 	b, _ := json.Marshal(v)
 	return b
@@ -215,9 +195,6 @@ func jsonBoolRaw(v bool) json.RawMessage {
 }
 
 // panelEffectiveRaw is the in-force encoding of a key (folder value
-// when the folder sets it, else the user value), marshaled from the
-// effective accessors for folder-capable keys so no folderprefs
-// internals are needed.
 func (a *App) panelEffectiveRaw(key string) json.RawMessage {
 	switch key {
 	case "themeMode":
@@ -244,8 +221,6 @@ func (a *App) panelEffectiveRaw(key string) json.RawMessage {
 }
 
 // panelScopeRaw is the value a row displays in a scope: the folder
-// scope shows the folder value when set, else the inherited user
-// value; the user scope shows the effective value.
 func (a *App) panelScopeRaw(key, scope string) json.RawMessage {
 	if scope == panelScopeFolder && !a.folderHas(key) {
 		return a.prefJSONValue(key)
@@ -254,7 +229,6 @@ func (a *App) panelScopeRaw(key, scope string) json.RawMessage {
 }
 
 // panelBoolDefault is the display default for an absent (*bool-style)
-// bool key: previewMermaid and restoreLastProject default on.
 func panelBoolDefault(key string) bool {
 	switch key {
 	case "previewMermaid", "restoreLastProject":
@@ -316,7 +290,6 @@ func formatGuidesText(guides []int) string {
 }
 
 // parseGuidesText parses "80, 100" (comma/space separated); invalid
-// tokens are ignored, an empty result is an explicit empty list.
 func parseGuidesText(s string) []int {
 	out := []int{}
 	for _, tok := range strings.FieldsFunc(s, func(r rune) bool {
@@ -366,7 +339,6 @@ func (a *App) panelControlEl(row settingsRow, scope string, overridden bool) {
 }
 
 // panelBoolControl is the framework Switch bound to a persistent
-// signal; a Watch commit (first/echo runs skipped) writes the pref.
 func (a *App) panelBoolControl(row settingsRow, scope string, overridden bool) {
 	key := row.Key()
 	st := a.panelState()
@@ -398,8 +370,6 @@ func (a *App) panelBoolControl(row settingsRow, scope string, overridden bool) {
 
 // panelThemeControl keeps the cycle-button precedent: it shows the
 // effective value; folder scope cycles from the displayed value
-// into the folder file, user scope cycles the user preference
-// (disabled while the folder overrides).
 func (a *App) panelThemeControl(row settingsRow, scope string, overridden bool) {
 	display := func() string { return decodeStringRaw(a.panelScopeRaw(row.Key(), scope)) }
 	btn := ui.Button(func() string { return themeModeLabel(display()) }).
@@ -447,7 +417,6 @@ func (a *App) panelEnumControl(row settingsRow, scope string, overridden bool) {
 }
 
 // panelNumberDefault is the framework default a 0-sentinel displays
-// (and steps from) when the schema names none explicitly.
 func panelNumberDefault(key string, f settingsField) float64 {
 	switch key {
 	case "editorTabSize":
@@ -473,12 +442,6 @@ func formatNumberValue(v float64, f settingsField) string {
 }
 
 // panelNumberControl is the "− N +" stepper (the established
-// pattern): range/step from the schema, 0 displays as "Default".
-// styleStepperButton is the transparent inner button of the joined
-// pill stepper (panelNumberControl/panelZoomControl): the pill
-// container carries the input background, the −/+ buttons only
-// show hover/pressed washes, so the control reads as one field
-// instead of two small squares.
 var styleStepperButton = s.Of(
 	s.Height(22), s.Padding(0), s.Radius(11), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 	s.Background(s.Transparent), s.FontSize(15), s.TextColor(colChromeText),
@@ -554,8 +517,6 @@ func (a *App) panelZoomControl() {
 }
 
 // panelTextControl is a text field committed on Enter or focus
-// leave (never per keystroke); saveSettingsSoon inside setUserPref
-// debounces the write.
 func (a *App) panelTextControl(row settingsRow, scope string, overridden bool) {
 	key := row.Key()
 	st := a.panelState()
@@ -633,10 +594,6 @@ func (a *App) panelListControl(row settingsRow, scope string, overridden bool) {
 
 // panelFontFamilyControl is the editorFontFamily specialization:
 // a ui.Select over the framework's font families (monospaced
-// first), the current custom value pinned on top when it is not a
-// listed family, the generic-default entry last — plus a compact
-// text field beside it as the custom-value fallback (comma lists
-// included). The Default entry maps to the stored empty string.
 func (a *App) panelFontFamilyControl(row settingsRow, scope string, overridden bool) {
 	key := row.Key()
 	st := a.panelState()
@@ -712,8 +669,6 @@ func (a *App) panelFontFamilyControl(row settingsRow, scope string, overridden b
 		}
 	})
 }
-
-// --- labels ---
 
 func themeModeLabel(mode string) string {
 	switch mode {

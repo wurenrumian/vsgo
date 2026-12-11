@@ -1,13 +1,5 @@
-// Package settings is the pure, UI-free settings data model:
-// persisted state, normalization, atomic partition load/save, and
-// folder-preferences parsing. It depends only on the standard
-// library so it can be tested and reused without the editor shell.
-//
-// The app package (internal/app) keeps wrapper types with identical
-// JSON tags for compatibility with its many existing call sites
-// (including unexported helpers such as RecentProject.key); the app
-// layer converts between the two representations at the persistence
-// boundary. Serialization is byte-for-byte identical.
+// Package settings is the pure, UI-free settings model: normalization,
+// atomic partition load/save, 3-way merge, and folder preferences.
 package settings
 
 import (
@@ -20,23 +12,13 @@ import (
 	"time"
 )
 
-// SchemaVersion is the current on-disk schema:
-// 1 = a historical file with no schemaVersion field,
-// 2 = Prefs and State together in the single settings.json,
-// 3 = the split: settings.json carries Prefs + schemaVersion,
-// state.json (same directory) carries the State group.
-// Loading treats a missing/zero value as v1 and normalizes it in
-// memory; saving always writes the current version, to both files.
+// SchemaVersion: 3 current (missing=1, 2=single file, 3=split into
+// settings.json + state.json). Load normalizes; save stamps current.
 const SchemaVersion = 3
 
-// FolderSettingsRel is a project folder's settings file, read through
-// the project's Transport (a remote project's file lives on the remote
-// machine). Only the window-independent subset documented on
-// FolderPrefs is honored.
+// FolderSettingsRel is read via the project Transport; only FolderPrefs subset honored.
 const FolderSettingsRel = ".vsgo/settings.json"
 
-// Defaults mirrored from the app shell (resize.go / appicon.go) so
-// this package stays free of UI imports. Keep in sync if those change.
 const (
 	defaultSidebarWidth      = 264
 	defaultBottomPanelHeight = 180
@@ -49,8 +31,6 @@ var validAppIconIDs = map[string]bool{
 	"steel-blue-code": true,
 }
 
-// normalizeAppIcon maps an unknown/empty ID to the default (A3):
-// the stored representation of "unset" is the default ID itself.
 func normalizeAppIcon(id string) string {
 	if validAppIconIDs[id] {
 		return id
@@ -84,29 +64,11 @@ func clampBottomPanelHeight(v float32) float32 {
 	return v
 }
 
-// Settings is the persisted app state, VS Code style. The fields are
-// grouped by intent, and since schema v3 the groups live in separate
-// files (the in-memory struct and every call site are unchanged, so
-// the split touches only load/save):
-//
-//	Prefs (user preferences): ThemeMode, EditorSoftWrap, EditorTabSize,
-//	  EditorFontSize, EditorFontFamily, EditorFontWeight, EditorLineHeight,
-//	  EditorFontFeatures, ColumnGuides, PreviewMermaid, UiFontSize,
-//	  AppIcon, SidebarHidden, ConfirmBeforeQuit, RestoreLastProject,
-//	  ScmAllBranches — written to settings.json with schemaVersion.
-//	State (window/session bookkeeping): SidebarWidth, BottomPanelHeight,
-//	  Zoom, Recent, Last, Sessions, ServerOverrides. These describe
-//	  the window and the projects it has seen, and are written to
-//	  state.json beside settings.json.
-//	Version: SchemaVersion, written on every save (settings.json).
-//
-// A pre-v3 single file still loads: State keys come from state.json
-// when present, else from the old settings.json body as a fallback;
-// the first save after load completes the split.
+// Settings: Prefs -> settings.json, State -> state.json (v3); schemaVersion
+// stamped per save. Pre-v3 single files still load (first save splits).
 type Settings struct {
 	SchemaVersion int `json:"schemaVersion"` // 0 in old files = v1; always CURRENT on save
 
-	// Prefs: user preferences.
 	ThemeMode             string  `json:"themeMode,omitempty"`             // "system" (default) | "dark" | "light"
 	EditorSoftWrap        *bool   `json:"editorSoftWrap,omitempty"`        // nil = framework default (off)
 	EditorTabSize         int     `json:"editorTabSize,omitempty"`         // 0 = framework default
@@ -127,7 +89,6 @@ type Settings struct {
 	AppIcon               string  `json:"appIcon,omitempty"`       // candidate ID; ""/unknown = default a3; user-level only, no folder override
 	SidebarHidden         bool    `json:"sidebarHidden,omitempty"` // activity-bar sidebar folded away
 
-	// State: window/session bookkeeping.
 	SidebarWidth      float32            `json:"sidebarWidth,omitempty"`
 	BottomPanelHeight float32            `json:"bottomPanelHeight,omitempty"` // bottom panel area height, 0 = default (180)
 	Zoom              float32            `json:"zoom,omitempty"`              // window zoom, 0 = 100%
@@ -135,56 +96,36 @@ type Settings struct {
 	Last              *RecentProject     `json:"last,omitempty"`
 	Sessions          map[string]Session `json:"sessions,omitempty"`
 	ServerOverrides   map[string]string  `json:"serverOverrides,omitempty"`
-	// OpenProjects/ActiveProject (T-0061): the resident bundle list
-	// in first-open order and the active bundle's session key, so
-	// the next launch seeds one stub per project and cold-activates
-	// only the active one. Absent in old files = empty (the
-	// Last-based restore path then applies).
+	// OpenProjects/ActiveProject: resident bundles in first-open order; absent = empty.
 	OpenProjects  []RecentProject `json:"openProjects,omitempty"`
 	ActiveProject string          `json:"activeProject,omitempty"`
-	// TrustedProjects (T-0065, trust mode policy A): project keys
-	// (projectKeyFor form) the user has trusted. Absent key = never
-	// decided. Merges per entry like Sessions.
+	// TrustedProjects: trusted project keys; absent = never decided.
 	TrustedProjects map[string]bool `json:"trustedProjects,omitempty"`
 }
 
-// Session is what reopening a project gives back (Mayoi-style
-// per-folder sessions): the files that were open, the active one,
-// the explorer folders expanded, and the sidebar view showing.
+// Session is per-folder reopen state (open files, active, expanded, view).
 type Session struct {
-	OpenFiles []string `json:"openFiles,omitempty"`
-	Transient []string `json:"transient,omitempty"`
-	Active    string   `json:"active,omitempty"`
-	Expanded  []string `json:"expanded,omitempty"`
-	Activity  string   `json:"activity,omitempty"`
-	// Cursors is each open file's caret, keyed by rel path.
-	Cursors map[string]FileCursor `json:"cursors,omitempty"`
-	// Scrolls is each open file's first visible line (0-based), keyed
-	// by rel path.
-	Scrolls map[string]int `json:"scrolls,omitempty"`
-	// Languages is rel -> user-picked LSP languageID (T-0037 余项),
-	// for files whose extension misleads (no-suffix scripts, .txt
-	// holding Go). Absent rel = auto-detect.
-	Languages map[string]string `json:"languages,omitempty"`
-	// Split editor (batch25 W1, T-0022): right pane open, its doc
-	// rel, and the divider ratio (0..1 of the editor width). Zero
-	// values keep old state.json files compatible (omitempty).
-	SplitOpen   bool    `json:"splitOpen,omitempty"`
-	SplitSecond string  `json:"splitSecond,omitempty"`
-	SplitRatio  float64 `json:"splitRatio,omitempty"`
+	OpenFiles []string              `json:"openFiles,omitempty"`
+	Transient []string              `json:"transient,omitempty"`
+	Active    string                `json:"active,omitempty"`
+	Expanded  []string              `json:"expanded,omitempty"`
+	Activity  string                `json:"activity,omitempty"`
+	Cursors   map[string]FileCursor `json:"cursors,omitempty"`
+	Scrolls   map[string]int        `json:"scrolls,omitempty"`
+	// Languages: rel -> picked languageID; absent = auto-detect.
+	Languages   map[string]string `json:"languages,omitempty"`
+	SplitOpen   bool              `json:"splitOpen,omitempty"`
+	SplitSecond string            `json:"splitSecond,omitempty"`
+	SplitRatio  float64           `json:"splitRatio,omitempty"`
 }
 
-// FileCursor is a caret position in editor.Pos units (the same
-// 0-based convention pendingGoto uses): Line counts from 0, Col is a
-// byte offset from the start of the line.
+// FileCursor: 0-based line, byte column.
 type FileCursor struct {
 	Line int `json:"line"`
 	Col  int `json:"col"`
 }
 
-// RecentProject is one reopenable project: a local directory, or an
-// SSH target sufficient to reconnect (agent/default keys; the password
-// is never stored).
+// RecentProject: local dir or SSH reconnect target (password never stored).
 type RecentProject struct {
 	Kind       string `json:"kind"` // "local" | "ssh"
 	Path       string `json:"path,omitempty"`
@@ -196,9 +137,7 @@ type RecentProject struct {
 	LastOpened int64  `json:"lastOpened,omitempty"`
 }
 
-// IdentityKey is the identity key for deduplication and merge union.
-// (Named IdentityKey, not Key, because the Key field — the SSH key
-// path — occupies that name.)
+// IdentityKey deduplicates recent/merge entries.
 func (r RecentProject) IdentityKey() string {
 	if r.Kind == "ssh" {
 		return fmt.Sprintf("ssh|%s|%d|%s|%s", r.Host, r.Port, r.User, r.Root)
@@ -206,7 +145,6 @@ func (r RecentProject) IdentityKey() string {
 	return "local|" + r.Path
 }
 
-// Label is the one-line display name for recent-project rows.
 func (r RecentProject) Label() string {
 	if r.Kind == "ssh" {
 		return fmt.Sprintf("%s@%s:%s", r.User, r.Host, r.Root)
@@ -214,13 +152,10 @@ func (r RecentProject) Label() string {
 	return r.Path
 }
 
-// Default returns the out-of-the-box settings.
 func Default() Settings {
 	return Settings{SidebarWidth: defaultSidebarWidth, BottomPanelHeight: defaultBottomPanelHeight, AppIcon: defaultAppIconID}
 }
 
-// NormalizeEditorFontWeight maps an out-of-range weight to the 0
-// unset sentinel (negatives included); 0 itself stays 0.
 func NormalizeEditorFontWeight(v int) int {
 	if v < 100 || v > 900 {
 		return 0
@@ -228,8 +163,6 @@ func NormalizeEditorFontWeight(v int) int {
 	return v
 }
 
-// NormalizeEditorLineHeight maps an out-of-range line height to the
-// 0 unset sentinel; 0 itself stays 0.
 func NormalizeEditorLineHeight(v float32) float32 {
 	if v < 1 || v > 3 {
 		return 0
@@ -237,9 +170,7 @@ func NormalizeEditorLineHeight(v float32) float32 {
 	return v
 }
 
-// NormalizeColumnGuides drops non-positive entries, sorts and
-// dedupes. It always builds a fresh slice (no shared backing with
-// the caller's) and returns nil when nothing survives.
+// NormalizeColumnGuides drops non-positive, sorts, dedupes; nil if none survive.
 func NormalizeColumnGuides(guides []int) []int {
 	clean := make([]int, 0, len(guides))
 	for _, g := range guides {
@@ -255,17 +186,12 @@ func NormalizeColumnGuides(guides []int) []int {
 	return clean
 }
 
-// StatePathFor derives the State file paired with a settings.json
-// path: always the literal sibling "state.json" in the same
-// directory, whatever the settings file itself is named.
+// StatePathFor returns the sibling state.json paired with a settings path.
 func StatePathFor(path string) string {
 	return filepath.Join(filepath.Dir(path), "state.json")
 }
 
-// ReadJSONObject reads a JSON object file as raw key/value pairs,
-// preserving each value verbatim for the merge in Load. A missing,
-// unreadable or malformed file yields nil (the caller then falls
-// back per partition, never failing the whole load).
+// ReadJSONObject returns raw key/values or nil on missing/corrupt (per-partition fallback).
 func ReadJSONObject(path string) map[string]json.RawMessage {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -278,15 +204,8 @@ func ReadJSONObject(path string) map[string]json.RawMessage {
 	return obj
 }
 
-// Load reads the Prefs file at path and the State file beside it
-// (StatePathFor), merging them at the raw-key level: Prefs keys
-// (prefsKeys) come from path, State keys (stateKeys) come from
-// state.json when present and readable, otherwise from path itself —
-// the pre-v3 single-file layout, so a v2 file loads intact and the
-// first save completes the split. Either file missing or corrupt
-// degrades only its own partition to defaults; unknown keys are
-// dropped by the final struct decode. Normalization is exactly the
-// historical single-file behavior.
+// Load merges Prefs keys from path and State keys from state.json
+// (fallback: embedded in path, pre-v3); corrupt partition = defaults.
 func Load(path string, prefsKeys, stateKeys []string) Settings {
 	s := Default()
 	if path == "" {
@@ -349,20 +268,11 @@ func Load(path string, prefsKeys, stateKeys []string) Settings {
 	default:
 		loaded.ThemeMode = "system"
 	}
-	// Versioning: a missing field is a v1 file, v2 is the old single
-	// file, and a version newer than this build is loaded tolerantly
-	// — known fields keep the normalization above, unknown fields
-	// are dropped. Either way the in-memory value is CURRENT, and
-	// SaveFile writes it back split across both files.
 	loaded.SchemaVersion = SchemaVersion
 	return loaded
 }
 
-// SaveFile writes s split across the Prefs file at path (Prefs keys +
-// schemaVersion) and the State file beside it (stateKeys), each
-// atomically, creating the config directory when needed. The schema
-// version is stamped here, so every save carries it regardless of the
-// caller's in-memory value.
+// SaveFile writes split partitions atomically, schemaVersion stamped here.
 func SaveFile(path string, s Settings, prefsKeys, stateKeys []string) error {
 	if path == "" {
 		return nil
@@ -371,8 +281,7 @@ func SaveFile(path string, s Settings, prefsKeys, stateKeys []string) error {
 	return WritePartitions(path, prefsObj, stateObj)
 }
 
-// WriteFileAtomic writes data to path via a temp file + rename in the
-// same directory, so a crash mid-write never leaves a torn file.
+// WriteFileAtomic: same-dir temp + rename (crash never leaves torn file).
 func WriteFileAtomic(path string, data []byte, pattern string) error {
 	dir := filepath.Dir(path)
 	tmp, err := os.CreateTemp(dir, pattern)
@@ -391,8 +300,7 @@ func WriteFileAtomic(path string, data []byte, pattern string) error {
 	return os.Rename(tmpName, path)
 }
 
-// RecordRecent folds r into Recent (most-recent-first, capped at 8)
-// and Last. Caller saves.
+// RecordRecent folds r into Recent (most-recent-first, cap 8) and Last.
 func (s *Settings) RecordRecent(r RecentProject) {
 	r.LastOpened = time.Now().Unix()
 	k := r.IdentityKey()
@@ -410,8 +318,6 @@ func (s *Settings) RecordRecent(r RecentProject) {
 	s.Last = &cp
 }
 
-// FileModTime is the settings (Prefs) file's mtime, zero when it does
-// not exist.
 func FileModTime(path string) time.Time {
 	if path == "" {
 		return time.Time{}
@@ -423,12 +329,8 @@ func FileModTime(path string) time.Time {
 	return info.ModTime()
 }
 
-// FolderPrefs is the subset of a project folder's
-// .vsgo/settings.json that may override user preferences.
-// Window-level fields (zoom, sidebar, recents, sessions)
-// deliberately never come from a folder. The Has* flags record
-// explicit presence, so "the folder did not set TabSize" is distinct
-// from "the folder set TabSize to the default".
+// FolderPrefs: whitelisted folder overrides only (never window-level
+// fields); Has* records explicit presence vs unset.
 type FolderPrefs struct {
 	HasTheme                 bool
 	ThemeMode                string
@@ -446,22 +348,15 @@ type FolderPrefs struct {
 	FixAllOnSave             bool
 }
 
-// folderKeysSet is the whitelist of Prefs keys a folder settings file
-// may override (mirrors the app schema's Folder rows).
+// folderKeysSet whitelists Prefs keys a folder file may override.
 var folderKeysSet = map[string]bool{
 	"themeMode": true, "editorSoftWrap": true, "editorTabSize": true,
 	"columnGuides": true, "formatOnSave": true,
 	"organizeImportsOnSave": true, "fixAllOnSave": true,
 }
 
-// ParseFolderPrefs decodes a folder settings file into FolderPrefs.
-// It unmarshals the same Settings struct the user file uses (so field
-// names stay identical), and reads the raw keys separately to record
-// which subset fields were actually present. Only folder-whitelisted
-// keys are honored; invalid values drop the field rather than
-// overriding with garbage. columnGuides is decoded separately (and
-// stripped from the struct decode) so a bad guides value drops only
-// that field instead of poisoning the whole parse.
+// ParseFolderPrefs honors whitelisted keys only; a bad columnGuides
+// drops only that field instead of failing the whole parse.
 func ParseFolderPrefs(data []byte) (FolderPrefs, error) {
 	var present map[string]json.RawMessage
 	if err := json.Unmarshal(data, &present); err != nil {
@@ -515,18 +410,13 @@ func ParseFolderPrefs(data []byte) (FolderPrefs, error) {
 	return fp, nil
 }
 
-// genericFontFamilies are the CSS generic families that already
-// guarantee a monospace (or system) fallback tail.
 var genericFontFamilies = map[string]bool{
 	"monospace": true, "ui-monospace": true, "system-ui": true,
 	"serif": true, "sans-serif": true, "cursive": true, "fantasy": true,
 }
 
-// MonoFallback returns the effective font-family value for a stored
-// one: trimmed, quotes stripped per token for comparison, and a
-// ", monospace" tail appended when no generic family is present.
-// An empty stored value stays empty (the framework supplies its own
-// monospace default). The stored value itself is never rewritten.
+// MonoFallback appends ", monospace" unless a generic family is present;
+// empty stored value stays empty.
 func MonoFallback(stored string) string {
 	trimmed := strings.TrimSpace(stored)
 	if trimmed == "" {
@@ -543,7 +433,6 @@ func MonoFallback(stored string) string {
 	return trimmed + ", monospace"
 }
 
-// JSONMap marshals s and splits it into raw per-key values.
 func JSONMap(s Settings) map[string]json.RawMessage {
 	data, err := json.Marshal(s)
 	if err != nil {

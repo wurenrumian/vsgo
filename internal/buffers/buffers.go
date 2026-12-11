@@ -1,6 +1,5 @@
-// Package buffers owns the open documents: the mapping from project-
-// relative paths to editor buffers, reading/writing through a transport,
-// and detecting changes made outside the editor.
+// Package buffers owns open documents: rel -> Doc via a transport,
+// plus external-change detection. Buffer text is internal UTF-8/LF.
 package buffers
 
 import (
@@ -19,34 +18,18 @@ import (
 	"vsgo/internal/transport"
 )
 
-// MaxOpenSize is the largest file the editor will open as editable text.
-// 16 MiB leaves room above the app's 10 MiB large-file toast
-// threshold (app watcher/openRel): files between the two open
-// normally after a warning, and only the truly huge are refused.
-// Transport.Read is a whole-file read — neither the transport nor
-// the framework offers a streaming/progress primitive — so there is
-// no honest progress bar to show for these; the toast is the whole
-// policy.
+// MaxOpenSize caps editable opens (whole-file reads, no streaming).
+// Files above it are refused; the app warns well below this cap.
 const MaxOpenSize = 16 << 20 // 16 MiB
 
-// ImageExts are the extensions opened as read-only image previews
-// rather than editable text (T-0022): the bytes ride the Doc and the
-// app decodes them from bytes read through the project Transport,
-// never a local path, so a remote project's pictures still come from
-// the remote machine.
+// ImageExts open as read-only previews (bytes via Transport, never a local path).
 var ImageExts = []string{
 	".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp",
 	".ico", ".tif", ".tiff", ".avif", ".heic", ".heif", ".jfif", ".jxl", ".qoi",
 }
 
-// BinaryExts are common non-image binary formats. They open as
-// read-only placeholder previews (bytes on the Doc, empty buffer)
-// instead of failing the open with "looks like a binary file": the
-// user can see the file exists, its size, and that it is intact —
-// and the editor can never corrupt it by treating it as text. The
-// NUL sniff in Open still rejects unrecognized binaries without a
-// known extension. Image formats take precedence: an extension in
-// both lists (none today) previews as an image.
+// BinaryExts open as read-only placeholders; unknown binaries still
+// fail the NUL sniff in Open. Images take precedence over binaries.
 var BinaryExts = []string{
 	".pdf", ".epub",
 	".zip", ".tar", ".gz", ".tgz", ".bz2", ".xz", ".zst", ".7z", ".rar",
@@ -57,8 +40,6 @@ var BinaryExts = []string{
 	".ttf", ".otf", ".woff", ".woff2", ".eot",
 }
 
-// IsBinaryPath reports whether rel names a known non-image binary
-// format that opens as a read-only placeholder preview.
 func IsBinaryPath(rel string) bool {
 	ext := strings.ToLower(path.Ext(rel))
 	for _, e := range BinaryExts {
@@ -69,7 +50,6 @@ func IsBinaryPath(rel string) bool {
 	return false
 }
 
-// IsImagePath reports whether rel names an image preview file.
 func IsImagePath(rel string) bool {
 	ext := strings.ToLower(path.Ext(rel))
 	for _, e := range ImageExts {
@@ -80,98 +60,60 @@ func IsImagePath(rel string) bool {
 	return false
 }
 
-// ErrImageReadOnly is returned when saving an image doc: previews are
-// read-only and must never rewrite the picture bytes.
+// ErrImageReadOnly: saving an image/binary preview.
 var ErrImageReadOnly = errors.New("binary file, read-only preview")
 
-// ErrExternalReadonly is returned when saving a doc that lives
-// outside the project (T-0032③): external docs are read-only views
-// of another machine location and are never written back.
+// ErrExternalReadonly: saving an outside-project doc (never written back).
 var ErrExternalReadonly = errors.New("file is outside the project and read-only")
 
-// ExtKeyPrefix marks Manager keys of external docs. A project rel
-// can never contain a NUL byte, so "\x00ext:"+abs cannot collide
-// with any rel; Doc.Rel holds this key for external docs (see Doc).
+// ExtKeyPrefix: external Manager keys; NUL cannot occur in a rel path.
 const ExtKeyPrefix = "\x00ext:"
 
-// KeyForExternal is the Manager key for the external doc at abs
-// (the hosting machine's absolute path form).
 func KeyForExternal(abs string) string { return ExtKeyPrefix + abs }
 
-// IsExternalKey reports whether a Manager key (a Doc.Rel) names an
-// external doc.
 func IsExternalKey(rel string) bool { return strings.HasPrefix(rel, ExtKeyPrefix) }
 
-// Doc is one open file.
 type Doc struct {
 	Rel string // project-relative, slash-separated; for external docs the Manager key (ExtKeyPrefix+Abs)
-	// Abs is the hosting machine's absolute path of an external
-	// (outside-the-project) doc (T-0032③); "" for project docs.
-	// External docs are read-only: never saved, never LSP-tracked,
-	// never polled. The single source of truth is Abs != "" — do not
-	// add a mirrored bool (the peer-field lesson).
+	// Abs: external doc's hosting-machine path ("" = project doc).
+	// External docs are read-only; Abs != "" is the only marker.
 	Abs    string
 	Buffer *editor.Buffer
 	State  *editor.State
 
-	// IsImage marks a read-only picture preview: ImageData holds the
-	// bytes as read through the Transport, and Buffer stays empty
-	// (never modified, never saved).
+	// IsImage: read-only preview; ImageData holds bytes, Buffer empty.
 	IsImage   bool
 	IsBinary  bool // read-only non-image binary preview; bytes in ImageData
 	ImageData []byte
 
-	// langMu guards langOverride: the UI thread writes it on
-	// language-picker override while background LSP goroutines read
-	// it through LanguageID().
 	langMu       sync.RWMutex
 	langOverride string
 
 	encoding docEncoding
 
-	// savedText is the decoded (internal UTF-8/LF) text as last read
-	// from or written to disk — the content baseline for the
-	// save-time conflict check (CheckSaveConflict). DiskMod/DiskSize
-	// alone cannot confirm content (a dirty buffer always differs
-	// from disk), so the baseline must be the snapshot, not the
-	// live buffer. Set at open, on every successful Save/SaveAs,
-	// and on every reload; docs built by hand in tests may leave
-	// it "", which the check treats as "anything differs".
+	// savedText: decoded text as last read/written — the CheckSaveConflict
+	// baseline (live buffer always differs when dirty, so it cannot serve).
 	savedText string
 
 	uri string
 
-	// DiskMod/DiskSize describe the file as last read or written by us,
-	// for external-change detection.
 	DiskMod  time.Time
 	DiskSize int64
-	// Conflict is set (by the app's poller) when the file changed on disk
-	// while the buffer has unsaved edits.
+	// Conflict: disk changed while buffer has unsaved edits.
 	Conflict bool
 
-	// Transient marks a preview tab (VS Code/Mayoi semantics): opened
-	// casually by a single click, replaced by the next preview, and
-	// pinned permanently by an edit or an explicit open. Rendered
-	// italic. Owned by the app layer.
 	Transient bool
 
 	lastDiagnostics []editor.Diagnostic
-	// DiagnosticCodes is parallel to Diagnostics() (same order and
-	// length after SetDiagnostics/SetDiagnosticCodes alignment;
-	// "" when the server sent no code). Exported because the
-	// framework editor.Diagnostic has no Code field (T-0036).
+	// DiagnosticCodes parallel to Diagnostics ("" = server sent no code).
 	DiagnosticCodes []string
 }
 
-// URI implements lsp.DocSource (uri stored at open time).
 func (d *Doc) URI() string { return d.uri }
 
-// External reports whether this is an outside-the-project doc
-// (T-0032③): read-only, never saved, never LSP-tracked or polled.
+// External reports an outside-project doc (read-only, never polled/saved).
 func (d *Doc) External() bool { return d.Abs != "" }
 
-// DisplayPath is the human-readable path: the absolute path for
-// external docs (Rel there is an opaque Manager key), else Rel.
 func (d *Doc) DisplayPath() string {
 	if d.External() {
 		return d.Abs
@@ -179,16 +121,12 @@ func (d *Doc) DisplayPath() string {
 	return d.Rel
 }
 
-// SetLangOverride sets (id != "") or clears (id == "") the per-doc
-// LSP languageID override. Safe concurrently with LanguageID().
 func (d *Doc) SetLangOverride(id string) {
 	d.langMu.Lock()
 	d.langOverride = id
 	d.langMu.Unlock()
 }
 
-// LangOverride returns the current per-doc languageID override (""
-// for auto-detect). Safe concurrently with SetLangOverride.
 func (d *Doc) LangOverride() string {
 	d.langMu.RLock()
 	id := d.langOverride
@@ -196,9 +134,7 @@ func (d *Doc) LangOverride() string {
 	return id
 }
 
-// LanguageID is the doc's LSP languageID: the user override when
-// set, else the one derived from Rel's extension ("" when no server
-// serves the extension and no override applies).
+// LanguageID: user override, else extension-derived ("" if unserved).
 func (d *Doc) LanguageID() string {
 	if d.External() {
 		return lsp.LanguageIDForPath(d.Abs)
@@ -209,32 +145,23 @@ func (d *Doc) LanguageID() string {
 	return lsp.LanguageIDForPath(d.Rel)
 }
 
-// Snapshot implements lsp.DocSource.
 func (d *Doc) Snapshot() editor.Snapshot { return d.Buffer.Snapshot() }
 
-// Diagnostics returns the last diagnostics delivered for this doc.
 func (d *Doc) Diagnostics() []editor.Diagnostic { return d.lastDiagnostics }
 
-// SetDiagnostics replaces the doc's diagnostics (called on the UI
-// thread) and defensively re-aligns DiagnosticCodes to the new
-// length (pad "" / truncate).
+// SetDiagnostics replaces diagnostics (UI thread), re-aligning codes.
 func (d *Doc) SetDiagnostics(diags []editor.Diagnostic) {
 	d.lastDiagnostics = diags
 	d.SetDiagnosticCodes(d.DiagnosticCodes)
 }
 
-// SetDiagnosticCodes stores codes parallel to Diagnostics(),
-// defensively aligned: short input is padded with "", long input
-// truncated, nil clears to empty strings. UI thread only.
 func (d *Doc) SetDiagnosticCodes(codes []string) {
 	out := make([]string, len(d.lastDiagnostics))
 	copy(out, codes)
 	d.DiagnosticCodes = out
 }
 
-// Name is the tab label. External docs name by their absolute
-// path's base, across both separators (a Windows Abs uses '\',
-// a remote Abs '/'); path.Base alone would swallow a Windows path.
+// Name is the tab label; external names span both path separators.
 func (d *Doc) Name() string {
 	if d.External() {
 		if i := strings.LastIndexAny(d.Abs, `/\`); i >= 0 {
@@ -245,12 +172,8 @@ func (d *Doc) Name() string {
 	return path.Base(d.Rel)
 }
 
-// Manager is the registry of open docs for one project.
-// mu guards docs, order, and every Doc's disk metadata (Rel,
-// DiskSize, DiskMod, encoding, savedText, Conflict, ImageData
-// header) as mutated through Manager methods. Background pollers
-// (FetchExternal) only ever read a snapshot taken under RLock and
-// never hold mu across Transport I/O.
+// Manager guards docs/order and Doc disk metadata with RWMutex.
+// mu is never held across Transport I/O; pollers snapshot under RLock.
 type Manager struct {
 	mu    sync.RWMutex
 	t     transport.Transport
@@ -258,20 +181,15 @@ type Manager struct {
 	order []string        // open order of rels
 }
 
-// NewManager creates an empty registry over a transport.
 func NewManager(t transport.Transport) *Manager {
 	return &Manager{t: t, docs: map[string]*Doc{}}
 }
 
-// Transport exposes the underlying transport.
 func (m *Manager) Transport() transport.Transport { return m.t }
 
-// Open returns the doc for rel, reading it from disk on first open.
-// Re-opening an already open rel returns the same *Doc.
+// Open returns the doc for rel, reading it on first open.
 func (m *Manager) Open(rel string) (*Doc, error) {
-	// An external key reaching Open (e.g. the app's jump stack
-	// re-opening by Doc.Rel) resolves to the already-open external
-	// doc; external docs are only ever created by OpenExternal.
+	// External keys resolve to the already-open external doc here.
 	if IsExternalKey(rel) {
 		m.mu.RLock()
 		d, ok := m.docs[rel]
@@ -291,9 +209,6 @@ func (m *Manager) Open(rel string) (*Doc, error) {
 	if ok {
 		return d, nil
 	}
-	// This Stat is the open path's one Stat: its Size gates
-	// MaxOpenSize here and lands on the Doc as DiskSize, which the
-	// app's large-file toast reads — no second Stat for that.
 	info, err := m.t.Stat(rel)
 	if err != nil {
 		return nil, err
@@ -311,14 +226,8 @@ func (m *Manager) Open(rel string) (*Doc, error) {
 	return m.openFromBytes(rel, "", data, info.Size, info.ModTime)
 }
 
-// OpenExternal registers the read-only external doc for abs
-// (T-0032③) from bytes the caller read through the transport
-// (ReadAbs) — buffers stays transport-agnostic about absolute
-// paths. Re-opening the same abs returns the same *Doc. The decode
-// chain, binary sniff and encoding meta are the shared
-// openFromBytes path, so an external GBK file reports GBK in the
-// status bar exactly like a project file; it is simply never
-// written back (Save refuses, pollers skip).
+// OpenExternal registers a read-only external doc from caller-read
+// bytes (shared decode path); Save refuses and pollers skip it.
 func (m *Manager) OpenExternal(abs string, data []byte, size int64, modtime time.Time) (*Doc, error) {
 	key := KeyForExternal(abs)
 	m.mu.RLock()
@@ -336,11 +245,7 @@ func (m *Manager) OpenExternal(abs string, data []byte, size int64, modtime time
 	return m.openFromBytes(key, abs, data, size, modtime)
 }
 
-// openFromBytes is the shared decode/build/register tail of Open
-// and OpenExternal. key is the Manager key (rel, or
-// ExtKeyPrefix+abs when abs != ""); langPath drives image/binary
-// classification and editor language (abs for external docs, whose
-// key is opaque and extension-less to path helpers).
+// openFromBytes is the shared decode/build/register tail of Open/OpenExternal.
 func (m *Manager) openFromBytes(key, abs string, data []byte, size int64, modtime time.Time) (*Doc, error) {
 	langPath := key
 	display := key
@@ -350,17 +255,12 @@ func (m *Manager) openFromBytes(key, abs string, data []byte, size int64, modtim
 	}
 	isImg := IsImagePath(langPath)
 	isBin := !isImg && IsBinaryPath(langPath)
-	// A UTF-16 BOM licenses the NULs of UTF-16 text past this sniff;
-	// any other NUL in the first 8 KiB still refuses as binary.
+	// A UTF-16 BOM licenses NULs past the binary sniff.
 	if !isImg && !isBin && !hasUTF16BOM(data) && bytes.Contains(data[:min(len(data), 8192)], []byte{0}) {
 		return nil, fmt.Errorf("%s looks like a binary file", display)
 	}
-	// Picture/binary previews keep an empty buffer: the bytes live on
-	// the Doc for the app to decode or placeholder-show; the editor
-	// never sees them as text (and can never corrupt them on save).
-	// Other files decode to internal UTF-8/LF text (T-0038); the meta
-	// lands on the Doc below so Save writes the same coding back
-	// (external docs record the meta but Save refuses before use).
+	// Previews keep an empty buffer (bytes on Doc); other files decode
+	// to UTF-8/LF and Save writes the recorded coding back.
 	text := ""
 	var meta docEncoding
 	if !isImg && !isBin {
@@ -405,7 +305,6 @@ func (m *Manager) openFromBytes(key, abs string, data []byte, size int64, modtim
 	return d, nil
 }
 
-// Get returns an open doc by rel path.
 func (m *Manager) Get(rel string) (*Doc, bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -413,8 +312,7 @@ func (m *Manager) Get(rel string) (*Doc, bool) {
 	return d, ok
 }
 
-// ByURI returns the open doc for a file URI (project rel first,
-// then an open external doc by absolute path).
+// ByURI returns the doc for a URI (project rel first, then external abs).
 func (m *Manager) ByURI(uri string) (*Doc, bool) {
 	rel, ok := m.t.URIToRel(uri)
 	if ok {
@@ -433,7 +331,6 @@ func (m *Manager) ByURI(uri string) (*Doc, bool) {
 	return d, ok
 }
 
-// Docs returns the open docs in open order.
 func (m *Manager) Docs() []*Doc {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -459,8 +356,6 @@ func (m *Manager) Close(rel string) {
 	}
 }
 
-// Save writes the doc's snapshot back through the transport and marks it
-// saved. On failure the doc stays modified.
 func (m *Manager) Save(d *Doc) error {
 	m.mu.RLock()
 	rel, enc, isExt, isImg, isBin := d.Rel, d.encoding, d.External(), d.IsImage, d.IsBinary
@@ -492,13 +387,8 @@ func (m *Manager) Save(d *Doc) error {
 	return nil
 }
 
-// SaveAs writes d's encoded snapshot to newRel and re-keys d to
-// newRel in place: the tab order in Manager.order is preserved,
-// the old path's disk file is untouched, and d is marked saved
-// with fresh disk stats. Encoding follows Save exactly (the
-// doc's recorded charset/BOM/EOL). newRel is cleaned; a target
-// another open doc owns is refused rather than silently
-// diverging the two buffers. Same-rel is a plain Save.
+// SaveAs re-keys d to newRel in place (order preserved, old file
+// untouched); a target another open doc owns is refused.
 func (m *Manager) SaveAs(d *Doc, newRel string) error {
 	m.mu.RLock()
 	oldRel, enc, isExt, isImg, isBin := d.Rel, d.encoding, d.External(), d.IsImage, d.IsBinary
@@ -559,7 +449,7 @@ func (m *Manager) SaveAs(d *Doc, newRel string) error {
 	return nil
 }
 
-// SaveAll saves every modified doc, returning the first error (if any). External docs are skipped silently (T-0032③).
+// SaveAll saves modified docs, first error wins; external docs skipped.
 func (m *Manager) SaveAll() error {
 	for _, d := range m.Docs() {
 		if d.External() {
@@ -574,7 +464,6 @@ func (m *Manager) SaveAll() error {
 	return nil
 }
 
-// ReloadResult tells the polling caller what happened.
 type ReloadResult int
 
 const (
@@ -584,22 +473,15 @@ const (
 	ReloadGone                         // file vanished
 )
 
-// ExternalSnapshot is one background fetch of a doc's on-disk state:
-// the single Stat of the round plus, when it disagrees with what we
-// last read or wrote, the file's bytes. Splitting fetch from apply
-// is what lets the app poll off the UI thread with exactly one Stat
-// per file per round (the old poller Stat-ed to detect, then
-// CheckExternal Stat-ed again on the UI thread to reload).
+// ExternalSnapshot: one Stat plus bytes when changed — fetch/apply
+// split so polling runs off the UI thread with one Stat per file.
 type ExternalSnapshot struct {
 	Info transport.Info
 	Data []byte
 }
 
-// FetchExternal stats d.Rel (the round's only Stat for this file)
-// and, when size/mtime say it changed since we last read or wrote
-// it, reads its bytes. ok is false when unchanged (or vanished:
-// the poller simply retries next round, as it always has).
-// Safe off the UI thread: it only reads d.DiskSize/DiskMod.
+// FetchExternal does the round's only Stat (and Read if changed);
+// safe off UI thread (reads only DiskSize/DiskMod under RLock).
 func (m *Manager) FetchExternal(d *Doc) (ExternalSnapshot, bool) {
 	m.mu.RLock()
 	rel, diskSize, diskMod, isExt := d.Rel, d.DiskSize, d.DiskMod, d.External()
@@ -624,10 +506,7 @@ func (m *Manager) FetchExternal(d *Doc) (ExternalSnapshot, bool) {
 	return ExternalSnapshot{Info: info, Data: data}, true
 }
 
-// ApplyExternal runs the reload/conflict judgment on a snapshot
-// FetchExternal took. This is the former CheckExternal body minus
-// its Stat/Read — judgment unchanged. Call on the UI thread
-// (Buffer.Reset is a main-thread edit).
+// ApplyExternal judges a fetched snapshot. UI thread (Buffer.Reset).
 func (m *Manager) ApplyExternal(d *Doc, snap ExternalSnapshot) ReloadResult {
 	m.mu.RLock()
 	isExt, isImg, isBin, enc, imageData := d.External(), d.IsImage, d.IsBinary, d.encoding, d.ImageData
@@ -677,11 +556,8 @@ func (m *Manager) ApplyExternal(d *Doc, snap ExternalSnapshot) ReloadResult {
 	return Reloaded
 }
 
-// CheckExternal stats the file; when it changed since we last read/wrote
-// it, reloads a clean buffer or flags a conflict on a dirty one.
-// Call on the UI thread (Buffer.Reset is a main-thread edit).
-// Kept for direct callers; the app poller/watcher use
-// FetchExternal+ApplyExternal so their Stat stays off the UI thread.
+// CheckExternal stats and reloads clean / flags dirty. UI thread;
+// pollers prefer FetchExternal+ApplyExternal (Stat off UI thread).
 func (m *Manager) CheckExternal(d *Doc) ReloadResult {
 	m.mu.RLock()
 	rel, diskSize, diskMod, isExt := d.Rel, d.DiskSize, d.DiskMod, d.External()
@@ -706,10 +582,7 @@ func (m *Manager) CheckExternal(d *Doc) ReloadResult {
 	return m.ApplyExternal(d, ExternalSnapshot{Info: info, Data: data})
 }
 
-// applyReloaded lands a fresh decode of the on-disk bytes: buffer
-// Reset (the editor's reload semantics — selections/scroll survive
-// where valid), the incoming coding meta adopted, disk markers and
-// the savedText baseline refreshed, conflict cleared. UI thread.
+// applyReloaded lands a fresh decode (Reset, adopt coding, refresh baseline). UI thread.
 func (m *Manager) applyReloaded(d *Doc, info transport.Info, text string, meta docEncoding) {
 	d.Buffer.Reset(text)
 	d.Buffer.MarkSaved()
@@ -722,8 +595,7 @@ func (m *Manager) applyReloaded(d *Doc, info transport.Info, text string, meta d
 	m.mu.Unlock()
 }
 
-// SaveConflict is the save-time guard's verdict (A3/T-0080): whether
-// the file on disk still matches what this doc last read or wrote.
+// SaveConflict is the save-time guard verdict (see CheckSaveConflict).
 type SaveConflict int
 
 const (
@@ -732,21 +604,9 @@ const (
 	SaveGone                        // the file no longer exists
 )
 
-// CheckSaveConflict re-verifies d.Rel against the doc's DiskMod/
-// DiskSize snapshot at save time (it does not rely on the poller
-// having flagged Conflict). A size/mtime match short-circuits to
-// SaveOK — the same口径 as FetchExternal, sharing its blind spot:
-// a same-size edit inside one mtime tick (1s on some filesystems/
-// SSH servers) with a size-preserving change is invisible here.
-// When the markers disagree, the file is read back and its decoded
-// text compared with savedText (the snapshot baseline, NOT the
-// live buffer — a dirty buffer always differs from disk), so a
-// mere touch/rewrite with identical content passes. Any other
-// Stat/Read failure is treated as SaveChanged (intercept), never
-// waved through: the caller still offers Overwrite, and a Reload
-// attempt that cannot read fails loudly instead of discarding the
-// buffer silently. External and image/binary docs are not
-// guardable and report SaveOK. UI thread (it reads d.savedText).
+// CheckSaveConflict (UI thread): size/mtime match => SaveOK (a same-size
+// edit in one mtime tick is invisible); else decoded disk text vs savedText.
+// Stat/Read failure => SaveChanged; external/image/binary => SaveOK.
 func (m *Manager) CheckSaveConflict(d *Doc) SaveConflict {
 	m.mu.RLock()
 	rel, diskSize, diskMod, savedText, isExt, isImg, isBin := d.Rel, d.DiskSize, d.DiskMod, d.savedText, d.External(), d.IsImage, d.IsBinary
@@ -788,12 +648,7 @@ func (m *Manager) CheckSaveConflict(d *Doc) SaveConflict {
 	return SaveOK
 }
 
-// Reload discards d's buffer edits and loads the current on-disk
-// version through the same decode chain as a clean external reload
-// (Reset semantics: selections/scroll survive where valid, undo
-// history is forgotten, the doc comes back clean with the incoming
-// coding adopted). It is the save-conflict dialog's Reload branch —
-// the user has already chosen to discard. UI thread.
+// Reload discards edits and loads disk via the shared decode chain. UI thread.
 func (m *Manager) Reload(d *Doc) error {
 	m.mu.RLock()
 	rel, isExt, isImg, isBin := d.Rel, d.External(), d.IsImage, d.IsBinary
@@ -826,9 +681,7 @@ func (m *Manager) Reload(d *Doc) error {
 	return nil
 }
 
-// isNotExistErr recognizes a vanished file across transports: the
-// local transport wraps os errors (fs.ErrNotExist), while SFTP
-// status errors arrive as server text.
+// isNotExistErr recognizes vanished files across transports (SFTP text included).
 func isNotExistErr(err error) bool {
 	if errors.Is(err, fs.ErrNotExist) {
 		return true
