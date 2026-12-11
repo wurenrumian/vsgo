@@ -24,22 +24,27 @@ import (
 // (no build-time injection exists).
 const appVersion = "0.8.0"
 
-const launchUsage = `usage: vsgo [-project dir] [-theme system|dark|light] [-version] [path...]
+const launchUsage = `usage: vsgo [-project dir] [-theme system|dark|light] [-version] [-n] [path...]
 
   -project dir   open dir at startup (overrides VSGO_PROJECT)
   -theme mode    system|dark|light (overrides VSGO_THEME)
   -version       print version and exit
   -h, -help      show this help
+  -n, -new-window
+                 open in a new window (second launch; first launch
+                 just opens normally)
   path...        files/dirs to open; a second launch forwards them to
-                 the running instance (first dir wins; extra dirs ignored)
+                 the running instance (first dir wins; extra dirs ignored;
+                 an owned project focuses its window)
 `
 
 // launchFlags: flags merged over VSGO_PROJECT/VSGO_THEME (flag wins).
 type launchFlags struct {
-	Project string
-	Theme   string // "", "system", "dark" or "light"
-	Paths   []string
-	Version bool
+	Project   string
+	Theme     string // "", "system", "dark" or "light"
+	NewWindow bool
+	Paths     []string
+	Version   bool
 }
 
 func parseLaunchFlags(args []string, getenv func(string) string) (launchFlags, error) {
@@ -48,13 +53,15 @@ func parseLaunchFlags(args []string, getenv func(string) string) (launchFlags, e
 	project := fs.String("project", "", "open dir at startup")
 	theme := fs.String("theme", "", "system|dark|light")
 	version := fs.Bool("version", false, "print version and exit")
+	newWindow := fs.Bool("n", false, "open in a new window")
+	fs.BoolVar(newWindow, "new-window", false, "open in a new window")
 	if err := fs.Parse(args); err != nil {
 		return launchFlags{}, err
 	}
 	if *version {
 		return launchFlags{Version: true}, nil
 	}
-	out := launchFlags{Project: *project}
+	out := launchFlags{Project: *project, NewWindow: *newWindow}
 	if out.Project == "" {
 		out.Project = getenv("VSGO_PROJECT")
 	}
@@ -75,6 +82,7 @@ type launchTarget struct {
 	ProjectDir string
 	Files      []string
 	Ignored    []string
+	NewWindow  bool
 }
 
 // classifyLaunchPaths (pure apart from statFn): explicit -project/VSGO_PROJECT
@@ -87,7 +95,7 @@ func classifyLaunchPaths(lf launchFlags, cwd string, statFn func(path string) (i
 		}
 		return filepath.Clean(p)
 	}
-	var out launchTarget
+	out := launchTarget{NewWindow: lf.NewWindow}
 	if lf.Project != "" {
 		out.ProjectDir = abs(lf.Project)
 	}
@@ -255,12 +263,14 @@ func main() {
 		})
 		// Register main window (quit-confirm/focus funnel; idempotent race).
 		a.AttachWindow(w)
+		if os.Getenv("VSGO_SHOT") == "" {
+			a.RestoreAdditionalWindows()
+		}
 	})
+	a.InstallQuitHandlers()
 	// Second launches: argv[1:] verbatim + sender cwd; env is ours (not
 	// forwarded). Same parse+classify pipeline; empty launch just focuses.
 	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
-		// Route to the ACTIVE window's App (window 1 may be closed).
-		target := a.ActiveOrSelf()
 		lf, err := parseLaunchFlags(args, os.Getenv)
 		if err == nil && !lf.Version {
 			if workingDir == "" {
@@ -271,7 +281,11 @@ func main() {
 				log.Printf("vsgo: ignoring forwarded launch paths %q", t.Ignored)
 			}
 			if t.ProjectDir != "" || len(t.Files) > 0 {
-				target.OpenLaunchPaths(t.ProjectDir, t.Files)
+				if t.NewWindow {
+					a.OpenLaunchPathsNewWindow(t.ProjectDir, t.Files)
+				} else {
+					a.OpenLaunchPaths(t.ProjectDir, t.Files)
+				}
 			}
 		}
 		if !a.FocusActiveWindow() {

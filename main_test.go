@@ -377,3 +377,35 @@ func TestBgPanicHandlerWritesCrashLog(t *testing.T) {
 		t.Fatal("written bg crash log not picked up by the startup scan")
 	}
 }
+
+func TestParseLaunchFlagsNewWindow(t *testing.T) {
+	noEnv := func(string) string { return "" }
+	for _, args := range [][]string{
+		{"-n", "/p"},
+		{"--new-window", "/p"},
+		{"-new-window", "/p"},
+	} {
+		lf, err := parseLaunchFlags(args, noEnv)
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if !lf.NewWindow {
+			t.Errorf("%v: NewWindow = false, want true", args)
+		}
+		if len(lf.Paths) != 1 || lf.Paths[0] != "/p" {
+			t.Errorf("%v: Paths = %v, want [/p]", args, lf.Paths)
+		}
+	}
+	lf, err := parseLaunchFlags([]string{"/p", "-n"}, noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lf.NewWindow || len(lf.Paths) != 2 {
+		t.Fatalf("positional-first parse = %+v, want NewWindow=false Paths=2", lf)
+	}
+	statDir := func(string) (bool, bool) { return true, true }
+	lf2, _ := parseLaunchFlags([]string{"-n", "/p"}, noEnv)
+	if got := classifyLaunchPaths(lf2, "/", statDir); !got.NewWindow {
+		t.Fatalf("classified target = %+v, want NewWindow=true", got)
+	}
+}
