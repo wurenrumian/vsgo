@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"vsgo/internal/transport"
@@ -215,5 +216,37 @@ func TestS2StageHunkLeavesNoPatchDebris(t *testing.T) {
 	}
 	if st := svc.Refresh(ctx); st.Files["main.go"].Staged != 'M' {
 		t.Fatalf("after StageHunk main.go = %+v, want staged M", st.Files["main.go"])
+	}
+}
+// Concurrent prefix readers/writers must not race on s.prefix
+// (projectPrefix writes under prefixMu; toProject/toRepo/Refresh
+// read via currentPrefix). Meaningful under `go test -race`.
+func TestS2ProjectPrefixConcurrentAccess(t *testing.T) {
+	_, dir := newOpsRepo(t)
+	sub := filepath.Join(dir, "sub")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "f.txt"), []byte("f\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	svc := newSvcForDir(t, sub)
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for range 10 {
+				_ = svc.projectPrefix(ctx)
+				_, _ = svc.toProject("sub/f.txt")
+				_ = svc.toRepo("f.txt")
+				_ = svc.Refresh(ctx)
+			}
+		}()
+	}
+	wg.Wait()
+	if got := svc.projectPrefix(ctx); got != "sub" {
+		t.Fatalf("prefix = %q, want sub", got)
 	}
 }

@@ -201,6 +201,15 @@ func (s *Service) projectPrefix(ctx context.Context) string {
 	s.prefix, s.prefixKnown = rel, true
 	return s.prefix
 }
+// currentPrefix returns the cached prefix under prefixMu. Readers
+// (toProject/toRepo/Refresh) must use it rather than s.prefix
+// directly: projectPrefix writes s.prefix under the same lock, and
+// concurrent BaseText/Blame/Refresh calls would otherwise race.
+func (s *Service) currentPrefix() string {
+	s.prefixMu.Lock()
+	defer s.prefixMu.Unlock()
+	return s.prefix
+}
 
 func slashPath(p string) string {
 	p = strings.ReplaceAll(strings.TrimSpace(p), "\\", "/")
@@ -243,7 +252,7 @@ func relSlash(from, to string, fold bool) string {
 // toProject maps a repo-relative path to project-relative, ok=false when
 // the path is outside the project root.
 func (s *Service) toProject(repoRel string) (string, bool) {
-	prefix := s.prefix
+	prefix := s.currentPrefix()
 	if prefix == "" {
 		return repoRel, true
 	}
@@ -257,10 +266,11 @@ func (s *Service) toProject(repoRel string) (string, bool) {
 }
 
 func (s *Service) toRepo(projectRel string) string {
-	if s.prefix == "" || projectRel == "." {
+	prefix := s.currentPrefix()
+	if prefix == "" || projectRel == "." {
 		return projectRel
 	}
-	return s.prefix + "/" + projectRel
+	return prefix + "/" + projectRel
 }
 
 // Refresh runs git status in the project root and parses porcelain v2.
@@ -288,9 +298,9 @@ func (s *Service) Refresh(ctx context.Context) *Status {
 		st.Err = err
 		return st
 	}
-	_ = s.projectPrefix(ctx)
+	prefix := s.projectPrefix(ctx)
 	st := ParseStatus(out)
-	if s.prefix != "" {
+	if prefix != "" {
 		remapped := make(map[string]FileStatus, len(st.Files))
 		for rel, fs := range st.Files {
 			if sub, ok := s.toProject(rel); ok {
