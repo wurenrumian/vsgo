@@ -196,7 +196,12 @@ func (a *App) problemsPanel() {
 		list := ui.List(a.problemRowsMemo,
 			func(row problemRow) string { return row.ID },
 			func(row problemRow, r ui.ListRow) {
-				armRowReclick(r.Element(), func() bool { return a.problemSel.Peek() == row.ID }, func() {
+				a.armRowReclick(r.Element(), func() string {
+					if row.Header {
+						return ""
+					}
+					return row.Item.Rel
+				}, func() bool { return a.problemSel.Peek() == row.ID }, func() {
 					if !row.Header {
 						a.jumpToProblem(row.Item)
 					}
