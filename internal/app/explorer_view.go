@@ -347,7 +347,10 @@ func (a *App) sidebarPane() {
 func (a *App) sidebarGrip() {
 	grip := ui.Box().Style(s.Position(s.Absolute), s.Top(s.Percent(50)), s.MarginTop(-16),
 		s.Dynamic(func() s.Attr {
-			return s.Of(s.Left(2*activityCardInset + activityCardWidth + a.sidebarW.Get() - 3))
+			// Center on the frame gap, not the sidebar's right edge:
+			// mainArea pads its content by editorAreaInset.
+			return s.Of(s.Left(2*activityCardInset + activityCardWidth + a.sidebarW.Get() +
+				editorAreaInset/2 - 3))
 		}),
 		s.Width(6), s.Height(32), s.Radius(3), s.Background(s.Transparent),
 		s.Hover(s.Background(colChromeMuted)), s.Pressed(s.Background(colChromePressed)))

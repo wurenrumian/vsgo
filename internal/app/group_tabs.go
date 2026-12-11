@@ -42,6 +42,16 @@ func (a *App) groupTabBar(g *editorGroup) {
 					}
 				})
 			})
+			if a.groupCount() > 1 {
+				closeBtn := ui.Button("×").Style(
+					s.Width(20), s.Height(20), s.Padding(0), s.BorderWidth(0),
+					s.Radius(radiusControl), s.Background(s.Transparent),
+					s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
+					s.TextColor(colChromeMuted), s.FontSize(14), s.Cursor(s.CursorPointer),
+					s.Justify(s.Center), s.Align(s.Center)).FocusRing(false)
+				closeBtn.Label("Close Group").Tooltip("Close Group").
+					OnClick(func() { a.closeGroup(g) })
+			}
 		})
 		bar.ContextMenu(func(m *ui.Menu) { a.groupBarMenu(m, g) })
 		if a.groupTabBars == nil {
