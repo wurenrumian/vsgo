@@ -44,7 +44,7 @@ const mruLimit = 20
 
 // noteRecentFile moves rel to the front of the session MRU.
 func (a *App) noteRecentFile(rel string) {
-	if rel == "" || buffers.IsExternalKey(rel) || (len(a.mru) > 0 && a.mru[0] == rel) { // external keys never enter the MRU (T-0032③)
+	if rel == "" || buffers.IsExternalKey(rel) || buffers.IsUntitledKey(rel) || (len(a.mru) > 0 && a.mru[0] == rel) {
 		return
 	}
 	next := make([]string, 0, min(len(a.mru)+1, mruLimit))

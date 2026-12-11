@@ -10,7 +10,7 @@ import (
 
 // fetchDocSymbols loads d's outline into the cache once; repeated
 func (a *App) fetchDocSymbols(d *buffers.Doc) {
-	if d == nil || d.IsImage || d.IsBinary {
+	if d == nil || d.IsImage || d.IsBinary || d.Untitled() {
 		return
 	}
 	// Capture the symbol source + manager on the UI thread: the

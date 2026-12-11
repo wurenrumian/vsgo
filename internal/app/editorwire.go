@@ -42,6 +42,9 @@ func (a *App) wireEditor(d *buffers.Doc) {
 	ctx := a.lspCtx
 	mgr := a.lspm
 	d.State.OnCompletion = func(r editor.CompletionRequest) {
+		if mgr == nil || d.Untitled() {
+			return
+		}
 		uri, offset, explicit := d.URI(), r.Offset, r.Explicit
 		prefixLen := len(r.Prefix)
 		bg.Go(func() {
@@ -53,6 +56,9 @@ func (a *App) wireEditor(d *buffers.Doc) {
 		})
 	}
 	d.State.OnHover = func(r editor.HoverRequest) {
+		if mgr == nil || d.Untitled() {
+			return
+		}
 		uri, offset := d.URI(), r.Offset
 		bg.Go(func() {
 			text, start, end, ok := mgr.Hover(ctx, uri, offset)
@@ -193,6 +199,21 @@ func (a *App) openRelMode(rel string, pos *editor.Pos, pushJump, quiet bool) *bu
 	}
 	a.saveSessionSoon()
 	return d
+}
+
+// newUntitledFile creates a pinned draft tab (Ctrl+N). No LSP track, no MRU/session entry until Save As lands a real rel.
+func (a *App) newUntitledFile() {
+	if a.bufs == nil {
+		return
+	}
+	d := a.bufs.NewUntitled()
+	d.Transient = false
+	a.wireEditor(d)
+	a.tabs.Set(a.bufs.Docs())
+	a.setFocusedPaneDoc(d.Rel)
+	a.gitState.diffRel.Set("")
+	a.mdPreview.Set(false)
+	a.saveSessionSoon()
 }
 
 // pinEditedPreview pins a preview tab whose content was just edited
@@ -568,6 +589,10 @@ func (a *App) saveDoc(d *buffers.Doc) bool {
 func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 	if d.External() {
 		a.toastMsg("This file is outside the project and read-only")
+		return false
+	}
+	if d.Untitled() {
+		a.saveAsFor(d)
 		return false
 	}
 	if d.IsImage || d.IsBinary {
