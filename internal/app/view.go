@@ -32,6 +32,27 @@ var (
 		s.Overflow(s.Clip), s.Background(colEditorBG))
 )
 
+// cardWidth/cardHeight clamp an overlay card's size to the window:
+// min(maxW, max(minW, win-margin)). Read inside style bindings, so
+// they subscribe to winSize and cards re-clamp on window resize
+// without rebuilding (batch34 W1, T-0084A fix 4). Before the first
+// View assigns winSize they report the unconstrained max.
+func (a *App) cardWidth(maxW, margin, minW float32) float32 {
+	w := maxW
+	if a.winSize != nil {
+		w = a.winSize.Get().Width
+	}
+	return min(maxW, max(minW, w-margin))
+}
+
+func (a *App) cardHeight(maxH, margin, minH float32) float32 {
+	h := maxH
+	if a.winSize != nil {
+		h = a.winSize.Get().Height
+	}
+	return min(maxH, max(minH, h-margin))
+}
+
 var (
 	colorModified = s.RGB(0xd0, 0x8a, 0x2e) // orange-ish worktree changes
 	colorAdded    = s.RGB(0x4b, 0xa3, 0x5f) // green staged/added
@@ -301,19 +322,17 @@ func (a *App) View() {
 		a.titleBar(c)
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
 			a.activityBar()
+			// mainArea is mounted ONCE as a stable sibling of the
+			// sidebar Show: branching both Show arms around it (the
+			// old Split vs folded Row) destroyed and recreated every
+			// overlay/editor widget on each Ctrl+B toggle or 900px
+			// crossing. The sidebar pane carries its own drag strip
+			// (see sidebarPane) so divider resizing survives without
+			// the framework Split (batch34 W1, T-0084A fix 2).
 			ui.Show(func() bool { return a.sidebarVisible.Get() }, func() {
-				ui.Split(a.sidebarW, func() {
-					a.sidebar()
-				}, func() {
-					a.mainArea()
-				}).Gap(0).Limits(ui.SplitLimits{FirstMin: sidebarMinWidth, FirstMax: sidebarMaxWidth}).Reset(sidebarDefaultWidth).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
-			}, func() {
-				// Sidebar folded away (settings panel toggle): the
-				// editor area takes the row, activity bar stays.
-				ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-					a.mainArea()
-				})
+				a.sidebarPane()
 			})
+			a.mainArea()
 			// Sidebar grip pill (T-0075): mounted once on this
 			// shared row — the one container every activity view
 			// (Explorer/Search/Source Control) renders beside —
@@ -465,6 +484,49 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 // the same signal (never a second mount: exactly one instance).
 // Press starts the drag, release ends it, double-click resets to
 // the default width (the Split's Reset does the same on its grip).
+// sidebarDrag is the shared pointer handler for the sidebar pill
+// and the divider strip: press captures the start, move resizes
+// through setSidebarWidth (clamped), double-click resets.
+func (a *App) sidebarDrag(ev ui.PointerEvent) {
+	switch ev.Kind {
+	case ui.PointerPress:
+		if ev.Clicks >= 2 {
+			a.setSidebarWidth(sidebarDefaultWidth)
+			return
+		}
+		a.gripSideOn = true
+		a.gripSideStartX = ev.Window.X
+		a.gripSideStartW = a.sidebarW.Peek()
+	case ui.PointerMove:
+		if a.gripSideOn {
+			a.setSidebarWidth(a.gripSideStartW + (ev.Window.X - a.gripSideStartX))
+		}
+	case ui.PointerRelease:
+		a.gripSideOn = false
+	}
+}
+
+// sidebarPane is the sidebar at its signalled width plus the
+// full-height divider drag strip on its right edge (replacing the
+// removed framework Split divider, batch34 W1): the strip covers
+// dividerX-3..+3 so drags starting just inside or outside the
+// card edge both land, exactly one drag path besides the pill.
+func (a *App) sidebarPane() {
+	ui.Box().Style(
+		s.Dynamic(func() s.Attr {
+			return s.Of(s.Width(clampSidebarWidth(a.sidebarW.Get())))
+		}),
+		s.Height(s.Fill), s.Background(colFrameBG)).Children(func() {
+		a.sidebar()
+		strip := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Width(6),
+			s.Dynamic(func() s.Attr {
+				return s.Of(s.Left(clampSidebarWidth(a.sidebarW.Get()) - 3))
+			}),
+			s.Background(s.Transparent), s.Cursor(s.CursorPointer))
+		strip.OnPointer(func(ev ui.PointerEvent) { a.sidebarDrag(ev) })
+	})
+}
+
 func (a *App) sidebarGrip() {
 	grip := ui.Box().Style(s.Position(s.Absolute), s.Top(s.Percent(50)), s.MarginTop(-16),
 		s.Dynamic(func() s.Attr {
@@ -472,24 +534,7 @@ func (a *App) sidebarGrip() {
 		}),
 		s.Width(6), s.Height(32), s.Radius(3), s.Background(s.Transparent),
 		s.Hover(s.Background(colChromeMuted)), s.Pressed(s.Background(colChromePressed)))
-	grip.Label("sidebar-grip").OnPointer(func(ev ui.PointerEvent) {
-		switch ev.Kind {
-		case ui.PointerPress:
-			if ev.Clicks >= 2 {
-				a.setSidebarWidth(sidebarDefaultWidth)
-				return
-			}
-			a.gripSideOn = true
-			a.gripSideStartX = ev.Window.X
-			a.gripSideStartW = a.sidebarW.Peek()
-		case ui.PointerMove:
-			if a.gripSideOn {
-				a.setSidebarWidth(a.gripSideStartW + (ev.Window.X - a.gripSideStartX))
-			}
-		case ui.PointerRelease:
-			a.gripSideOn = false
-		}
-	})
+	grip.Label("sidebar-grip").OnPointer(func(ev ui.PointerEvent) { a.sidebarDrag(ev) })
 }
 
 func (a *App) sidebar() {
@@ -973,34 +1018,55 @@ func (a *App) mainArea() {
 		ui.Show(func() bool { return a.remoteBannerVisible() }, func() {
 			a.remoteBanner()
 		})
-		// The editor area as a closure so the bottom-panel split
-		// below can mount it as its first pane (see the panel area).
+		// The editor area as a closure mounted ONCE above the
+		// bottom-panel slot. DynamicOn keyed on the comparable
+		// {twoPanes, displayedPane} pair only: the old ui.Dynamic
+		// read winSize through splitTwoPanes, so EVERY pixel of a
+		// window resize while splitOpen destroyed and remounted
+		// the SplitPercent and both editor.Views. Pixel drags that
+		// do not flip twoPanes (or the displayed pane in narrow
+		// single-pane mode) now rebuild nothing (batch34 W1).
 		editorArea := func() {
-			ui.Dynamic(func() {
-				if a.splitTwoPanes() {
+			type editorAreaKey struct {
+				twoPanes bool
+				pane     int
+			}
+			ui.DynamicOn(func() editorAreaKey {
+				open := a.splitOpen.Get()
+				focus := a.paneFocus.Get()
+				narrow := a.winSize != nil && a.winSize.Get().Width < splitNarrowWidth
+				k := editorAreaKey{twoPanes: open && !narrow}
+				if open && !k.twoPanes {
+					k.pane = focus
+				}
+				return k
+			}, func(k editorAreaKey) {
+				if k.twoPanes {
 					ui.SplitPercent(a.splitPct, func() { a.paneView(0) }, func() { a.paneView(1) }).
 						Gap(0).Limits(ui.SplitLimits{FirstMin: 240, SecondMin: 240}).Reset(50).
 						Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
 					return
 				}
-				a.paneView(a.displayedPane())
+				a.paneView(k.pane)
 			})
 		}
 		// Bottom panel area (Problems Ctrl+Shift+M, Errors, Blame;
-		// T-0048): whichever panels are open share one resizable
-		// height — the total lives in bottomPanelH and is dragged on
-		// the horizontal divider above the area (SplitVertical with
-		// Second(), so the signal measures the bottom pane; double-
-		// click resets to the default). With several panels open
-		// they split the area equally (each panel Grow(1)s inside
-		// the area column); a single panel takes it all. The editor
-		// area above is the split's first pane, so dragging lays out
-		// without rebuilding it.
-		ui.Show(func() bool { return a.anyBottomPanelOpen() }, func() {
-			ui.SplitVertical(a.bottomPanelH, func() {
-				editorArea()
-			}, func() {
-				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Gap(8), s.Padding(0, 0, 8)).Children(func() {
+		// T-0048): editorArea() is a stable sibling mounted once;
+		// the panel slot below it shows/hides without remounting
+		// the editor (the old two-branch Show around a
+		// SplitVertical recreated the editor View on every toggle).
+		// The slot's height binds bottomPanelH directly (clamped);
+		// the grip pill below still drags it, double-click resets.
+		// With several panels open they split the slot equally
+		// (each panel Grow(1)s inside); a single panel takes it all.
+		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			editorArea()
+			ui.Show(func() bool { return a.anyBottomPanelOpen() }, func() {
+				ui.Column().Style(s.Width(s.Fill),
+					s.Dynamic(func() s.Attr {
+						return s.Of(s.Height(clampBottomPanelHeight(a.bottomPanelH.Get())))
+					}),
+					s.Gap(8), s.Padding(0, 0, 8)).Children(func() {
 					ui.Show(func() bool { return a.showProblems.Get() }, func() {
 						a.problemsPanel()
 					})
@@ -1011,9 +1077,7 @@ func (a *App) mainArea() {
 						a.blamePanel()
 					})
 				})
-			}).Second().Gap(0).Limits(ui.SplitLimits{FirstMin: 80, SecondMin: bottomPanelMinHeight, SecondMax: bottomPanelMaxHeight}).Reset(bottomPanelDefaultHeight).Style(s.Grow(1), s.Width(s.Fill))
-		}, func() {
-			editorArea()
+			})
 		})
 		// The bottom-panel grip pill lives in mainArea's layer,
 		// centered on the editor/panel divider line, so neither
@@ -1071,7 +1135,10 @@ func (a *App) mainArea() {
 				// rows into diffs) are unchanged.
 				ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
 					s.Background(s.Transparent)).OnClick(func() { a.closeCommitStat() })
-				card := ui.Column().Style(s.Width(680), s.Padding(14, 16), s.Gap(8),
+				card := ui.Column().Style(
+					s.Dynamic(func() s.Attr {
+						return s.Of(s.Width(a.cardWidth(680, 48, 320)))
+					}), s.Padding(14, 16), s.Gap(8),
 					s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
 					s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}),
 					s.Height(func() float32 {
@@ -1082,7 +1149,7 @@ func (a *App) mainArea() {
 						if h < 190 {
 							h = 190
 						}
-						return h
+						return min(h, a.cardHeight(440, 96, 190))
 					}))
 				card.OverlayShortcut(0, ui.KeyEscape, func() { a.closeCommitStat() }).Children(func() {
 					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -1116,8 +1183,12 @@ func (a *App) mainArea() {
 									return fmt.Sprintf("Files (%d)", len(a.gitState.commitFiles.Get()))
 								}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText), s.Padding(4, 0, 0))
 							})
-							hash := a.gitState.commitSel.Peek()
 							ui.Dynamic(func() {
+								// Tracked read inside the Dynamic: the
+								// file rows rebuild when the selected
+								// commit changes, instead of capturing
+								// a stale Peek() hash at build time.
+								hash := a.gitState.commitSel.Get()
 								for _, f := range a.gitState.commitFiles.Get() {
 									f := f
 									letter, ink := commitFileChip(f)
@@ -1146,12 +1217,20 @@ func (a *App) mainArea() {
 			a.pickerPanel()
 		})
 		// Narrow-window project list card (T-0061), same overlay
-		// slot as the quick-pick.
-		ui.Show(func() bool {
-			_ = a.bundlesVer.Get()
-			return a.projectsOpen.Get()
-		}, func() {
-			a.projectsPanel()
+		// slot as the quick-pick. DynamicOn on (open, bundlesVer):
+		// a Show(open) bool never flips when a project closes
+		// while 3+ remain, leaving a dead row; the ver key forces
+		// the row list to rebuild on every bundle change.
+		type projectsPanelKey struct {
+			open bool
+			ver  int
+		}
+		ui.DynamicOn(func() projectsPanelKey {
+			return projectsPanelKey{open: a.projectsOpen.Get(), ver: a.bundlesVer.Get()}
+		}, func(k projectsPanelKey) {
+			if k.open {
+				a.projectsPanel()
+			}
 		})
 		// Settings panel: mounted at the View root (see View) so it
 		// centers on the whole window.
@@ -1179,6 +1258,19 @@ func (a *App) paneView(pane int) {
 				effRel = previewRel
 			}
 			focused := a.focusedPanePeek() == pane
+			if a.gitState.commitDiff.Peek() != "" {
+				// Reactive focus read for commit-diff visibility:
+				// while a commit diff is open, paneFocus flips
+				// rerun this pane so the diff surface follows the
+				// focused pane (batch34 W1). Scoped to the diff
+				// branch so ordinary focus flips do not rebuild
+				// (and remount) both editors.
+				focusedPane := 0
+				if a.splitOpen.Get() && a.paneFocus.Get() == 1 {
+					focusedPane = 1
+				}
+				focused = focusedPane == pane
+			}
 			if focused && a.gitState.commitDiff.Get() != "" && a.diffState != nil {
 				ui.Column().Style(editorPane).Children(func() {
 					ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
@@ -1298,16 +1390,24 @@ func (a *App) welcomeView() {
 		ui.Text(fmt.Sprintf("%s Quick Open  ·  %s Command Palette  ·  %s Settings", a.commandKeyText("workbench.action.quickOpen"), a.commandKeyText("workbench.action.showCommands"), a.commandKeyText("workbench.action.openSettings"))).Style(s.FontSize(12), s.TextColor(colChromeMuted))
 		if len(a.settings.Recent) > 0 {
 			ui.Text("Recent").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
-			for _, r := range a.settings.Recent {
-				r := r
-				ui.Button(r.Label()).Style(s.Width(460), s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).Tooltip(r.Label()).OnClick(func() {
-					if r.Kind == "ssh" {
-						a.openRecentSSH(r)
-					} else {
-						a.openProjectLocal(r.Path)
+			// Bounded scroll region (batch34 W1): a long recents
+			// list in the plain centered column pushed the welcome
+			// card off small windows; cap width at the old 460 and
+			// height so the card always fits the pane.
+			ui.ScrollView().Style(s.MaxWidth(460), s.MaxHeight(220)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+					for _, r := range a.settings.Recent {
+						r := r
+						ui.Button(r.Label()).Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).Tooltip(r.Label()).OnClick(func() {
+							if r.Kind == "ssh" {
+								a.openRecentSSH(r)
+							} else {
+								a.openProjectLocal(r.Path)
+							}
+						})
 					}
 				})
-			}
+			})
 		}
 	})
 }
@@ -1432,31 +1532,57 @@ func (a *App) breadcrumbs(rel string) {
 				})
 		}
 		// Symbol segments (T-0063): the cached outline chain at the
-		// caret, after the path segments. Dynamic re-runs the block
-		// on outline loads (docSymsVer) and caret moves (tracked in
-		// breadcrumbSymbolChain); pure reads, no fetch here.
+		// caret, after the path segments. DynamicOn keyed on a
+		// comparable chain signature (rel + symbol names/lines):
+		// outline loads (docSymsVer) and caret moves re-evaluate
+		// the key, but moving the caret WITHIN the same symbol
+		// leaves the signature (and therefore the buttons) alone
+		// instead of tearing them down on every keystroke.
 		// Unknown rels / no cache degrade to the path strip alone.
-		ui.Dynamic(func() {
+		ui.DynamicOn(func() string {
+			sig := rel + "|"
 			if a.docSymsVer != nil {
 				_ = a.docSymsVer.Get()
 			}
 			if a.bufs == nil {
-				return
+				return sig
 			}
 			d, ok := a.bufs.Get(rel)
-			if !ok {
-				return
+			if !ok || d.State == nil {
+				return sig
 			}
-			for _, sy := range a.breadcrumbSymbolChain(rel) {
-				ui.Text("›").Style(s.FontSize(13), s.TextColor(colChromeMuted))
-				seg := sy
-				ui.Button(seg.Name).Style(s.Height(20), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
-					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-					s.FontSize(13), s.TextColor(colChromeText), s.Cursor(s.CursorPointer),
-					s.Justify(s.Center), s.Align(s.Center)).FocusRing(false).
-					Label("crumbsym:" + seg.Name).
-					OnClick(func() { a.jumpToSymbolSeg(d, seg) })
+			_ = d.State.Version() // edits/caret moves re-evaluate the key
+			chain := a.breadcrumbSymbolChain(rel)
+			parts := make([]string, len(chain))
+			for i, sy := range chain {
+				parts[i] = fmt.Sprintf("%s@%d", sy.Name, sy.Line)
 			}
+			return sig + strings.Join(parts, ",")
+		}, func(string) {
+			// DynamicOn's fn runs untracked: breadcrumbSymbolChain
+			// reads the caret (State.CursorPos -> editor track),
+			// which would report as an untracked read here. The
+			// key func above already tracked it; render untracked.
+			ui.Untrack(func() struct{} {
+				if a.bufs == nil {
+					return struct{}{}
+				}
+				d, ok := a.bufs.Get(rel)
+				if !ok {
+					return struct{}{}
+				}
+				for _, sy := range a.breadcrumbSymbolChain(rel) {
+					ui.Text("›").Style(s.FontSize(13), s.TextColor(colChromeMuted))
+					seg := sy
+					ui.Button(seg.Name).Style(s.Height(20), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
+						s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+						s.FontSize(13), s.TextColor(colChromeText), s.Cursor(s.CursorPointer),
+						s.Justify(s.Center), s.Align(s.Center)).FocusRing(false).
+						Label("crumbsym:" + seg.Name).
+						OnClick(func() { a.jumpToSymbolSeg(d, seg) })
+				}
+				return struct{}{}
+			})
 		})
 	})
 }
@@ -1655,18 +1781,24 @@ func (a *App) tabChip(d *buffers.Doc, previewOf string) {
 		m.Item("Save").Shortcut(saveCmd.DefaultMods, saveCmd.DefaultKey).OnClick(func() { a.saveDoc(d) })
 	}).Children(func() {
 		a.fileIcon(d.Name())
-		tooltip := d.DisplayPath()
-		if isPreview {
-			tooltip += " (preview)"
-		} else if d.Transient {
-			// Batch30 W1 (a): the picker's single-click execution
-			// leaves no room for a physical double-click pin on the
-			// picker row itself, so the tab is the deterministic
-			// post-landing pin gesture — say so where users look.
-			tooltip += " — double-click tab to pin"
+		// Tooltip is a live binding (batch34 W1): it reads tabs, so
+		// the "double-click tab to pin" hint drops the moment the
+		// doc pins (W2 bumps a.tabs in pinEditedPreview) instead
+		// of sticking to a stale build-time Transient snapshot.
+		tooltip := func() string {
+			_ = a.tabs.Get()
+			_ = d.State.Version()
+			tip := d.DisplayPath()
+			if isPreview {
+				tip += " (preview)"
+			} else if d.Transient {
+				tip += " — double-click tab to pin"
+			}
+			return tip
 		}
 		ui.Button(func() string {
 			name := d.Name()
+			_ = a.tabs.Get()      // pin/conflict bumps rebuild the label
 			_ = d.State.Version() // follow edits
 			if d.Conflict {
 				name += " ⚠"
@@ -1680,6 +1812,7 @@ func (a *App) tabChip(d *buffers.Doc, previewOf string) {
 			s.Background(s.Transparent), s.Hover(s.Background(s.Transparent)),
 			s.Pressed(s.Background(s.Transparent)),
 			s.Italic(func() bool {
+				_ = a.tabs.Get()
 				_ = a.activeRel.Get()
 				_ = d.State.Version()
 				return isPreview || (d.Transient && !d.Buffer.Modified())
