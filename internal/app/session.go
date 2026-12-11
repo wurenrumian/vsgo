@@ -69,6 +69,17 @@ func (a *App) restoreLastProject() {
 	}
 	a.restoredLast = true
 	a.consumeCrashNotice()
+	if a.skeletonWindow {
+		// A4 tranche 1 定版 (window_orchestrator.go): a skeleton
+		// window starts on the empty welcome face — it must not
+		// restore Last/OpenProjects (that would spawn a second
+		// set of project services for the same project) nor write
+		// Sessions (saveSessionSoon guards on skeletonWindow too).
+		// The (projectKey, windowID) session-key split lands in a
+		// later tranche; until then the main window owns the
+		// persisted session exactly as today.
+		return
+	}
 	a.seedStubsFromSettings()
 	if a.pendingRoot != nil || len(a.pendingFiles) > 0 {
 		return
@@ -196,7 +207,10 @@ func (a *App) restoreSession() {
 // without an editor State (images, binaries, never-wired previews)
 // contribute no cursor/scroll entry.
 func (a *App) saveSessionSoon() {
-	if a.projectKey == "" || a.bufs == nil {
+	if a.skeletonWindow || a.projectKey == "" || a.bufs == nil {
+		// skeletonWindow: A4 tranche 1 skeleton windows never
+		// persist a session (see restoreLastProject) — the main
+		// window's Sessions[projectKey] stays the only writer.
 		return
 	}
 	var files, transient []string

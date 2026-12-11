@@ -65,6 +65,8 @@ func TestCommandDefaultChordsGolden(t *testing.T) {
 		"workbench.action.focusSecondEditorGroup": {0, 0, false},
 		"editor.action.markdownPreviewTab":        {0, 0, false},
 		"editor.action.markdownPreview":           {0, 0, false},
+		// T-0050 A4 tranche 1: newWindow, no chord.
+		"workbench.action.newWindow": {0, 0, false},
 	}
 	a := New()
 	cmds := a.commandList()

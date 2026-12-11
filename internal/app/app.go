@@ -546,6 +546,16 @@ type App struct {
 	mermaidCache map[string]mermaidCacheEntry
 	treeEl       *ui.TreeElement[workspace.Node, string]
 	revealGuard  bool
+	// Per-instance registries formerly keyed by *App in package-level
+	// sync.Maps (appicon.go / settings_ui.go, T-0050 A4 tranche 1):
+	// fields now, so a second App in the same process shares no
+	// mutable state and a closed window's App is not retained by a
+	// global registry forever. Lazy-initialized by their accessors
+	// (App literals in tests bypass New).
+	appIconSig     *ui.Signal[string]
+	panelSt        *settingsPanelState
+	orchestrator   *windowOrchestrator
+	skeletonWindow bool
 }
 
 func New() *App {
@@ -666,6 +676,12 @@ func New() *App {
 	a.settingsMod = settingsFileModTime(settingsFile)
 	a.captureSyncSnapshot(st) // merge-layer sync point 1: initial load (settings_merge.go)
 	a.startSettingsWatch()
+	// Multi-window orchestrator (T-0050 A4 tranche 1,
+	// window_orchestrator.go): one per App, created here so every
+	// View's wireQuitConfirm takes the orchestrator path and the
+	// wired-window set stays the single registration point.
+	// Entries register lazily (AttachWindow / openNewWindow).
+	a.orchestrator = newWindowOrchestrator()
 	// Host-key trust prompt signals (assigned here, not in the literal
 	// above, to keep its alignment group untouched): nil until a
 	// panel dial fails closed with an unknown/changed host key.

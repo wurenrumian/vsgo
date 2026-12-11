@@ -97,6 +97,11 @@ func (a *App) commandList() []Command {
 			Run: func() { a.openFilesPicker() }},
 		{ID: "workbench.action.showCommands", Title: "Show Command Palette", Category: "Workbench", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyP,
 			Run: func() { a.openCommandsPicker() }},
+		// T-0050 A4 tranche 1: open a second in-process window (a
+		// skeleton welcome window owned by the same orchestrator;
+		// window_orchestrator.go 定版). No default chord.
+		{ID: "workbench.action.newWindow", Title: "Open New Window", Category: "Workbench",
+			Run: func() { a.openNewWindow() }},
 		// No default chord: view.search owns Cmd+Shift+F (both run
 		// setActivity "search"); see the audit note above.
 		{ID: "workbench.action.findInFiles", Title: "Find in Files", Category: "Search",
