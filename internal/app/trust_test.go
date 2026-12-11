@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -188,4 +189,60 @@ func TestTrustCommandsRegistered(t *testing.T) {
 			t.Errorf("command %q not registered", id)
 		}
 	}
+}
+
+// Fix 7: an untrusted project with formatOnSave on must save
+// plainly and immediately — the LSP save chain would stall on
+// WaitSynced (no servers run) until the 5s step timeout and toast
+// a failure on every Ctrl+S. Also: saveDocPlain is nil-lspm safe.
+func TestUntrustedSaveSkipsLSPChainAndNilLSPMSafe(t *testing.T) {
+	a, tt := trustFixtureApp(t, trustIntentRestore)
+	if a.activeBundle == nil || a.activeBundle.trusted {
+		t.Fatalf("precondition: bundle trusted=%v, want restricted", a.activeBundle != nil && a.activeBundle.trusted)
+	}
+	tru := true
+	a.settings.FormatOnSave = &tru
+	a.settings.OrganizeImportsOnSave = &tru
+
+	d := a.openRel("main.go", nil, false)
+	if d == nil {
+		t.Fatal("main.go did not open")
+	}
+	d.Buffer.Set("package main // edited\n")
+	if !d.Buffer.Modified() {
+		t.Fatal("buffer not modified")
+	}
+	start := time.Now()
+	if !a.saveDocMode(d, false) {
+		t.Fatal("saveDocMode = false on untrusted project")
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("untrusted save took %v, want immediate plain save (LSP chain would stall ~5s)", elapsed)
+	}
+	if d.Buffer.Modified() {
+		t.Fatal("untrusted save did not write the buffer (still modified)")
+	}
+	tt.Advance(100 * time.Millisecond)
+	if a.saveChainInFlight[d] {
+		t.Fatal("untrusted save entered the async LSP chain (in-flight marker set)")
+	}
+	content, err := os.ReadFile(filepath.Join(a.proj.T.RootAbs(), "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), "// edited") {
+		t.Fatalf("saved content = %q, want the edit on disk", content)
+	}
+
+	// Nil LSP manager: plain save must not panic on DidSave.
+	savedMgr := a.lspm
+	a.lspm = nil
+	d.Buffer.Set("package main // again\n")
+	if !a.saveDocPlain(d) {
+		t.Fatal("saveDocPlain with nil lspm = false")
+	}
+	if d.Buffer.Modified() {
+		t.Fatal("nil-lspm save did not write")
+	}
+	a.lspm = savedMgr
 }

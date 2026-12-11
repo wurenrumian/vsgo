@@ -677,9 +677,13 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 	if a.effectiveFormatOnSave() {
 		steps = append(steps, saveChainStep{"Format Document", ""})
 	}
-	// All switches off, no manager, or no language server serves
-	// this language: the historical synchronous path, verbatim.
-	if len(steps) == 0 || a.lspm == nil || len(lsp.SpecsForLanguage(d.LanguageID())) == 0 {
+	// All switches off, no manager, untrusted project, or no
+	// language server serves this language: the historical
+	// synchronous path, verbatim. The trust gate matters: a
+	// restricted project has no running servers, so entering the
+	// LSP chain would stall on WaitSynced until the step timeout
+	// (5s) and toast a failure for every save.
+	if len(steps) == 0 || a.lspm == nil || !a.activeTrusted() || len(lsp.SpecsForLanguage(d.LanguageID())) == 0 {
 		return a.saveDocPlain(d)
 	}
 	// A chain is already running for this doc: merge this save
@@ -793,7 +797,9 @@ func (a *App) saveDocPlain(d *buffers.Doc) bool {
 		a.toastError("save: " + err.Error())
 		return false
 	}
-	a.lspm.DidSave(d.URI())
+	if a.lspm != nil {
+		a.lspm.DidSave(d.URI())
+	}
 	a.evictDocSymbols(d.Rel)
 	a.fetchDocSymbols(d)
 	a.refreshGitSoon()

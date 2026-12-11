@@ -164,6 +164,56 @@ func (o *windowOrchestrator) activate(id int) bool {
 	return true
 }
 
+// activeEntry returns the active entry (falling back to the last
+// registered entry), or nil with no entries.
+func (o *windowOrchestrator) activeEntry() *windowEntry {
+	if e := o.entry(o.activeID); e != nil {
+		return e
+	}
+	if n := len(o.entries); n > 0 {
+		return o.entries[n-1]
+	}
+	return nil
+}
+
+// focusActive shows+focuses the active entry's native window. It
+// reports false when there is no entry or the entry is headless
+// (no native window), so callers can fall back (main.go's
+// focusFirstWindow for a second-instance launch racing startup).
+func (o *windowOrchestrator) focusActive() bool {
+	e := o.activeEntry()
+	if e == nil || e.win == nil {
+		return false
+	}
+	e.win.Show()
+	e.win.Focus()
+	return true
+}
+
+// ActiveOrSelf returns the orchestrator's active window's App when
+// one is registered, else a itself. Second-instance launches route
+// here so paths land in the live active window even after the
+// first window closed (main.go OnSecondInstance).
+func (a *App) ActiveOrSelf() *App {
+	if a == nil {
+		return nil
+	}
+	if act := a.Orchestrator().active(); act != nil {
+		return act
+	}
+	return a
+}
+
+// FocusActiveWindow shows+focuses the active entry's native
+// window; false when none/headless. Exported for main.go's
+// second-instance focus fallback chain.
+func (a *App) FocusActiveWindow() bool {
+	if a == nil {
+		return false
+	}
+	return a.Orchestrator().focusActive()
+}
+
 // windowStateKey is the framework window-state store key for a
 // window id: the historical "main" for the first window, unique
 // keys after that (two windows sharing one StateKey would fight
@@ -303,18 +353,22 @@ func (o *windowOrchestrator) confirmAllQuit() bool {
 	return true
 }
 
-// removeEntry drops entry id, disposes its App (settings watcher +
-// pending save stop; project bundles destroyed so no LSP/watcher
-// outlives the window) and falls the active mark back to the last
-// remaining entry. It reports whether the entry existed.
+// removeEntry drops entry id, disposes its App for window close
+// (disposeForClose: session/settings flush, bundles destroyed
+// without persisting an empty OpenProjects, timers/dial/watcher
+// stopped, so nothing outlives the window) and falls the active
+// mark back to the last remaining entry. It reports whether the
+// entry existed.
 func (o *windowOrchestrator) removeEntry(id int) bool {
 	for i, e := range o.entries {
 		if e.id != id {
 			continue
 		}
 		o.entries = append(o.entries[:i], o.entries[i+1:]...)
-		e.app.destroyAllBundles()
-		e.app.stopSettingsWatch()
+		if e.win != nil {
+			delete(o.wired, e.win)
+		}
+		e.app.disposeForClose()
 		if o.activeID == id {
 			o.activeID = 0
 			if n := len(o.entries); n > 0 {

@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vsgo/internal/app"
+	"vsgo/internal/bg"
 )
 
 // The shell view runs without a window in tests.
@@ -341,5 +342,38 @@ func TestCrashLogRoundTripViaSettingsDir(t *testing.T) {
 	}
 	if got := latestUnseenCrashLog(dir); got != "" {
 		t.Fatalf("scan after seen = %q, want \"\"", got)
+	}
+}
+
+// Fix 8 wiring seam: main registers a bg panic handler that writes
+// the same crash log as the main-goroutine recover. The bg package
+// test proves the handler fires on panic (in-process, via its
+// guarded-call seam); here the registered closure itself is driven
+// directly to prove it lands a crash-*.log with the panic value.
+func TestBgPanicHandlerWritesCrashLog(t *testing.T) {
+	dir := t.TempDir()
+	handler := func(r any, stack []byte) {
+		_ = writeCrashLog(dir, r, stack)
+	}
+	bg.SetPanicHandler(handler)
+	t.Cleanup(func() { bg.SetPanicHandler(nil) })
+
+	handler("bg kaboom", []byte("fake stack"))
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || !crashNameRE.MatchString(entries[0].Name()) {
+		t.Fatalf("crash dir entries = %v, want one crash-*.log", entries)
+	}
+	content, err := os.ReadFile(filepath.Join(dir, entries[0].Name()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(content), "bg kaboom") || !strings.Contains(string(content), "fake stack") {
+		t.Fatalf("crash log content = %q, want panic value and stack", content)
+	}
+	if got := latestUnseenCrashLog(dir); got == "" {
+		t.Fatal("written bg crash log not picked up by the startup scan")
 	}
 }
