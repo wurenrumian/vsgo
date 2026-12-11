@@ -76,9 +76,6 @@ func IsExternalKey(rel string) bool { return strings.HasPrefix(rel, ExtKeyPrefix
 // UntitledKeyPrefix: synthetic Manager keys for unsaved drafts; never a disk path.
 const UntitledKeyPrefix = "untitled:"
 
-// UntitlesKeyPrefix aliases UntitledKeyPrefix (spec spelling).
-const UntitlesKeyPrefix = UntitledKeyPrefix
-
 func IsUntitledKey(rel string) bool { return strings.HasPrefix(rel, UntitledKeyPrefix) }
 
 // ErrUntitledSave: Save on a draft with no file; use SaveAs.

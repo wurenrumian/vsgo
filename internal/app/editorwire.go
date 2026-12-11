@@ -308,6 +308,9 @@ func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
 	if a.lspBlocked() {
 		return
 	}
+	if d == nil || d.External() || d.IsImage || d.Untitled() {
+		return
+	}
 	ctx := a.lspCtx
 	uri := d.URI()
 	bundle := a.activeBundle
@@ -362,7 +365,7 @@ func (a *App) gotoNavigation(d *buffers.Doc, offset int, kind navigationKind) {
 		return
 	}
 	mgr := a.lspm
-	if d == nil || mgr == nil || d.External() || d.IsImage {
+	if d == nil || mgr == nil || d.External() || d.IsImage || d.Untitled() {
 		return
 	}
 	if len(lsp.SpecsForLanguage(d.LanguageID())) == 0 {
@@ -512,6 +515,9 @@ func (a *App) openExternalAbs(abs string) *buffers.Doc {
 // findReferences resolves references at offset and shows the picker.
 func (a *App) findReferences(d *buffers.Doc, offset int) {
 	if a.lspBlocked() {
+		return
+	}
+	if d == nil || d.External() || d.IsImage || d.Untitled() {
 		return
 	}
 	ctx := a.lspCtx

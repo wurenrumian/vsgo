@@ -202,3 +202,21 @@ func TestUntitledSaveAllTriggersSaveAsOnce(t *testing.T) {
 		t.Fatal("a doc is still modified after Save All")
 	}
 }
+
+// LSP-only actions must not reach for a server or a URI for a draft.
+func TestUntitledLSPActionsNoOp(t *testing.T) {
+	a, _, _ := openBatch20App(t, map[string]string{"a.txt": "a\n"})
+	a.runCommandByID("workbench.action.files.newUntitledFile")
+	d := a.activeDoc()
+	if d == nil || !d.Untitled() {
+		t.Fatal("no untitled draft")
+	}
+	a.runCommandByID("editor.action.formatDocument")
+	a.runCommandByID("editor.action.rename")
+	if a.renameOpen.Peek() {
+		t.Fatal("rename panel opened for an untitled draft")
+	}
+	a.gotoDefinition(d, 0)
+	a.findReferences(d, 0)
+	a.gotoTypeDefinition(d, 0)
+}
