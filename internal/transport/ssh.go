@@ -301,14 +301,47 @@ func (s *SSH) startKeepAlive() {
 				if s.keepAlivePaused.Load() || s.closed.Load() {
 					continue // parked (app-level pause) or closing
 				}
-				if _, _, err := s.conn.SendRequest("keepalive@openssh.com", true, nil); err != nil {
+				if err := s.probeKeepAlive(interval); err != nil {
+					if s.closed.Load() {
+						return // closing: Close owns teardown/logging
+					}
 					s.cfg.logf("ssh: keepalive failed: %v", err)
-					_ = s.conn.Close()
+					// Full Close, not just conn.Close: closed must
+					// be set so later ops fail cleanly with
+					// errClosed instead of hitting the dead SFTP
+					// client, and the app's git probe / reconnect
+					// chain sees the same closed surface as a
+					// user Close. The loop goroutine ends here.
+					_ = s.Close()
 					return
 				}
 			}
 		}
 	}()
+}
+
+// probeKeepAlive sends one keepalive global request and waits at
+// most timeout for the reply. SendRequest itself has no deadline:
+// a server that accepts TCP but never answers would otherwise pin
+// the loop goroutine (and the whole transport) forever. On timeout
+// the caller closes the transport, which unblocks the in-flight
+// SendRequest goroutine (its result goes to a buffered channel).
+// A nil error from the stop case means "shutting down", not
+// "healthy": the caller loops back to the stop select and exits.
+func (s *SSH) probeKeepAlive(timeout time.Duration) error {
+	done := make(chan error, 1)
+	go func() {
+		_, _, err := s.conn.SendRequest("keepalive@openssh.com", true, nil)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		return err
+	case <-s.keepAliveStop:
+		return nil
+	case <-time.After(timeout):
+		return fmt.Errorf("ssh: keepalive timed out after %s waiting for a reply", timeout)
+	}
 }
 
 // stopKeepAlive ends the probe loop (idempotent: Close may run twice).
@@ -735,7 +768,9 @@ func (s *SSH) runRaw(ctx context.Context, dirRel, name string, args ...string) (
 // teardown so racing operations fail with errClosed instead of
 // touching dying clients, and the keepalive loop exits via stop.
 func (s *SSH) Close() error {
+	first := false
 	s.closeOnce.Do(func() {
+		first = true
 		s.closed.Store(true)
 		s.stopKeepAlive()
 		if s.sftp != nil {
@@ -745,5 +780,8 @@ func (s *SSH) Close() error {
 			s.closeErr = s.conn.Close()
 		}
 	})
+	if !first {
+		return nil
+	}
 	return s.closeErr
 }

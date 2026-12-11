@@ -292,6 +292,55 @@ func TestAutoReconnectParkCancelsActivateRestarts(t *testing.T) {
 	assertDirtyDocKept(t, a, "draft")
 }
 
+// T-0021 T7 (batch-30 W2): a connection that dies while its bundle
+// is parked (keepalive paused, no probes) is discovered only on
+// activate — activate's git probe fails NotRepo+Stat, feeds
+// noteRemoteConnectionLost, and the auto-reconnect chain dials
+// exactly once. While parked nothing dials in the background.
+func TestAutoReconnectParkedDeadDiscoveredOnActivate(t *testing.T) {
+	a, dir := newRemoteTestApp(t)
+	a.reconnectBackoff = fastBackoff(5 * time.Millisecond)
+	flaky := &flakyTransport{}
+	var dials atomic.Int32
+	a.dialTransport = func(cfg transport.SSHConfig) (transport.Transport, error) {
+		if dials.Add(1) == 1 {
+			lt, err := transport.NewLocal(dir)
+			if err != nil {
+				return nil, err
+			}
+			flaky.Transport = lt
+			return flaky, nil
+		}
+		return transport.NewLocal(dir)
+	}
+	tt := ui.NewTester(a.View, 1280, 800)
+	tt.Advance(100 * time.Millisecond)
+	b := connectForAutoReconnectTest(t, a, tt, transport.SSHConfig{Host: "rumian", User: "wuren", Root: dir})
+	dirtyRemoteDoc(t, a, "draft")
+
+	other := bundleProjDir(t, "localproj", map[string]string{"b.txt": "b\n"})
+	a.openProjectLocal(other) // parks the remote bundle
+	flaky.fail.Store(true)    // server kills the parked connection
+	tt.Advance(400 * time.Millisecond)
+	time.Sleep(150 * time.Millisecond)
+	if got := dials.Load(); got != 1 {
+		t.Fatalf("dials while parked = %d, want 1 (parked bundle dialed in background)", got)
+	}
+
+	a.activateBundle(b) // git probe discovers the dead connection
+	if !pollUntil(tt, func() bool {
+		return dials.Load() >= 2 && a.remoteState.Peek() == remoteStateConnected
+	}) {
+		t.Fatalf("auto reconnect never landed after activate: dials=%d state=%q", dials.Load(), a.remoteState.Peek())
+	}
+	tt.Advance(200 * time.Millisecond)
+	time.Sleep(100 * time.Millisecond)
+	if got := dials.Load(); got != 2 {
+		t.Fatalf("dials = %d, want exactly 2 (connect + one auto attempt)", got)
+	}
+	assertDirtyDocKept(t, a, "draft")
+}
+
 // Manual remoteReconnect takes over by generation: while its dial is
 // blocked in flight, the pending automatic attempt must not dial too.
 func TestManualReconnectTakesOverAutoChain(t *testing.T) {
