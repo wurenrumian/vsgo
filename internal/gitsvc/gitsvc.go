@@ -201,6 +201,7 @@ func (s *Service) projectPrefix(ctx context.Context) string {
 	s.prefix, s.prefixKnown = rel, true
 	return s.prefix
 }
+
 // currentPrefix returns the cached prefix under prefixMu. Readers
 // (toProject/toRepo/Refresh) must use it rather than s.prefix
 // directly: projectPrefix writes s.prefix under the same lock, and

@@ -218,6 +218,7 @@ func TestS2StageHunkLeavesNoPatchDebris(t *testing.T) {
 		t.Fatalf("after StageHunk main.go = %+v, want staged M", st.Files["main.go"])
 	}
 }
+
 // Concurrent prefix readers/writers must not race on s.prefix
 // (projectPrefix writes under prefixMu; toProject/toRepo/Refresh
 // read via currentPrefix). Meaningful under `go test -race`.
