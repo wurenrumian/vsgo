@@ -164,7 +164,7 @@ func defaultOpenNativeWindow(a *App, id int) *mygo.Window {
 		MinHeight:     400,
 		StateKey:      windowStateKey(id),
 		TitleBarStyle: mygo.TitleBarHidden,
-		Content:       ui.View(a.View),
+		Content:       ui.View(a.ThemedView),
 	})
 }
 
