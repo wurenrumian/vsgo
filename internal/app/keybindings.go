@@ -445,12 +445,18 @@ func (a *App) refreshEditorBindings() {
 	bindings := a.editorBindings()
 	if a.bufs != nil {
 		for _, d := range a.bufs.Docs() {
-			d.State.Bindings = bindings
+			a.forEachEditorState(d.Rel, func(st *editor.State) {
+				st.Bindings = bindings
+			})
 		}
 	}
-	if a.diffState != nil {
-		a.diffState.Bindings = bindings
-	}
+	walkGroups(a.layout, func(g *editorGroup) {
+		for _, ds := range g.Diffs {
+			if ds != nil {
+				ds.Bindings = bindings
+			}
+		}
+	})
 }
 
 // readKeybindingRaws reads path as raw rows. A missing file yields

@@ -1,0 +1,208 @@
+package app
+
+import (
+	"strconv"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"vsgo/internal/buffers"
+)
+
+// groupTabBar is one group's own tab strip (D-09/D-11).
+func (a *App) groupTabBar(g *editorGroup) {
+	ui.Dynamic(func() {
+		_ = g.Ver.Get()
+		_ = a.focusedGroupID.Get()
+		ui.Row().Style(s.Background(func() s.Color {
+			if a.groupCount() > 1 && a.focusedGroupPeek().ID != g.ID {
+				return colSidebarBG
+			}
+			return colFrameBG
+		}), s.Padding(4, 8, 4, 12), s.Gap(6), s.Align(s.Center)).Children(func() {
+			if a.narrowGroups() {
+				a.groupSwitchPill(g)
+			}
+			if a.groupCount() > 1 && a.focusedGroupPeek().ID == g.ID {
+				ui.Box().Style(s.Width(2), s.Height(14), s.Radius(1), s.Background(s.Palette.Accent))
+			}
+			ui.ScrollView().Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(28)).Children(func() {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					for _, t := range g.Tabs {
+						a.groupTabChip(g, t)
+					}
+				})
+			})
+		}).ContextMenu(func(m *ui.Menu) { a.groupBarMenu(m, g) })
+	})
+}
+
+func (a *App) narrowGroups() bool {
+	return a.groupCount() > 1 && a.winSize != nil && a.winSize.Peek().Width < splitNarrowWidth
+}
+
+// groupSwitchPill cycles groups in narrow windows (D-09).
+func (a *App) groupSwitchPill(g *editorGroup) {
+	idx := groupIndex(a.layout, g.ID) + 1
+	ui.Button(func() string {
+		return groupPillLabel(idx, a.groupCount())
+	}).Style(s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0),
+		s.Background(colInputBG), s.Hover(s.Background(colChromeHover)),
+		s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer)).
+		FocusRing(false).Tooltip("Switch Editor Group").OnClick(func() { a.focusNextGroup() })
+}
+
+func groupPillLabel(index, total int) string {
+	return strconv.Itoa(index) + "/" + strconv.Itoa(total)
+}
+
+// groupTabChip draws one tab: file, diff, commit diff or Markdown preview.
+func (a *App) groupTabChip(g *editorGroup, t groupTab) {
+	if g == nil {
+		return
+	}
+	var doc *buffers.Doc
+	if a.bufs != nil {
+		doc, _ = a.bufs.Get(t.Rel)
+	}
+	isPreview := t.Kind == tabMDPreview
+	active := g.Active.Peek() == t.ID
+	closeEntry := func() { a.closeTabInGroup(g, t.ID) }
+	ui.Row().Style(s.Height(28), s.Padding(0, 6, 0, 12), s.Gap(4), s.Align(s.Center), s.Radius(radiusTab), s.Cursor(s.CursorPointer), s.Background(func() s.Color {
+		if active {
+			return colEditorBG
+		}
+		return s.Transparent
+	})).OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 2 {
+			closeEntry()
+		}
+	}).ContextMenu(func(m *ui.Menu) {
+		a.groupTabMenu(m, g, t, doc)
+	}).Children(func() {
+		if t.Kind == tabFile || t.Kind == tabMDPreview {
+			if doc != nil {
+				a.fileIcon(doc.Name())
+			}
+		} else {
+			ui.Text("±").Style(s.Width(14), s.FontSize(12), s.TextAlign(s.Center), s.TextColor(colChromeMuted))
+		}
+		ui.Button(func() string {
+			_ = g.Ver.Get()
+			name := tabDisplayName(t, a.docNameForTab)
+			if t.Kind == tabFile && doc != nil {
+				if doc.Conflict {
+					name += " ⚠"
+				}
+			}
+			return name
+		}).Style(s.Height(28), s.Padding(0, 2), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+			s.Justify(s.Center), s.Align(s.Center),
+			s.Background(s.Transparent), s.Hover(s.Background(s.Transparent)),
+			s.Pressed(s.Background(s.Transparent)),
+			s.Italic(func() bool {
+				if t.Kind == tabMDPreview {
+					return true
+				}
+				return t.Kind == tabFile && doc != nil && doc.Transient && !doc.Buffer.Modified()
+			}),
+			s.FontSize(13), s.TextColor(func() s.Color {
+				if active {
+					return colTabActiveText
+				}
+				return colTabInactive
+			})).FocusRing(false).Tooltip(a.groupTabTooltip(t, doc, isPreview)).OnClick(func() {
+			a.activateTabInGroup(g, t.ID)
+		}).OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind == ui.PointerPress && ev.Button == 2 {
+				closeEntry()
+			}
+			if ev.Kind == ui.PointerPress && ev.Button == 0 && t.Kind == tabFile {
+				a.noteTabPress(t.Rel, ev)
+			}
+		})
+		if t.Kind == tabFile && doc != nil {
+			ui.Show(func() bool {
+				_ = doc.State.Version() // follow edits
+				return doc.Buffer.Modified()
+			}, func() {
+				ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(colChromeMuted))
+			})
+		}
+		ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+			s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+			s.FontSize(13), s.TextColor(colChromeMuted)).OnClick(closeEntry)
+	})
+}
+
+func (a *App) groupBarMenu(m *ui.Menu, g *editorGroup) {
+	if g == nil {
+		return
+	}
+	m.Item("Focus Group").OnClick(func() { a.focusGroup(g) })
+	m.Item("Split Right").OnClick(func() {
+		a.focusGroup(g)
+		a.splitEditorRight()
+	})
+	m.Item("Split Down").OnClick(func() {
+		a.focusGroup(g)
+		a.splitEditorDown()
+	})
+	if a.groupCount() > 1 {
+		m.Separator()
+		m.Item("Close Group").OnClick(func() { a.closeGroup(g) })
+	}
+}
+
+func (a *App) groupTabMenu(m *ui.Menu, g *editorGroup, t groupTab, doc *buffers.Doc) {
+	closeEntry := func() { a.closeTabInGroup(g, t.ID) }
+	if t.Kind == tabFile && doc != nil {
+		m.Item("Open to the Side").OnClick(func() { a.openFileToSide(t.Rel) })
+		if a.groupCount() > 1 {
+			move := func(delta int) {
+				a.activateTabInGroup(g, t.ID)
+				a.moveActiveTabByGroup(delta)
+			}
+			m.Item("Move to Next Group").OnClick(func() { move(1) })
+			m.Item("Move to Left Group").OnClick(func() { move(-1) })
+			m.Item("Move to Right Group").OnClick(func() { move(1) })
+		}
+		m.Separator()
+	}
+	if t.Kind == tabFile && doc != nil {
+		if doc.Transient {
+			m.Item("Keep Open").OnClick(func() { a.toggleTabPreview(doc.Rel) })
+			m.Separator()
+		} else if !doc.Buffer.Modified() {
+			m.Item("Make Preview").OnClick(func() { a.toggleTabPreview(doc.Rel) })
+			m.Separator()
+		}
+	}
+	m.Item("Close").OnClick(closeEntry)
+	m.Item("Close Others").OnClick(func() { a.closeOthersInGroup(g, t.ID) })
+	m.Item("Close to the Right").OnClick(func() { a.closeTabsToRightInGroup(g, t.ID) })
+	m.Item("Close Saved").OnClick(func() { a.closeSavedInGroup(g) })
+	m.Item("Close All in Group").OnClick(func() { a.closeAllInGroup(g) })
+	m.Item("Close All Editors").OnClick(func() { a.closeAllDocs() })
+	if t.Kind == tabFile && doc != nil {
+		m.Separator()
+		saveCmd, _ := a.commandByID("workbench.action.files.save")
+		m.Item("Save").Shortcut(saveCmd.DefaultMods, saveCmd.DefaultKey).OnClick(func() { a.saveDoc(doc) })
+	}
+}
+
+func (a *App) groupTabTooltip(t groupTab, doc *buffers.Doc, isPreview bool) string {
+	switch t.Kind {
+	case tabDiff:
+		return "Diff: " + t.Rel
+	case tabCommitDiff:
+		return "Commit diff: " + shortHash(t.Commit) + " " + t.Rel
+	case tabMDPreview:
+		return t.Rel + " (preview)"
+	default:
+		if doc != nil {
+			return tabTooltip(doc, isPreview)
+		}
+		return t.Rel
+	}
+}

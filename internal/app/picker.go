@@ -513,7 +513,9 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 			d = a.openPreviewRel(it.Rel, &pos)
 		}
 		if d != nil {
-			d.State.GoTo(pos)
+			if st := a.focusedEditorStateFor(d); st != nil {
+				st.GoTo(pos)
+			}
 		}
 		return
 	}

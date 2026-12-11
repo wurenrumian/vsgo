@@ -26,6 +26,7 @@ import (
 func (a *App) fileContextMenu(m *ui.Menu, n workspace.Node) {
 	if !n.IsDir {
 		m.Item("Open").OnClick(func() { a.openRel(n.Rel, nil, false) })
+		m.Item("Open to the Side").OnClick(func() { a.openFileToSide(n.Rel) })
 		m.Item("Copy Path").OnClick(func() { a.copyText(a.proj.T.RelToAbs(n.Rel)) })
 		m.Item("Copy Relative Path").OnClick(func() { a.copyText(n.Rel) })
 		m.Item("Reveal in Explorer").OnClick(func() { a.revealRel(n.Rel) })
@@ -625,9 +626,7 @@ func (a *App) saveAsToDoc(d *buffers.Doc, target string) {
 		a.previewRel = ""
 	}
 	a.closeMarkdownPreviewTab(oldRel)
-	if a.pane2Rel.Peek() == oldRel {
-		a.pane2Rel.Set(target)
-	}
+	a.rekeyGroupTabs(oldRel, target)
 	if a.gitState.blameInlayRel == oldRel {
 		a.clearBlameInlays()
 	}

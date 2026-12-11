@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"maps"
 
-	"github.com/egoist/mygo/ui/editor"
 	"vsgo/internal/buffers"
 
 	"vsgo/internal/transport"
@@ -116,56 +115,34 @@ func (a *App) restoreSession() {
 	case "explorer", "search", "git":
 		a.activity.Set(ses.Activity)
 	}
-	lastOpened := ""
-	for _, rel := range ses.OpenFiles {
-		if buffers.IsUntitledKey(rel) {
-			continue
+	seen := map[string]bool{}
+	open := func(rel string) {
+		if rel == "" || seen[rel] || buffers.IsUntitledKey(rel) || buffers.IsExternalKey(rel) {
+			return
 		}
+		seen[rel] = true
 		d := a.openRelMode(rel, nil, false, true)
-		if d == nil {
-			continue
-		}
-		lastOpened = rel
-		if d.IsImage {
-			continue // no editor State: nothing to restore into
-		}
-		if cur, ok := ses.Cursors[rel]; ok {
-			if a.pendingGoto == nil {
-				a.pendingGoto = map[string]editor.Pos{}
-			}
-			a.pendingGoto[rel] = editor.Pos{Line: cur.Line, Col: cur.Col}
-		}
-		if line, ok := ses.Scrolls[rel]; ok {
-			if a.pendingScroll == nil {
-				a.pendingScroll = map[string]int{}
-			}
-			a.pendingScroll[rel] = line
+		if d == nil || d.IsImage {
+			return // images have no editor State to restore into
 		}
 	}
-	active := ses.Active
-	if _, ok := a.bufs.Get(active); !ok {
-		active = lastOpened
+	for _, rel := range ses.OpenFiles {
+		open(rel)
 	}
-	if active != "" {
-		a.activeRel.Set(active)
-		a.gitState.diffRel.Set("")
+	// Layout-only tabs and a legacy SplitSecond may not be listed in
+	// OpenFiles; open them before rebuilding the tree so no tab is
+	// dropped by the doc gate.
+	for _, rel := range sessionLayoutRels(ses.Layout) {
+		open(rel)
 	}
+	open(ses.SplitSecond)
 	for _, rel := range ses.Transient {
 		if d, ok := a.bufs.Get(rel); ok {
 			d.Transient = true
 			a.previewRel = rel
 		}
 	}
-
-	if ses.SplitOpen && ses.SplitSecond != "" && ses.SplitSecond != active {
-		if _, ok := a.bufs.Get(ses.SplitSecond); ok {
-			a.pane2Rel.Set(ses.SplitSecond)
-			a.splitOpen.Set(true)
-			if ses.SplitRatio > 0 && ses.SplitRatio < 1 {
-				a.splitPct.Set(float32(ses.SplitRatio * 100))
-			}
-		}
-	}
+	a.applySessionLayout(ses)
 }
 
 // saveSessionSoon snapshots the current session (open files, active
@@ -199,14 +176,15 @@ func (a *App) saveSessionSoon() {
 	if a.settings.Sessions == nil {
 		a.settings.Sessions = map[string]Session{}
 	}
-	active := a.activeRel.Peek()
+	layout := a.captureLayoutSnapshot()
+	active := ""
+	if g := a.focusedGroupPeek(); g != nil {
+		active = g.activeRel()
+	}
 	if d, ok := a.bufs.Get(active); ok && (d.External() || d.Untitled()) {
 		active = "" // never persist an external/untitled key as the session's active file
 	}
-	splitSecond := a.pane2Rel.Peek()
-	if d, ok := a.bufs.Get(splitSecond); !ok || d.External() || d.Untitled() || splitSecond == active {
-		splitSecond = ""
-	}
+	splitOpen, splitSecond, splitRatio := sessionLegacySplit(layout)
 	langs := maps.Clone(a.langOverrides)
 	for rel := range langs {
 		if buffers.IsUntitledKey(rel) {
@@ -222,9 +200,10 @@ func (a *App) saveSessionSoon() {
 		Cursors:     cursors,
 		Scrolls:     scrolls,
 		Languages:   langs,
-		SplitOpen:   a.splitOpen.Peek() && splitSecond != "",
+		SplitOpen:   splitOpen,
 		SplitSecond: splitSecond,
-		SplitRatio:  float64(a.splitPct.Peek()) / 100,
+		SplitRatio:  splitRatio,
+		Layout:      layout,
 	}
 	a.saveSettingsSoon()
 }

@@ -1,215 +1,245 @@
 package app
 
 import (
-	"slices"
-
-	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/buffers"
 )
 
-// One editor.State must not mount twice (mount detaches and reuses the embedded editor); setPaneDoc swaps instead.
+// One editor.State must not mount twice (mount detaches and reuses the
+// embedded editor); a second group gets its own secondary State.
 
 // splitNarrowWidth is the window width below which an open split
 const splitNarrowWidth float32 = 900
 
-// paneDocRel returns the doc rel assigned to pane (bound read).
-func (a *App) paneDocRel(pane int) string {
-	if pane == 1 {
-		return a.pane2Rel.Get()
-	}
-	return a.activeRel.Get()
-}
-
-// paneDocRelPeek is paneDocRel for handlers (no binding read).
-func (a *App) paneDocRelPeek(pane int) string {
-	if pane == 1 {
-		return a.pane2Rel.Peek()
-	}
-	return a.activeRel.Peek()
-}
-
-// panePreviewSig returns pane's Markdown-preview-tab signal.
-func (a *App) panePreviewSig(pane int) *ui.Signal[string] {
-	if pane == 1 {
-		return a.rightPreviewRel
-	}
-	return a.leftPreviewRel
-}
-
-// focusedPanePeek returns the focused pane (0 left, 1 right); the
-// right pane only counts while the split is open.
+// focusedPanePeek returns the focused pane (0 left, 1 right) for the
+// legacy two-pane helpers; extra groups report 1.
 func (a *App) focusedPanePeek() int {
-	if a.splitOpen.Peek() && a.paneFocus.Peek() == 1 {
-		return 1
+	if g := a.focusedGroupPeek(); g != nil {
+		if groupIndex(a.layout, g.ID) >= 1 {
+			return 1
+		}
 	}
 	return 0
 }
 
-// focusedPane is focusedPanePeek for bindings (tracked reads
-func (a *App) focusedPane() int {
-	if a.splitOpen.Get() && a.paneFocus.Get() == 1 {
-		return 1
-	}
-	return 0
-}
-
-// focusedDocRel is the focused pane's effective doc rel
+// focusedDocRel is the focused group's active tab rel (bound read).
 func (a *App) focusedDocRel() string {
-	pane := a.focusedPane()
-	if rel := a.panePreviewSig(pane).Get(); rel != "" {
-		return rel
+	if a.layoutVer != nil {
+		_ = a.layoutVer.Get()
 	}
-	return a.paneDocRel(pane)
+	if a.focusedGroupID != nil {
+		_ = a.focusedGroupID.Get()
+	}
+	g := a.focusedGroupPeek()
+	if g == nil {
+		return ""
+	}
+	_ = g.Ver.Get()
+	id := g.Active.Get()
+	if t, ok := g.findTab(id); ok {
+		return t.Rel
+	}
+	return ""
 }
 
-// focusActiveEditor focuses the focused pane's editor surface:
-// the right pane counts only while the split is open
+// focusActiveEditor focuses the focused group's editor surface.
 func (a *App) focusActiveEditor() {
-	if a.splitOpen.Peek() && a.paneFocus.Peek() == 1 && a.editorEl2.Valid() {
-		a.editorEl2.Focus()
-		return
+	if g := a.focusedGroupPeek(); g != nil {
+		if el, ok := a.editorEls[g.ID]; ok && el.Valid() {
+			el.Focus()
+			return
+		}
 	}
 	if a.editorEl.Valid() {
 		a.editorEl.Focus()
 	}
 }
 
-// paneEffectiveRelPeek returns pane's effective doc rel (preview
-func (a *App) paneEffectiveRelPeek(pane int) string {
-	if rel := a.panePreviewSig(pane).Peek(); rel != "" {
-		return rel
-	}
-	return a.paneDocRelPeek(pane)
-}
-
-// focusedEffectiveRelPeek is paneEffectiveRelPeek for the focused pane.
+// focusedEffectiveRelPeek returns the focused group's effective rel:
+// its active Markdown preview, else its active tab's rel.
 func (a *App) focusedEffectiveRelPeek() string {
-	return a.paneEffectiveRelPeek(a.focusedPanePeek())
-}
-
-// docForPanePeek resolves pane's effective doc, or nil.
-func (a *App) docForPanePeek(pane int) *buffers.Doc {
-	if a.bufs == nil {
-		return nil
-	}
-	d, _ := a.bufs.Get(a.paneEffectiveRelPeek(pane))
-	return d
-}
-
-// setPaneDoc assigns rel to pane, preserving the one-State invariant:
-// if the other pane already shows rel, the two panes swap docs
-func (a *App) setPaneDoc(pane int, rel string) {
-	if pane == 1 {
-		if rel != "" && rel == a.activeRel.Peek() && a.splitOpen.Peek() {
-			a.activeRel.Set(a.pane2Rel.Peek())
-			a.leftPreviewRel.Set("")
+	if g := a.focusedGroupPeek(); g != nil {
+		if rel := g.Preview.Peek(); rel != "" {
+			return rel
 		}
-		a.pane2Rel.Set(rel)
-		a.rightPreviewRel.Set("")
-		return
-	}
-	if rel != "" && a.splitOpen.Peek() && rel == a.pane2Rel.Peek() {
-		a.pane2Rel.Set(a.activeRel.Peek())
-		a.rightPreviewRel.Set("")
-	}
-	a.activeRel.Set(rel)
-	a.leftPreviewRel.Set("")
-}
-
-// setFocusedPaneDoc assigns rel to the focused pane.
-func (a *App) setFocusedPaneDoc(rel string) {
-	a.setPaneDoc(a.focusedPanePeek(), rel)
-}
-
-// focusPane makes pane the focused pane and, when it holds an editor
-func (a *App) focusPane(pane int) {
-	if pane == 1 && !a.splitOpen.Peek() {
-		pane = 0
-	}
-	if pane != a.focusedPanePeek() {
-		a.saveOnFocusChange(a.docForPanePeek(a.focusedPanePeek()))
-	}
-	a.paneFocus.Set(pane)
-	if a.splitOpen.Peek() {
-		el := a.editorEl
-		if pane == 1 {
-			el = a.editorEl2
-		}
-		if el.Valid() {
-			el.Focus()
-		}
-	}
-}
-
-// notePaneInputFocus records which pane an editor input event came
-func (a *App) notePaneInputFocus(d *buffers.Doc) {
-	if d == nil || !a.splitOpen.Peek() {
-		return
-	}
-	switch d.Rel {
-	case a.pane2Rel.Peek():
-		a.paneFocus.Set(1)
-	case a.activeRel.Peek():
-		a.paneFocus.Set(0)
-	}
-}
-
-// splitEditorRight (workbench.action.splitEditorRight) opens the
-// right pane. Right-pane initial doc (stage-0 verdict — same State
-func (a *App) splitEditorRight() {
-	if a.splitOpen.Peek() {
-		a.focusPane(1)
-		return
-	}
-	a.splitOpen.Set(true)
-	if a.pane2Rel.Peek() == "" || a.pane2Rel.Peek() == a.activeRel.Peek() {
-		a.pane2Rel.Set(a.otherDocRelForSplit())
-	}
-	a.rightPreviewRel.Set("")
-	a.paneFocus.Set(1)
-	a.saveSessionSoon()
-}
-
-// otherDocRelForSplit picks the split's initial right doc: the last
-func (a *App) otherDocRelForSplit() string {
-	if a.bufs == nil {
-		return ""
-	}
-	left := a.activeRel.Peek()
-	docs := a.bufs.Docs()
-	for i := len(docs) - 1; i >= 0; i-- {
-		if docs[i].Rel != left {
-			return docs[i].Rel
-		}
+		return g.activeRel()
 	}
 	return ""
 }
 
-// closeSplitEditor (workbench.action.closeSplitEditor) closes the
-// right pane, keeping pane2Rel for a later re-open.
-func (a *App) closeSplitEditor() {
-	if !a.splitOpen.Peek() {
+// setFocusedPaneDoc assigns rel to the focused group.
+func (a *App) setFocusedPaneDoc(rel string) {
+	if rel == "" {
 		return
 	}
-	a.splitOpen.Set(false)
-	a.paneFocus.Set(0)
+	a.openTabInFocusedGroup(fileGroupTab(rel))
+}
+
+// focusPane makes pane's group the focused one.
+func (a *App) focusPane(pane int) {
+	if g := a.groupAt(pane); g != nil {
+		a.focusGroup(g)
+	}
+}
+
+// noteEditorInputFocus records which group an editor input event came
+// from by its State, so two views of one file route keys correctly.
+func (a *App) noteEditorInputFocus(d *buffers.Doc, st *editor.State) {
+	if d == nil || st == nil || a.groupCount() < 2 {
+		return
+	}
+	if g := a.groupForState(d, st); g != nil && g.ID != a.focusedGroupPeek().ID {
+		a.focusGroup(g)
+	}
+}
+
+// splitEditorRight splits the focused group to the right.
+func (a *App) splitEditorRight() { a.splitFocusedGroup(splitAxisRow) }
+
+// splitEditorDown splits the focused group downward.
+func (a *App) splitEditorDown() { a.splitFocusedGroup(splitAxisColumn) }
+
+// splitFocusedGroup adds a group on the requested axis and copies the
+// focused file into it as an independent view (Ctrl+\, D-10).
+func (a *App) splitFocusedGroup(axis string) {
+	a.ensureLayout()
+	if a.groupCount() >= maxEditorGroups {
+		a.toastGroupLimit()
+		return
+	}
+	target := a.focusedGroupPeek()
+	if target == nil {
+		return
+	}
+	var copyTab groupTab
+	if t, ok := target.activeTab(); ok && t.Kind == tabFile {
+		copyTab = t
+	}
+	fresh := a.newGroup()
+	root, ok := insertGroup(a.layout, target.ID, fresh, axis, false)
+	if !ok {
+		return
+	}
+	a.layout = root
+	if copyTab.ID != "" {
+		a.openTabInGroup(fresh, copyTab)
+	}
+	a.focusGroup(fresh)
+	a.bumpLayoutVersion()
 	a.saveSessionSoon()
 }
 
-// openMarkdownPreviewTab (editor.action.markdownPreviewTab) opens or
-// activates the preview tab of the focused pane's effective doc. One
+// closeEditorGroup closes the focused group (Ctrl+K W); a single group
+// cannot be closed.
+func (a *App) closeEditorGroup() {
+	g := a.focusedGroupPeek()
+	if g == nil {
+		return
+	}
+	if a.groupCount() < 2 {
+		a.toastMsg("The last editor group cannot be closed.")
+		return
+	}
+	a.closeGroup(g)
+}
+
+// toggleEditorGroupLayout flips the root split between left/right and
+// top/bottom (Shift+Alt+0).
+func (a *App) toggleEditorGroupLayout() {
+	if a.layout == nil || a.layout.leaf() {
+		return
+	}
+	if a.layout.Axis == splitAxisRow {
+		a.layout.Axis = splitAxisColumn
+	} else {
+		a.layout.Axis = splitAxisRow
+	}
+	a.bumpLayoutVersion()
+	a.saveSessionSoon()
+}
+
+// openActiveToSide opens the focused file in a new group on the right.
+func (a *App) openActiveToSide() {
+	if t, ok := a.focusedTab(); ok && t.Kind == tabFile {
+		a.openFileToSide(t.Rel)
+		return
+	}
+	a.toastMsg("No active file to open to the side.")
+}
+
+// openFileToSide opens rel in a fresh group to the right of the focused
+// one (file tree's Open to the Side).
+func (a *App) openFileToSide(rel string) {
+	if rel == "" {
+		return
+	}
+	a.ensureLayout()
+	if a.groupCount() >= maxEditorGroups {
+		a.toastGroupLimit()
+		return
+	}
+	target := a.focusedGroupPeek()
+	if target == nil {
+		return
+	}
+	fresh := a.newGroup()
+	root, ok := insertGroup(a.layout, target.ID, fresh, splitAxisRow, false)
+	if !ok {
+		return
+	}
+	a.layout = root
+	a.openTabInGroup(fresh, fileGroupTab(rel))
+	a.focusGroup(fresh)
+	a.bumpLayoutVersion()
+	a.saveSessionSoon()
+}
+
+// closeSplitEditor closes the focused group (when more than one exists).
+func (a *App) closeSplitEditor() {
+	if a.groupCount() <= 1 {
+		return
+	}
+	a.closeGroup(a.focusedGroupPeek())
+}
+
+// setMarkdownPreview scopes the whole-pane preview to the focused group,
+// so another group's Markdown tab keeps showing its editor.
+func (a *App) setMarkdownPreview(on bool) {
+	if a.mdPreview == nil {
+		return
+	}
+	if !on {
+		a.mdPreviewGroup = 0
+		a.mdPreview.Set(false)
+		return
+	}
+	if g := a.focusedGroupPeek(); g != nil {
+		a.mdPreviewGroup = g.ID
+	}
+	a.mdPreview.Set(true)
+}
+
+// clearMarkdownPreviewInGroup leaves another group's preview mode alone.
+func (a *App) clearMarkdownPreviewInGroup(id int) {
+	if a.mdPreview == nil || !a.mdPreview.Peek() {
+		return
+	}
+	if a.mdPreviewGroup == 0 || a.mdPreviewGroup == id {
+		a.setMarkdownPreview(false)
+	}
+}
+
+// openMarkdownPreviewTab opens or activates the focused doc's preview tab.
 func (a *App) openMarkdownPreviewTab() {
 	rel := a.focusedEffectiveRelPeek()
-	if rel == "" || !isMarkdownPath(displayRelForMarkdown(rel, a.docForPanePeek(a.focusedPanePeek()))) {
+	if rel == "" || !isMarkdownPath(displayRelForMarkdown(rel, a.bufsDoc(rel))) {
 		a.toastMsg("Markdown preview is only available for Markdown files.")
 		return
 	}
-	if !slices.Contains(a.mdPreviewTabs.Peek(), rel) {
-		tabs := append(slices.Clone(a.mdPreviewTabs.Peek()), rel)
-		a.mdPreviewTabs.Set(tabs)
-	}
-	a.panePreviewSig(a.focusedPanePeek()).Set(rel)
+	g := a.focusedGroupPeek()
+	a.openTabInGroup(g, markdownPreviewGroupTab(rel))
+	a.activateTabInGroup(g, markdownPreviewGroupTab(rel).ID)
 	a.saveSessionSoon()
 }
 
@@ -221,21 +251,33 @@ func displayRelForMarkdown(rel string, d *buffers.Doc) string {
 	return rel
 }
 
-// closeMarkdownPreviewTab closes rel's preview tab only: the source
+// closeMarkdownPreviewTab closes rel's preview tabs in every group.
 func (a *App) closeMarkdownPreviewTab(rel string) {
-	tabs := a.mdPreviewTabs.Peek()
-	if i := slices.Index(tabs, rel); i >= 0 {
-		a.mdPreviewTabs.Set(slices.Delete(slices.Clone(tabs), i, i+1))
-	}
-	if a.leftPreviewRel.Peek() == rel {
-		a.leftPreviewRel.Set("")
-	}
-	if a.rightPreviewRel.Peek() == rel {
-		a.rightPreviewRel.Set("")
-	}
+	walkGroups(a.layout, func(g *editorGroup) {
+		if g.Preview.Peek() == rel {
+			g.Preview.Set("")
+		}
+		g.removeTab(markdownPreviewGroupTab(rel).ID)
+	})
+	a.groupTabsChanged()
 }
 
-// activateMarkdownPreviewTab shows rel's preview tab in the focused
+// activateMarkdownPreviewTab shows rel's preview tab in the focused group.
 func (a *App) activateMarkdownPreviewTab(rel string) {
-	a.panePreviewSig(a.focusedPanePeek()).Set(rel)
+	g := a.focusedGroupPeek()
+	if g == nil {
+		return
+	}
+	if _, ok := g.findTab(markdownPreviewGroupTab(rel).ID); !ok {
+		a.openTabInGroup(g, markdownPreviewGroupTab(rel))
+	}
+	a.activateTabInGroup(g, markdownPreviewGroupTab(rel).ID)
+}
+
+func (a *App) bufsDoc(rel string) *buffers.Doc {
+	if a.bufs == nil {
+		return nil
+	}
+	d, _ := a.bufs.Get(rel)
+	return d
 }

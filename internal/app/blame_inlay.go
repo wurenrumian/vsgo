@@ -89,7 +89,7 @@ func blameInlaysFor(lines []gitsvc.BlameLine, snap editor.Snapshot, now time.Tim
 // applyBlameInlays sets the editor trailing inlays from the loaded
 func (a *App) applyBlameInlays() {
 	rel := a.gitState.blameRel.Peek()
-	if !a.gitState.blameOpen.Peek() || rel == "" || rel != a.activeRel.Peek() || a.bufs == nil {
+	if !a.gitState.blameOpen.Peek() || rel == "" || rel != a.focusedFileRel() || a.bufs == nil {
 		a.clearBlameInlays()
 		return
 	}
@@ -99,16 +99,20 @@ func (a *App) applyBlameInlays() {
 		return
 	}
 	inlays := blameInlaysFor(a.gitState.blameLines.Peek(), d.Buffer.Snapshot(), time.Now())
-	d.State.SetInlays(inlays)
+	a.forEachEditorState(rel, func(st *editor.State) {
+		st.SetInlays(inlays)
+	})
 	a.gitState.blameInlayRel = rel
 	a.gitState.blameInlays = inlays
 }
 
-// doc blameInlayRel names, when it is still open here) and resets
+// clearBlameInlays resets every view of the file whose inlays it set.
 func (a *App) clearBlameInlays() {
 	if a.gitState.blameInlayRel != "" && a.bufs != nil {
-		if d, ok := a.bufs.Get(a.gitState.blameInlayRel); ok && d.State != nil {
-			d.State.SetInlays(nil)
+		if _, ok := a.bufs.Get(a.gitState.blameInlayRel); ok {
+			a.forEachEditorState(a.gitState.blameInlayRel, func(st *editor.State) {
+				st.SetInlays(nil)
+			})
 		}
 	}
 	a.gitState.blameInlayRel = ""

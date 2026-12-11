@@ -77,10 +77,7 @@ func (a *App) FormatActive() {
 		return
 	}
 	wantVer := d.Buffer.Version()
-	tabSize := 4
-	if d.State.TabSize > 0 {
-		tabSize = d.State.TabSize
-	}
+	tabSize := stateTabSize(d, a.focusedEditorStateFor(d))
 	bundle := a.activeBundle
 	bg.Go(func() {
 		edits, err := lspm.Format(ctx, uri, tabSize, true)
@@ -197,10 +194,19 @@ func (a *App) codeActionActive(kind, title string) {
 }
 
 // wordAtCursor returns the identifier-ish word at the active caret.
-func wordAtCursor(d *buffers.Doc) string {
+func wordAtCursor(d *buffers.Doc, st *editor.State) string {
+	if d == nil {
+		return ""
+	}
+	if st == nil {
+		st = d.State
+	}
+	if st == nil {
+		return ""
+	}
 	snap := d.Snapshot()
 	text := snap.String()
-	off := d.State.Cursor()
+	off := st.Cursor()
 	if off > len(text) {
 		off = len(text)
 	}
@@ -257,8 +263,12 @@ func (a *App) BeginRename() {
 		return
 	}
 	a.renameDoc = d
-	a.renameOff = d.State.Cursor()
-	a.renameInput.Set(wordAtCursor(d))
+	st := a.focusedEditorStateFor(d)
+	if st == nil {
+		return
+	}
+	a.renameOff = st.Cursor()
+	a.renameInput.Set(wordAtCursor(d, st))
 	a.renameOpen.Set(true)
 }
 

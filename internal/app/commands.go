@@ -58,12 +58,12 @@ func (a *App) commandList() []Command {
 func (a *App) buildCommandList() []Command {
 	revealDef := func() {
 		if d := a.activeDoc(); d != nil {
-			a.gotoDefinition(d, d.State.Cursor())
+			a.gotoDefinition(d, a.activeEditorOffset(d))
 		}
 	}
 	findRefs := func() {
 		if d := a.activeDoc(); d != nil {
-			a.findReferences(d, d.State.Cursor())
+			a.findReferences(d, a.activeEditorOffset(d))
 		}
 	}
 	return []Command{
@@ -137,19 +137,19 @@ func (a *App) buildCommandList() []Command {
 		{ID: "editor.action.goToTypeDefinition", Title: "Go to Type Definition", Category: "Editor",
 			Run: func() {
 				if d := a.activeDoc(); d != nil {
-					a.gotoTypeDefinition(d, d.State.Cursor())
+					a.gotoTypeDefinition(d, a.activeEditorOffset(d))
 				}
 			}},
 		{ID: "editor.action.goToImplementation", Title: "Go to Implementation", Category: "Editor", DefaultMods: ui.Cmd, DefaultKey: ui.KeyF12,
 			Run: func() {
 				if d := a.activeDoc(); d != nil {
-					a.gotoImplementation(d, d.State.Cursor())
+					a.gotoImplementation(d, a.activeEditorOffset(d))
 				}
 			}},
 		{ID: "editor.action.goToSourceDefinition", Title: "Go to Source Definition", Category: "Editor",
 			Run: func() {
 				if d := a.activeDoc(); d != nil {
-					a.gotoSourceDefinition(d, d.State.Cursor())
+					a.gotoSourceDefinition(d, a.activeEditorOffset(d))
 				}
 			}},
 		{ID: "workbench.action.showDocumentSymbols", Title: "Go to Symbol in File…", Category: "Editor", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyO,
@@ -168,12 +168,38 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.openMarkdownPreviewTab() }},
 		{ID: "workbench.action.splitEditorRight", Title: "Split Editor Right", Category: "Editor", DefaultMods: ui.Cmd, DefaultKey: ui.KeyBackslash,
 			Run: func() { a.splitEditorRight() }},
+		{ID: "workbench.action.splitEditorDown", Title: "Split Editor Down", Category: "Editor",
+			Run: func() { a.splitEditorDown() }},
 		{ID: "workbench.action.closeSplitEditor", Title: "Close Split Editor", Category: "Editor",
 			Run: func() { a.closeSplitEditor() }},
+		{ID: "workbench.action.closeEditorGroup", Title: "Close Editor Group", Category: "Editor",
+			Run: func() { a.closeEditorGroup() }},
 		{ID: "workbench.action.focusFirstEditorGroup", Title: "Focus Left Editor Group", Category: "Editor",
 			Run: func() { a.focusPane(0) }},
 		{ID: "workbench.action.focusSecondEditorGroup", Title: "Focus Right Editor Group", Category: "Editor",
 			Run: func() { a.focusPane(1) }},
+		{ID: "workbench.action.focusGroup1", Title: "Focus Editor Group 1", Category: "Editor", DefaultMods: ui.Ctrl, DefaultKey: ui.Key1,
+			Run: func() { a.focusGroupIndex(0) }},
+		{ID: "workbench.action.focusGroup2", Title: "Focus Editor Group 2", Category: "Editor", DefaultMods: ui.Ctrl, DefaultKey: ui.Key2,
+			Run: func() { a.focusGroupIndex(1) }},
+		{ID: "workbench.action.focusGroup3", Title: "Focus Editor Group 3", Category: "Editor", DefaultMods: ui.Ctrl, DefaultKey: ui.Key3,
+			Run: func() { a.focusGroupIndex(2) }},
+		{ID: "workbench.action.focusGroup4", Title: "Focus Editor Group 4", Category: "Editor", DefaultMods: ui.Ctrl, DefaultKey: ui.Key4,
+			Run: func() { a.focusGroupIndex(3) }},
+		{ID: "workbench.action.focusNextGroup", Title: "Focus Next Editor Group", Category: "Editor",
+			Run: func() { a.focusNextGroup() }},
+		{ID: "workbench.action.moveEditorToNextGroup", Title: "Move Editor to Next Group", Category: "Editor",
+			Run: func() { a.moveActiveTabByGroup(1) }},
+		{ID: "workbench.action.moveEditorToLeftGroup", Title: "Move Editor to Left Group", Category: "Editor",
+			Run: func() { a.moveActiveTabByGroup(-1) }},
+		{ID: "workbench.action.moveEditorToRightGroup", Title: "Move Editor to Right Group", Category: "Editor",
+			Run: func() { a.moveActiveTabByGroup(1) }},
+		{ID: "workbench.action.toggleEditorGroupLayout", Title: "Toggle Editor Group Layout", Category: "Editor", DefaultMods: ui.Shift | ui.Alt, DefaultKey: ui.Key0,
+			Run: func() { a.toggleEditorGroupLayout() }},
+		{ID: "workbench.action.openToSide", Title: "Open Active File to the Side", Category: "Editor", DefaultMods: ui.Ctrl, DefaultKey: ui.KeyEnter,
+			Run: func() { a.openActiveToSide() }},
+		{ID: "workbench.action.closeAllInGroup", Title: "Close All Editors in Group", Category: "Editor",
+			Run: func() { a.closeAllInGroup(a.focusedGroupPeek()) }},
 		{ID: "workbench.action.revealInExplorer", Title: "File: Reveal in Explorer", Category: "File",
 			Run: func() { a.revealInExplorer() }},
 		{ID: "editor.action.toggleWordWrap", Title: "View: Toggle Word Wrap", Category: "Editor", DefaultMods: ui.Alt, DefaultKey: ui.KeyZ,
@@ -186,14 +212,10 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.saveAs() }},
 		{ID: "workbench.action.closeActiveEditor", Title: "Close Active Editor", Category: "File", DefaultMods: ui.Cmd, DefaultKey: ui.KeyW,
 			Run: func() {
-				pane := a.focusedPanePeek()
-				// A Markdown preview tab showing in the focused
-				if rel := a.panePreviewSig(pane).Peek(); rel != "" {
-					a.closeMarkdownPreviewTab(rel)
-					return
-				}
-				if rel := a.paneDocRelPeek(pane); rel != "" {
-					a.CloseDoc(rel)
+				if g := a.focusedGroupPeek(); g != nil {
+					if t, ok := g.activeTab(); ok {
+						a.closeTabInGroup(g, t.ID)
+					}
 				}
 			}},
 		{ID: "workbench.action.closeEditorsToTheRight", Title: "Close Editors to the Right", Category: "File",
@@ -204,6 +226,8 @@ func (a *App) buildCommandList() []Command {
 			}},
 		{ID: "workbench.action.closeUnmodifiedEditors", Title: "Close Saved Editors", Category: "File",
 			Run: func() { a.closeSavedEditors() }},
+		{ID: "workbench.action.closeAllEditors", Title: "Close All Editors", Category: "File",
+			Run: func() { a.closeAllDocs() }},
 		{ID: "editor.action.changeLanguageMode", Title: "Change Language Mode", Category: "Editor",
 			Run: func() { a.changeLanguageMode() }},
 		{ID: "workbench.action.nextEditor", Title: "Next Editor", Category: "File", DefaultMods: ui.Ctrl, DefaultKey: ui.KeyTab,
@@ -335,7 +359,7 @@ func (a *App) escShortcutOccupancy() []escShortcut {
 		}},
 		{Owner: "markdownPreview", Mods: 0, Key: ui.KeyEscape, Run: func() {
 			if a.mdPreview.Peek() {
-				a.mdPreview.Set(false)
+				a.setMarkdownPreview(false)
 			}
 		}},
 	}

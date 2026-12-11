@@ -25,7 +25,7 @@ func (a *App) refreshExplorer() {
 
 // revealInExplorer shows the active file in the Explorer tree
 func (a *App) revealInExplorer() {
-	rel := a.activeRel.Peek()
+	rel := a.focusedFileRel()
 	if rel == "" || a.proj == nil {
 		a.toastMsg("No active file to reveal.")
 		return
