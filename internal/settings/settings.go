@@ -288,6 +288,7 @@ func Load(path string, prefsKeys, stateKeys []string) Settings {
 	for key, ses := range loaded.Sessions {
 		loaded.Sessions[key] = normalizeSessionLayout(ses)
 	}
+	loaded.Windows = NormalizeWindows(loaded.Windows)
 	if len(loaded.Windows) == 0 {
 		loaded.Windows = []WindowState{mainWindowStateFrom(loaded)}
 	}

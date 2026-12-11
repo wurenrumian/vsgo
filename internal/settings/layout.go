@@ -334,3 +334,56 @@ func mainWindowStateFrom(s Settings) WindowState {
 		Zoom:              s.Zoom,
 	}
 }
+
+// NormalizeWindows clamps window fields, fills a missing ID on the
+// first entry with "main", and drops later duplicate IDs.
+func NormalizeWindows(in []WindowState) []WindowState {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]WindowState, 0, len(in))
+	seen := make(map[string]bool, len(in))
+	for _, w := range in {
+		if w.ID == "" {
+			w.ID = "main"
+		}
+		if seen[w.ID] {
+			continue
+		}
+		seen[w.ID] = true
+		w.SidebarWidth = clampSidebarWidth(w.SidebarWidth)
+		w.BottomPanelHeight = clampBottomPanelHeight(w.BottomPanelHeight)
+		if w.Zoom < 0.25 || w.Zoom > 5 {
+			w.Zoom = 0
+		}
+		out = append(out, w)
+	}
+	return out
+}
+
+// WindowStateByID returns the persisted snapshot for slot id.
+func (s Settings) WindowStateByID(id string) (WindowState, bool) {
+	for _, w := range s.Windows {
+		if w.ID == id {
+			return w, true
+		}
+	}
+	return WindowState{}, false
+}
+
+func (s Settings) MainWindow() (WindowState, bool) { return s.WindowStateByID("main") }
+
+// ApplyMainWindowMirror copies the "main" snapshot onto the top-level
+// window fields (Windows is authoritative; top level is its mirror).
+func (s *Settings) ApplyMainWindowMirror() {
+	m, ok := s.MainWindow()
+	if !ok {
+		return
+	}
+	s.OpenProjects = m.OpenProjects
+	s.ActiveProject = m.ActiveProject
+	s.SidebarWidth = m.SidebarWidth
+	s.SidebarHidden = m.SidebarHidden
+	s.BottomPanelHeight = m.BottomPanelHeight
+	s.Zoom = m.Zoom
+}
