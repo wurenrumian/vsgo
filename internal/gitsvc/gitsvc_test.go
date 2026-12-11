@@ -145,8 +145,11 @@ func TestParseStatusSpaceFilenames(t *testing.T) {
 	}
 }
 
-// The -c overrides that disarm untrusted .git/config hooks must be
-// present on read args, and credential suppression on network args.
+// Read args must disarm .git/config hooks (including hooksPath,
+// since reads can run on untrusted repos). Write/network args must
+// NOT: write commands are Trust-Mode gated, so legitimate hooks and
+// the user's credential helpers (GCM/osxkeychain/libsecret) keep
+// working.
 func TestSafeGitArgsNeutraliseConfigHooks(t *testing.T) {
 	joined := strings.Join(safeReadArgs("status"), " ")
 	for _, want := range []string{"core.fsmonitor=false", "diff.external=", "core.hooksPath=/dev/null", "core.pager=cat"} {
@@ -157,10 +160,21 @@ func TestSafeGitArgsNeutraliseConfigHooks(t *testing.T) {
 	if !strings.HasPrefix(strings.Join(safeReadArgs("status"), " "), "-c ") {
 		t.Errorf("safeReadArgs must prepend -c overrides before the subcommand: %v", safeReadArgs("status"))
 	}
+	write := strings.Join(safeGitArgs("commit", "-q"), " ")
+	for _, banned := range []string{"core.hooksPath", "credential.helper", "core.askPass"} {
+		if strings.Contains(write, banned) {
+			t.Errorf("safeGitArgs must not touch %q (trusted write hooks must work): %q", banned, write)
+		}
+	}
 	net := strings.Join(safeNetworkArgs("fetch"), " ")
-	for _, want := range []string{"core.askPass=", "credential.helper=", "core.fsmonitor=false"} {
+	for _, want := range []string{"core.fsmonitor=false", "diff.external=", "core.pager=cat"} {
 		if !strings.Contains(net, want) {
 			t.Errorf("safeNetworkArgs missing %q in %q", want, net)
+		}
+	}
+	for _, banned := range []string{"core.askPass=", "credential.helper=", "core.hooksPath"} {
+		if strings.Contains(net, banned) {
+			t.Errorf("safeNetworkArgs must not clear %q (user credential helpers/hooks must work): %q", banned, net)
 		}
 	}
 	// Subcommand stays last-ish: args follow the overrides verbatim.

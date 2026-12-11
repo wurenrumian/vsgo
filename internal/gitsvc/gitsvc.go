@@ -101,41 +101,42 @@ type Service struct {
 // New creates a Service for a project hosted by t.
 func New(t transport.Transport) *Service { return &Service{t: t} }
 
-// safeGitArgs prepends `-c` overrides that neutralise code-execution
-// hooks an untrusted repository's .git/config could otherwise arm
-// (core.fsmonitor hook, diff.external driver, core.hooksPath scripts,
-// core.pager) for commands VSGO runs on the hosting machine. Paths are
-// already handled unquoted via -z where it matters, so quotePath is
-// left alone. Pure; tested.
+// safeGitArgs prepends `-c` overrides for write/network commands:
+// core.fsmonitor=false and diff.external= neutralise code-execution
+// hooks a repository's .git/config could arm, and core.pager=cat
+// keeps output off any configured pager. Write commands are already
+// gated behind Trust Mode at the app layer (gitWriteBlocked), so
+// legitimate hooks (pre-commit, commit-msg, pre-push) must keep
+// working in trusted repos — core.hooksPath is NOT touched here.
+// Credential configuration is likewise left alone (see
+// safeNetworkArgs). quotePath is untouched: paths are handled
+// unquoted via -z where it matters. Pure; tested.
 func safeGitArgs(args ...string) []string {
 	out := []string{
 		"-c", "core.fsmonitor=false",
 		"-c", "diff.external=",
-		"-c", "core.hooksPath=/dev/null",
 		"-c", "core.pager=cat",
 	}
 	return append(out, args...)
 }
 
-// safeNetworkArgs is safeGitArgs plus non-interactive credential
-// suppression for fetch/pull/push: an empty credential helper and
-// askPass program make a remote that needs credentials fail fast
-// instead of prompting on a terminal nobody owns (which would hang
-// the cmd mutex). file:// remotes need neither and are unaffected.
+// safeReadArgs is safeGitArgs plus core.hooksPath=/dev/null. Read
+// commands can run on untrusted repositories (before/independent of
+// Trust Mode), so no hooksPath script from .git/config may execute.
+func safeReadArgs(args ...string) []string {
+	out := safeGitArgs("-c", "core.hooksPath=/dev/null")
+	return append(out, args...)
+}
+
+// safeNetworkArgs covers fetch/pull/push. It is safeGitArgs
+// unchanged: credential.helper and core.askPass are deliberately NOT
+// cleared, because real HTTPS remotes rely on the user's configured
+// helpers (Git Credential Manager, osxkeychain, libsecret); hooks
+// stay enabled because network writes are Trust-Mode gated like
+// other write commands.
 func safeNetworkArgs(args ...string) []string {
-	out := []string{
-		"-c", "core.fsmonitor=false",
-		"-c", "diff.external=",
-		"-c", "core.hooksPath=/dev/null",
-		"-c", "core.pager=cat",
-		"-c", "core.askPass=",
-		"-c", "credential.helper=",
-	}
-	return append(out, args...)
+	return safeGitArgs(args...)
 }
-
-// safeReadArgs is safeGitArgs under the name read-only call sites use.
-func safeReadArgs(args ...string) []string { return safeGitArgs(args...) }
 
 // projectPrefix is the slash path of the project root relative to the repo
 // root ("" when equal, or when not a repo — then git paths are unusable
