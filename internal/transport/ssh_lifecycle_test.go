@@ -2,6 +2,7 @@ package transport_test
 
 import (
 	"context"
+	"net"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -140,5 +141,59 @@ func TestSSHKeepAlivePauseResume(t *testing.T) {
 			t.Fatal("probes did not resume after ResumeKeepAlive")
 		}
 		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+// T-0021 dial audit: a server that accepts TCP but never speaks SSH
+// must not hang the dial forever. x/crypto/ssh's ClientConfig.Timeout
+// covers only the TCP leg, so the handshake carries its own 15s
+// deadline (too slow to wait out here) and ctx cancellation closes
+// the raw conn (the panel Cancel path). This test exercises the ctx
+// leg in well under the deadline; the 15s leg is code-inspected
+// (SetDeadline around NewClientConn in NewSSHContext).
+func TestSSHHandshakeStallHonoursContextCancel(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held []net.Conn
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			nc, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			held = append(held, nc) // never read/write: stall
+		}
+	}()
+	t.Cleanup(func() {
+		_ = ln.Close()
+		<-done
+		for _, nc := range held {
+			_ = nc.Close()
+		}
+	})
+	port := ln.Addr().(*net.TCPAddr).Port
+	ctx, cancel := context.WithTimeout(context.Background(), 800*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err = transport.NewSSHContext(ctx, transport.SSHConfig{
+		Host:            "127.0.0.1",
+		Port:            port,
+		User:            "test",
+		Password:        "testpass",
+		Root:            filepath.ToSlash(t.TempDir()),
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
+	})
+	if err == nil {
+		t.Fatal("dial to stalled server succeeded, want context error")
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("dial took %v against 800ms ctx, want prompt abort", elapsed)
+	}
+	if !strings.Contains(err.Error(), "context deadline exceeded") {
+		t.Fatalf("err = %v, want context deadline exceeded", err)
 	}
 }
