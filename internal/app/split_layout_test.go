@@ -149,11 +149,11 @@ func TestGroupLayoutSnapshot(t *testing.T) {
 			return &cur
 		}
 		return nil
-	}, func(rel string) int { return 7 })
+	}, func(rel string) int { return 7 }, func(rel string) bool { return rel == "a.go" })
 	if gs == nil || !gs.Focused || gs.Active != "file:a.go" || len(gs.Tabs) != 2 {
 		t.Fatalf("snapshot = %+v", gs)
 	}
-	if gs.Tabs[0].Cursor == nil || gs.Tabs[0].Cursor.Line != 3 || gs.Tabs[0].Scroll != 7 {
+	if gs.Tabs[0].Cursor == nil || gs.Tabs[0].Cursor.Line != 3 || gs.Tabs[0].Scroll != 7 || !gs.Tabs[0].Transient {
 		t.Fatalf("file tab snapshot = %+v", gs.Tabs[0])
 	}
 	if gs.Tabs[1].Kind != "mdPreview" || gs.Tabs[1].Cursor != nil {

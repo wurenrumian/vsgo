@@ -83,7 +83,12 @@ func fileTabsFromLegacy(ses Session, rels []string) []TabSnapshot {
 		transient[rel] = true
 	}
 	tabs := make([]TabSnapshot, 0, len(rels))
+	seen := make(map[string]bool, len(rels))
 	for _, rel := range rels {
+		if rel == "" || seen[rel] {
+			continue
+		}
+		seen[rel] = true
 		tab := TabSnapshot{Kind: "file", Rel: rel, Transient: transient[rel]}
 		if cur, ok := ses.Cursors[rel]; ok {
 			c := cur
@@ -98,8 +103,17 @@ func fileTabsFromLegacy(ses Session, rels []string) []TabSnapshot {
 }
 
 func layoutFromLegacy(ses Session) *LayoutSnapshot {
+	leftRels := ses.OpenFiles
+	if ses.SplitOpen && ses.SplitSecond != "" {
+		leftRels = make([]string, 0, len(ses.OpenFiles))
+		for _, rel := range ses.OpenFiles {
+			if rel != ses.SplitSecond {
+				leftRels = append(leftRels, rel)
+			}
+		}
+	}
 	left := &LayoutSnapshot{Group: &GroupSnapshot{
-		Tabs:    fileTabsFromLegacy(ses, ses.OpenFiles),
+		Tabs:    fileTabsFromLegacy(ses, leftRels),
 		Active:  ses.Active,
 		Focused: true,
 	}}

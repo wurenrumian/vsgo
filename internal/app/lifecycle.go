@@ -83,6 +83,9 @@ func (a *App) coldActivate(b *projectBundle) {
 	a.closeCommitStat()
 	a.treeSel.Set("")
 	a.previewRel = ""
+	if a.mdPreview != nil {
+		a.mdPreview.Set(false)
+	}
 	a.diffState = nil
 	a.gitState.commitDiff.Set("")
 	a.diagCount.Set(0)

@@ -78,6 +78,9 @@ func (a *App) ensureGroupDiff(g *editorGroup, t groupTab) {
 				return
 			}
 			if err != nil {
+				if g.Diffs[t.ID] != nil {
+					return // a restored DiffState won the race
+				}
 				if errors.Is(err, gitsvc.ErrBinaryFile) {
 					a.toastMsg("Binary file - diff not supported: " + t.Rel)
 				} else {

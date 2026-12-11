@@ -21,7 +21,7 @@ func (a *App) captureLayoutSnapshot() *settings.LayoutSnapshot {
 			return nil
 		}
 		if n.Group != nil {
-			gs := groupLayoutSnapshot(n.Group, n.Group.ID == focusedID, a.tabCursor, a.tabScroll)
+			gs := groupLayoutSnapshot(n.Group, n.Group.ID == focusedID, a.tabCursor, a.tabScroll, a.tabTransient)
 			return &settings.LayoutSnapshot{Group: gs}
 		}
 		axis := n.Axis
@@ -52,6 +52,14 @@ func (a *App) tabCursor(rel string) *settings.FileCursor {
 	}
 	pos := d.State.CursorPos()
 	return &settings.FileCursor{Line: pos.Line, Col: pos.Col}
+}
+
+func (a *App) tabTransient(rel string) bool {
+	if a.bufs == nil {
+		return false
+	}
+	d, ok := a.bufs.Get(rel)
+	return ok && d.Transient
 }
 
 func (a *App) tabScroll(rel string) int {
@@ -107,6 +115,12 @@ func snapshotGroupRel(gs *settings.GroupSnapshot) string {
 // restoreSession has opened OpenFiles. Unknown rels and untitled or
 // external keys are skipped (D-13).
 func (a *App) applySessionLayout(ses settings.Session) {
+	a.applySessionLayoutKnown(ses, nil)
+}
+
+// applySessionLayoutKnown also installs parked DiffStates before any
+// async refetch, so a bundle activation never drops a valid diff tab.
+func (a *App) applySessionLayoutKnown(ses settings.Session, known map[string]*editor.DiffState) {
 	layout := ses.Layout
 	if layout == nil {
 		layout = legacySessionLayout(ses)
@@ -121,6 +135,7 @@ func (a *App) applySessionLayout(ses settings.Session) {
 	a.primaryGroup = map[string]int{}
 	a.editorEls = map[int]ui.Element{}
 	focusID := 0
+	seenFiles := map[string]bool{}
 	var build func(*settings.LayoutSnapshot) *splitNode
 	build = func(n *settings.LayoutSnapshot) *splitNode {
 		if n == nil {
@@ -133,10 +148,19 @@ func (a *App) applySessionLayout(ses settings.Session) {
 				if t.Rel == "" || buffers.IsUntitledKey(t.Rel) || buffers.IsExternalKey(t.Rel) {
 					continue
 				}
-				if (t.Kind == tabFile || t.Kind == tabMDPreview || t.Kind == tabDiff || t.Kind == tabCommitDiff) && a.bufs != nil {
+				if t.Kind != tabCommitDiff {
+					if a.bufs == nil {
+						continue
+					}
 					if _, ok := a.bufs.Get(t.Rel); !ok {
 						continue
 					}
+				}
+				if t.Kind == tabFile {
+					if seenFiles[t.Rel] {
+						continue // P1: one view per rel across groups
+					}
+					seenFiles[t.Rel] = true
 				}
 				if _, ok := g.findTab(t.ID); ok {
 					continue
@@ -144,6 +168,12 @@ func (a *App) applySessionLayout(ses settings.Session) {
 				g.Tabs = append(g.Tabs, t)
 				if t.Kind == tabFile {
 					a.primaryGroup[t.Rel] = g.ID
+					if ts.Transient {
+						if d, ok := a.bufs.Get(t.Rel); ok {
+							d.Transient = true
+							a.previewRel = t.Rel
+						}
+					}
 				}
 				if ts.Cursor != nil || ts.Scroll > 0 {
 					if t.Kind == tabFile && a.pendingGoto != nil {
@@ -206,6 +236,9 @@ func (a *App) applySessionLayout(ses settings.Session) {
 	a.focusedGroupID.Set(focusID)
 	a.bumpLayoutVersion()
 	a.syncLayoutSignals()
+	if known != nil {
+		a.applyGroupDiffs(known)
+	}
 	a.restoreGroupDiffs()
 }
 
@@ -213,17 +246,60 @@ func (a *App) applySessionLayout(ses settings.Session) {
 func (a *App) restoreGroupDiffs() {
 	walkGroups(a.layout, func(g *editorGroup) {
 		for _, t := range g.Tabs {
-			if t.Kind == tabDiff || t.Kind == tabCommitDiff {
-				a.ensureGroupDiff(g, t)
+			if t.Kind != tabDiff && t.Kind != tabCommitDiff {
+				continue
 			}
+			if g.Diffs[t.ID] != nil {
+				continue
+			}
+			a.ensureGroupDiff(g, t)
 		}
 	})
 }
 
+// sessionLayoutRels lists docs the tree needs open (file, diff and
+// Markdown preview tabs; commit diffs have no doc).
+func sessionLayoutRels(root *settings.LayoutSnapshot) []string {
+	var rels []string
+	seen := map[string]bool{}
+	var walk func(*settings.LayoutSnapshot)
+	walk = func(n *settings.LayoutSnapshot) {
+		if n == nil {
+			return
+		}
+		if n.Group != nil {
+			for _, ts := range n.Group.Tabs {
+				if ts.Rel == "" || seen[ts.Rel] {
+					continue
+				}
+				if groupTabKindFromSnapshot(ts.Kind) == tabCommitDiff {
+					continue
+				}
+				seen[ts.Rel] = true
+				rels = append(rels, ts.Rel)
+			}
+			return
+		}
+		walk(n.First)
+		walk(n.Second)
+	}
+	walk(root)
+	return rels
+}
+
 // legacySessionLayout builds a tree from v3 fields when Layout is nil.
 func legacySessionLayout(ses settings.Session) *settings.LayoutSnapshot {
+	leftRels := ses.OpenFiles
+	if ses.SplitOpen && ses.SplitSecond != "" {
+		leftRels = make([]string, 0, len(ses.OpenFiles))
+		for _, rel := range ses.OpenFiles {
+			if rel != ses.SplitSecond {
+				leftRels = append(leftRels, rel)
+			}
+		}
+	}
 	left := &settings.LayoutSnapshot{Group: &settings.GroupSnapshot{
-		Tabs:    legacyFileTabs(ses, ses.OpenFiles),
+		Tabs:    legacyFileTabs(ses, leftRels),
 		Active:  ses.Active,
 		Focused: true,
 	}}
@@ -247,10 +323,12 @@ func legacyFileTabs(ses settings.Session, rels []string) []settings.TabSnapshot 
 		transient[rel] = true
 	}
 	var tabs []settings.TabSnapshot
+	seen := map[string]bool{}
 	for _, rel := range rels {
-		if rel == "" {
+		if rel == "" || seen[rel] {
 			continue
 		}
+		seen[rel] = true
 		ts := settings.TabSnapshot{Kind: "file", Rel: rel, Transient: transient[rel]}
 		if cur, ok := ses.Cursors[rel]; ok {
 			c := cur

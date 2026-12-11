@@ -122,6 +122,7 @@ type bundleSnapshot struct {
 	treeRootOpen bool
 	layout       *settings.LayoutSnapshot
 	diffStates   map[string]*editor.DiffState
+	mdPreview    bool
 
 	remoteHost  string
 	remoteState string
@@ -454,6 +455,10 @@ func (a *App) rebuildBundleTransport(b *projectBundle, t transport.Transport) {
 	a.mruVer.Update(func(v int) int { return v + 1 })
 	a.warnedLarge, b.warnedLarge = nil, nil
 	a.tabs.Set(nil)
+	a.previewRel = ""
+	if a.mdPreview != nil {
+		a.mdPreview.Set(false)
+	}
 	a.resetLayout()
 }
 
@@ -493,6 +498,7 @@ func (a *App) captureSnapshot() *bundleSnapshot {
 		treeRootOpen: a.treeRootOpen.Peek(),
 		layout:       a.captureLayoutSnapshot(),
 		diffStates:   a.captureGroupDiffs(),
+		mdPreview:    a.mdPreview.Peek(),
 		remoteHost:   a.remoteHost.Peek(),
 		remoteState:  a.remoteState.Peek(),
 		treeLoading:  a.treeLoading != nil && a.treeLoading.Peek(),
@@ -539,10 +545,12 @@ func (a *App) applySnapshot(b *projectBundle) {
 	a.treeSel.Set(s.treeSel)
 	a.treeRootOpen.Set(s.treeRootOpen)
 	if s.layout != nil {
-		a.applySessionLayout(settings.Session{Layout: s.layout})
-		a.applyGroupDiffs(s.diffStates)
+		a.applySessionLayoutKnown(settings.Session{Layout: s.layout}, s.diffStates)
 	} else {
 		a.resetLayout()
+	}
+	if a.mdPreview != nil {
+		a.mdPreview.Set(s.mdPreview)
 	}
 	a.remoteHost.Set(s.remoteHost)
 	a.remoteState.Set(s.remoteState)

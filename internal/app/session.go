@@ -116,16 +116,15 @@ func (a *App) restoreSession() {
 	case "explorer", "search", "git":
 		a.activity.Set(ses.Activity)
 	}
-	for _, rel := range ses.OpenFiles {
-		if buffers.IsUntitledKey(rel) {
-			continue
+	seen := map[string]bool{}
+	open := func(rel string) {
+		if rel == "" || seen[rel] || buffers.IsUntitledKey(rel) || buffers.IsExternalKey(rel) {
+			return
 		}
+		seen[rel] = true
 		d := a.openRelMode(rel, nil, false, true)
-		if d == nil {
-			continue
-		}
-		if d.IsImage {
-			continue // no editor State: nothing to restore into
+		if d == nil || d.IsImage {
+			return // images have no editor State to restore into
 		}
 		if cur, ok := ses.Cursors[rel]; ok {
 			if a.pendingGoto == nil {
@@ -140,6 +139,16 @@ func (a *App) restoreSession() {
 			a.pendingScroll[rel] = line
 		}
 	}
+	for _, rel := range ses.OpenFiles {
+		open(rel)
+	}
+	// Layout-only tabs and a legacy SplitSecond may not be listed in
+	// OpenFiles; open them before rebuilding the tree so no tab is
+	// dropped by the doc gate.
+	for _, rel := range sessionLayoutRels(ses.Layout) {
+		open(rel)
+	}
+	open(ses.SplitSecond)
 	for _, rel := range ses.Transient {
 		if d, ok := a.bufs.Get(rel); ok {
 			d.Transient = true

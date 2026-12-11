@@ -386,7 +386,7 @@ func moveTab(from, to *editorGroup, tabID string) bool {
 
 // groupLayoutSnapshot serializes one group's tabs for sessions and
 // project bundles. Cursors/scrolls are filled by the caller.
-func groupLayoutSnapshot(g *editorGroup, focused bool, cursor func(string) *settings.FileCursor, scroll func(string) int) *settings.GroupSnapshot {
+func groupLayoutSnapshot(g *editorGroup, focused bool, cursor func(string) *settings.FileCursor, scroll func(string) int, transient func(string) bool) *settings.GroupSnapshot {
 	if g == nil {
 		return nil
 	}
@@ -396,6 +396,9 @@ func groupLayoutSnapshot(g *editorGroup, focused bool, cursor func(string) *sett
 		if t.Kind == tabFile {
 			ts.Cursor = cursor(t.Rel)
 			ts.Scroll = scroll(t.Rel)
+			if transient != nil {
+				ts.Transient = transient(t.Rel)
+			}
 		}
 		gs.Tabs = append(gs.Tabs, ts)
 	}

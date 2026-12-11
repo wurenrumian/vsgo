@@ -5,7 +5,9 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
+	"vsgo/internal/settings"
 	"vsgo/internal/transport"
 )
 
@@ -89,5 +91,32 @@ func TestSessionLayoutLegacyFieldsStillRead(t *testing.T) {
 	}
 	if got := a.groupAt(1).activeRel(); got != "note.md" {
 		t.Fatalf("legacy right group = %q, want note.md", got)
+	}
+	left := a.groupAt(0)
+	if len(left.Tabs) != 1 || left.Tabs[0].Rel != "main.go" {
+		t.Fatalf("legacy left tabs = %+v, want only main.go (SplitSecond deduped)", left.Tabs)
+	}
+}
+
+func TestSessionLayoutKeepsCommitDiffWithoutDoc(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	tab := commitDiffGroupTab("deadbeef", "ghost.go")
+	ds := &editor.DiffState{}
+	layout := &settings.LayoutSnapshot{Group: &settings.GroupSnapshot{
+		Tabs:   []settings.TabSnapshot{{ID: tab.ID, Kind: "commitDiff", Rel: tab.Rel, Commit: tab.Commit}},
+		Active: tab.ID, Focused: true,
+	}}
+	a.applySessionLayoutKnown(settings.Session{Layout: layout}, map[string]*editor.DiffState{tab.ID: ds})
+	tt.Advance(50 * time.Millisecond)
+	g := a.focusedGroupPeek()
+	if _, ok := g.findTab(tab.ID); !ok {
+		t.Fatalf("commit diff tab dropped; tabs=%+v", g.Tabs)
+	}
+	if g.Diffs[tab.ID] != ds {
+		t.Fatalf("commit diff state = %p, want restored %p", g.Diffs[tab.ID], ds)
+	}
+	if _, ok := a.bufs.Get("ghost.go"); ok {
+		t.Fatal("commit diff restore must not open a missing doc")
 	}
 }
