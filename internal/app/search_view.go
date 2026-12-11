@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -107,6 +108,48 @@ func (a *App) searchView() {
 			rep.OnSubmit(func() { a.ReplaceAllInSearch() })
 			ui.Button("Replace All").Style(styleBoxButton, s.Height(26)).Tooltip("Replace all matches; regex mode uses RE2 syntax and expands $1/${name}").OnClick(func() { a.ReplaceAllInSearch() })
 		})
+		ui.Show(func() bool { return a.search.replace.Get() != "" }, func() {
+			ui.Text(func() string {
+				with := a.search.replace.Get()
+				if with == "" || a.search.rowsMemo == nil {
+					return ""
+				}
+				opts := searchOptions{
+					Query:     strings.TrimSpace(a.search.query.Get()),
+					MatchCase: a.search.matchCase.Get(),
+					Word:      a.search.word.Get(),
+					Regex:     a.search.regex.Get(),
+				}
+				if opts.Query == "" {
+					return ""
+				}
+				sel := a.search.sel.Get()
+				rows := a.search.rowsMemo.Get()
+				var row *searchRow
+				for i := range rows {
+					if rows[i].ID == sel && !rows[i].Header {
+						row = &rows[i]
+						break
+					}
+				}
+				if row == nil {
+					for i := range rows {
+						if !rows[i].Header {
+							row = &rows[i]
+							break
+						}
+					}
+				}
+				if row == nil {
+					return ""
+				}
+				out, ok := replacementPreviewLine(row.Text, with, opts)
+				if !ok {
+					return "Preview: no match"
+				}
+				return "Preview: " + out
+			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+		})
 		list := ui.List(a.search.rowsMemo,
 			func(row searchRow) string { return row.ID },
 			func(row searchRow, r ui.ListRow) {
@@ -157,6 +200,7 @@ func (a *App) searchView() {
 					} else {
 						ui.Text(row.Text).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 					}
+					a.searchHitReplaceButton(row.ID)
 				})
 			})
 		list.Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer)).
