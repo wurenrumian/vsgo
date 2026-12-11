@@ -50,10 +50,17 @@ func (a *App) groupView(g *editorGroup) {
 		})
 	wrap.Children(func() {
 		a.groupTabBar(g)
-		ui.Dynamic(func() {
-			_ = g.Ver.Get()
-			a.groupContent(g)
+		content := ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
+		content.Children(func() {
+			ui.Dynamic(func() {
+				_ = g.Ver.Get()
+				a.groupContent(g)
+			})
 		})
+		if a.groupContents == nil {
+			a.groupContents = map[int]ui.Element{}
+		}
+		a.groupContents[g.ID] = content
 	})
 }
 
@@ -158,13 +165,8 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 		case 1:
 			a.editorEl2 = el
 		}
-		if pos, ok := a.pendingGoto[doc.Rel]; ok {
-			delete(a.pendingGoto, doc.Rel)
+		if pos, ok := a.takePendingGoto(g, doc.Rel); ok {
 			st.GoTo(pos)
-		}
-		if line, ok := a.pendingScroll[doc.Rel]; ok {
-			delete(a.pendingScroll, doc.Rel)
-			st.ScrollTo(line)
 		}
 		if first || g.focusPending {
 			if !doc.Transient && a.focusedGroupPeek().ID == g.ID {

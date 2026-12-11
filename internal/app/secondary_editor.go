@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"slices"
 
 	"github.com/egoist/mygo/ui/editor"
@@ -46,10 +47,19 @@ func (a *App) newSecondaryEditorState(d *buffers.Doc) *editor.State {
 		Bindings:            src.Bindings,
 		MultiCursorModifier: src.MultiCursorModifier,
 		DiffBase:            src.DiffBase,
+		HoverDelay:          src.HoverDelay,
+		NoPointerHover:      src.NoPointerHover,
+		NoDefinitionClick:   src.NoDefinitionClick,
+		NoDefinitionLink:    src.NoDefinitionLink,
+		OnGutterClick:       src.OnGutterClick,
 		GutterMarks:         slices.Clone(src.GutterMarks),
 		LineBackgrounds:     slices.Clone(src.LineBackgrounds),
 		TextBackgrounds:     slices.Clone(src.TextBackgrounds),
 		NoInputMethod:       src.NoInputMethod,
+		RenderFindBar:       src.RenderFindBar,
+		RenderGoToLine:      src.RenderGoToLine,
+		RenderCompletions:   src.RenderCompletions,
+		RenderHover:         src.RenderHover,
 	}
 	st.GoTo(src.CursorPos())
 	if first, _ := src.VisibleLines(); first > 0 {
@@ -207,10 +217,43 @@ func (a *App) dropRelState(g *editorGroup, rel string) {
 	}
 }
 
-// forEachEditorState calls fn for every mounted view of rel, deduped by
-// pointer (doc.State plus each group's secondary state).
-func (a *App) forEachEditorState(rel string, fn func(*editor.State)) {
-	if fn == nil || a.bufs == nil {
+// pendingJumpPos is a landing requested by one group.
+type pendingJumpPos struct {
+	Pos   editor.Pos
+	Group int // 0 = any group (legacy callers)
+}
+
+func (a *App) markPendingGoto(rel string, pos editor.Pos, g *editorGroup) {
+	if a.pendingGoto == nil {
+		a.pendingGoto = map[string]pendingJumpPos{}
+	}
+	id := 0
+	if g != nil {
+		id = g.ID
+	}
+	a.pendingGoto[rel] = pendingJumpPos{Pos: pos, Group: id}
+}
+
+// takePendingGoto consumes a landing only in the group it was meant
+// for; another same-file view keeps its own caret.
+func (a *App) takePendingGoto(g *editorGroup, rel string) (editor.Pos, bool) {
+	e, ok := a.pendingGoto[rel]
+	if !ok {
+		return editor.Pos{}, false
+	}
+	if e.Group != 0 && (g == nil || g.ID != e.Group) {
+		return editor.Pos{}, false
+	}
+	delete(a.pendingGoto, rel)
+	return e.Pos, true
+}
+
+// forEachEditorState calls fn for every mounted view of d, deduped by
+// pointer. A doc from an inactive bundle (same rel as an active one)
+// only gets its own State: the active layout's views belong to another
+// project and must not receive its DiffBase or diagnostics.
+func (a *App) forEachEditorState(d *buffers.Doc, fn func(*editor.State)) {
+	if fn == nil || d == nil || d.State == nil {
 		return
 	}
 	seen := map[*editor.State]bool{}
@@ -221,12 +264,16 @@ func (a *App) forEachEditorState(rel string, fn func(*editor.State)) {
 		seen[st] = true
 		fn(st)
 	}
-	if d, ok := a.bufs.Get(rel); ok {
-		visit(d.State)
+	visit(d.State)
+	if a.bufs == nil {
+		return
+	}
+	if cur, ok := a.bufs.Get(d.Rel); !ok || cur != d {
+		return
 	}
 	walkGroups(a.layout, func(g *editorGroup) {
-		if _, ok := g.fileTab(rel); ok {
-			visit(g.States[rel])
+		if _, ok := g.fileTab(d.Rel); ok {
+			visit(g.States[d.Rel])
 		}
 	})
 }
@@ -312,12 +359,18 @@ func (a *App) moveTabBetweenGroups(from, to *editorGroup, id string) bool {
 		rel := t.Rel
 		fromPrimary := a.primaryGroupFor(rel) == from.ID
 		_, toHas := to.fileTab(rel)
+		dropState := func(g *editorGroup) {
+			if st := g.States[rel]; st != nil {
+				delete(a.wiredStates, st)
+			}
+			delete(g.States, rel)
+		}
 		switch {
 		case fromPrimary:
-			delete(to.States, rel)
+			dropState(to)
 			a.primaryGroup[rel] = to.ID
 		case toHas:
-			delete(from.States, rel)
+			dropState(from)
 		default:
 			if st := from.States[rel]; st != nil {
 				to.States[rel] = st
@@ -336,14 +389,100 @@ func (a *App) moveTabBetweenGroups(from, to *editorGroup, id string) bool {
 	}
 	if t.Kind == tabFile {
 		to.shownRel = ""
-		to.focusPending = a.focusedGroupPeek().ID == to.ID
+		to.focusPending = false
+		if fg := a.focusedGroupPeek(); fg != nil {
+			to.focusPending = fg.ID == to.ID
+		}
 	}
 	return true
 }
 
+// groupRect is a leaf's rectangle in the split tree, normalized 0..1.
+type groupRect struct {
+	X, Y, W, H float64
+}
+
+func (r groupRect) centerX() float64 { return r.X + r.W/2 }
+func (r groupRect) centerY() float64 { return r.Y + r.H/2 }
+
+// groupRects lays the tree out in unit space for spatial commands.
+func groupRects(n *splitNode, x, y, w, h float64, out map[int]groupRect) {
+	if n == nil || w <= 0 || h <= 0 {
+		return
+	}
+	if n.Group != nil {
+		out[n.Group.ID] = groupRect{X: x, Y: y, W: w, H: h}
+		return
+	}
+	ratio := 0.5
+	if n.Ratio != nil {
+		ratio = float64(n.Ratio.Peek()) / 100
+	}
+	if ratio <= 0 || ratio >= 1 {
+		ratio = 0.5
+	}
+	if n.Axis == splitAxisColumn {
+		top := h * ratio
+		groupRects(n.First, x, y, w, top, out)
+		groupRects(n.Second, x, y+top, w, h-top, out)
+		return
+	}
+	left := w * ratio
+	groupRects(n.First, x, y, left, h, out)
+	groupRects(n.Second, x+left, y, w-left, h, out)
+}
+
+// spatialGroup finds the nearest group to the left (direction -1) or
+// right (+1) of from, so "Move to Left/Right Group" matches the screen
+// even in nested row/column layouts.
+func (a *App) spatialGroup(from *editorGroup, direction int) *editorGroup {
+	if from == nil {
+		return nil
+	}
+	rects := map[int]groupRect{}
+	groupRects(a.layout, 0, 0, 1, 1, rects)
+	cur, ok := rects[from.ID]
+	if !ok {
+		return nil
+	}
+	var best *editorGroup
+	bestDx, bestDy := 0.0, 0.0
+	for _, g := range a.leafGroups() {
+		if g.ID == from.ID {
+			continue
+		}
+		r, ok := rects[g.ID]
+		if !ok {
+			continue
+		}
+		dx := r.centerX() - cur.centerX()
+		if direction < 0 && dx >= 0 || direction > 0 && dx <= 0 {
+			continue
+		}
+		if math.Min(r.Y+r.H, cur.Y+cur.H)-math.Max(r.Y, cur.Y) <= 1e-6 {
+			continue // no shared rows: not a left/right neighbour
+		}
+		dy := r.centerY() - cur.centerY()
+		adx, ady := math.Abs(dx), math.Abs(dy)
+		if best == nil || adx < bestDx-1e-6 || (math.Abs(adx-bestDx) <= 1e-6 && ady < bestDy) {
+			best, bestDx, bestDy = g, adx, ady
+		}
+	}
+	return best
+}
+
 // moveActiveTabByGroup moves the focused tab by delta groups in
-// preorder (next group = +1).
+// preorder (next group = +1), wrapping at the ends.
 func (a *App) moveActiveTabByGroup(delta int) bool {
+	return a.moveActiveTabByGroupMode(delta, true)
+}
+
+// moveActiveTabDirection moves to the spatially left/right group.
+func (a *App) moveActiveTabDirection(delta int) bool {
+	return a.moveActiveTabByGroupMode(delta, false)
+}
+
+func (a *App) moveActiveTabByGroupMode(delta int, wrap bool) bool {
 	from := a.focusedGroupPeek()
 	if from == nil {
 		return false
@@ -356,14 +495,20 @@ func (a *App) moveActiveTabByGroup(delta int) bool {
 	if len(groups) < 2 {
 		return false
 	}
-	idx := 0
-	for i, g := range groups {
-		if g.ID == from.ID {
-			idx = i
-			break
+	var to *editorGroup
+	if wrap {
+		idx := 0
+		for i, g := range groups {
+			if g.ID == from.ID {
+				idx = i
+				break
+			}
 		}
+		next := ((idx+delta)%len(groups) + len(groups)) % len(groups)
+		to = groups[next]
+	} else {
+		to = a.spatialGroup(from, delta)
 	}
-	to := groups[((idx+delta)%len(groups)+len(groups))%len(groups)]
 	if to == nil || to.ID == from.ID {
 		return false
 	}

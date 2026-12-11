@@ -62,8 +62,14 @@ func buildSearchRows(hits []searchHit, collapsed map[string]bool) []searchRow {
 // showSearch pops the search view up with the keyboard in its query
 func (a *App) showSearch() {
 	if d := a.activeDoc(); d != nil {
-		if txt := d.State.SelectedText(); txt != "" && !strings.Contains(txt, "\n") && len(txt) < 200 {
-			a.search.query.Set(txt)
+		st := a.focusedEditorStateFor(d)
+		if st == nil {
+			st = d.State
+		}
+		if st != nil {
+			if txt := st.SelectedText(); txt != "" && !strings.Contains(txt, "\n") && len(txt) < 200 {
+				a.search.query.Set(txt)
+			}
 		}
 	}
 	a.search.focus = true

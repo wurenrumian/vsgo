@@ -121,7 +121,8 @@ func TestEditorSmoothScrollYieldsToExternalJump(t *testing.T) {
 }
 
 // DiffView reuses the editor's 150ms cubic glide through its wrapper.
-func TestDiffSmoothScrollGlidesAcrossFrames(t *testing.T) {
+func openDiffScrollTest(t *testing.T) (*App, *ui.Tester, *editor.DiffState, ui.Point) {
+	t.Helper()
 	dir := writeViewsFixture(t)
 	a, tt := openViewsApp(t, dir)
 	g := a.groupAt(0)
@@ -137,8 +138,15 @@ func TestDiffSmoothScrollGlidesAcrossFrames(t *testing.T) {
 	g.Active.Set(tab.ID)
 	g.bump()
 	tt.Advance(250 * time.Millisecond)
+	header, ok := tt.Find("← Editor")
+	if !ok {
+		t.Fatal("diff header not found")
+	}
+	return a, tt, ds, ui.Point{X: header.X + 300, Y: header.Y + 80}
+}
 
-	p := ui.Point{X: 700, Y: 450}
+func TestDiffSmoothScrollGlidesAcrossFrames(t *testing.T) {
+	_, tt, ds, p := openDiffScrollTest(t)
 	tt.Wheel(p, 0, 120, false, 0)
 	tt.Advance(50 * time.Millisecond)
 	mid := ds.ScrollY()
@@ -153,5 +161,35 @@ func TestDiffSmoothScrollGlidesAcrossFrames(t *testing.T) {
 	tt.Wheel(p, 0, 80, true, 0)
 	if got := ds.ScrollY(); math.Abs(got-200) > 1 {
 		t.Fatalf("precise diff ScrollY = %.2f, want immediate ~200", got)
+	}
+}
+
+func TestDiffSmoothScrollAccumulatesAndReverses(t *testing.T) {
+	_, tt, ds, p := openDiffScrollTest(t)
+	tt.Wheel(p, 0, 100, false, 0)
+	tt.Advance(40 * time.Millisecond)
+	tt.Wheel(p, 0, 100, false, 0)
+	tt.Advance(250 * time.Millisecond)
+	if got := ds.ScrollY(); math.Abs(got-200) > 1 {
+		t.Fatalf("accumulated diff ScrollY = %.2f, want ~200", got)
+	}
+	tt.Wheel(p, 0, 120, false, 0)
+	tt.Advance(30 * time.Millisecond)
+	atTurn := ds.ScrollY()
+	tt.Wheel(p, 0, -80, false, 0)
+	tt.Advance(250 * time.Millisecond)
+	if got := ds.ScrollY(); got >= atTurn {
+		t.Fatalf("after reverse diff ScrollY = %.2f, want < turn %.2f", got, atTurn)
+	}
+}
+
+func TestDiffSmoothScrollYieldsToExternalJump(t *testing.T) {
+	_, tt, ds, p := openDiffScrollTest(t)
+	tt.Wheel(p, 0, 240, false, 0)
+	tt.Advance(30 * time.Millisecond)
+	ds.SetScrollY(900)
+	tt.Advance(250 * time.Millisecond)
+	if got := ds.ScrollY(); math.Abs(got-900) > 1 {
+		t.Fatalf("diff glide fought external SetScrollY: got %.2f, want ~900", got)
 	}
 }

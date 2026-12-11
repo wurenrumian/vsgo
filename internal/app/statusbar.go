@@ -215,7 +215,7 @@ func (a *App) statusBar() {
 					Tooltip(fmt.Sprintf("Reset Zoom (%s)", a.commandKeyText("workbench.action.zoomReset"))).
 					OnClick(func() { a.resetZoom() })
 			})
-			ui.Show(func() bool { return a.activeDocPeek() != nil }, func() {
+			ui.Show(func() bool { return a.activeDocPeek() != nil && a.activeEditorState() != nil }, func() {
 				ui.Button(func() string {
 					return lnColTextState(a.activeDocPeek(), a.activeEditorState())
 				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
@@ -224,7 +224,7 @@ func (a *App) statusBar() {
 					Tooltip("Go to Line/Column").
 					OnClick(func() { a.openLinePicker() })
 			})
-			ui.Show(func() bool { return a.activeDocPeek() != nil }, func() {
+			ui.Show(func() bool { return a.activeDocPeek() != nil && a.activeEditorState() != nil }, func() {
 				ui.Button(func() string {
 					if a.tabs != nil {
 						_ = a.tabs.Get() // repaint after an indent change (notifyTabs)
@@ -251,7 +251,7 @@ func (a *App) statusBar() {
 						}
 						apply := func(style editor.IndentStyle, tabSize int) func() {
 							return func() {
-								a.forEachEditorState(d.Rel, func(s *editor.State) {
+								a.forEachEditorState(d, func(s *editor.State) {
 									applyDocIndentState(d, s, style, tabSize)
 								})
 								a.notifyTabs()
@@ -275,7 +275,7 @@ func (a *App) statusBar() {
 				}
 				return d.EncodingLabel()
 			}).Style(fg, small)
-			ui.Show(func() bool { return a.activeDocPeek() != nil }, func() {
+			ui.Show(func() bool { return a.activeDocPeek() != nil && a.activeEditorState() != nil }, func() {
 				ui.Button(func() string {
 					if a.tabs != nil {
 						_ = a.tabs.Get() // repaint after toggleActiveEOL's notifyTabs

@@ -101,6 +101,16 @@ type App struct {
 	groupSeq       int
 	primaryGroup   map[string]int
 	editorEls      map[int]ui.Element
+	// Tab drag (D-19): the ghost/targets render from these cached
+	// elements and the drag state signal.
+	groupTabBars  map[int]ui.Element
+	groupContents map[int]ui.Element
+	tabChips      map[int]map[string]ui.Element
+	tabTitles     map[int]map[string]ui.Element
+	tabDrag       *tabDragState
+	tabDragVer    *ui.Signal[int]
+	tabDragLayer  ui.Element
+	tabDragGhost  ui.Element
 	// Split panes: left pane activeRel, right pane pane2Rel.
 	// Invariant: activeRel != pane2Rel when both non-empty.
 	pane2Rel          *ui.Signal[string]
@@ -157,14 +167,15 @@ type App struct {
 	gripSideStartX     float32
 	gripSideStartW     float32
 
-	wired         map[string]bool
-	wiredStates   map[*editor.State]bool
-	pendingGoto   map[string]editor.Pos
-	pendingScroll map[string]int // first visible line (0-based) pending editor mount, restored with pendingGoto
-	diffState     *editor.DiffState
-	backStack     []jumpEntry
-	fwdStack      []jumpEntry
-	closedStack   []string
+	wired       map[string]bool
+	wiredStates map[*editor.State]bool
+	// pendingGoto is keyed by the group that asked for the landing, so
+	// a same-file view in another group never steals it.
+	pendingGoto map[string]pendingJumpPos
+	diffState   *editor.DiffState
+	backStack   []jumpEntry
+	fwdStack    []jumpEntry
+	closedStack []string
 
 	activity *ui.Signal[string]
 
@@ -354,8 +365,7 @@ func New() *App {
 		bottomPanelH:     ui.NewSignal[float32](bottomPanelDefaultHeight),
 		wired:            map[string]bool{},
 		wiredStates:      map[*editor.State]bool{},
-		pendingGoto:      map[string]editor.Pos{},
-		pendingScroll:    map[string]int{},
+		pendingGoto:      map[string]pendingJumpPos{},
 		activity:         ui.NewSignal("explorer"),
 		sshOpen:          ui.NewSignal(false),
 		sshHost:          ui.NewSignal(""),
@@ -431,6 +441,11 @@ func New() *App {
 	a.layoutVer = ui.NewSignal(0)
 	a.focusedGroupID = ui.NewSignal(0)
 	a.editorEls = map[int]ui.Element{}
+	a.groupTabBars = map[int]ui.Element{}
+	a.groupContents = map[int]ui.Element{}
+	a.tabChips = map[int]map[string]ui.Element{}
+	a.tabTitles = map[int]map[string]ui.Element{}
+	a.tabDragVer = ui.NewSignal(0)
 	a.resetLayout()
 	a.settingsMod = settingsFileModTime(settingsFile)
 	a.captureSyncSnapshot(st)  // merge-layer sync point 1: initial load (settings_merge.go)

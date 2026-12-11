@@ -160,9 +160,9 @@ func fileIconName(name string) string {
 
 // fileIcon renders a file's Catppuccin type icon at 16px, in the
 // set's own colors (ui.Image, not the monochrome-tinting ui.Icon).
-func (a *App) fileIcon(name string) {
+func (a *App) fileIcon(name string) ui.Element {
 	icon := fileIconName(name)
-	ui.Image(func() ui.ImageSource { return a.catppuccinIcon(icon) }).
+	return ui.Image(func() ui.ImageSource { return a.catppuccinIcon(icon) }).
 		Style(s.Width(16), s.Height(16))
 }
 

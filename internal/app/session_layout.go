@@ -124,10 +124,15 @@ func (a *App) applySessionLayoutKnown(ses settings.Session, known []groupDiffSta
 		return
 	}
 	oldFocus := a.focusedGroupID.Peek()
+	a.cancelTabDrag()
 	a.layout = nil
 	a.groupSeq = 0
 	a.primaryGroup = map[string]int{}
 	a.editorEls = map[int]ui.Element{}
+	a.groupTabBars = map[int]ui.Element{}
+	a.groupContents = map[int]ui.Element{}
+	a.tabChips = map[int]map[string]ui.Element{}
+	a.tabTitles = map[int]map[string]ui.Element{}
 	a.wiredStates = map[*editor.State]bool{}
 	focusID := 0
 	var build func(*settings.LayoutSnapshot) *splitNode
@@ -225,41 +230,59 @@ func (a *App) applySessionLayoutKnown(ses settings.Session, known []groupDiffSta
 }
 
 // restoreTabViews installs each persisted tab's caret and scroll on its
-// own group view (including same-file secondary views).
+// own group view (including same-file secondary views). Snapshot and
+// layout leaves are paired in preorder, so a branch collapsed by build
+// (one missing child) still aligns.
 func (a *App) restoreTabViews(snapshot *settings.LayoutSnapshot, node *splitNode) {
 	if snapshot == nil || node == nil {
 		return
 	}
-	if node.Group != nil {
-		g := node.Group
-		if snapshot.Group == nil {
+	var snaps []*settings.GroupSnapshot
+	var walkSnap func(*settings.LayoutSnapshot)
+	walkSnap = func(n *settings.LayoutSnapshot) {
+		if n == nil {
 			return
 		}
-		for _, ts := range snapshot.Group.Tabs {
-			if groupTabKindFromSnapshot(ts.Kind) != tabFile {
-				continue
-			}
-			t := tabFromSnapshot(ts)
-			if _, ok := g.fileTab(t.Rel); !ok {
-				continue
-			}
-			st := a.ensureStateForTab(g, t)
-			if st == nil {
-				continue
-			}
-			if ts.Cursor != nil {
-				st.GoTo(editor.Pos{Line: ts.Cursor.Line, Col: ts.Cursor.Col})
-				delete(a.pendingGoto, t.Rel)
-			}
-			if ts.Scroll > 0 {
-				st.ScrollTo(ts.Scroll)
-				delete(a.pendingScroll, t.Rel)
-			}
+		if n.Group != nil {
+			snaps = append(snaps, n.Group)
+			return
 		}
+		walkSnap(n.First)
+		walkSnap(n.Second)
+	}
+	walkSnap(snapshot)
+	var groups []*editorGroup
+	walkGroups(node, func(g *editorGroup) { groups = append(groups, g) })
+	for i := 0; i < len(groups) && i < len(snaps); i++ {
+		a.restoreGroupViews(groups[i], snaps[i])
+	}
+}
+
+func (a *App) restoreGroupViews(g *editorGroup, gs *settings.GroupSnapshot) {
+	if g == nil || gs == nil {
 		return
 	}
-	a.restoreTabViews(snapshot.First, node.First)
-	a.restoreTabViews(snapshot.Second, node.Second)
+	for _, ts := range gs.Tabs {
+		if groupTabKindFromSnapshot(ts.Kind) != tabFile {
+			continue
+		}
+		t := tabFromSnapshot(ts)
+		if _, ok := g.fileTab(t.Rel); !ok {
+			continue
+		}
+		st := a.ensureStateForTab(g, t)
+		if st == nil {
+			continue
+		}
+		if ts.Cursor != nil {
+			st.GoTo(editor.Pos{Line: ts.Cursor.Line, Col: ts.Cursor.Col})
+			delete(a.pendingGoto, t.Rel)
+		}
+		if ts.Scroll > 0 {
+			st.ScrollTo(ts.Scroll)
+
+		}
+	}
 }
 
 // restoreGroupDiffs starts async loads for persisted diff tabs.
