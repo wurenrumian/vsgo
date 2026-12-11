@@ -158,13 +158,8 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 		case 1:
 			a.editorEl2 = el
 		}
-		if pos, ok := a.pendingGoto[doc.Rel]; ok {
-			delete(a.pendingGoto, doc.Rel)
+		if pos, ok := a.takePendingGoto(g, doc.Rel); ok {
 			st.GoTo(pos)
-		}
-		if line, ok := a.pendingScroll[doc.Rel]; ok {
-			delete(a.pendingScroll, doc.Rel)
-			st.ScrollTo(line)
 		}
 		if first || g.focusPending {
 			if !doc.Transient && a.focusedGroupPeek().ID == g.ID {

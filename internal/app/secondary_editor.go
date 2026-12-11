@@ -46,10 +46,19 @@ func (a *App) newSecondaryEditorState(d *buffers.Doc) *editor.State {
 		Bindings:            src.Bindings,
 		MultiCursorModifier: src.MultiCursorModifier,
 		DiffBase:            src.DiffBase,
+		HoverDelay:          src.HoverDelay,
+		NoPointerHover:      src.NoPointerHover,
+		NoDefinitionClick:   src.NoDefinitionClick,
+		NoDefinitionLink:    src.NoDefinitionLink,
+		OnGutterClick:       src.OnGutterClick,
 		GutterMarks:         slices.Clone(src.GutterMarks),
 		LineBackgrounds:     slices.Clone(src.LineBackgrounds),
 		TextBackgrounds:     slices.Clone(src.TextBackgrounds),
 		NoInputMethod:       src.NoInputMethod,
+		RenderFindBar:       src.RenderFindBar,
+		RenderGoToLine:      src.RenderGoToLine,
+		RenderCompletions:   src.RenderCompletions,
+		RenderHover:         src.RenderHover,
 	}
 	st.GoTo(src.CursorPos())
 	if first, _ := src.VisibleLines(); first > 0 {
@@ -207,10 +216,43 @@ func (a *App) dropRelState(g *editorGroup, rel string) {
 	}
 }
 
-// forEachEditorState calls fn for every mounted view of rel, deduped by
-// pointer (doc.State plus each group's secondary state).
-func (a *App) forEachEditorState(rel string, fn func(*editor.State)) {
-	if fn == nil || a.bufs == nil {
+// pendingJumpPos is a landing requested by one group.
+type pendingJumpPos struct {
+	Pos   editor.Pos
+	Group int // 0 = any group (legacy callers)
+}
+
+func (a *App) markPendingGoto(rel string, pos editor.Pos, g *editorGroup) {
+	if a.pendingGoto == nil {
+		a.pendingGoto = map[string]pendingJumpPos{}
+	}
+	id := 0
+	if g != nil {
+		id = g.ID
+	}
+	a.pendingGoto[rel] = pendingJumpPos{Pos: pos, Group: id}
+}
+
+// takePendingGoto consumes a landing only in the group it was meant
+// for; another same-file view keeps its own caret.
+func (a *App) takePendingGoto(g *editorGroup, rel string) (editor.Pos, bool) {
+	e, ok := a.pendingGoto[rel]
+	if !ok {
+		return editor.Pos{}, false
+	}
+	if e.Group != 0 && (g == nil || g.ID != e.Group) {
+		return editor.Pos{}, false
+	}
+	delete(a.pendingGoto, rel)
+	return e.Pos, true
+}
+
+// forEachEditorState calls fn for every mounted view of d, deduped by
+// pointer. A doc from an inactive bundle (same rel as an active one)
+// only gets its own State: the active layout's views belong to another
+// project and must not receive its DiffBase or diagnostics.
+func (a *App) forEachEditorState(d *buffers.Doc, fn func(*editor.State)) {
+	if fn == nil || d == nil || d.State == nil {
 		return
 	}
 	seen := map[*editor.State]bool{}
@@ -221,12 +263,16 @@ func (a *App) forEachEditorState(rel string, fn func(*editor.State)) {
 		seen[st] = true
 		fn(st)
 	}
-	if d, ok := a.bufs.Get(rel); ok {
-		visit(d.State)
+	visit(d.State)
+	if a.bufs == nil {
+		return
+	}
+	if cur, ok := a.bufs.Get(d.Rel); !ok || cur != d {
+		return
 	}
 	walkGroups(a.layout, func(g *editorGroup) {
-		if _, ok := g.fileTab(rel); ok {
-			visit(g.States[rel])
+		if _, ok := g.fileTab(d.Rel); ok {
+			visit(g.States[d.Rel])
 		}
 	})
 }
@@ -312,12 +358,18 @@ func (a *App) moveTabBetweenGroups(from, to *editorGroup, id string) bool {
 		rel := t.Rel
 		fromPrimary := a.primaryGroupFor(rel) == from.ID
 		_, toHas := to.fileTab(rel)
+		dropState := func(g *editorGroup) {
+			if st := g.States[rel]; st != nil {
+				delete(a.wiredStates, st)
+			}
+			delete(g.States, rel)
+		}
 		switch {
 		case fromPrimary:
-			delete(to.States, rel)
+			dropState(to)
 			a.primaryGroup[rel] = to.ID
 		case toHas:
-			delete(from.States, rel)
+			dropState(from)
 		default:
 			if st := from.States[rel]; st != nil {
 				to.States[rel] = st
@@ -336,7 +388,10 @@ func (a *App) moveTabBetweenGroups(from, to *editorGroup, id string) bool {
 	}
 	if t.Kind == tabFile {
 		to.shownRel = ""
-		to.focusPending = a.focusedGroupPeek().ID == to.ID
+		to.focusPending = false
+		if fg := a.focusedGroupPeek(); fg != nil {
+			to.focusPending = fg.ID == to.ID
+		}
 	}
 	return true
 }

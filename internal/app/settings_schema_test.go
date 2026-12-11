@@ -361,7 +361,5 @@ func TestSessionCursorScrollSnapshotRestore(t *testing.T) {
 	if _, ok := a2.pendingGoto["big.go"]; ok {
 		t.Error("pendingGoto for big.go not consumed on mount")
 	}
-	if _, ok := a2.pendingScroll["big.go"]; ok {
-		t.Error("pendingScroll for big.go not consumed on mount")
-	}
+
 }

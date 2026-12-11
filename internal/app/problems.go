@@ -236,7 +236,7 @@ func (a *App) jumpToProblem(it problemItem) {
 	if d == nil {
 		return
 	}
-	a.pendingGoto[it.Rel] = it.Pos
+	a.markPendingGoto(it.Rel, it.Pos, a.focusedGroupPeek())
 	if st := a.focusedEditorStateFor(d); st != nil {
 		st.GoTo(it.Pos)
 	}

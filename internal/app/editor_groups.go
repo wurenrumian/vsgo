@@ -302,6 +302,18 @@ func (a *App) closeGroup(g *editorGroup) {
 	delete(a.editorEls, g.ID)
 	a.editorEl = ui.Element{}
 	a.editorEl2 = ui.Element{}
+	for i, other := range groups {
+		el, ok := a.editorEls[other.ID]
+		if !ok {
+			continue
+		}
+		switch i {
+		case 0:
+			a.editorEl = el
+		case 1:
+			a.editorEl2 = el
+		}
+	}
 	if a.mdPreviewGroup == g.ID {
 		a.setMarkdownPreview(false)
 	}

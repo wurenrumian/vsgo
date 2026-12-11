@@ -316,7 +316,7 @@ func (a *App) jumpToBlame(bl gitsvc.BlameLine) {
 		return
 	}
 	pos := editor.Pos{Line: bl.Line - 1, Col: 0}
-	a.pendingGoto[rel] = pos
+	a.markPendingGoto(rel, pos, a.focusedGroupPeek())
 	if st := a.focusedEditorStateFor(d); st != nil {
 		st.GoTo(pos)
 	}
@@ -523,7 +523,7 @@ func (a *App) applyDiffBase(d *buffers.Doc, base string, ok bool) {
 		return
 	}
 	var baseBuf *editor.Buffer
-	a.forEachEditorState(d.Rel, func(st *editor.State) {
+	a.forEachEditorState(d, func(st *editor.State) {
 		if !ok {
 			if st.DiffBase != nil {
 				st.DiffBase = nil

@@ -100,6 +100,50 @@ func TestSecondaryPromotesWhenPrimaryTabCloses(t *testing.T) {
 	}
 }
 
+func TestPromotionWithThreeGroups(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	doc := a.openRel("main.go", nil, false)
+	a.splitEditorRight()
+	a.splitEditorDown() // three groups all showing main.go
+	tt.Advance(200 * time.Millisecond)
+	if a.groupCount() != 3 {
+		t.Fatalf("groups = %d, want 3", a.groupCount())
+	}
+	groups := a.leafGroups()
+	primary := groups[0]
+	if a.primaryGroup["main.go"] != primary.ID {
+		t.Fatalf("precondition primary = %d, want %d", a.primaryGroup["main.go"], primary.ID)
+	}
+	survivors := 0
+	for _, g := range groups[1:] {
+		if g.States["main.go"] != nil {
+			survivors++
+		}
+	}
+	if survivors != 2 {
+		t.Fatalf("secondary views = %d, want 2", survivors)
+	}
+	doc.State.Run(editor.Newline)
+	a.focusGroup(primary)
+	a.closeGroup(primary)
+	tt.Advance(200 * time.Millisecond)
+	if a.groupCount() != 2 {
+		t.Fatalf("groups after close = %d, want 2", a.groupCount())
+	}
+	if !doc.Buffer.Modified() {
+		t.Fatal("edits were lost when the primary group closed")
+	}
+	if a.primaryGroup["main.go"] == 0 {
+		t.Fatal("no group was promoted to primary")
+	}
+	for _, g := range a.leafGroups() {
+		if _, ok := g.fileTab("main.go"); !ok {
+			t.Fatalf("surviving group %d lost main.go", g.ID)
+		}
+	}
+}
+
 func TestClosePrimaryGroupPromotesRemainingView(t *testing.T) {
 	dir := writeViewsFixture(t)
 	a, tt := openViewsApp(t, dir)
@@ -178,7 +222,7 @@ func TestSecondaryPrefsAndDiagnosticsBroadcast(t *testing.T) {
 	}
 
 	var seen map[*editor.State]bool = map[*editor.State]bool{}
-	a.forEachEditorState("main.go", func(s *editor.State) { seen[s] = true })
+	a.forEachEditorState(doc, func(s *editor.State) { seen[s] = true })
 	if len(seen) != 2 || !seen[doc.State] || !seen[st] {
 		t.Fatalf("forEachEditorState saw %d states, want primary + secondary", len(seen))
 	}
@@ -205,6 +249,107 @@ func TestSecondaryPrefsAndDiagnosticsBroadcast(t *testing.T) {
 	a.applyDiffBase(doc, "", false)
 	if doc.State.DiffBase != nil || st.DiffBase != nil {
 		t.Fatal("clearing DiffBase did not reach every view")
+	}
+}
+
+func TestSecondaryCopiesDeclarativeState(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	doc := a.openRel("main.go", nil, false)
+	doc.State.HoverDelay = 123
+	doc.State.NoPointerHover = true
+	doc.State.NoDefinitionClick = true
+	doc.State.NoDefinitionLink = true
+	doc.State.GutterMarks = []editor.GutterMark{{Line: 1}}
+	doc.State.LineBackgrounds = []editor.LineBackground{{First: 1, Last: 1}}
+	a.splitEditorRight()
+	tt.Advance(150 * time.Millisecond)
+	sec := a.groupAt(1).States["main.go"]
+	if sec == nil {
+		t.Fatal("secondary State missing")
+	}
+	if sec.HoverDelay != doc.State.HoverDelay || !sec.NoPointerHover ||
+		!sec.NoDefinitionClick || !sec.NoDefinitionLink {
+		t.Fatalf("hover/definition flags = %+v, want copied", sec)
+	}
+	if len(sec.GutterMarks) != 1 || len(sec.LineBackgrounds) != 1 {
+		t.Fatalf("decorations = %d/%d, want copied", len(sec.GutterMarks), len(sec.LineBackgrounds))
+	}
+}
+
+func TestForEachEditorStateIgnoresInactiveBundleViews(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	a.splitEditorRight()
+	tt.Advance(150 * time.Millisecond)
+
+	foreignBuf := editor.NewBuffer("foreign\n")
+	foreign := &buffers.Doc{Rel: "main.go", Buffer: foreignBuf, State: &editor.State{Buffer: foreignBuf}}
+	var seen []*editor.State
+	a.forEachEditorState(foreign, func(st *editor.State) { seen = append(seen, st) })
+	if len(seen) != 1 || seen[0] != foreign.State {
+		t.Fatalf("inactive bundle visited %d views, want only its own State", len(seen))
+	}
+	for _, st := range seen {
+		if st == a.activeDoc().State {
+			t.Fatal("inactive bundle doc wrote through the active project's primary view")
+		}
+	}
+}
+
+func TestPendingJumpTargetsOnlyItsGroup(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	doc := a.openRel("main.go", nil, false)
+	a.splitEditorRight()
+	tt.Advance(150 * time.Millisecond)
+	left, right := a.groupAt(0), a.groupAt(1)
+	ls := doc.State
+	rs := right.States["main.go"]
+	ls.GoTo(editor.Pos{Line: 0, Col: 0})
+	rs.GoTo(editor.Pos{Line: 0, Col: 0})
+
+	a.markPendingGoto("main.go", editor.Pos{Line: 2, Col: 1}, left)
+	right.bump()
+	tt.Advance(100 * time.Millisecond)
+	if got := rs.CursorPos(); got.Line != 0 || got.Col != 0 {
+		t.Fatalf("unfocused view consumed the jump: %+v", got)
+	}
+	if _, ok := a.pendingGoto["main.go"]; !ok {
+		t.Fatal("pending jump was consumed by the wrong group")
+	}
+	left.bump()
+	tt.Advance(100 * time.Millisecond)
+	if got := ls.CursorPos(); got.Line != 2 || got.Col != 1 {
+		t.Fatalf("focused view did not consume the jump: %+v", got)
+	}
+	if _, ok := a.pendingGoto["main.go"]; ok {
+		t.Fatal("pending jump survived its target group")
+	}
+}
+
+func TestPushCurrentUsesFocusedView(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	doc := a.openRel("main.go", nil, false)
+	a.splitEditorRight()
+	tt.Advance(150 * time.Millisecond)
+	right := a.groupAt(1)
+	rs := right.States["main.go"]
+	rs.GoTo(editor.Pos{Line: 2, Col: 2})
+	doc.State.GoTo(editor.Pos{Line: 0, Col: 0})
+	a.focusGroup(right)
+	a.pushCurrent()
+	if len(a.backStack) == 0 {
+		t.Fatal("pushCurrent recorded nothing")
+	}
+	got := a.backStack[len(a.backStack)-1].pos
+	if got != (editor.Pos{Line: 2, Col: 2}) {
+		t.Fatalf("pushCurrent pos = %+v, want the focused secondary view", got)
+	}
+	if a.groupForState(doc, rs) != right {
+		t.Fatal("groupForState did not map the secondary view to its group")
 	}
 }
 
@@ -289,5 +434,5 @@ func TestSecondaryBareHelpersAreSafe(t *testing.T) {
 	}
 	a.releaseTabState(nil, groupTab{})
 	a.dropRelState(nil, "a.go")
-	a.forEachEditorState("a.go", func(*editor.State) { t.Fatal("no callbacks without bufs") })
+	a.forEachEditorState(nil, func(*editor.State) { t.Fatal("no callbacks without a doc") })
 }

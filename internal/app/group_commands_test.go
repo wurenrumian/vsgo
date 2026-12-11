@@ -122,6 +122,62 @@ func TestGroupMoveDuplicateCollapsesToOneView(t *testing.T) {
 	}
 }
 
+func TestGroupMoveSecondaryIntoPrimaryCollapses(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	doc := a.openRel("main.go", nil, false)
+	a.splitEditorRight()
+	tt.Advance(100 * time.Millisecond)
+	left, right := a.groupAt(0), a.groupAt(1)
+	sec := right.States["main.go"]
+	if sec == nil {
+		t.Fatal("precondition: right is a secondary view")
+	}
+	a.focusGroup(right)
+	if !a.runCommandByID("workbench.action.moveEditorToLeftGroup") {
+		t.Fatal("moveEditorToLeftGroup not registered")
+	}
+	tt.Advance(100 * time.Millisecond)
+	if _, ok := right.fileTab("main.go"); ok {
+		t.Fatal("secondary view stayed in the source group")
+	}
+	if _, ok := right.States["main.go"]; ok {
+		t.Fatal("secondary State survived the collapse")
+	}
+	if a.wiredStates[sec] {
+		t.Fatal("collapsed secondary State stayed in wiredStates")
+	}
+	if a.primaryGroup["main.go"] != left.ID || doc.State == sec {
+		t.Fatal("primary view changed during a secondary-into-primary move")
+	}
+}
+
+func TestRekeyKeepsPerGroupSecondaryState(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	a.openRel("main.go", nil, false)
+	a.splitEditorRight()
+	tt.Advance(100 * time.Millisecond)
+	left, right := a.groupAt(0), a.groupAt(1)
+	sec := right.States["main.go"]
+	if sec == nil {
+		t.Fatal("precondition: right secondary State missing")
+	}
+	a.rekeyGroupTabs("main.go", "renamed.go")
+	if _, ok := right.fileTab("renamed.go"); !ok {
+		t.Fatalf("right tabs = %+v, want renamed.go", right.Tabs)
+	}
+	if right.States["renamed.go"] != sec {
+		t.Fatal("secondary State was not rekeyed")
+	}
+	if _, ok := right.States["main.go"]; ok {
+		t.Fatal("old secondary State key survived")
+	}
+	if a.primaryGroup["renamed.go"] != left.ID {
+		t.Fatalf("primaryGroup(renamed) = %d, want %d", a.primaryGroup["renamed.go"], left.ID)
+	}
+}
+
 func TestCloseEditorGroupCommandAndLastGroupGuard(t *testing.T) {
 	dir := writeViewsFixture(t)
 	a, tt := openViewsApp(t, dir)

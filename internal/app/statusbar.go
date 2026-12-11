@@ -251,7 +251,7 @@ func (a *App) statusBar() {
 						}
 						apply := func(style editor.IndentStyle, tabSize int) func() {
 							return func() {
-								a.forEachEditorState(d.Rel, func(s *editor.State) {
+								a.forEachEditorState(d, func(s *editor.State) {
 									applyDocIndentState(d, s, style, tabSize)
 								})
 								a.notifyTabs()
