@@ -3,13 +3,70 @@ package app
 import (
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/buffers"
 	"vsgo/internal/lsp"
 )
+
+// selectionRuneCount counts runes in d's non-empty selections.
+func selectionRuneCount(d *buffers.Doc) int {
+	if d == nil || d.State == nil || d.Buffer == nil {
+		return 0
+	}
+	n := 0
+	for _, sel := range d.State.Selections() {
+		if sel.Empty() {
+			continue
+		}
+		n += utf8.RuneCountInString(d.Buffer.Slice(sel.Start(), sel.End()))
+	}
+	return n
+}
+
+// lnColText is the Ln/Col status text, with a selection count suffix.
+func lnColText(d *buffers.Doc) string {
+	if d == nil || d.State == nil {
+		return ""
+	}
+	p := d.State.CursorPos()
+	text := fmt.Sprintf("Ln %d, Col %d", p.Line+1, p.Col+1)
+	if n := selectionRuneCount(d); n > 0 {
+		text += fmt.Sprintf(" (%d selected)", n)
+	}
+	return text
+}
+
+// indentLabel is the status-bar indent text for d.
+func indentLabel(d *buffers.Doc) string {
+	kind, size := "Spaces", 4
+	if d != nil && d.State != nil {
+		size = docTabSize(d)
+		if d.State.Indent == editor.IndentTabs {
+			kind = "Tabs"
+		}
+	}
+	return fmt.Sprintf("%s: %d", kind, size)
+}
+
+// applyDocIndent sets d's indent style and/or tab size; IndentAuto and
+// 0 leave that field unchanged. Runtime only, never persisted.
+func applyDocIndent(d *buffers.Doc, style editor.IndentStyle, tabSize int) {
+	if d == nil || d.State == nil {
+		return
+	}
+	if style != editor.IndentAuto {
+		d.State.Indent = style
+	}
+	if tabSize > 0 {
+		d.State.TabSize = tabSize
+	}
+	d.State.Refresh()
+}
 
 // lspStatus reports the active document's language-server state
 func (a *App) lspStatus() (text string, failed, ok bool) {
@@ -116,17 +173,50 @@ func (a *App) statusBar() {
 			})
 			ui.Show(func() bool { return a.activeDocPeek() != nil }, func() {
 				ui.Button(func() string {
-					d := a.activeDocPeek()
-					if d == nil {
-						return ""
-					}
-					p := d.State.CursorPos()
-					return fmt.Sprintf("Ln %d, Col %d", p.Line+1, p.Col+1)
+					return lnColText(a.activeDocPeek())
 				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 					s.FontSize(12), s.TextColor(colChromeText)).
 					Tooltip("Go to Line/Column").
 					OnClick(func() { a.openLinePicker() })
+			})
+			ui.Show(func() bool { return a.activeDocPeek() != nil }, func() {
+				ui.Button(func() string {
+					if a.tabs != nil {
+						_ = a.tabs.Get() // repaint after an indent change (notifyTabs)
+					}
+					return indentLabel(a.activeDocPeek())
+				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+					s.FontSize(12), s.TextColor(colChromeText)).
+					Tooltip(func() string {
+						d := a.activeDocPeek()
+						if d == nil {
+							return ""
+						}
+						return fmt.Sprintf("Indentation (%s). Applies to the open file.", indentLabel(d))
+					}).
+					Menu(func(m *ui.Menu) {
+						d := a.activeDocPeek()
+						if d == nil {
+							return
+						}
+						apply := func(style editor.IndentStyle, tabSize int) func() {
+							return func() {
+								applyDocIndent(d, style, tabSize)
+								a.notifyTabs()
+							}
+						}
+						m.Item("Indent Using Spaces").Checked(d.State.Indent == editor.IndentSpaces).
+							OnClick(apply(editor.IndentSpaces, 0))
+						m.Item("Indent Using Tabs").Checked(d.State.Indent == editor.IndentTabs).
+							OnClick(apply(editor.IndentTabs, 0))
+						m.Separator()
+						for _, n := range []int{2, 4, 8} {
+							m.Item(fmt.Sprintf("Tab Size: %d", n)).Checked(docTabSize(d) == n).
+								OnClick(apply(editor.IndentAuto, n))
+						}
+					})
 			})
 			ui.Text(func() string {
 				d := a.activeDocPeek()
