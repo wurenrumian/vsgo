@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/bg"
+	isettings "vsgo/internal/settings"
 	"vsgo/internal/transport"
 )
 
@@ -42,13 +43,13 @@ func runningUnderTest() bool {
 // state.json (same directory) carries the State group.
 // Loading treats a missing/zero value as v1 and normalizes it in
 // memory; saving always writes the current version, to both files.
-const settingsSchemaVersion = 3
+const settingsSchemaVersion = isettings.SchemaVersion
 
 // folderSettingsRel is a project folder's settings file, read through
 // the project's Transport (a remote project's file lives on the remote
 // machine). Only the window-independent subset documented on
 // folderPrefs is honored.
-const folderSettingsRel = ".vsgo/settings.json"
+const folderSettingsRel = isettings.FolderSettingsRel
 
 // Settings is the persisted app state, VS Code style. The fields are
 // grouped by intent, and since schema v3 the groups live in separate
@@ -115,41 +116,17 @@ type Settings struct {
 	TrustedProjects map[string]bool `json:"trustedProjects,omitempty"`
 }
 
-// Session is what reopening a project gives back (Mayoi-style
-// per-folder sessions): the files that were open, the active one,
-// the explorer folders expanded, and the sidebar view showing.
-type Session struct {
-	OpenFiles []string `json:"openFiles,omitempty"`
-	Transient []string `json:"transient,omitempty"`
-	Active    string   `json:"active,omitempty"`
-	Expanded  []string `json:"expanded,omitempty"`
-	Activity  string   `json:"activity,omitempty"`
-	// Cursors is each open file's caret, keyed by rel path.
-	Cursors map[string]FileCursor `json:"cursors,omitempty"`
-	// Scrolls is each open file's first visible line (0-based, the
-	// first value of editor.State.VisibleLines), keyed by rel path.
-	Scrolls map[string]int `json:"scrolls,omitempty"`
-	// Languages is rel -> user-picked LSP languageID (T-0037 余项),
-	// for files whose extension misleads (no-suffix scripts, .txt
-	// holding Go). Absent rel = auto-detect.
-	Languages map[string]string `json:"languages,omitempty"`
-	// Split editor (batch25 W1, T-0022): right pane open, its doc
-	// rel, and the divider ratio (0..1 of the editor width). Zero
-	// values keep old state.json files compatible (omitempty).
-	SplitOpen   bool    `json:"splitOpen,omitempty"`
-	SplitSecond string  `json:"splitSecond,omitempty"`
-	SplitRatio  float64 `json:"splitRatio,omitempty"`
-}
+// Session and FileCursor are aliased to the standalone settings
+// package: they have no unexported fields or methods, so aliasing is
+// source-compatible. Settings/RecentProject/folderPrefs below stay
+// app-local types because unowned app files call unexported helpers
+// on them (picker.go: r.key(), session.go: a.settings.recordRecent,
+// and has* folderPrefs fields) which cannot be defined on a type
+// alias of a foreign type; the app layer converts via JSON at the
+// persistence boundary (toPkgSettings/fromPkgSettings).
+type Session = isettings.Session
 
-// FileCursor is a caret position in editor.Pos units (the same
-// 0-based convention pendingGoto uses): Line counts from 0, Col is a
-// byte offset from the start of the line. Captured from
-// editor.State.CursorPos and restored through editor.State.GoTo, so
-// the two stay in the framework's units by construction.
-type FileCursor struct {
-	Line int `json:"line"`
-	Col  int `json:"col"`
-}
+type FileCursor = isettings.FileCursor
 
 // RecentProject is one reopenable project: a local directory, or an
 // SSH target sufficient to reconnect (agent/default keys; the password
@@ -170,6 +147,33 @@ func (r RecentProject) key() string {
 		return fmt.Sprintf("ssh|%s|%d|%s|%s", r.Host, r.Port, r.User, r.Root)
 	}
 	return "local|" + r.Path
+}
+
+// IdentityKey is key() under the settings package's exported name.
+func (r RecentProject) IdentityKey() string { return r.key() }
+
+// toPkgSettings converts the app-local Settings to the standalone
+// package's type. The JSON tags are identical, so a round trip is
+// lossless (and settings files are tiny; this runs only at the
+// persistence boundary).
+func toPkgSettings(s Settings) isettings.Settings {
+	data, err := json.Marshal(s)
+	if err != nil {
+		return isettings.Settings{}
+	}
+	var out isettings.Settings
+	_ = json.Unmarshal(data, &out)
+	return out
+}
+
+func fromPkgSettings(s isettings.Settings) Settings {
+	data, err := json.Marshal(s)
+	if err != nil {
+		return Settings{}
+	}
+	var out Settings
+	_ = json.Unmarshal(data, &out)
+	return out
 }
 
 // Label is the one-line display name for recent-project rows.
@@ -216,181 +220,31 @@ func defaultSettings() Settings {
 	return Settings{SidebarWidth: sidebarDefaultWidth, BottomPanelHeight: bottomPanelDefaultHeight, AppIcon: defaultAppIconID}
 }
 
-// normalizeEditorFontWeight maps an out-of-range weight to the 0
-// unset sentinel (negatives included); 0 itself stays 0.
-func normalizeEditorFontWeight(v int) int {
-	if v < 100 || v > 900 {
-		return 0
-	}
-	return v
-}
+func normalizeEditorFontWeight(v int) int { return isettings.NormalizeEditorFontWeight(v) }
 
-// normalizeEditorLineHeight maps an out-of-range line height to the
-// 0 unset sentinel; 0 itself stays 0.
 func normalizeEditorLineHeight(v float32) float32 {
-	if v < 1 || v > 3 {
-		return 0
-	}
-	return v
+	return isettings.NormalizeEditorLineHeight(v)
 }
 
-// normalizeColumnGuides drops non-positive entries, sorts and
-// dedupes. It always builds a fresh slice (no shared backing with
-// the caller's) and returns nil when nothing survives.
-func normalizeColumnGuides(guides []int) []int {
-	clean := make([]int, 0, len(guides))
-	for _, g := range guides {
-		if g > 0 {
-			clean = append(clean, g)
-		}
-	}
-	slices.Sort(clean)
-	clean = slices.Compact(clean)
-	if len(clean) == 0 {
-		return nil
-	}
-	return clean
-}
+func normalizeColumnGuides(guides []int) []int { return isettings.NormalizeColumnGuides(guides) }
 
-// statePathFor derives the State file paired with a settings.json
-// path: always the literal sibling "state.json" in the same
-// directory, whatever the settings file itself is named (tests point
-// VSGO_SETTINGS at a temp settings.json).
-func statePathFor(path string) string {
-	return filepath.Join(filepath.Dir(path), "state.json")
-}
+func statePathFor(path string) string { return isettings.StatePathFor(path) }
 
-// readJSONObject reads a JSON object file as raw key/value pairs,
-// preserving each value verbatim for the merge in loadSettings. A
-// missing, unreadable or malformed file yields nil (the caller then
-// falls back per partition, never failing the whole load).
-func readJSONObject(path string) map[string]json.RawMessage {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	var obj map[string]json.RawMessage
-	if err := json.Unmarshal(data, &obj); err != nil {
-		return nil
-	}
-	return obj
-}
+func readJSONObject(path string) map[string]json.RawMessage { return isettings.ReadJSONObject(path) }
 
-// loadSettings reads the Prefs file at path and the State file beside
-// it (statePathFor), merging them at the raw-key level: Prefs keys
-// (the settingsSchema set) come from path, State keys come from
-// state.json when present and readable, otherwise from path itself —
-// the pre-v3 single-file layout, so a v2 file loads intact and the
-// first save completes the split. Either file missing or corrupt
-// degrades only its own partition to defaults; unknown keys are
-// dropped by the final struct decode. Normalization below is exactly
-// the historical single-file behavior.
+// loadSettings delegates to the standalone package (see
+// isettings.Load for the v1/v2/v3 semantics) and converts the
+// result to the app-local Settings type.
 func loadSettings(path string) Settings {
-	s := defaultSettings()
-	if path == "" {
-		return s
-	}
-	prefsObj := readJSONObject(path)
-	stateObj := readJSONObject(statePathFor(path))
-	if prefsObj == nil && stateObj == nil {
-		return s
-	}
-	prefs := prefsKeySet()
-	merged := make(map[string]json.RawMessage)
-	for k, v := range prefsObj {
-		if prefs[k] || k == "schemaVersion" {
-			merged[k] = v
-		}
-	}
-	for _, k := range stateSettingKeys() {
-		if stateObj != nil {
-			if v, ok := stateObj[k]; ok {
-				merged[k] = v
-				continue
-			}
-		}
-		if v, ok := prefsObj[k]; ok {
-			merged[k] = v
-		}
-	}
-	data, err := json.Marshal(merged)
-	if err != nil {
-		return s
-	}
-	var loaded Settings
-	if err := json.Unmarshal(data, &loaded); err != nil {
-		return s
-	}
-	loaded.SidebarWidth = clampSidebarWidth(loaded.SidebarWidth)
-	loaded.BottomPanelHeight = clampBottomPanelHeight(loaded.BottomPanelHeight)
-	if loaded.Zoom < 0.25 || loaded.Zoom > 5 {
-		loaded.Zoom = 0
-	}
-	if loaded.EditorTabSize < 0 || loaded.EditorTabSize > 32 {
-		loaded.EditorTabSize = 0
-	}
-	if loaded.EditorFontSize != 0 && (loaded.EditorFontSize < 9 || loaded.EditorFontSize > 24) {
-		loaded.EditorFontSize = 0
-	}
-	if loaded.UiFontSize != 0 && (loaded.UiFontSize < 11 || loaded.UiFontSize > 16) {
-		loaded.UiFontSize = 0
-	}
-	loaded.EditorFontWeight = normalizeEditorFontWeight(loaded.EditorFontWeight)
-	loaded.EditorLineHeight = normalizeEditorLineHeight(loaded.EditorLineHeight)
-	loaded.ColumnGuides = normalizeColumnGuides(loaded.ColumnGuides)
-	loaded.AppIcon = normalizeAppIcon(loaded.AppIcon)
-	switch loaded.ThemeMode {
-	case "", "dark", "light", "system":
-	default:
-		loaded.ThemeMode = "system"
-	}
-	// Versioning: a missing field is a v1 file, v2 is the old single
-	// file, and a version newer than this build (3) is loaded
-	// tolerantly — known fields keep the normalization above, unknown
-	// fields are dropped. Either way the in-memory value is CURRENT,
-	// and saveSettingsFile writes it back split across both files:
-	// once this build saves a newer file it has downgraded that file.
-	// That forward incompatibility is accepted for now (there is no
-	// newer writer in the wild); the alternative — refusing to load —
-	// would strand users on a settings file they cannot edit.
-	loaded.SchemaVersion = settingsSchemaVersion
-	return loaded
+	return fromPkgSettings(isettings.Load(path, prefsKeys(), stateSettingKeys()))
 }
 
-// saveSettingsFile writes s split across the Prefs file at path
-// (Prefs keys + schemaVersion) and the State file beside it
-// (stateSettingKeys), each atomically (temp file + rename in the same
-// directory), creating the config directory when needed. The schema
-// version is stamped here, so every save carries it regardless of the
-// caller's in-memory value. The partition is data-driven: marshal
-// once, then pick keys by the schema — a new field needs only its
-// struct tag (State) or struct tag + one schema row (Prefs).
 func saveSettingsFile(path string, s Settings) error {
-	if path == "" {
-		return nil
-	}
-	prefsObj, stateObj := partitionSettingsMaps(s)
-	return writeSettingsPartitions(path, prefsObj, stateObj)
+	return isettings.SaveFile(path, toPkgSettings(s), prefsKeys(), stateSettingKeys())
 }
 
-// writeFileAtomic writes data to path via a temp file + rename in the
-// same directory, so a crash mid-write never leaves a torn file.
 func writeFileAtomic(path string, data []byte, pattern string) error {
-	dir := filepath.Dir(path)
-	tmp, err := os.CreateTemp(dir, pattern)
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName) // no-op after a successful rename
-	if _, err := tmp.Write(data); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmpName, path)
+	return isettings.WriteFileAtomic(path, data, pattern)
 }
 
 // recordRecentLocked folds r into Recent (most-recent-first, capped)
@@ -462,21 +316,7 @@ func (a *App) saveSettingsSoon() {
 	})
 }
 
-// settingsFileModTime is the settings (Prefs) file's mtime, zero when
-// it does not exist. The settings panel uses it to notice an external
-// edit and reload (the MVP stand-in for fsnotify, T-0018 deferred).
-// It deliberately tracks only the Prefs file: external State edits
-// are not a panel concern, and our own saves update both files.
-func settingsFileModTime(path string) time.Time {
-	if path == "" {
-		return time.Time{}
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return time.Time{}
-	}
-	return info.ModTime()
-}
+func settingsFileModTime(path string) time.Time { return isettings.FileModTime(path) }
 
 // folderPrefs is the subset of a project folder's .vsgo/settings.json
 // that may override user preferences. Window-level fields (zoom,
@@ -519,66 +359,22 @@ func loadFolderPrefs(t transport.Transport) folderPrefs {
 	return fp
 }
 
-// parseFolderPrefs decodes a folder settings file into folderPrefs.
-// It unmarshals the same Settings struct the user file uses (so field
-// names stay identical), and reads the raw keys separately to record
-// which subset fields were actually present. Only keys the schema
-// marks Folder (folderKeys: themeMode, editorSoftWrap,
-// editorTabSize, columnGuides) are honored; invalid values drop the
-// field rather than overriding with garbage. columnGuides is decoded
-// separately (and stripped from the struct decode) so a bad guides
-// value drops only that field instead of poisoning the whole parse.
+// parseFolderPrefs delegates to isettings.ParseFolderPrefs and
+// converts the exported Has* flags to the app-local has* fields.
 func parseFolderPrefs(data []byte) (folderPrefs, error) {
-	var present map[string]json.RawMessage
-	if err := json.Unmarshal(data, &present); err != nil {
-		return folderPrefs{}, err
-	}
-	guidesRaw, hasGuidesKey := present["columnGuides"]
-	delete(present, "columnGuides")
-	filtered, err := json.Marshal(present)
+	p, err := isettings.ParseFolderPrefs(data)
 	if err != nil {
 		return folderPrefs{}, err
 	}
-	var s Settings
-	if err := json.Unmarshal(filtered, &s); err != nil {
-		return folderPrefs{}, err
-	}
-	var fp folderPrefs
-	if _, ok := present["themeMode"]; ok && isFolderKey("themeMode") {
-		switch s.ThemeMode {
-		case "system", "dark", "light":
-			fp.hasTheme = true
-			fp.ThemeMode = s.ThemeMode
-		}
-	}
-	if _, ok := present["editorSoftWrap"]; ok && isFolderKey("editorSoftWrap") && s.EditorSoftWrap != nil {
-		fp.hasSoftWrap = true
-		fp.SoftWrap = *s.EditorSoftWrap
-	}
-	if _, ok := present["formatOnSave"]; ok && isFolderKey("formatOnSave") && s.FormatOnSave != nil {
-		fp.hasFormatOnSave = true
-		fp.FormatOnSave = *s.FormatOnSave
-	}
-	if _, ok := present["organizeImportsOnSave"]; ok && isFolderKey("organizeImportsOnSave") && s.OrganizeImportsOnSave != nil {
-		fp.hasOrganizeImportsOnSave = true
-		fp.OrganizeImportsOnSave = *s.OrganizeImportsOnSave
-	}
-	if _, ok := present["fixAllOnSave"]; ok && isFolderKey("fixAllOnSave") && s.FixAllOnSave != nil {
-		fp.hasFixAllOnSave = true
-		fp.FixAllOnSave = *s.FixAllOnSave
-	}
-	if _, ok := present["editorTabSize"]; ok && isFolderKey("editorTabSize") && s.EditorTabSize >= 0 && s.EditorTabSize <= 32 {
-		fp.hasTabSize = true
-		fp.TabSize = s.EditorTabSize
-	}
-	if hasGuidesKey && isFolderKey("columnGuides") {
-		var guides []int
-		if err := json.Unmarshal(guidesRaw, &guides); err == nil {
-			fp.hasColumnGuides = true
-			fp.ColumnGuides = normalizeColumnGuides(guides)
-		}
-	}
-	return fp, nil
+	return folderPrefs{
+		hasTheme: p.HasTheme, ThemeMode: p.ThemeMode,
+		hasSoftWrap: p.HasSoftWrap, SoftWrap: p.SoftWrap,
+		hasTabSize: p.HasTabSize, TabSize: p.TabSize,
+		hasColumnGuides: p.HasColumnGuides, ColumnGuides: p.ColumnGuides,
+		hasFormatOnSave: p.HasFormatOnSave, FormatOnSave: p.FormatOnSave,
+		hasOrganizeImportsOnSave: p.HasOrganizeImportsOnSave, OrganizeImportsOnSave: p.OrganizeImportsOnSave,
+		hasFixAllOnSave: p.HasFixAllOnSave, FixAllOnSave: p.FixAllOnSave,
+	}, nil
 }
 
 // effectiveThemeMode is the theme in force: the folder's override when
@@ -649,33 +445,7 @@ func (a *App) effectiveColumnGuides() []int {
 	return slices.Clone(a.settings.ColumnGuides)
 }
 
-// genericFontFamilies are the CSS generic families that already
-// guarantee a monospace (or system) fallback tail.
-var genericFontFamilies = map[string]bool{
-	"monospace": true, "ui-monospace": true, "system-ui": true,
-	"serif": true, "sans-serif": true, "cursive": true, "fantasy": true,
-}
-
-// monoFallback returns the effective font-family value for a stored
-// one: trimmed, quotes stripped per token for comparison, and a
-// ", monospace" tail appended when no generic family is present.
-// An empty stored value stays empty (the framework supplies its own
-// monospace default). The stored value itself is never rewritten.
-func monoFallback(stored string) string {
-	trimmed := strings.TrimSpace(stored)
-	if trimmed == "" {
-		return ""
-	}
-	for _, tok := range strings.Split(trimmed, ",") {
-		name := strings.TrimSpace(tok)
-		name = strings.Trim(name, `"'`)
-		name = strings.TrimSpace(name)
-		if genericFontFamilies[strings.ToLower(name)] {
-			return trimmed
-		}
-	}
-	return trimmed + ", monospace"
-}
+func monoFallback(stored string) string { return isettings.MonoFallback(stored) }
 
 // effectiveFontFamily is the stored editor font family with the
 // monospace fallback applied (see monoFallback).
@@ -801,15 +571,7 @@ func (a *App) applyEditorPrefs() {
 
 // settingsJSONMap marshals s and splits it into raw per-key values.
 func settingsJSONMap(s Settings) map[string]json.RawMessage {
-	data, err := json.Marshal(s)
-	if err != nil {
-		return map[string]json.RawMessage{}
-	}
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(data, &m); err != nil {
-		return map[string]json.RawMessage{}
-	}
-	return m
+	return isettings.JSONMap(toPkgSettings(s))
 }
 
 // prefJSONValue returns the current user-level encoding of a Prefs
