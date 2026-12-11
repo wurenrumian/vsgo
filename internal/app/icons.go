@@ -78,4 +78,9 @@ var (
 			`<circle cx="14" cy="6" r="2" fill="none" ` + inkRound + `/>` +
 			`<circle cx="10" cy="12" r="2" fill="none" ` + inkRound + `/>` +
 			`<circle cx="16" cy="18" r="2" fill="none" ` + inkRound + `/>`)
+	// Padlock: restricted (untrusted) project indicator (T-0065).
+	iconLock = iconSVG(
+		`<rect x="5" y="10.5" width="14" height="9.5" rx="2" fill="none" ` + inkRound + `/>` +
+			`<path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" fill="none" ` + inkRound + `/>` +
+			`<path d="M12 14.5v2" fill="none" ` + inkRound + `/>`)
 )

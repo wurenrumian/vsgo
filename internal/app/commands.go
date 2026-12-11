@@ -141,6 +141,13 @@ func (a *App) commandList() []Command {
 			Run: func() { a.setActivity("search") }},
 		{ID: "workbench.view.scm", Title: "View: Show Source Control", Category: "View", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyG,
 			Run: func() { a.setActivity("git") }},
+		// Trust mode (T-0065): no default chords; the title-bar
+		// Trust button (restricted projects only) and these commands
+		// flip the active project's mark (per-project, persisted).
+		{ID: "workbench.action.trustProject", Title: "Trust Project", Category: "Workbench",
+			Run: func() { a.trustActiveProject() }},
+		{ID: "workbench.action.restrictProject", Title: "Restrict Project", Category: "Workbench",
+			Run: func() { a.restrictActiveProject() }},
 		{ID: "git.fetch", Title: "Git: Fetch From All Remotes", Category: "Git",
 			Run: func() { a.gitFetch() }},
 		{ID: "git.pull", Title: "Git: Pull (Fast-Forward)", Category: "Git",

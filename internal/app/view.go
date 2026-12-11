@@ -167,8 +167,10 @@ func (a *App) View() {
 	a.restoreLastProject()
 	if a.pendingRoot != nil {
 		t := a.pendingRoot
+		intent := a.pendingRootIntent
 		a.pendingRoot = nil
-		a.openProject(t)
+		a.pendingRootIntent = trustIntentRestore
+		a.openProjectIntent(t, intent)
 	}
 	if len(a.pendingFiles) > 0 {
 		files := a.pendingFiles

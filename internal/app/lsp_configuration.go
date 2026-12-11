@@ -53,7 +53,7 @@ func (a *App) effectiveConfigMap(b *projectBundle) map[string]any {
 	if b == nil {
 		return out
 	}
-	if b.t != nil {
+	if b.t != nil && bundleTrustedOf(b) {
 		if rawMap, err := readFolderSettingsMap(b.t); err == nil {
 			for k, raw := range rawMap {
 				if _, known := userRaw[k]; known {
@@ -69,6 +69,9 @@ func (a *App) effectiveConfigMap(b *projectBundle) map[string]any {
 	fp := b.folder
 	if a.activeBundle == b {
 		fp = a.folder
+	}
+	if !bundleTrustedOf(b) {
+		fp = folderPrefs{}
 	}
 	if fp.hasTheme {
 		out["themeMode"] = fp.ThemeMode

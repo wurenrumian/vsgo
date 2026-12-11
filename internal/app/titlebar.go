@@ -27,7 +27,7 @@ func (a *App) themeToggleButton() {
 		}).Style(s.Width(24), s.Height(24), s.TextColor(s.Hex("#a8a8a8")))
 	})
 	el.Label("Toggle Theme").Tooltip(func() string {
-		return themeButtonTip(a.effectiveThemeModeBound(), a.effectiveDarkBound(), a.folder.hasTheme)
+		return themeButtonTip(a.effectiveThemeModeBound(), a.effectiveDarkBound(), a.folderHas("themeMode"))
 	}).OnClick(func() { a.cycleThemeSetting() })
 }
 
@@ -115,6 +115,9 @@ func (a *App) projectCapsule(b *projectBundle, compact bool) {
 			if a.bundleIsRemote(b) {
 				ui.Icon(iconGlobe).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
 			}
+			ui.Show(func() bool { return !bundleTrustedOf(b) }, func() {
+				ui.Icon(iconLock).Style(s.Width(14), s.Height(14), s.TextColor(colChromeText))
+			})
 			ui.Text(func() string { return bundleDisplayName(b) }).Style(
 				s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true),
 				s.MinWidth(minW), s.MaxWidth(maxW))
@@ -393,6 +396,12 @@ func (a *App) titleBar(c *ui.Context) {
 			ui.Show(func() bool { return a.remoteHost.Get() != "" }, func() {
 				a.openLocalIconButton()
 			})
+			ui.Show(func() bool {
+				_ = a.bundlesVer.Get()
+				return a.activeBundle != nil && !a.activeBundle.trusted
+			}, func() {
+				a.titleTrustButton()
+			})
 			ui.Show(func() bool { return titleActionsVisible(int(size.Get().Width)) }, func() {
 				ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
 					titleBarButton(iconTerminal, func() string { return "Commands" }, fmt.Sprintf("Command Palette (%s)", a.commandKeyText("workbench.action.showCommands")), func() { a.openCommandsPicker() })
@@ -402,6 +411,23 @@ func (a *App) titleBar(c *ui.Context) {
 			})
 		})
 	})
+}
+
+// titleTrustButton is the restricted-project indicator + one-click
+// trust (T-0065): shown outside the <900px fold (like the
+// return-to-local button) so the way to re-enable LSP, folder
+// settings and git writes is never folded away. Same flat face
+// and text-label pattern as titleThemeButton; the click runs the
+// same trustActiveProject the trustProject command runs.
+func (a *App) titleTrustButton() {
+	el := ui.Button("").Style(styleFlatButton, s.Padding(0, 10))
+	el.Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			ui.Icon(iconLock).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
+			ui.Text("Trust").Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
+		})
+	})
+	el.Label("Trust").Tooltip("Project not trusted: language servers are off, folder settings are not applied, and git write commands are blocked. Click to trust this project.").OnClick(func() { a.trustActiveProject() })
 }
 
 // titleThemeButton is the title-bar twin of the rail's theme toggle:
@@ -420,7 +446,7 @@ func (a *App) titleThemeButton() {
 		})
 	})
 	el.Label("Theme").Tooltip(func() string {
-		return themeButtonTip(a.effectiveThemeModeBound(), a.effectiveDarkBound(), a.folder.hasTheme)
+		return themeButtonTip(a.effectiveThemeModeBound(), a.effectiveDarkBound(), a.folderHas("themeMode"))
 	}).OnClick(func() { a.cycleThemeSetting() })
 }
 

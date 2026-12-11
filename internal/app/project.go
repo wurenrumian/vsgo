@@ -18,18 +18,26 @@ import (
 // activates it, then runs the LRU limit check. Test scaffolding
 // calling openProject directly keeps the old no-settle semantics.
 func (a *App) openProject(t transport.Transport) {
+	a.openProjectIntent(t, intentForTransport(t))
+}
+
+// openProjectIntent is openProject with the T-0065 open
+// classification: explicit local trusts (and persists the mark,
+// including re-opening an already-resident restricted bundle),
+// restore/remote restrict unless previously marked.
+func (a *App) openProjectIntent(t transport.Transport, intent trustIntent) {
 	a.saveSessionSoon()
-	// A project switch forgets closed tabs: the reopen stack
-	// names rels of the outgoing project (T-0040). Parking the
-	// outgoing bundle clears it too (activateBundle path).
 	a.closedStack = nil
 	key := projectKeyFor(t)
 	if existing := a.bundleByKey(key); existing != nil {
 		_ = t.Close()
+		if intent == trustIntentExplicitLocal && !existing.trusted {
+			a.trustBundle(existing)
+		}
 		a.activateBundle(existing)
 		return
 	}
-	b := a.buildBundle(t, descForTransport(t))
+	b := a.buildBundleIntent(t, descForTransport(t), intent)
 	a.activateBundle(b)
 	a.enforceBundleLimit()
 }

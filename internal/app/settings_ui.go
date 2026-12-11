@@ -844,6 +844,9 @@ func (a *App) settingsCard() {
 			}
 			ui.Text(func() string {
 				if scope == panelScopeFolder {
+					if !a.activeTrusted() {
+						return "Folder scope: locked — project not trusted, folder settings are not applied"
+					}
 					return "Folder scope: .vsgo/settings.json in this project"
 				}
 				return "User scope: your settings.json"
