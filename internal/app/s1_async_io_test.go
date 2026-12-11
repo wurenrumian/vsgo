@@ -132,25 +132,19 @@ func TestLocalWatcherLoopClosesHandleOnCtxDone(t *testing.T) {
 	a := New()
 	closeAppOnCleanup(t, a)
 	proj := workspace.NewProject(lt)
-	lw := a.startLocalWatcher(context.Background(), lt, proj, buffers.NewManager(lt), nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	lw := a.startLocalWatcher(ctx, lt, proj, buffers.NewManager(lt), nil)
 	if lw == nil {
 		t.Fatal("startLocalWatcher nil")
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	go lw.loop(ctx)
+	// startLocalWatcher already runs the one loop on ctx; cancel it and
+	// wait for that loop's defer to close the fsnotify handle. Probing
+	// w.Add while a live loop is running can block on Windows.
 	cancel()
-	// After ctx.Done the loop must Close the fsnotify watcher:
-	// Add on a closed watcher errors, on a live one it succeeds.
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		if err := lw.w.Add(dir); err != nil {
-			return // closed: handle released
-		}
-		_ = lw.w.Remove(dir)
-		if time.Now().After(deadline) {
-			t.Fatal("watcher handle still open after ctx cancel (loop leak)")
-		}
-		time.Sleep(10 * time.Millisecond)
+	select {
+	case <-lw.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("watcher handle still open after ctx cancel (loop leak)")
 	}
 }
 
