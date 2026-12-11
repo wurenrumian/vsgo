@@ -122,7 +122,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 	wantState := map[string]bool{
 		"sidebarWidth": true, "bottomPanelHeight": true, "zoom": true, "recent": true,
 		"last": true, "sessions": true, "serverOverrides": true,
-		"openProjects": true, "activeProject": true, "trustedProjects": true,
+		"openProjects": true, "activeProject": true, "trustedProjects": true, "windows": true,
 	}
 	gotState := stateSettingKeys()
 	if len(gotState) != len(wantState) {
@@ -191,8 +191,8 @@ func TestSettingsSplitRoundTrip(t *testing.T) {
 	}
 
 	got := loadSettings(p)
-	if got.SchemaVersion != 3 {
-		t.Errorf("schemaVersion = %d, want 3", got.SchemaVersion)
+	if got.SchemaVersion != settingsSchemaVersion {
+		t.Errorf("schemaVersion = %d, want %d", got.SchemaVersion, settingsSchemaVersion)
 	}
 	if got.ThemeMode != "dark" || got.EditorTabSize != 4 || got.EditorFontSize != 18 || got.UiFontSize != 14 || !got.SidebarHidden {
 		t.Errorf("prefs lost: %+v", got)
@@ -220,8 +220,8 @@ func TestSettingsSplitRoundTrip(t *testing.T) {
 			t.Errorf("settings.json key %q is not a Prefs key (keys %v)", k, prefsDoc)
 		}
 	}
-	if v, _ := prefsDoc["schemaVersion"].(float64); int(v) != 3 {
-		t.Errorf("saved schemaVersion = %v, want 3", prefsDoc["schemaVersion"])
+	if v, _ := prefsDoc["schemaVersion"].(float64); int(v) != settingsSchemaVersion {
+		t.Errorf("saved schemaVersion = %v, want %d", prefsDoc["schemaVersion"], settingsSchemaVersion)
 	}
 	stateDoc := readJSONKeys(t, statePathFor(p))
 	for k := range stateDoc {
@@ -266,7 +266,7 @@ func TestSettingsV2SingleFileMigration(t *testing.T) {
 	}
 
 	got := loadSettings(p)
-	if got.SchemaVersion != 3 || got.ThemeMode != "light" || got.EditorTabSize != 8 {
+	if got.SchemaVersion != settingsSchemaVersion || got.ThemeMode != "light" || got.EditorTabSize != 8 {
 		t.Fatalf("v2 prefs changed: %+v", got)
 	}
 	if got.SidebarWidth != 288 || got.Zoom != 1.25 || len(got.Recent) != 1 || got.Last == nil || got.Last.Path != "/tmp/old" {

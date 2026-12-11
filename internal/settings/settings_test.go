@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 )
@@ -23,7 +24,7 @@ var (
 	testStateKeys = []string{
 		"sidebarWidth", "bottomPanelHeight", "zoom", "recent", "last",
 		"sessions", "serverOverrides", "openProjects", "activeProject",
-		"trustedProjects",
+		"trustedProjects", "windows",
 	}
 )
 
@@ -56,8 +57,8 @@ func TestSaveLoadRoundTripV3Split(t *testing.T) {
 	if string(prefs["themeMode"]) != `"dark"` {
 		t.Errorf("prefs themeMode = %s, want dark", prefs["themeMode"])
 	}
-	if string(prefs["schemaVersion"]) != "3" {
-		t.Errorf("prefs schemaVersion = %s, want 3", prefs["schemaVersion"])
+	if string(prefs["schemaVersion"]) != strconv.Itoa(SchemaVersion) {
+		t.Errorf("prefs schemaVersion = %s, want %d", prefs["schemaVersion"], SchemaVersion)
 	}
 	if _, ok := prefs["zoom"]; ok {
 		t.Errorf("prefs must not carry zoom (state key)")
@@ -71,7 +72,7 @@ func TestSaveLoadRoundTripV3Split(t *testing.T) {
 	}
 	out := Load(path, testPrefsKeys, testStateKeys)
 	if out.ThemeMode != "dark" || out.EditorTabSize != 4 || out.Zoom != 1.5 ||
-		out.SidebarWidth != 300 || out.SchemaVersion != 3 {
+		out.SidebarWidth != 300 || out.SchemaVersion != SchemaVersion {
 		t.Errorf("round-trip = %+v", out)
 	}
 	if len(out.Recent) != 1 || out.Recent[0].Path != "/proj" {
@@ -90,7 +91,7 @@ func TestLoadV2SingleFileFallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := Load(path, testPrefsKeys, testStateKeys)
-	if out.ThemeMode != "light" || out.Zoom != 2 || out.SidebarWidth != 320 || out.SchemaVersion != 3 {
+	if out.ThemeMode != "light" || out.Zoom != 2 || out.SidebarWidth != 320 || out.SchemaVersion != SchemaVersion {
 		t.Errorf("v2 load = %+v", out)
 	}
 	// First save after load completes the split.
@@ -113,8 +114,8 @@ func TestLoadV1Normalization(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := Load(path, testPrefsKeys, testStateKeys)
-	if out.SchemaVersion != 3 {
-		t.Errorf("schemaVersion = %d, want 3", out.SchemaVersion)
+	if out.SchemaVersion != SchemaVersion {
+		t.Errorf("schemaVersion = %d, want %d", out.SchemaVersion, SchemaVersion)
 	}
 	if out.ThemeMode != "system" || out.EditorTabSize != 0 || out.EditorFontWeight != 0 ||
 		out.EditorLineHeight != 0 || out.Zoom != 0 || out.EditorFontSize != 0 {
@@ -427,7 +428,7 @@ func TestRecordRecentDedupAndCap(t *testing.T) {
 
 func TestPartitionMapsCloneCanonicalHelpers(t *testing.T) {
 	prefs, state := PartitionMaps(Settings{ThemeMode: "dark", Zoom: 2, SchemaVersion: 1}, testPrefsKeys, testStateKeys)
-	if string(prefs["schemaVersion"]) != "3" {
+	if string(prefs["schemaVersion"]) != strconv.Itoa(SchemaVersion) {
 		t.Errorf("PartitionMaps stamps schemaVersion, got %s", prefs["schemaVersion"])
 	}
 	if _, ok := state["zoom"]; !ok {

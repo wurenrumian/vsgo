@@ -12,6 +12,22 @@ import (
 	"vsgo/internal/buffers"
 )
 
+// tabTooltip is the tab hover text; truncated previews name the cap.
+func tabTooltip(d *buffers.Doc, isPreview bool) string {
+	tip := d.DisplayPath()
+	if isPreview {
+		tip += " (preview)"
+	} else if d.Transient {
+		tip += " — double-click tab to pin"
+	} else {
+		tip += " — double-click tab to make it a preview"
+	}
+	if d.Truncated {
+		tip += fmt.Sprintf(" — large file, read-only preview (first 2 MiB of %d MiB)", d.DiskSize>>20)
+	}
+	return tip
+}
+
 // imageCacheEntry is one decoded picture-preview source.
 type imageCacheEntry struct {
 	src ui.ImageSource
@@ -232,15 +248,7 @@ func (a *App) tabChip(d *buffers.Doc, previewOf string) {
 		tooltip := func() string {
 			_ = a.tabs.Get()
 			_ = d.State.Version()
-			tip := d.DisplayPath()
-			if isPreview {
-				tip += " (preview)"
-			} else if d.Transient {
-				tip += " — double-click tab to pin"
-			} else {
-				tip += " — double-click tab to make it a preview"
-			}
-			return tip
+			return tabTooltip(d, isPreview)
 		}
 		ui.Button(func() string {
 			name := d.Name()
