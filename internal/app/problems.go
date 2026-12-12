@@ -304,7 +304,7 @@ func (a *App) problemsPanel() {
 		list.Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer)).
 			Select(a.problemSel).
 			SelectionColor(colSelection).
-			RowHeight(22).
+			RowHeight(a.listRowHeight(22)).
 			RowLabel(func(row problemRow) string { return problemRowLabel(row) }).
 			OnActivate(func(row problemRow) {
 				if !row.Header {

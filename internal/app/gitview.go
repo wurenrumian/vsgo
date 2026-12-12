@@ -251,7 +251,7 @@ func (a *App) blamePanel() {
 		list.Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer)).
 			Select(a.gitState.blameSel).
 			SelectionColor(colSelection).
-			RowHeight(22).
+			RowHeight(a.listRowHeight(22)).
 			RowLabel(func(bl gitsvc.BlameLine) string {
 				return fmt.Sprintf("Ln %d  %s  %s  %s", bl.Line, bl.Author, bl.Time.Format("2006-01-02"), bl.Summary)
 			}).OnActivate(func(bl gitsvc.BlameLine) { a.jumpToBlame(bl) })
@@ -294,7 +294,7 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 				a.openDiff(rel)
 			})
 			// Height(22) matches RowHeight below: without it the
-			row := ui.Row().Style(s.Width(s.Fill), s.Height(22), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
+			row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(22)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.Tooltip(rel)
 			if group == "conflicts" {
 				row.ContextMenu(func(m *ui.Menu) {
@@ -331,10 +331,10 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 			})
 		})
 	list.Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
-		s.Height(func() float32 { return listHeight(len(items()), 22, cap) })).
+		s.Height(func() float32 { return listHeight(len(items()), int(a.listRowHeight(22)), cap) })).
 		Select(a.gitState.sel).
 		SelectionColor(colSelection).
-		RowHeight(22).
+		RowHeight(a.listRowHeight(22)).
 		RowLabel(func(rel string) string { return rel }).
 		OnActivate(func(rel string) { a.openDiff(rel) })
 }
@@ -360,7 +360,7 @@ func (a *App) gitCommitList() {
 			func(c gitsvc.LogCommit, r ui.ListRow) {
 				a.armRowReclick(r.Element(), nil, func() bool { return a.gitState.commitSel.Peek() == c.Hash }, func() { a.showCommitStat(c.Hash) })
 				// Height(24) matches RowHeight below: without it the
-				row := ui.Row().Style(s.Width(s.Fill), s.Height(24), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
+				row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(24)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 				row.Tooltip(c.Short + " · " + c.Author + " · " + c.Date + " · " + c.Subject)
 				if r.Index() == 0 {
 					row.ContextMenu(func(m *ui.Menu) {
@@ -375,10 +375,10 @@ func (a *App) gitCommitList() {
 					ui.Text(c.Subject).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 				})
 			}).Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
-			s.Height(listHeight(len(commits), 24, 600))).
+			s.Height(listHeight(len(commits), int(a.listRowHeight(24)), 600))).
 			Select(a.gitState.commitSel).
 			SelectionColor(colSelection).
-			RowHeight(24).
+			RowHeight(a.listRowHeight(24)).
 			RowLabel(func(c gitsvc.LogCommit) string { return c.Short + " " + c.Subject }).
 			OnActivate(func(c gitsvc.LogCommit) { a.showCommitStat(c.Hash) })
 	})
@@ -419,7 +419,7 @@ func (a *App) gitSubmoduleList() {
 			a.armRowReclick(r.Element(), nil, func() bool {
 				return a.gitState.submoduleSel != nil && a.gitState.submoduleSel.Peek() == sm.Path
 			}, func() { a.revealRel(sm.Path) })
-			row := ui.Row().Style(s.Width(s.Fill), s.Height(22), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
+			row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(22)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.Tooltip(sm.Path)
 			row.ContextMenu(func(m *ui.Menu) {
 				m.Item("Update Submodule").OnClick(func() { a.gitUpdateSubmodule(sm.Path) })
@@ -444,10 +444,10 @@ func (a *App) gitSubmoduleList() {
 				a.scmRowAction("↻", "Update Submodule "+sm.Path, func() { a.gitUpdateSubmodule(sm.Path) })
 			})
 		}).Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
-		s.Height(func() float32 { return listHeight(len(a.submoduleItems()), 22, 132) })).
+		s.Height(func() float32 { return listHeight(len(a.submoduleItems()), int(a.listRowHeight(22)), 132) })).
 		Select(a.gitState.submoduleSel).
 		SelectionColor(colSelection).
-		RowHeight(22).
+		RowHeight(a.listRowHeight(22)).
 		RowLabel(func(sm gitsvc.Submodule) string { return sm.Path }).
 		OnActivate(func(sm gitsvc.Submodule) { a.revealRel(sm.Path) })
 }
@@ -483,7 +483,7 @@ func (a *App) gitWorktreeList() {
 			a.armRowReclick(r.Element(), nil, func() bool {
 				return a.gitState.worktreeSel != nil && a.gitState.worktreeSel.Peek() == wt.Path
 			}, func() { a.copyText(wt.Path) })
-			row := ui.Row().Style(s.Width(s.Fill), s.Height(22), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
+			row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(22)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.Tooltip(wt.Path)
 			row.ContextMenu(func(m *ui.Menu) {
 				m.Item("Copy Path").OnClick(func() { a.copyText(wt.Path) })
@@ -507,10 +507,10 @@ func (a *App) gitWorktreeList() {
 				}
 			})
 		}).Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
-		s.Height(func() float32 { return listHeight(len(a.worktreeItems()), 22, 132) })).
+		s.Height(func() float32 { return listHeight(len(a.worktreeItems()), int(a.listRowHeight(22)), 132) })).
 		Select(a.gitState.worktreeSel).
 		SelectionColor(colSelection).
-		RowHeight(22).
+		RowHeight(a.listRowHeight(22)).
 		RowLabel(func(wt gitsvc.Worktree) string { return worktreeLabel(wt) + " " + wt.Path }).
 		OnActivate(func(wt gitsvc.Worktree) { a.copyText(wt.Path) })
 }
@@ -539,9 +539,9 @@ func (a *App) branchList() {
 					}
 				})
 			}).Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
-			s.Height(func() float32 { return listHeight(len(a.gitState.branches.Get()), 22, 176) })).
+			s.Height(func() float32 { return listHeight(len(a.gitState.branches.Get()), int(a.listRowHeight(22)), 176) })).
 			Select(a.gitState.branchSel).
-			RowHeight(22).
+			RowHeight(a.listRowHeight(22)).
 			RowLabel(func(b gitsvc.Branch) string { return b.Name }).
 			OnActivate(func(b gitsvc.Branch) { a.selectBranch(b) })
 		ui.Show(func() bool { return len(a.gitState.branches.Get()) == 0 }, func() {

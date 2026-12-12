@@ -91,6 +91,7 @@ type Settings struct {
 	UiFontSize            int     `json:"uiFontSize,omitempty"`    // window UI font size, 0 = framework default (13); window-level like Zoom, no folder override
 	AppIcon               string  `json:"appIcon,omitempty"`       // candidate ID; ""/unknown = default a3; user-level only, no folder override
 	Locale                string  `json:"locale,omitempty"`        // "" follow system | "en" | "zh-Hans"; user-level only, no folder override
+	UiDensity             string  `json:"uiDensity,omitempty"`     // ""/"comfortable" (default) | "compact"; user-level only, no folder override
 	SidebarHidden         bool    `json:"sidebarHidden,omitempty"` // activity-bar sidebar folded away
 
 	SidebarWidth      float32            `json:"sidebarWidth,omitempty"`
@@ -214,6 +215,16 @@ func NormalizeLocale(v string) string {
 	}
 }
 
+// NormalizeUIDensity keeps known densities; unknown values collapse to "" (comfortable).
+func NormalizeUIDensity(v string) string {
+	switch v {
+	case "", "comfortable", "compact":
+		return v
+	default:
+		return ""
+	}
+}
+
 // StatePathFor returns the sibling state.json paired with a settings path.
 func StatePathFor(path string) string {
 	return filepath.Join(filepath.Dir(path), "state.json")
@@ -292,6 +303,7 @@ func Load(path string, prefsKeys, stateKeys []string) Settings {
 	loaded.ColumnGuides = NormalizeColumnGuides(loaded.ColumnGuides)
 	loaded.AppIcon = normalizeAppIcon(loaded.AppIcon)
 	loaded.Locale = NormalizeLocale(loaded.Locale)
+	loaded.UiDensity = NormalizeUIDensity(loaded.UiDensity)
 	loaded.AutoSave = NormalizeAutoSave(loaded.AutoSave)
 	switch loaded.ThemeMode {
 	case "", "dark", "light", "system":

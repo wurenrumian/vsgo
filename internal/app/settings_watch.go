@@ -71,6 +71,7 @@ func (a *App) applySharedPrefs(loaded Settings) {
 	a.settings.UiFontSize = loaded.UiFontSize
 	a.settings.AppIcon = loaded.AppIcon
 	a.settings.Locale = loaded.Locale
+	a.settings.UiDensity = loaded.UiDensity
 	if a.hub != nil {
 		prefs, _ := partitionSettingsMaps(a.settings)
 		a.hub.mu.Lock()
@@ -85,6 +86,7 @@ func (a *App) applySharedPrefs(loaded Settings) {
 	if a.themeMode != nil {
 		a.themeMode.Set(a.settings.ThemeMode)
 	}
+	a.syncUIDensitySignal()
 	a.applyEditorPrefs()
 	a.applyThemeNow()
 	a.applyAppIcon()

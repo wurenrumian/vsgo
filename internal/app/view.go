@@ -58,6 +58,37 @@ func (a *App) windowNarrow() bool {
 	return a.winSize != nil && a.winSize.Get().Width < splitNarrowWidth
 }
 
+// listRowHeight maps a comfortable base row height to the density in
+// force: compact subtracts 4px, floored at 18 so rows stay clickable.
+// The tracked Get subscribes Dynamic callers (the sidebar) to density
+// changes; the settings field is the value source so direct assignment
+// in tests also takes effect.
+func (a *App) listRowHeight(base float32) float32 {
+	if a.uiDensity != nil {
+		_ = a.uiDensity.Get()
+	}
+	if normalizeUIDensity(a.settings.UiDensity) == "compact" {
+		if v := base - 4; v > 18 {
+			return v
+		}
+		return 18
+	}
+	return base
+}
+
+func (a *App) syncUIDensitySignal() {
+	if a.uiDensity != nil {
+		a.uiDensity.Set(normalizeUIDensity(a.settings.UiDensity))
+	}
+}
+
+// applyUIDensity pushes the density pref now: the signal rebuilds
+// Dynamic lists (sidebar) and the theme re-apply rebuilds the rest.
+func (a *App) applyUIDensity() {
+	a.syncUIDensitySignal()
+	a.applyThemeNow()
+}
+
 var (
 	colorModified = s.RGB(0xd0, 0x8a, 0x2e) // orange-ish worktree changes
 	colorAdded    = s.RGB(0x4b, 0xa3, 0x5f) // green staged/added

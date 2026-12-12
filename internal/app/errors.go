@@ -240,7 +240,7 @@ func (a *App) errorsPanel() {
 				})
 			})
 		list.Style(s.Grow(1), s.Width(s.Fill)).
-			RowHeight(22).
+			RowHeight(a.listRowHeight(22)).
 			RowLabel(func(e errorEntry) string {
 				return e.At.Format("15:04") + " " + e.Msg
 			})

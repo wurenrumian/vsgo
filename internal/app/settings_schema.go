@@ -77,6 +77,11 @@ var settingsSchema = []settingsField{
 		Hint: "Window UI font size 11-16; 0 = unset sentinel, the framework default (13) applies. Window-level, no folder override.",
 	},
 	{
+		Key: "uiDensity", Category: settingsCategoryWindow, Kind: settingsKindEnum,
+		Options: []string{"", "comfortable", "compact"}, Folder: false,
+		Hint: "Interface density: \"\"/comfortable is the default row height; compact tightens list rows by 4px. Applies immediately. Window-level, no folder override.",
+	},
+	{
 		Key: "sidebarHidden", Category: settingsCategoryWindow, Kind: settingsKindBool,
 		Folder: false,
 		Hint:   "Activity-bar sidebar folded away. Window-level, no folder override.",

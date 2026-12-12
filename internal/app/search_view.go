@@ -234,7 +234,7 @@ func (a *App) searchView() {
 		list.Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer)).
 			Select(a.search.sel).
 			SelectionColor(colSelection).
-			RowHeight(22).
+			RowHeight(a.listRowHeight(22)).
 			RowLabel(func(row searchRow) string { return row.Rel }).
 			OnActivate(func(row searchRow) { a.activateSearchRow(row) })
 		a.search.listEl = list.Element

@@ -33,6 +33,7 @@ var settingsRowTitles = map[string]string{
 	"editorTabSize":         "Tab Size",
 	"editorFontSize":        "Editor Font Size",
 	"uiFontSize":            "UI Font Size",
+	"uiDensity":             "UI Density",
 	"sidebarHidden":         "Sidebar",
 	"editorFontFamily":      "Editor Font Family",
 	"editorFontWeight":      "Editor Font Weight",

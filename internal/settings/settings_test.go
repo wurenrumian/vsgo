@@ -19,7 +19,7 @@ var (
 		"editorFontWeight", "editorLineHeight", "editorFontFeatures",
 		"columnGuides", "previewMermaid", "formatOnSave",
 		"organizeImportsOnSave", "fixAllOnSave", "confirmBeforeQuit",
-		"restoreLastProject", "scmAllBranches", "autoSave", "locale",
+		"restoreLastProject", "scmAllBranches", "autoSave", "locale", "uiDensity",
 	}
 	testStateKeys = []string{
 		"sidebarWidth", "bottomPanelHeight", "zoom", "recent", "last",
@@ -501,5 +501,40 @@ func TestLocaleRoundTrip(t *testing.T) {
 	}
 	if got := Load(bad, testPrefsKeys, testStateKeys); got.Locale != "" {
 		t.Errorf("Load unknown locale = %q, want \"\"", got.Locale)
+	}
+}
+
+func TestUIDensityRoundTrip(t *testing.T) {
+	for _, v := range []string{"", "comfortable", "compact"} {
+		if got := NormalizeUIDensity(v); got != v {
+			t.Errorf("NormalizeUIDensity(%q) = %q, want %q", v, got, v)
+		}
+	}
+	for _, v := range []string{"cozy", "COMPACT", "Compact"} {
+		if got := NormalizeUIDensity(v); got != "" {
+			t.Errorf("NormalizeUIDensity(%q) = %q, want \"\" (comfortable)", v, got)
+		}
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	if err := SaveFile(path, Settings{UiDensity: "compact"}, testPrefsKeys, testStateKeys); err != nil {
+		t.Fatalf("SaveFile: %v", err)
+	}
+	prefs := readFileMap(t, path)
+	if string(prefs["uiDensity"]) != `"compact"` {
+		t.Errorf("prefs uiDensity = %s, want compact", prefs["uiDensity"])
+	}
+	if _, ok := readFileMap(t, StatePathFor(path))["uiDensity"]; ok {
+		t.Error("state partition contains uiDensity")
+	}
+	if got := Load(path, testPrefsKeys, testStateKeys); got.UiDensity != "compact" {
+		t.Errorf("Load uiDensity = %q, want compact", got.UiDensity)
+	}
+	bad := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(bad, []byte(`{"uiDensity":"cozy"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load(bad, testPrefsKeys, testStateKeys); got.UiDensity != "" {
+		t.Errorf("Load unknown uiDensity = %q, want \"\" (comfortable)", got.UiDensity)
 	}
 }

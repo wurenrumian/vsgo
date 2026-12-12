@@ -515,7 +515,7 @@ func (a *App) fileTree() {
 	tree.SelectionColor(colSelection)
 	a.treeEl = tree
 	tree.Style(s.Grow(1), s.Width(s.Fill), s.Padding(2, 6), s.Cursor(s.CursorPointer)).
-		RowHeight(26).
+		RowHeight(a.listRowHeight(26)).
 		Select(a.treeSel).
 		SelectMany(a.treeMulti).
 		Expanded(a.treeOpen).

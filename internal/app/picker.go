@@ -806,7 +806,7 @@ func (a *App) pickerPanel() {
 			list.Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer)).
 				Select(a.pickerSel).
 				SelectionColor(colSelection).
-				RowHeight(24).
+				RowHeight(a.listRowHeight(24)).
 				RowLabel(func(it pickItem) string { return it.Title }).
 				OnActivate(func(it pickItem) { a.choosePickMode(it, true) })
 			list.KeepFocus()

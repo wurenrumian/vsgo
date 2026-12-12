@@ -83,6 +83,7 @@ func normalizeEditorLineHeight(v float32) float32 {
 
 func normalizeColumnGuides(guides []int) []int { return isettings.NormalizeColumnGuides(guides) }
 func normalizeAutoSave(v string) string        { return isettings.NormalizeAutoSave(v) }
+func normalizeUIDensity(v string) string       { return isettings.NormalizeUIDensity(v) }
 
 func statePathFor(path string) string { return isettings.StatePathFor(path) }
 
@@ -411,6 +412,8 @@ func (a *App) normalizeUserPref(key string) {
 		a.settings.ColumnGuides = normalizeColumnGuides(a.settings.ColumnGuides)
 	case "locale":
 		a.settings.Locale = normalizeLocale(a.settings.Locale)
+	case "uiDensity":
+		a.settings.UiDensity = normalizeUIDensity(a.settings.UiDensity)
 	case "autoSave":
 		a.settings.AutoSave = normalizeAutoSave(a.settings.AutoSave)
 	}
@@ -461,6 +464,12 @@ func (a *App) setUserPref(key string, raw json.RawMessage) error {
 			return err
 		}
 		a.settings.Locale = v
+	case "uiDensity":
+		v, err := decodePrefJSON[string](raw)
+		if err != nil {
+			return err
+		}
+		a.settings.UiDensity = v
 	case "sidebarHidden":
 		v, err := decodePrefJSON[bool](raw)
 		if err != nil {
@@ -573,6 +582,8 @@ func (a *App) applySettingsKey(key string) {
 		a.applyAppIcon()
 	case "locale":
 		a.applyLocale()
+	case "uiDensity":
+		a.applyUIDensity()
 	case "sidebarHidden":
 		if a.sidebarVisible != nil {
 			a.sidebarVisible.Set(!a.settings.SidebarHidden)

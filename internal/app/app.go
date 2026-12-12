@@ -211,6 +211,8 @@ type App struct {
 
 	themeMode *ui.Signal[string]
 
+	uiDensity *ui.Signal[string]
+
 	search   *searchState
 	gitState *gitState
 
@@ -408,6 +410,7 @@ func newApp(hub *runtimeHub) *App {
 		settingsFile:     settingsFile,
 		hub:              hub,
 		themeMode:        ui.NewSignal(themeMode),
+		uiDensity:        ui.NewSignal(normalizeUIDensity(st.UiDensity)),
 		hasProject:       ui.NewSignal(false),
 		treeSel:          ui.NewSignal(""),
 		treeMulti:        ui.NewSet[string](),
