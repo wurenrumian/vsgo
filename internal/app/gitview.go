@@ -57,16 +57,14 @@ func (a *App) gitView() {
 
 	ui.Column().Style(fill, s.Padding(8), s.Gap(8)).Children(func() {
 		ui.Text("SOURCE CONTROL").Style(sectionHead)
+		a.sidebarOfflineBanner()
 		// Branch row: clickable name (branch panel) + ahead/behind. A
 		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
 			ui.Icon(iconBranch).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
 			ui.Button(func() string {
 				st := a.gitState.status.Get()
 				if st == nil || st.NotRepo {
-					if a.gitState.loading != nil && a.gitState.loading.Get() {
-						return "Loading git status…"
-					}
-					return "Not a git repository"
+					return ""
 				}
 				return st.Branch
 			}).Style(
@@ -127,6 +125,14 @@ func (a *App) gitView() {
 		// The change groups and history scroll together: with three
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				ui.Show(func() bool {
+					st := a.gitState.status.Get()
+					return a.gitState.loading != nil && a.gitState.loading.Get() && (st == nil || st.NotRepo)
+				}, func() { loadingPane("Loading git status…") })
+				ui.Show(func() bool {
+					st := a.gitState.status.Get()
+					return !(a.gitState.loading != nil && a.gitState.loading.Get()) && (st == nil || st.NotRepo)
+				}, func() { emptyPane("Not a git repository") })
 				ui.Show(func() bool { return len(conflictsOf()) > 0 }, func() {
 					ui.Text(func() string {
 						return fmt.Sprintf("Merge Conflicts (%d)", len(conflictsOf()))
@@ -159,7 +165,7 @@ func (a *App) gitView() {
 					st := a.gitState.status.Get()
 					return st != nil && !st.NotRepo && len(st.Files) == 0
 				}, func() {
-					ui.Text("No changes detected.").Style(mutedText, s.Padding(0, 4))
+					emptyPane("No changes detected.")
 				})
 				ui.Text("COMMITS").Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Padding(8, 4, 2))
 				a.gitCommitList()

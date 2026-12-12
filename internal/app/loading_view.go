@@ -1,0 +1,83 @@
+package app
+
+import (
+	"strings"
+
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// paneAction is one optional button under an empty pane's text.
+type paneAction struct {
+	Label   string
+	OnClick func()
+}
+
+// loadingPane is the shared in-sidebar loading state: muted text on
+// the pane padding, no border or divider (AGENTS.md hard rule 3).
+func loadingPane(text string) {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(6)).Children(func() {
+		ui.Text(text).Style(mutedText, s.SingleLine(true))
+	})
+}
+
+// emptyPane is the shared no-content state, with optional actions.
+func emptyPane(text string, actions ...paneAction) {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(8)).Children(func() {
+		ui.Text(text).Style(mutedText, s.SingleLine(true))
+		for _, act := range actions {
+			if act.Label == "" || act.OnClick == nil {
+				continue
+			}
+			ui.Button(act.Label).Style(styleBoxButton, s.Height(24), s.Padding(0, 10), s.AlignSelf(s.Start)).
+				FocusRing(false).OnClick(act.OnClick)
+		}
+	})
+}
+
+// offlineBanner is one sidebar-width strip for a lost remote
+// session; retry (when set) renders the reconnect button.
+func offlineBanner(text string, retry func()) {
+	ui.Row().Style(s.Width(s.Fill), s.Padding(6, 12), s.Gap(8), s.Align(s.Center),
+		s.Background(colInputBG), s.Radius(radiusControl), s.Overflow(s.Clip)).Children(func() {
+		ui.Text("⚠").Style(s.FontSize(13), s.TextColor(colWarning), s.NoShrink(true))
+		ui.Text(text).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+		if retry != nil {
+			ui.Button("Retry").Style(styleBoxButton, s.Height(24), s.Padding(0, 10), s.NoShrink(true)).
+				FocusRing(false).Tooltip("Reconnect to the remote host").OnClick(retry)
+		}
+	})
+}
+
+// remoteDisconnectedVisible reports the lost-session state the
+// sidebar banners react to (reconnecting is left to the editor banner).
+func (a *App) remoteDisconnectedVisible() bool {
+	if a.remoteHost.Get() == "" {
+		return false
+	}
+	return a.remoteState.Get() == remoteStateDisconnected
+}
+
+// sidebarOfflineBanner shows the offline strip with the existing
+// reconnect entry point; host is read inside the banner binding.
+func (a *App) sidebarOfflineBanner() {
+	ui.Show(func() bool { return a.remoteDisconnectedVisible() }, func() {
+		host := a.remoteHost.Peek()
+		text := "Disconnected"
+		if host != "" {
+			text = "Disconnected from " + host
+		}
+		offlineBanner(text, func() { a.remoteReconnect() })
+	})
+}
+
+// latestSearchError is the newest recorded "search: …" failure, or
+// "" — rg failures already land in the error center via toast.
+func latestSearchError(entries []errorEntry) string {
+	for i := len(entries) - 1; i >= 0; i-- {
+		if strings.HasPrefix(entries[i].Msg, "search:") {
+			return entries[i].Msg
+		}
+	}
+	return ""
+}

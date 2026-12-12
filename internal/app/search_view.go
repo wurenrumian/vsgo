@@ -46,6 +46,7 @@ type searchState struct {
 func (a *App) searchView() {
 	ui.Column().Style(fill, s.Padding(8), s.Gap(8)).Children(func() {
 		ui.Text("SEARCH").Style(sectionHead)
+		a.sidebarOfflineBanner()
 		q := ui.SearchField(a.search.query)
 		q.Ref(&a.search.inputEl)
 		q.OnSubmit(func() { a.RunSearch() })
@@ -74,15 +75,13 @@ func (a *App) searchView() {
 			a.searchToggle("ab", a.search.word, "Whole Word")
 			a.searchToggle(".*", a.search.regex, "Regex (search: rg/PCRE, replace: RE2; $1/${name} expand)")
 			ui.Text(func() string {
-				if a.search.running.Get() {
-					return "Searching…"
-				}
 				hits := a.search.results.Get()
 				if len(hits) == 0 {
-					if a.search.ran.Get() {
-						return "No results found"
-					}
+					// Loading/empty/error panes below the list carry these states.
 					return ""
+				}
+				if a.search.running.Get() {
+					return "Searching…"
 				}
 				files := map[string]bool{}
 				for _, h := range hits {
@@ -250,6 +249,23 @@ func (a *App) searchView() {
 			return false
 		})
 		ui.Show(func() bool {
+			return a.search.running.Get() && len(a.search.results.Get()) == 0
+		}, func() { loadingPane("Searching…") })
+		ui.Show(func() bool {
+			if a.search.running.Get() || !a.search.ran.Get() || len(a.search.results.Get()) > 0 || a.search.query.Get() == "" {
+				return false
+			}
+			return a.errorEntries == nil || latestSearchError(a.errorEntries.Get()) == ""
+		}, func() { emptyPane("No results found") })
+		ui.Show(func() bool {
+			if a.search.running.Get() || !a.search.ran.Get() || len(a.search.results.Get()) > 0 || a.errorEntries == nil {
+				return false
+			}
+			return latestSearchError(a.errorEntries.Get()) != ""
+		}, func() {
+			offlineBanner(latestSearchError(a.errorEntries.Peek()), nil)
+		})
+		ui.Show(func() bool {
 			return a.search.capped.Get()
 		}, func() {
 			ui.Text(fmt.Sprintf("Showing the first %d matches. Narrow the search or add include/exclude filters.", searchMaxHits)).
@@ -258,7 +274,7 @@ func (a *App) searchView() {
 		ui.Show(func() bool {
 			return a.search.query.Get() == "" && !a.search.ran.Get()
 		}, func() {
-			ui.Text("Type to search the project. Results appear as you type.").Style(mutedText, s.Padding(0, 4))
+			emptyPane("Type to search the project. Results appear as you type.")
 		})
 	})
 }

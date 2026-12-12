@@ -478,8 +478,18 @@ func (a *App) stepPicker(delta int) {
 	a.pickerSel.Set(items[i].ID)
 }
 
+// pickerFocusRingAttr is the chosen row's ring: a 1px Accent border
+// that follows pickerSel only, so hover (which never chooses a row)
+// can never show or move it.
+func pickerFocusRingAttr(selected bool) s.Attr {
+	if !selected {
+		return s.Of(s.BorderWidth(0), s.BorderColor(s.Transparent))
+	}
+	return s.Of(s.BorderWidth(1), s.BorderColor(s.Palette.Accent), s.Radius(radiusControl))
+}
+
 func (a *App) focusPickerInput() {
-	if a.pickerInputEl.Valid() {
+	if a.pickerInputEl.Valid() && !a.pickerInputEl.Focused() {
 		a.pickerInputEl.Focus()
 	}
 }
@@ -489,6 +499,7 @@ func (a *App) focusPickerInput() {
 func (a *App) showPicker() {
 	a.pickerOwner = a.activeEditorWindow
 	a.pickerOpen.Set(true)
+	a.focusPickerInput()
 }
 
 func (a *App) closePicker() {
@@ -774,7 +785,8 @@ func (a *App) pickerPanel() {
 				func(it pickItem) string { return it.ID },
 				func(it pickItem, r ui.ListRow) {
 					r.Element().OnClick(func() { a.choosePick(it) })
-					ui.Row().Style(s.Gap(8), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
+					ui.Row().Style(s.Gap(8), s.Padding(0, 8), s.Align(s.Center), s.Height(a.listRowHeight(24)),
+						s.Dynamic(func() s.Attr { return pickerFocusRingAttr(r.Selected()) })).Children(func() {
 						if it.File {
 							a.fileIcon(path.Base(it.Rel))
 							ui.Text(path.Base(it.Rel)).Style(s.FontSize(13), s.SingleLine(true), s.MinWidth(0))

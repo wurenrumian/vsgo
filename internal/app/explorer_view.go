@@ -257,13 +257,29 @@ func (a *App) explorerView() {
 				a.explorerIconAction(iconCollapseAll, "Collapse All Folders", a.collapseTree)
 			})
 		})
+		a.sidebarOfflineBanner()
 		ui.Show(func() bool {
 			a.rootsVersion.Get()
-			return a.remoteHost.Get() != "" && a.treeLoading != nil && a.treeLoading.Get() && a.proj != nil && !a.proj.Cached(".")
+			return a.treeLoading != nil && a.treeLoading.Get() && a.proj != nil && !a.proj.Cached(".")
 		}, func() {
-			ui.Text("Preparing remote files…").Style(mutedText, s.Padding(4, 12))
+			if a.remoteHost.Peek() != "" {
+				loadingPane("Preparing remote files…")
+			} else {
+				loadingPane("Loading files…")
+			}
 		})
 		a.fileTree()
+		ui.Show(func() bool {
+			a.rootsVersion.Get()
+			if a.proj == nil || !a.treeRootOpen.Get() || (a.treeLoading != nil && a.treeLoading.Get()) {
+				return false
+			}
+			return a.proj.Cached(".") && len(a.proj.Children(".")) == 0
+		}, func() {
+			emptyPane("This folder is empty",
+				paneAction{Label: "New File", OnClick: func() { a.promptNewFile(a.treeTargetDir()) }},
+				paneAction{Label: "New Folder", OnClick: func() { a.promptNewFolder(a.treeTargetDir()) }})
+		})
 	})
 }
 
