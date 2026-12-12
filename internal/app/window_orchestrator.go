@@ -16,12 +16,15 @@ type windowEntry struct {
 }
 
 type windowOrchestrator struct {
-	hub        *runtimeHub
-	entries    []*windowEntry
-	activeID   int
-	newApp     func() *App
-	openNative func(a *App, id int) *mygo.Window
-	wired      map[*mygo.Window]bool
+	hub              *runtimeHub
+	entries          []*windowEntry
+	editorWindows    []*editorWindow
+	nextEditorID     int
+	activeID         int
+	newApp           func() *App
+	openNative       func(a *App, id int) *mygo.Window
+	openEditorNative func(ew *editorWindow) *mygo.Window
+	wired            map[*mygo.Window]bool
 }
 
 func newWindowOrchestrator() *windowOrchestrator {
@@ -273,6 +276,11 @@ func (o *windowOrchestrator) publisherApp() *App {
 // flushAllWindows captures every window, flushes each session, then
 // publishes the canonical Windows snapshot once more.
 func (o *windowOrchestrator) flushAllWindows() {
+	// Editor windows return their tabs first so flushed sessions include
+	// them; they never enter Windows[] themselves.
+	for _, e := range o.entries {
+		e.app.returnAllEditorWindows()
+	}
 	o.captureAllWindows()
 	for _, e := range o.entries {
 		e.app.flushSessionAndSettings()

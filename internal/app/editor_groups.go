@@ -64,6 +64,9 @@ func (a *App) relTabCount(rel string) int {
 			n++
 		}
 	})
+	if a.editorWindowFor(rel) != nil {
+		n++
+	}
 	return n
 }
 
@@ -153,6 +156,12 @@ func (a *App) openTabInGroup(g *editorGroup, t groupTab) {
 		g.bump()
 		a.syncLayoutSignals()
 		return
+	}
+	if t.Kind == tabFile {
+		if ew := a.editorWindowFor(t.Rel); ew != nil {
+			a.focusEditorWindow(ew)
+			return
+		}
 	}
 	g.addTab(t)
 	if t.Kind == tabFile {

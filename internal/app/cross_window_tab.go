@@ -441,8 +441,9 @@ func (a *App) toScreenPoint(p ui.Point) (int, int) {
 }
 
 // dropTabOutsideWindow resolves a tab released outside this window:
-// over another window it moves there, anywhere else it tears out into
-// a new window.
+// over another window it moves there (snapshot reopen); anywhere else
+// a file tab live-detaches into an editor window, falling back to the
+// snapshot move when detach does not apply.
 func (a *App) dropTabOutsideWindow(d *tabDragState, pos ui.Point) {
 	if d == nil {
 		return
@@ -457,6 +458,9 @@ func (a *App) dropTabOutsideWindow(d *tabDragState, pos ui.Point) {
 			a.moveTabToWindow(dst, g, d.Tab)
 			return
 		}
+		return
+	}
+	if a.detachTabToEditorWindow(g, d.Tab) {
 		return
 	}
 	a.moveTabToNewWindow(g, d.Tab)

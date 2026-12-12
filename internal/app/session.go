@@ -168,6 +168,15 @@ func (a *App) saveSessionSoon() {
 		if d.External() || d.Untitled() {
 			continue // external and untitled docs are never session-persisted
 		}
+		inLayout := false
+		walkGroups(a.layout, func(g *editorGroup) {
+			if _, ok := g.fileTab(d.Rel); ok {
+				inLayout = true
+			}
+		})
+		if !inLayout && a.editorWindowFor(d.Rel) != nil {
+			continue // detached into an editor window: excluded from the session
+		}
 		files = append(files, d.Rel)
 		if d.Transient {
 			transient = append(transient, d.Rel)

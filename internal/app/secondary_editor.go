@@ -109,6 +109,16 @@ func (a *App) ensureStateForTab(g *editorGroup, t groupTab) *editor.State {
 	if a.primaryGroup == nil {
 		a.primaryGroup = map[string]int{}
 	}
+	if ew := a.editorWindowFor(t.Rel); ew != nil && ew.ownsPrimary && ew.state == d.State {
+		if st := g.States[t.Rel]; st != nil && st != d.State {
+			return st
+		}
+		st := a.newSecondaryEditorState(d)
+		if st != nil {
+			g.States[t.Rel] = st
+		}
+		return st
+	}
 	pid := a.primaryGroupFor(t.Rel)
 	if pid == 0 {
 		a.primaryGroup[t.Rel] = g.ID
@@ -179,6 +189,15 @@ func (a *App) releaseTabState(g *editorGroup, t groupTab) {
 		}
 	}
 	if next == nil {
+		if ew := a.editorWindowFor(t.Rel); ew != nil && !ew.ownsPrimary && ew.state != nil {
+			old := d.State
+			d.State = ew.state
+			ew.ownsPrimary = true
+			a.wireEditorState(d, ew.state)
+			if old != nil && old != ew.state {
+				delete(a.wiredStates, old)
+			}
+		}
 		delete(g.States, t.Rel)
 		delete(a.primaryGroup, t.Rel)
 		return
@@ -276,6 +295,13 @@ func (a *App) forEachEditorState(d *buffers.Doc, fn func(*editor.State)) {
 			visit(g.States[d.Rel])
 		}
 	})
+	if a.orchestrator != nil {
+		for _, ew := range a.orchestrator.editorWindows {
+			if ew.doc == d {
+				visit(ew.state)
+			}
+		}
+	}
 }
 
 // groupForState resolves the group mounting st.

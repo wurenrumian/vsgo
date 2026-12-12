@@ -39,6 +39,7 @@ func (a *App) parkBundle(b *projectBundle) {
 	if b == nil || a.activeBundle != b {
 		return
 	}
+	a.returnAllEditorWindows()
 	a.saveSessionSoon()
 	b.snap = a.captureSnapshot()
 	a.plainToBundle(b)
@@ -295,6 +296,7 @@ func (a *App) destroyBundleMode(b *projectBundle, persist bool) bool {
 	if a.activeBundle == b {
 		return false
 	}
+	a.returnEditorWindowsForBundle(b)
 	// Generation bump + timer stop: a destroyed bundle never
 	a.cancelAutoReconnect(b, false)
 	b.baseGen.Add(1)
@@ -353,6 +355,7 @@ func (a *App) destroyAllBundles() {
 
 // disposeForClose is the window-close teardown for this App
 func (a *App) disposeForClose() {
+	a.returnAllEditorWindows()
 	a.flushSessionAndSettings()
 	a.cancelAutoSaveTimer()
 	if a.gitState != nil && a.gitState.timer != nil {

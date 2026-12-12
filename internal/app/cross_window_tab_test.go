@@ -350,33 +350,38 @@ func TestCrossWindowAtPoint(t *testing.T) {
 	}
 }
 
-func TestTabDragOutToNewWindow(t *testing.T) {
+func TestTabDragOutToEditorWindow(t *testing.T) {
 	a, tt, _ := openCrossWindowApp(t)
 	a.openRel("big.txt", nil, false)
 	tt.Advance(150 * time.Millisecond)
 	key := a.activeBundle.key
-	a.Orchestrator().ensureRegistered(a)
-	before := a.Orchestrator().len()
+	o := a.Orchestrator()
+	o.ensureRegistered(a)
+	before := o.len()
+	var opened *editorWindow
 	g := a.focusedGroupPeek()
 	from := tabChipCenter(t, a, g, fileGroupTab("big.txt").ID)
 	tt.Drag(from, ui.Point{X: -80, Y: -60})
 	tt.Advance(200 * time.Millisecond)
 
-	if a.Orchestrator().len() != before+1 {
-		t.Fatalf("window count = %d, want %d after tear-out", a.Orchestrator().len(), before+1)
+	opened = a.editorWindowFor("big.txt")
+	if opened == nil {
+		t.Fatalf("drag-out did not open an editor window (editorWindows=%d)", len(o.editorWindows))
 	}
-	dst := a.Orchestrator().active()
-	if dst == a {
-		t.Fatal("tear-out did not activate the new window")
+	if o.len() != before {
+		t.Fatalf("workbench window count = %d, want %d (editor window is a satellite)", o.len(), before)
 	}
-	closeAppOnCleanup(t, dst)
-	dt := ui.NewTester(dst.View, 1200, 800)
-	dt.Advance(200 * time.Millisecond)
-	if _, ok := dst.bufs.Get("big.txt"); !ok {
-		t.Fatalf("torn-out tab missing in new window: %v", dst.bufs.Docs())
+	if _, ok := g.fileTab("big.txt"); ok {
+		t.Fatal("torn-out tab still in source group")
 	}
-	if a.bundleByKey(key) != nil {
-		t.Fatal("source still holds the torn-out project")
+	if _, ok := a.bufs.Get("big.txt"); !ok {
+		t.Fatal("drag-out closed the Doc instead of live-detaching")
 	}
-	a.Orchestrator().closeWindow(a.Orchestrator().activeID)
+	if a.bundleByKey(key) == nil {
+		t.Fatal("source lost the project on drag-out")
+	}
+	a.closeEditorWindow(opened, true)
+	if _, ok := g.fileTab("big.txt"); !ok {
+		t.Fatal("closing the editor window did not return the tab")
+	}
 }
