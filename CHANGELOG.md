@@ -5,6 +5,28 @@
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-12
+
+### 新增
+
+- **中文界面（en 源 + zh-Hans）**：454 条消息覆盖命令、设置、状态栏、picker、toast、对话框与错误提示；`locale` 设置切换即时生效，缺键回退英文。
+- **文件关联与深链**：安装器注册 24 组/53 个源码与文本扩展；资源管理器双击文件进入 VSGO。`vsgo://open?path=…&line=…&col=…` 与 `vsgo://open?project=…` 支持 CLI、第二实例与协议唤起。
+- **签名自动更新**：Ed25519 签名更新、启动后台检查与命令面板 `Check for Updates`；release 工作流上传更新归档、delta 与 manifest。
+- **远程回收站**：SSH 远程删除优先 `gio trash` / `trash-put`，不可用时显式确认永久删除；失败保留文件并恢复 watcher。
+- **可访问性**：图标控件补齐 Label、活动栏/侧栏/编辑区/标签栏语义 landmark，屏幕阅读器播报 toast 与加载状态。
+- **操作诊断与错误中心**：Git/SSH/Search/LSP 记录耗时、取消、失败阶段与限流摘要，支持复制完整上下文与导出错误。
+- **文件树进阶**：多选批量删除（一次确认、失败汇总）、拖拽移动（复用 rename/rekey/watch 链）、紧凑单链目录与长路径层次。
+- **编辑器与搜索**：冲突文件只读三方 diff、搜索预览分屏、Replace All 逐文件反馈与取消、提交卡片 diff 统计、`file:line[:col]` 启动定位。
+- **UI 体验**：loading/empty/offline 三态统一、窗口密度（comfortable/compact）、窄窗布局、picker 焦点环、LSP 交互短超时与过期结果丢弃。
+- **发布工程**：帧率预算确定性门禁（`ui.Tester.Stats` 计数）、benchmark 基线与测试分片。
+
+### 修复与加固
+
+- Windows 设置原子写 rename 有界重试；后台只读 Git 使用 `--no-optional-locks`。
+- 生命周期 ctx 链（App → bundle → 请求）统一取消；删除/放弃/失败恢复 watch 快照。
+- Git/SSH 诊断、SSH 探测取消、自动重连退避、keepalive 断线链路与 sk 钥匙诊断。
+- 跨平台测试：Linux `-race` 全绿，本地 Windows 4 片 850 测试通过。
+
 ## [0.8.0] - 2026-12-11
 
 ### 新增

@@ -25,7 +25,7 @@ import (
 
 // appVersion is `-version`'s output; keep in sync with mygo.json "version"
 // (no build-time injection exists).
-const appVersion = "0.8.0"
+const appVersion = "1.0.0"
 
 const launchUsage = `usage: vsgo [-project dir] [-theme system|dark|light] [-version] [-n] [path...]
 
