@@ -269,6 +269,7 @@ func (a *App) BeginRename() {
 	}
 	a.renameOff = st.Cursor()
 	a.renameInput.Set(wordAtCursor(d, st))
+	a.renameOwner = a.activeEditorWindow
 	a.renameOpen.Set(true)
 }
 
@@ -276,7 +277,12 @@ func (a *App) BeginRename() {
 func (a *App) ApplyRenamePanel() {
 	name := strings.TrimSpace(a.renameInput.Peek())
 	doc := a.renameDoc
+	owner := a.renameOwner
+	a.renameOwner = nil
 	a.renameOpen.Set(false)
+	if owner != nil {
+		owner.focusEditor()
+	}
 	if name == "" || doc == nil || doc.External() || doc.IsImage || doc.Untitled() {
 		return
 	}
@@ -345,7 +351,7 @@ func (a *App) OpenOutline() {
 			a.locItems = items
 			a.pickerMode.Set("locations")
 			a.pickerQuery.Set("")
-			a.pickerOpen.Set(true)
+			a.showPicker()
 			a.focusPickerInput()
 		})
 	})

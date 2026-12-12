@@ -166,6 +166,17 @@ func (a *App) remoteBanner() {
 	})
 }
 
+// cancelRenamePanel closes the rename panel and returns focus to its
+// owning editor window when it is not the host.
+func (a *App) cancelRenamePanel() {
+	owner := a.renameOwner
+	a.renameOwner = nil
+	a.renameOpen.Set(false)
+	if owner != nil {
+		owner.focusEditor()
+	}
+}
+
 // renamePanel is the F2 inline rename input (VS Code style).
 func (a *App) renamePanel() {
 	ui.Row().Style(s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Background(colOverlayBG), s.Radius(radiusControl), s.Overflow(s.Clip), s.Cursor(s.CursorDefault)).Children(func() {
@@ -176,7 +187,7 @@ func (a *App) renamePanel() {
 		input.OnSubmit(func() { a.ApplyRenamePanel() })
 		input.OnKey(func(k ui.KeyEvent) bool {
 			if k.Key == ui.KeyEscape {
-				a.renameOpen.Set(false)
+				a.cancelRenamePanel()
 				return true
 			}
 			return false

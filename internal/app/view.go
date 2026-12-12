@@ -23,14 +23,24 @@ var (
 		s.Overflow(s.Clip), s.Background(colEditorBG))
 )
 
-// cardWidth/cardHeight clamp an overlay card's size to the window:
-// min(maxW, max(minW, win-margin)). Read inside style bindings
+// cardWidthFor/cardHeightFor clamp an overlay card's size to w/h:
+// min(max, max(min, win-margin)).
+func cardWidthFor(w, maxW, margin, minW float32) float32 {
+	return min(maxW, max(minW, w-margin))
+}
+
+func cardHeightFor(h, maxH, margin, minH float32) float32 {
+	return min(maxH, max(minH, h-margin))
+}
+
+// cardWidth/cardHeight clamp to the host window size. Read inside style
+// bindings so they re-evaluate on host resize.
 func (a *App) cardWidth(maxW, margin, minW float32) float32 {
 	w := maxW
 	if a.winSize != nil {
 		w = a.winSize.Get().Width
 	}
-	return min(maxW, max(minW, w-margin))
+	return cardWidthFor(w, maxW, margin, minW)
 }
 
 func (a *App) cardHeight(maxH, margin, minH float32) float32 {
@@ -38,7 +48,7 @@ func (a *App) cardHeight(maxH, margin, minH float32) float32 {
 	if a.winSize != nil {
 		h = a.winSize.Get().Height
 	}
-	return min(maxH, max(minH, h-margin))
+	return cardHeightFor(h, maxH, margin, minH)
 }
 
 var (
@@ -364,7 +374,7 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 func (a *App) mainArea() {
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Background(colFrameBG),
 		s.Padding(0, editorAreaInset, 0, editorAreaInset)).Children(func() {
-		ui.Show(func() bool { return a.renameOpen.Get() }, func() {
+		ui.Show(func() bool { return a.renameOpen.Get() && a.renameOwner == nil }, func() {
 			a.renamePanel()
 		})
 		ui.Show(func() bool { return a.promptOpen.Get() }, func() {
@@ -528,7 +538,7 @@ func (a *App) mainArea() {
 				})
 			})
 		})
-		ui.Show(func() bool { return a.pickerOpen.Get() }, func() {
+		ui.Show(func() bool { return a.pickerOpen.Get() && a.pickerOwner == nil }, func() {
 			a.pickerPanel()
 		})
 		// Narrow-window project list card, same overlay

@@ -654,6 +654,7 @@ func (a *App) closeTransientPrompts() {
 	a.promptDone = nil
 	if a.renameOpen != nil {
 		a.renameOpen.Set(false)
+		a.renameOwner = nil
 	}
 	a.renameDoc = nil
 }

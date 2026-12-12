@@ -63,6 +63,7 @@ func (a *App) parkBundle(b *projectBundle) {
 	a.search.running.Set(false)
 	a.gitState.busy.Set("")
 	a.pickerOpen.Set(false)
+	a.pickerOwner = nil
 	a.closeTransientPrompts()
 	a.closedStack = nil
 	// Picker caches are active-only: never leak the parked

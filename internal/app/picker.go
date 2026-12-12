@@ -183,7 +183,7 @@ func (a *App) openFilesPicker() {
 	a.pickerMode.Set("files")
 	a.pickerQuery.Set("")
 	gen := a.beginPickerLoad()
-	a.pickerOpen.Set(true)
+	a.showPicker()
 	a.resetPickerSelection()
 	a.focusPickerInput()
 	proj, git := a.proj, a.git
@@ -224,7 +224,7 @@ func (a *App) openLocationPicker(locs []lsp.Location, references bool) {
 	a.locItems = locationPickItems(locs, references, uriToRel)
 	a.pickerMode.Set("locations")
 	a.pickerQuery.Set("")
-	a.pickerOpen.Set(true)
+	a.showPicker()
 	a.resetPickerSelection()
 	a.focusPickerInput()
 }
@@ -242,7 +242,7 @@ func (a *App) openStashPicker(entries []gitsvc.StashEntry, act func(gitsvc.Stash
 	}
 	a.pickerMode.Set("stash")
 	a.pickerQuery.Set("")
-	a.pickerOpen.Set(true)
+	a.showPicker()
 	a.resetPickerSelection()
 	a.focusPickerInput()
 }
@@ -349,7 +349,7 @@ func uriAbsSlash(uri string) string {
 func (a *App) openCommandsPicker() {
 	a.pickerMode.Set("commands")
 	a.pickerQuery.Set("")
-	a.pickerOpen.Set(true)
+	a.showPicker()
 	a.resetPickerSelection()
 	a.focusPickerInput()
 }
@@ -358,7 +358,7 @@ func (a *App) openCommandsPicker() {
 func (a *App) openRecentPicker() {
 	a.pickerMode.Set("recent")
 	a.pickerQuery.Set("")
-	a.pickerOpen.Set(true)
+	a.showPicker()
 	a.resetPickerSelection()
 	a.focusPickerInput()
 }
@@ -375,7 +375,7 @@ func addProjectPickItems() []pickItem {
 func (a *App) openAddProjectPicker() {
 	a.pickerMode.Set("addproject")
 	a.pickerQuery.Set("")
-	a.pickerOpen.Set(true)
+	a.showPicker()
 	a.resetPickerSelection()
 	a.focusPickerInput()
 }
@@ -484,10 +484,23 @@ func (a *App) focusPickerInput() {
 	}
 }
 
+// showPicker claims the picker for the window that currently holds
+// native focus (nil owner = host window) and opens it.
+func (a *App) showPicker() {
+	a.pickerOwner = a.activeEditorWindow
+	a.pickerOpen.Set(true)
+}
+
 func (a *App) closePicker() {
 	a.cancelPickerFilesLoad()
+	owner := a.pickerOwner
+	a.pickerOwner = nil
 	a.pickerOpen.Set(false)
-	a.focusActiveEditor()
+	if owner != nil {
+		owner.focusEditor()
+	} else {
+		a.focusActiveEditor()
+	}
 }
 
 // choosePick is the keyboard path (Enter in the picker field):
@@ -495,8 +508,9 @@ func (a *App) closePicker() {
 func (a *App) choosePick(it pickItem) { a.choosePickMode(it, false) }
 
 func (a *App) choosePickMode(it pickItem, pin bool) {
+	owner := a.pickerOwner
 	if it.Line > 0 && it.Rel != "" {
-		a.pickerOpen.Set(false)
+		a.closePicker()
 		line := it.Line
 		if d, ok := a.bufs.Get(it.Rel); ok {
 			total := d.Snapshot().LineCount()
@@ -506,6 +520,12 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 			line = max(1, min(line, total))
 		}
 		pos := editor.Pos{Line: line - 1, Col: 0}
+		if owner != nil {
+			if t := a.openInEditorWindow(it.Rel, &pos); t != nil && t.state != nil {
+				t.state.GoTo(pos)
+			}
+			return
+		}
 		var d *buffers.Doc
 		if pin {
 			d = a.openRel(it.Rel, &pos, true)
@@ -554,7 +574,6 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 		a.chooseMoveTabWindow(it.WinSlot)
 		return
 	}
-	a.pickerOpen.Set(false)
 	if a.pickerMode.Peek() == "stash" {
 		a.closePicker()
 		act := a.gitState.stashPick
@@ -570,6 +589,11 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 		return
 	}
 	if it.Loc != nil {
+		if owner != nil && a.jumpToLocationInEditorWindow(owner, *it.Loc) {
+			a.closePicker()
+			return
+		}
+		a.closePicker()
 		if pin {
 			a.jumpToLocationPinned(*it.Loc)
 		} else {
@@ -578,12 +602,19 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 		return
 	}
 	if it.Rel != "" {
+		if owner != nil {
+			a.openInEditorWindow(it.Rel, nil)
+			a.closePicker()
+			return
+		}
+		a.closePicker()
 		if pin {
 			a.openRel(it.Rel, nil, false)
 		} else {
 			a.openPreviewRel(it.Rel, nil)
 		}
 	}
+	a.closePicker()
 }
 
 func filterPickItems(all []pickItem, query string) []pickItem {
@@ -675,7 +706,8 @@ func (a *App) pickerPanel() {
 			s.Background(s.Transparent)).OnClick(func() { a.closePicker() })
 		ui.Column().Style(
 			s.Dynamic(func() s.Attr {
-				return s.Of(s.Width(a.cardWidth(620, 32, 300)), s.Height(a.cardHeight(340, 96, 200)))
+				sz := ui.Current().Size().Get()
+				return s.Of(s.Width(cardWidthFor(sz.Width, 620, 32, 300)), s.Height(cardHeightFor(sz.Height, 340, 96, 200)))
 			}), s.Padding(10), s.Gap(6), s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).
 			OverlayShortcut(0, ui.KeyEscape, func() { a.closePicker() }).Children(func() {
 			searchField := ui.SearchField(a.pickerQuery)
@@ -818,7 +850,7 @@ func (a *App) openLinePicker() {
 	}
 	a.pickerMode.Set("line")
 	a.pickerQuery.Set("")
-	a.pickerOpen.Set(true)
+	a.showPicker()
 	a.resetPickerSelection()
 	a.focusPickerInput()
 }
@@ -845,7 +877,7 @@ func (a *App) openSymbolsPicker() {
 	}
 	a.pickerMode.Set("symbols")
 	a.pickerQuery.Set("")
-	a.pickerOpen.Set(true)
+	a.showPicker()
 	a.loadSymbols()
 	a.resetPickerSelection()
 	a.focusPickerInput()

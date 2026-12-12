@@ -109,15 +109,17 @@ func (a *App) ensureStateForTab(g *editorGroup, t groupTab) *editor.State {
 	if a.primaryGroup == nil {
 		a.primaryGroup = map[string]int{}
 	}
-	if ew := a.editorWindowFor(t.Rel); ew != nil && ew.ownsPrimary && ew.state == d.State {
-		if st := g.States[t.Rel]; st != nil && st != d.State {
+	if ew := a.editorWindowFor(t.Rel); ew != nil {
+		if wt := ew.tabFor(t.Rel); wt != nil && wt.ownsPrimary && wt.state == d.State {
+			if st := g.States[t.Rel]; st != nil && st != d.State {
+				return st
+			}
+			st := a.newSecondaryEditorState(d)
+			if st != nil {
+				g.States[t.Rel] = st
+			}
 			return st
 		}
-		st := a.newSecondaryEditorState(d)
-		if st != nil {
-			g.States[t.Rel] = st
-		}
-		return st
 	}
 	pid := a.primaryGroupFor(t.Rel)
 	if pid == 0 {
@@ -189,13 +191,15 @@ func (a *App) releaseTabState(g *editorGroup, t groupTab) {
 		}
 	}
 	if next == nil {
-		if ew := a.editorWindowFor(t.Rel); ew != nil && !ew.ownsPrimary && ew.state != nil {
-			old := d.State
-			d.State = ew.state
-			ew.ownsPrimary = true
-			a.wireEditorState(d, ew.state)
-			if old != nil && old != ew.state {
-				delete(a.wiredStates, old)
+		if ew := a.editorWindowFor(t.Rel); ew != nil {
+			if wt := ew.tabFor(t.Rel); wt != nil && !wt.ownsPrimary && wt.state != nil {
+				old := d.State
+				d.State = wt.state
+				wt.ownsPrimary = true
+				a.wireEditorState(d, wt.state)
+				if old != nil && old != wt.state {
+					delete(a.wiredStates, old)
+				}
 			}
 		}
 		delete(g.States, t.Rel)
@@ -297,8 +301,13 @@ func (a *App) forEachEditorState(d *buffers.Doc, fn func(*editor.State)) {
 	})
 	if a.orchestrator != nil {
 		for _, ew := range a.orchestrator.editorWindows {
-			if ew.doc == d {
-				visit(ew.state)
+			if ew.owner != a {
+				continue
+			}
+			for _, t := range ew.tabs {
+				if t.doc == d {
+					visit(t.state)
+				}
 			}
 		}
 	}
@@ -328,9 +337,14 @@ func (a *App) groupForState(d *buffers.Doc, st *editor.State) *editorGroup {
 	return found
 }
 
-// activeEditorState is the focused group's file view, nil for diff or
-// preview tabs.
+// activeEditorState is the focused editor window's active tab view
+// when it has native focus, else the focused group's file view.
 func (a *App) activeEditorState() *editor.State {
+	if ew := a.activeEditorWindow; ew != nil {
+		if t := ew.activeTab(); t != nil && t.state != nil {
+			return t.state
+		}
+	}
 	g := a.focusedGroupPeek()
 	if g == nil {
 		return nil
@@ -343,10 +357,16 @@ func (a *App) activeEditorState() *editor.State {
 }
 
 // focusedEditorStateFor is the view d is shown in inside the focused
-// group, falling back to doc.State when that group does not show it.
+// editor window (when it holds native focus and shows d), else inside
+// the focused group, falling back to doc.State.
 func (a *App) focusedEditorStateFor(d *buffers.Doc) *editor.State {
 	if d == nil {
 		return nil
+	}
+	if ew := a.activeEditorWindow; ew != nil {
+		if t := ew.tabFor(d.Rel); t != nil && t.doc == d && t.state != nil {
+			return t.state
+		}
 	}
 	if g := a.focusedGroupPeek(); g != nil {
 		if st := a.stateForGroupRel(g, d.Rel); st != nil {

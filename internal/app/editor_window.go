@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -13,25 +14,93 @@ import (
 	"vsgo/internal/buffers"
 )
 
+// editorWindowTab is one file tab inside a satellite editor window.
+type editorWindowTab struct {
+	rel         string
+	doc         *buffers.Doc
+	state       *editor.State
+	ownsPrimary bool // state == doc.State (taken over on detach)
+	returnGroup int
+	returnIndex int // -1 = append at the focused group end on return
+}
+
 // editorWindow is a satellite editor-only window (D-20): it shares the
 // owner App's Doc/Buffer/LSP with the workbench, holds no project
 // ownership, and never enters the orchestrator entries or Windows[].
+// One host App owns at most one editor window, holding many tabs.
 type editorWindow struct {
 	owner       *App
 	win         *mygo.Window
-	rel         string
-	doc         *buffers.Doc
-	returnGroup int
-	returnIndex int
-	state       *editor.State
-	ownsPrimary bool // state == doc.State (taken over on detach)
+	tabs        []*editorWindowTab
+	active      string // rel of the active tab, "" = first
+	ver         *ui.Signal[int]
+	title       string
 	id          int
 	el          ui.Element
+	elRel       string
 	cleaned     bool
-	focused     bool
 	ctx         *ui.Context
 	toast       func(string)
 	toastAction func(string, string, func())
+}
+
+func (ew *editorWindow) tabFor(rel string) *editorWindowTab {
+	if ew == nil {
+		return nil
+	}
+	for _, t := range ew.tabs {
+		if t.rel == rel {
+			return t
+		}
+	}
+	return nil
+}
+
+func (ew *editorWindow) activeTab() *editorWindowTab {
+	if ew == nil || len(ew.tabs) == 0 {
+		return nil
+	}
+	if ew.active != "" {
+		if t := ew.tabFor(ew.active); t != nil {
+			return t
+		}
+	}
+	return ew.tabs[0]
+}
+
+func (ew *editorWindow) bump() {
+	if ew != nil && ew.ver != nil {
+		ew.ver.Update(func(v int) int { return v + 1 })
+	}
+}
+
+func (ew *editorWindow) syncTitle() {
+	if ew == nil {
+		return
+	}
+	title := ""
+	if t := ew.activeTab(); t != nil {
+		title = filepath.Base(t.rel)
+	}
+	ew.title = title
+	if ew.win != nil {
+		ew.win.SetTitle(title)
+	}
+}
+
+func (ew *editorWindow) activateTab(rel string) {
+	if ew == nil || ew.tabFor(rel) == nil {
+		return
+	}
+	ew.active = rel
+	ew.syncTitle()
+	ew.bump()
+}
+
+func (ew *editorWindow) focusEditor() {
+	if ew != nil && ew.el.Valid() {
+		ew.el.Focus()
+	}
 }
 
 func (a *App) editorWindowFor(rel string) *editorWindow {
@@ -39,11 +108,98 @@ func (a *App) editorWindowFor(rel string) *editorWindow {
 		return nil
 	}
 	for _, ew := range a.orchestrator.editorWindows {
-		if ew.rel == rel {
+		if ew.owner != a {
+			continue // another workbench window's satellite is not this App's
+		}
+		if ew.tabFor(rel) != nil {
 			return ew
 		}
 	}
 	return nil
+}
+
+func (a *App) editorWindowTabFor(rel string) (*editorWindow, *editorWindowTab) {
+	ew := a.editorWindowFor(rel)
+	if ew == nil {
+		return nil, nil
+	}
+	return ew, ew.tabFor(rel)
+}
+
+// soleEditorWindow returns the owner's one editor window, if any.
+func (a *App) soleEditorWindow() *editorWindow {
+	if a == nil || a.orchestrator == nil {
+		return nil
+	}
+	for _, ew := range a.orchestrator.editorWindows {
+		if ew.owner == a {
+			return ew
+		}
+	}
+	return nil
+}
+
+// virtualReturnIndex converts a group index captured while other tabs
+// sit in the editor window into the index the tab would hold if they
+// were all returned: each already-out tab at or before it shifts it.
+func virtualReturnIndex(idx int, existing []*editorWindowTab, groupID int) int {
+	out := idx
+	for _, t := range existing {
+		if t.returnGroup == groupID && t.returnIndex >= 0 && t.returnIndex <= out {
+			out++
+		}
+	}
+	return out
+}
+
+func (ew *editorWindow) addTab(t *editorWindowTab) *editorWindowTab {
+	if ew == nil || t == nil {
+		return nil
+	}
+	if cur := ew.tabFor(t.rel); cur != nil {
+		ew.activateTab(t.rel)
+		return cur
+	}
+	ew.tabs = append(ew.tabs, t)
+	ew.activateTab(t.rel)
+	return t
+}
+
+// getOrCreateEditorWindow returns the owner's editor window, creating
+// the one native window on first use. A configured opener returning
+// no window is a creation failure (nil); the default opener returns
+// nil only headless, where the record is the whole point.
+func (a *App) getOrCreateEditorWindow() *editorWindow {
+	if ew := a.soleEditorWindow(); ew != nil {
+		return ew
+	}
+	o := a.Orchestrator()
+	o.nextEditorID++
+	ew := &editorWindow{
+		owner: a, id: o.nextEditorID, ver: ui.NewSignal(0),
+	}
+	o.editorWindows = append(o.editorWindows, ew)
+	custom := o.openEditorNative != nil
+	openNative := o.openEditorNative
+	if openNative == nil {
+		openNative = defaultOpenEditorNative
+	}
+	ew.win = openNative(ew)
+	if ew.win == nil && custom {
+		o.editorWindows = slices.DeleteFunc(o.editorWindows, func(x *editorWindow) bool { return x == ew })
+		return nil
+	}
+	if ew.win != nil {
+		// No OnClose veto: closing the window returns the tabs to the host.
+		ew.win.OnClosed(func() { a.closeEditorWindow(ew, true) })
+		ew.win.OnFocus(func() { a.activeEditorWindow = ew })
+		ew.win.OnBlur(func() {
+			if a.activeEditorWindow == ew {
+				a.activeEditorWindow = nil
+			}
+		})
+	}
+	return ew
 }
 
 func (a *App) focusEditorWindow(ew *editorWindow) {
@@ -59,7 +215,7 @@ func defaultOpenEditorNative(ew *editorWindow) *mygo.Window {
 	}
 	owner := ew.owner
 	return mygo.NewWindow(mygo.WindowOptions{
-		Title:         filepath.Base(ew.rel),
+		Title:         "Editor",
 		Width:         900,
 		Height:        700,
 		MinWidth:      480,
@@ -70,11 +226,12 @@ func defaultOpenEditorNative(ew *editorWindow) *mygo.Window {
 	})
 }
 
-// openEditorWindow opens (or focuses) the editor window for rel with a
+// openEditorWindow opens (or focuses) the editor window tab for rel with a
 // fresh secondary state. Used outside the detach path; detachTabToEditorWindow
 // prepares the state itself (primary takeover when possible).
 func (a *App) openEditorWindow(rel string, returnGroup, returnIndex int) *editorWindow {
 	if ew := a.editorWindowFor(rel); ew != nil {
+		ew.activateTab(rel)
 		a.focusEditorWindow(ew)
 		return ew
 	}
@@ -90,51 +247,129 @@ func (a *App) openEditorWindow(rel string, returnGroup, returnIndex int) *editor
 		return nil
 	}
 	a.applyFontPrefsToState(st)
-	ew := a.openEditorWindowState(rel, returnGroup, returnIndex, st, false)
+	ew := a.getOrCreateEditorWindow()
 	if ew == nil {
 		delete(a.wiredStates, st)
 		return nil
 	}
-	ew.doc = d
+	ew.addTab(&editorWindowTab{
+		rel: rel, doc: d, state: st, ownsPrimary: false,
+		returnGroup: returnGroup, returnIndex: returnIndex,
+	})
 	return ew
 }
 
-func (a *App) openEditorWindowState(rel string, returnGroup, returnIndex int, st *editor.State, ownsPrimary bool) *editorWindow {
+// openInEditorWindow brings rel into the editor window without landing
+// it in the host layout: a layout tab detaches (takeover rules), an
+// already-open doc joins with a secondary state, and an unopened file
+// is opened through the project transport first.
+func (a *App) openInEditorWindow(rel string, pos *editor.Pos) *editorWindowTab {
+	if rel == "" || a.bufs == nil || a.proj == nil {
+		return nil
+	}
+	if ew, t := a.editorWindowTabFor(rel); ew != nil && t != nil {
+		ew.activateTab(rel)
+		a.focusEditorWindow(ew)
+		if pos != nil && t.state != nil {
+			t.state.GoTo(*pos)
+		}
+		return t
+	}
+	// A layout tab detaches under the usual takeover rules.
+	for _, g := range a.leafGroups() {
+		if gt, ok := g.fileTab(rel); ok {
+			if !a.detachTabToEditorWindow(g, gt) {
+				return nil
+			}
+			_, t := a.editorWindowTabFor(rel)
+			if t != nil && pos != nil && t.state != nil {
+				t.state.GoTo(*pos)
+			}
+			return t
+		}
+	}
+	d, ok := a.bufs.Get(rel)
+	if !ok {
+		d = a.openDocForEditorWindow(rel)
+		if d == nil {
+			return nil
+		}
+	}
+	if d.State == nil || d.Buffer == nil || d.IsImage || d.IsBinary {
+		return nil
+	}
+	st := a.newSecondaryEditorState(d)
 	if st == nil {
 		return nil
 	}
-	o := a.Orchestrator()
-	o.nextEditorID++
-	ew := &editorWindow{
-		owner: a, rel: rel, returnGroup: returnGroup, returnIndex: returnIndex,
-		state: st, ownsPrimary: ownsPrimary, id: o.nextEditorID,
+	a.applyFontPrefsToState(st)
+	if pos != nil {
+		st.GoTo(*pos)
 	}
-	o.editorWindows = append(o.editorWindows, ew)
-	custom := o.openEditorNative != nil
-	openNative := o.openEditorNative
-	if openNative == nil {
-		openNative = defaultOpenEditorNative
-	}
-	ew.win = openNative(ew)
-	if ew.win == nil && custom {
-		// A configured opener returning no window is a creation
-		// failure: drop the record so callers can roll back. The
-		// default opener returns nil only headless (app not ready),
-		// where the record is the whole point.
-		o.editorWindows = slices.DeleteFunc(o.editorWindows, func(x *editorWindow) bool { return x == ew })
+	ew := a.getOrCreateEditorWindow()
+	if ew == nil {
+		delete(a.wiredStates, st)
 		return nil
 	}
-	if ew.win != nil {
-		// No OnClose veto: closing the window returns the tab to the host.
-		ew.win.OnClosed(func() { a.closeEditorWindow(ew, true) })
-		ew.win.OnFocus(func() { a.activeEditorWindow = ew })
-		ew.win.OnBlur(func() {
-			if a.activeEditorWindow == ew {
-				a.activeEditorWindow = nil
-			}
-		})
+	rg := 0
+	if g := a.focusedGroupPeek(); g != nil {
+		rg = g.ID
 	}
-	return ew
+	t := ew.addTab(&editorWindowTab{
+		rel: rel, doc: d, state: st, ownsPrimary: false,
+		returnGroup: rg, returnIndex: -1,
+	})
+	a.focusEditorWindow(ew)
+	a.saveSessionSoon()
+	return t
+}
+
+// openDocForEditorWindow opens rel like openRelMode but never touches
+// the host layout: no group tab, no pending goto, no pane focus.
+func (a *App) openDocForEditorWindow(rel string) *buffers.Doc {
+	d, err := a.bufs.Open(rel)
+	if err != nil {
+		if errors.Is(err, buffers.ErrTooLarge) {
+			pd, perr := a.bufs.OpenPreview(rel)
+			if perr == nil {
+				d = pd
+				if pd.Truncated {
+					a.toastMsg(fmt.Sprintf("%s is large; showing a read-only preview of the first 2 MiB.", rel))
+				}
+			}
+		}
+		if d == nil {
+			a.toastError(err.Error())
+			return nil
+		}
+	}
+	a.applyStoredLanguage(d)
+	if d.DiskSize > largeFileToastBytes && !d.Truncated && !a.warnedLarge[d.Rel] {
+		if a.warnedLarge == nil {
+			a.warnedLarge = map[string]bool{}
+		}
+		a.warnedLarge[d.Rel] = true
+		a.toastMsg(fmt.Sprintf("%s is large (%d MiB) and may open slowly.", rel, d.DiskSize>>20))
+	}
+	if !d.IsImage {
+		if a.lspm != nil && !d.IsBinary && !d.External() && !d.Truncated {
+			a.lspm.Track(d)
+		}
+		a.wireEditor(d)
+	}
+	a.noteRecentFile(rel)
+	a.tabs.Set(a.bufs.Docs())
+	if a.gitState.diffRel != nil {
+		a.gitState.diffRel.Set("")
+	}
+	d.Transient = false
+	if a.previewRel == rel {
+		a.previewRel = ""
+	}
+	if !d.IsImage && !d.Truncated {
+		a.attachBase(d)
+	}
+	return d
 }
 
 // detachTabToEditorWindow live-moves a file tab out of g into an editor
@@ -169,6 +404,7 @@ func (a *App) detachTabToEditorWindow(g *editorGroup, t groupTab) bool {
 		return false
 	}
 	if ew := a.editorWindowFor(t.Rel); ew != nil {
+		ew.activateTab(t.Rel)
 		a.focusEditorWindow(ew)
 		return true
 	}
@@ -214,13 +450,20 @@ func (a *App) detachTabToEditorWindow(g *editorGroup, t groupTab) bool {
 		st.ScrollTo(snap.Scroll)
 	}
 	a.applyFontPrefsToState(st)
-	ew := a.openEditorWindowState(t.Rel, g.ID, idx, st, ownsPrimary)
+	var existing []*editorWindowTab
+	if ew0 := a.soleEditorWindow(); ew0 != nil {
+		existing = ew0.tabs
+	}
+	ew := a.getOrCreateEditorWindow()
 	if ew == nil {
 		rollback(st)
 		a.toastMsg("Could not move the tab to an editor window.")
 		return false
 	}
-	ew.doc = d
+	ew.addTab(&editorWindowTab{
+		rel: t.Rel, doc: d, state: st, ownsPrimary: ownsPrimary,
+		returnGroup: g.ID, returnIndex: virtualReturnIndex(idx, existing, g.ID),
+	})
 	g.removeTab(t.ID)
 	if !a.pruneEmptyGroups() {
 		a.groupTabsChanged()
@@ -283,10 +526,22 @@ func (a *App) moveActiveTabToEditorWindow() {
 	a.detachTabToEditorWindow(g, t)
 }
 
+// disposeEditorWindowTabState unwires a tab's secondary state once the
+// tab leaves the editor window without staying mounted as doc.State.
+func (a *App) disposeEditorWindowTabState(t *editorWindowTab) {
+	if a == nil || t == nil || t.state == nil {
+		return
+	}
+	if t.doc == nil || t.state != t.doc.State {
+		delete(a.wiredStates, t.state)
+	}
+	t.state = nil
+}
+
 // closeEditorWindow ends an editor window exactly once. With returnTab it
-// reinserts the tab into the host layout (native X, Return button, host
-// close/quit flush); the secondary state is discarded, a taken-over or
-// promoted primary state stays mounted as doc.State.
+// reinserts every tab into the host layout (native X, Return button, host
+// close/quit flush); secondary states are discarded, taken-over or
+// promoted primary states stay mounted as doc.State.
 func (a *App) closeEditorWindow(ew *editorWindow, returnTab bool) {
 	if ew == nil || ew.cleaned {
 		return
@@ -295,6 +550,14 @@ func (a *App) closeEditorWindow(ew *editorWindow, returnTab bool) {
 	a = ew.owner
 	if a != nil && a.activeEditorWindow == ew {
 		a.activeEditorWindow = nil
+	}
+	if a != nil && a.pickerOwner == ew {
+		a.pickerOwner = nil
+		a.pickerOpen.Set(false)
+	}
+	if a != nil && a.renameOwner == ew {
+		a.renameOwner = nil
+		a.renameOpen.Set(false)
 	}
 	if a != nil && a.orchestrator != nil {
 		o := &a.orchestrator.editorWindows
@@ -306,13 +569,17 @@ func (a *App) closeEditorWindow(ew *editorWindow, returnTab bool) {
 		}
 	}
 	if a != nil && returnTab {
-		a.insertEditorWindowTab(ew)
-	}
-	if a != nil && ew.state != nil {
-		if ew.doc == nil || ew.state != ew.doc.State {
-			delete(a.wiredStates, ew.state)
+		for len(ew.tabs) > 0 {
+			t := ew.tabs[0]
+			ew.tabs = ew.tabs[1:]
+			a.insertEditorWindowTab(ew, t)
+			a.disposeEditorWindowTabState(t)
 		}
-		ew.state = nil
+	} else if a != nil {
+		for _, t := range ew.tabs {
+			a.disposeEditorWindowTabState(t)
+		}
+		ew.tabs = nil
 	}
 	if ew.win != nil {
 		ew.win.Close()
@@ -322,58 +589,141 @@ func (a *App) closeEditorWindow(ew *editorWindow, returnTab bool) {
 	ew.toastAction = nil
 }
 
-// insertEditorWindowTab puts ew's tab back at its return slot (falling
-// back to the focused group). It sets ew.state = nil when the state stays
-// mounted in the host (primary kept or secondary promoted).
-func (a *App) insertEditorWindowTab(ew *editorWindow) {
-	if a.bufs == nil || ew.doc == nil {
+// closeEditorWindowTab returns one tab to the host layout and drops it
+// from the editor window; the last tab closes the window.
+func (a *App) closeEditorWindowTab(ew *editorWindow, rel string) {
+	if ew == nil || ew.owner == nil {
 		return
 	}
-	d, ok := a.bufs.Get(ew.rel)
-	if !ok || d != ew.doc || d.State == nil || d.Buffer == nil {
+	a = ew.owner
+	idx := -1
+	var t *editorWindowTab
+	for i, x := range ew.tabs {
+		if x.rel == rel {
+			idx, t = i, x
+			break
+		}
+	}
+	if t == nil {
+		return
+	}
+	if len(ew.tabs) == 1 {
+		a.closeEditorWindow(ew, true)
+		return
+	}
+	ew.tabs = slices.Delete(ew.tabs, idx, idx+1)
+	if ew.active == rel {
+		ew.active = ""
+		if idx < len(ew.tabs) {
+			ew.active = ew.tabs[idx].rel
+		} else {
+			ew.active = ew.tabs[len(ew.tabs)-1].rel
+		}
+	}
+	ew.syncTitle()
+	a.insertEditorWindowTab(ew, t)
+	a.disposeEditorWindowTabState(t)
+	ew.bump()
+	ew.focusEditor()
+}
+
+// removeEditorWindowTab drops rel's tab without returning it: the doc
+// itself is closing, so only the secondary state is discarded.
+func (a *App) removeEditorWindowTab(rel string) {
+	if a == nil || a.orchestrator == nil {
+		return
+	}
+	for _, ew := range slices.Clone(a.orchestrator.editorWindows) {
+		if ew.owner != a {
+			continue
+		}
+		t := ew.tabFor(rel)
+		if t == nil {
+			continue
+		}
+		if len(ew.tabs) == 1 {
+			a.closeEditorWindow(ew, false)
+			return
+		}
+		idx := slices.Index(ew.tabs, t)
+		ew.tabs = slices.Delete(ew.tabs, idx, idx+1)
+		if ew.active == rel {
+			ew.active = ""
+			if idx < len(ew.tabs) {
+				ew.active = ew.tabs[idx].rel
+			} else {
+				ew.active = ew.tabs[len(ew.tabs)-1].rel
+			}
+		}
+		ew.syncTitle()
+		ew.bump()
+		a.disposeEditorWindowTabState(t)
+		return
+	}
+}
+
+// insertEditorWindowTab puts one editor-window tab back at its return
+// slot (falling back to the focused group). It sets t.state = nil when
+// the state stays mounted in the host (primary kept or promoted).
+// Tabs still out in ew shift the slot back by their virtual indexes.
+func (a *App) insertEditorWindowTab(ew *editorWindow, t *editorWindowTab) {
+	if a.bufs == nil || t == nil || t.doc == nil {
+		return
+	}
+	d, ok := a.bufs.Get(t.rel)
+	if !ok || d != t.doc || d.State == nil || d.Buffer == nil {
 		return // doc parked in another bundle or gone: tab stays out
 	}
 	var snap tabViewSnapshot
 	hasSnap := false
-	if ew.state != nil {
-		snap.Cursor = ew.state.CursorPos()
-		snap.Scroll, _ = ew.state.VisibleLines()
+	if t.state != nil {
+		snap.Cursor = t.state.CursorPos()
+		snap.Scroll, _ = t.state.VisibleLines()
 		hasSnap = true
 	}
 	a.ensureLayout()
-	g := findEditorGroup(a.layout, ew.returnGroup)
+	g := findEditorGroup(a.layout, t.returnGroup)
 	if g == nil {
 		g = a.focusedGroupPeek()
 	}
 	if g == nil {
 		return
 	}
-	t := fileGroupTab(ew.rel)
-	if _, exists := g.findTab(t.ID); !exists {
-		idx := ew.returnIndex
+	gt := fileGroupTab(t.rel)
+	if _, exists := g.findTab(gt.ID); !exists {
+		idx := t.returnIndex
 		if idx < 0 {
-			idx = 0
-		}
-		if idx > len(g.Tabs) {
 			idx = len(g.Tabs)
+		} else {
+			for _, other := range ew.tabs {
+				if other.returnGroup == t.returnGroup && other.returnIndex >= 0 && other.returnIndex < idx {
+					idx--
+				}
+			}
+			if idx < 0 {
+				idx = 0
+			}
+			if idx > len(g.Tabs) {
+				idx = len(g.Tabs)
+			}
 		}
-		g.Tabs = slices.Insert(g.Tabs, idx, t)
+		g.Tabs = slices.Insert(g.Tabs, idx, gt)
 	}
 	if a.primaryGroup == nil {
 		a.primaryGroup = map[string]int{}
 	}
 	switch {
-	case ew.ownsPrimary && ew.state == d.State:
-		a.primaryGroup[ew.rel] = g.ID
-		delete(g.States, ew.rel)
-		ew.state = nil
-	case a.primaryGroupFor(ew.rel) == 0 && ew.state != nil:
-		d.State = ew.state
-		a.primaryGroup[ew.rel] = g.ID
-		delete(g.States, ew.rel)
-		ew.state = nil
+	case t.ownsPrimary && t.state == d.State:
+		a.primaryGroup[t.rel] = g.ID
+		delete(g.States, t.rel)
+		t.state = nil
+	case a.primaryGroupFor(t.rel) == 0 && t.state != nil:
+		d.State = t.state
+		a.primaryGroup[t.rel] = g.ID
+		delete(g.States, t.rel)
+		t.state = nil
 	}
-	if st := a.ensureStateForTab(g, t); st != nil && hasSnap {
+	if st := a.ensureStateForTab(g, gt); st != nil && hasSnap {
 		if snap.Cursor.Line > 0 || snap.Cursor.Col > 0 {
 			st.GoTo(snap.Cursor)
 		}
@@ -381,7 +731,7 @@ func (a *App) insertEditorWindowTab(ew *editorWindow) {
 			st.ScrollTo(snap.Scroll)
 		}
 	}
-	a.activateTabInGroup(g, t.ID)
+	a.activateTabInGroup(g, gt.ID)
 }
 
 func (a *App) returnAllEditorWindows() {
@@ -403,16 +753,20 @@ func (a *App) returnEditorWindowsForBundle(b *projectBundle) {
 		if ew.owner != a {
 			continue
 		}
-		if bd, ok := b.bufs.Get(ew.rel); ok && bd == ew.doc {
-			a.closeEditorWindow(ew, true)
+		for _, t := range ew.tabs {
+			if bd, ok := b.bufs.Get(t.rel); ok && bd == t.doc {
+				a.closeEditorWindow(ew, true)
+				break
+			}
 		}
 	}
 }
 
-// editorWindowView is the editor window's chrome: a 32px file header over
-// the editor card. Only save/close shortcuts register here; workbench
-// commands stay with the host window's View. Undo/redo/find ride the
-// editor state's own bindings (wired by wireEditorState).
+// editorWindowView is the editor window's chrome: a 32px tab strip over
+// the editor card, plus this window's own picker/rename overlays.
+// Workbench commands stay with the host window's View except the
+// registered picker shortcuts below; undo/redo/find ride the editor
+// state's own bindings (wired by wireEditorState).
 func (a *App) editorWindowView(ew *editorWindow) {
 	if ew == nil || ew.owner == nil {
 		return
@@ -431,57 +785,99 @@ func (a *App) editorWindowView(ew *editorWindow) {
 			}
 		})
 	}
-	doc := ew.doc
-	if doc == nil && a.bufs != nil {
-		doc, _ = a.bufs.Get(ew.rel)
-	}
 	ui.Shortcut(ui.Cmd, ui.KeyS, func() {
-		if doc != nil {
-			a.saveDoc(doc)
+		if t := ew.activeTab(); t != nil && t.doc != nil {
+			a.saveDoc(t.doc)
 		}
 	})
-	ui.Shortcut(ui.Cmd, ui.KeyW, func() { a.closeEditorWindow(ew, true) })
+	ui.Shortcut(ui.Cmd, ui.KeyW, func() {
+		if t := ew.activeTab(); t != nil {
+			a.closeEditorWindowTab(ew, t.rel)
+		}
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyP, func() { a.openFilesPicker() })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyP, func() { a.openCommandsPicker() })
+	ui.Shortcut(ui.Cmd, ui.KeyG, func() { a.openLinePicker() })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyO, func() { a.openSymbolsPicker() })
 	bar := c.TitleBar()
 	ui.Column().Style(fill, s.Background(colFrameBG)).Children(func() {
 		ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
 			b := bar.Get()
 			return s.Of(s.Width(s.Fill), s.Height(32), s.Padding(0, max(b.Right, 8), 0, 8))
 		}), s.Gap(8), s.Align(s.Center), s.Background(colFrameBG)).Children(func() {
-			if doc != nil && doc.State != nil {
-				ui.Show(func() bool {
-					_ = doc.State.Version()
-					return doc.Buffer.Modified()
-				}, func() {
-					ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(colChromeMuted))
+			ui.ScrollView().Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(28)).Children(func() {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Dynamic(func() {
+						if ew.ver != nil {
+							_ = ew.ver.Get()
+						}
+						active := ew.activeTab()
+						for _, t := range ew.tabs {
+							a.editorWindowTabChip(ew, t, active != nil && t.rel == active.rel)
+						}
+					})
 				})
-				ui.Text(filepath.Base(ew.rel)).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.SingleLine(true))
-				ui.Text(ew.rel).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-			} else {
-				ui.Text(ew.rel+" is no longer open.").Style(s.FontSize(13), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-			}
-			flatButton("Return", func() { a.closeEditorWindow(ew, true) })
-			flatButton("Close", func() {
-				if ew.win != nil {
-					ew.win.Close()
-				} else {
-					a.closeEditorWindow(ew, true)
-				}
 			})
+			flatButton("Return", func() { a.closeEditorWindow(ew, true) })
+		})
+		ui.Show(func() bool { return a.renameOpen.Get() && a.renameOwner == ew }, func() {
+			a.renamePanel()
 		})
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 8, 8, 8)).Children(func() {
 			ui.Column().Style(editorPane).Children(func() {
-				if ew.state == nil {
-					ui.Text("File no longer open").Style(mutedText)
-					return
-				}
-				el := editor.View(ew.state).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
-				attachEditorSmoothScroll(el, ew.state)
-				ew.el = el
-				if !ew.focused {
-					ew.focused = true
-					el.Focus()
-				}
+				ui.Dynamic(func() {
+					if ew.ver != nil {
+						_ = ew.ver.Get()
+					}
+					t := ew.activeTab()
+					if t == nil || t.state == nil {
+						ui.Text("File no longer open").Style(mutedText)
+						return
+					}
+					el := editor.View(t.state).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
+					attachEditorSmoothScroll(el, t.state)
+					ew.el = el
+					if ew.elRel != t.rel {
+						ew.elRel = t.rel
+						el.Focus()
+					}
+				})
 			})
 		})
+		ui.Show(func() bool { return a.pickerOpen.Get() && a.pickerOwner == ew }, func() {
+			a.pickerPanel()
+		})
+	})
+}
+
+// editorWindowTabChip draws one editor-window tab: icon, name, dirty
+// dot and a close button. The active chip sits on the editor background.
+func (a *App) editorWindowTabChip(ew *editorWindow, t *editorWindowTab, active bool) {
+	bg := s.Transparent
+	if active {
+		bg = colEditorBG
+	}
+	chip := ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 10), s.Gap(6), s.Align(s.Center), s.Radius(radiusTab), s.Cursor(s.CursorPointer), s.Background(bg))
+	chip.OnClick(func() { ew.activateTab(t.rel); ew.focusEditor() })
+	chip.Children(func() {
+		a.fileIcon(filepath.Base(t.rel))
+		ui.Text(filepath.Base(t.rel)).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))
+		if t.state != nil && t.doc != nil {
+			st, doc := t.state, t.doc
+			ui.Show(func() bool {
+				_ = st.Version()
+				return doc.Buffer.Modified()
+			}, func() {
+				ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(colChromeMuted))
+			})
+		}
+		closeBtn := ui.Button("×").Style(
+			s.Width(20), s.Height(20), s.Padding(0), s.BorderWidth(0),
+			s.Radius(radiusControl), s.Background(s.Transparent),
+			s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
+			s.TextColor(colChromeMuted), s.FontSize(14), s.Cursor(s.CursorPointer),
+			s.Justify(s.Center), s.Align(s.Center)).FocusRing(false)
+		closeBtn.Label("Close Tab").Tooltip("Close Tab").
+			OnClick(func() { a.closeEditorWindowTab(ew, t.rel) })
 	})
 }

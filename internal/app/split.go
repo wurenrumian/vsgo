@@ -89,8 +89,10 @@ func (a *App) noteEditorInputFocus(d *buffers.Doc, st *editor.State) {
 	if d == nil || st == nil || a.groupCount() < 2 {
 		return
 	}
-	if ew := a.editorWindowFor(d.Rel); ew != nil && ew.state == st {
-		return // editor-window input never moves host group focus
+	if ew := a.editorWindowFor(d.Rel); ew != nil {
+		if wt := ew.tabFor(d.Rel); wt != nil && wt.state == st {
+			return // editor-window input never moves host group focus
+		}
 	}
 	if g := a.groupForState(d, st); g != nil && g.ID != a.focusedGroupPeek().ID {
 		a.focusGroup(g)

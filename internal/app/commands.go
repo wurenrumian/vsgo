@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -339,6 +340,48 @@ func pickItemsFromCommands(cmds []Command) []pickItem {
 		})
 	}
 	return items
+}
+
+// editorWindowHiddenCommands act on the host layout or windows, so the
+// satellite editor window's command palette hides them.
+var editorWindowHiddenCommands = map[string]bool{
+	"workbench.action.newWindow": true, "workbench.action.closeSplitEditor": true,
+	"workbench.action.closeEditorGroup": true, "workbench.action.moveTabToWindow": true,
+	"workbench.action.toggleEditorGroupLayout": true, "workbench.action.closeAllInGroup": true,
+	"workbench.action.closeActiveEditor": true, "workbench.action.closeEditorsToTheRight": true,
+	"workbench.action.closeUnmodifiedEditors": true, "workbench.action.closeAllEditors": true,
+	"workbench.action.openToSide": true, "workbench.action.nextEditor": true,
+	"workbench.action.previousEditor": true, "workbench.action.reopenClosedEditor": true,
+}
+
+func editorWindowHiddenCommand(id string) bool {
+	if editorWindowHiddenCommands[id] {
+		return true
+	}
+	for _, p := range []string{"workbench.action.splitEditor", "workbench.action.focusGroup",
+		"workbench.action.focusFirstEditorGroup", "workbench.action.focusSecondEditorGroup",
+		"workbench.action.focusNextGroup", "workbench.action.moveEditor"} {
+		if strings.HasPrefix(id, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// pickerCommands is the command list for the picker: when the picker
+// belongs to the editor window, layout/window commands are hidden.
+func (a *App) pickerCommands() []Command {
+	cmds := a.commandList()
+	if a.pickerOwner == nil {
+		return cmds
+	}
+	out := cmds[:0:0]
+	for _, c := range cmds {
+		if !editorWindowHiddenCommand(c.ID) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // escShortcut is one component-level Escape binding: an owner name

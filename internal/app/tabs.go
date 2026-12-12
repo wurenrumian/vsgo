@@ -66,6 +66,7 @@ func (a *App) closeDocNoConfirm(rel string) {
 	}
 	if _, ok := a.bufs.Get(rel); !ok {
 		a.removeRelTabs(rel)
+		a.removeEditorWindowTab(rel)
 		a.syncLayoutSignals()
 		return
 	}
@@ -82,6 +83,7 @@ func (a *App) closeDocNoConfirm(rel string) {
 		a.previewRel = ""
 	}
 	a.evictImageCacheRel(rel)
+	a.removeEditorWindowTab(rel)
 	a.removeRelTabs(rel)
 	a.tabs.Set(a.bufs.Docs())
 	a.recountDiagnostics()

@@ -491,8 +491,32 @@ func (a *App) jumpToLocation(loc lsp.Location) { a.jumpToLocationMode(loc, false
 
 func (a *App) jumpToLocationPinned(loc lsp.Location) { a.jumpToLocationMode(loc, true) }
 
+// jumpToLocationInEditorWindow lands loc inside ew's tab set. Only
+// project files qualify; external targets keep the host landing.
+func (a *App) jumpToLocationInEditorWindow(ew *editorWindow, loc lsp.Location) bool {
+	if ew == nil || a.proj == nil || a.proj.T == nil {
+		return false
+	}
+	rel, ok := a.proj.T.URIToRel(loc.URI)
+	if !ok {
+		return false
+	}
+	t := a.openInEditorWindow(rel, nil)
+	if t == nil || t.doc == nil {
+		return false
+	}
+	a.activeEditorWindow = ew
+	a.gotoLocation(t.doc, loc)
+	return true
+}
+
 // jumpToLocationMode opens the target of an LSP location, converting
 func (a *App) jumpToLocationMode(loc lsp.Location, pin bool) {
+	if ew := a.activeEditorWindow; ew != nil {
+		if a.jumpToLocationInEditorWindow(ew, loc) {
+			return
+		}
+	}
 	if rel, ok := a.proj.T.URIToRel(loc.URI); ok {
 		var d *buffers.Doc
 		if pin {

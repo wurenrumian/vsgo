@@ -49,10 +49,13 @@ func TestEditorWindowDetachTakeoverAndSync(t *testing.T) {
 	if ew == nil {
 		t.Fatal("no editor window after detach")
 	}
-	if !ew.ownsPrimary || ew.state != big.State {
-		t.Fatalf("sole view should take over doc.State: ownsPrimary=%v state==doc.State=%v", ew.ownsPrimary, ew.state == big.State)
+	tab := ew.activeTab()
+	owns := tab != nil && tab.ownsPrimary
+	sameState := tab != nil && tab.state == big.State
+	if !owns || !sameState {
+		t.Fatalf("sole view should take over doc.State: ownsPrimary=%v state==doc.State=%v", owns, sameState)
 	}
-	if ew.state.Buffer != big.Buffer {
+	if tab == nil || tab.state == nil || tab.state.Buffer != big.Buffer {
 		t.Fatal("editor window does not share the doc Buffer")
 	}
 	if got := groupTabRels(g); slices.Contains(got, "big.txt") || !slices.Contains(got, "small.txt") {
@@ -72,7 +75,7 @@ func TestEditorWindowDetachTakeoverAndSync(t *testing.T) {
 
 	// Both windows edit the same Buffer: typing in the editor window is
 	// visible through the host doc, and undo is shared too.
-	ew.state.GoTo(editor.Pos{Line: 0, Col: 0})
+	tab.state.GoTo(editor.Pos{Line: 0, Col: 0})
 	ttEW := mountEditorWindowTester(t, a, ew)
 	if !ttEW.HasText("big.txt") {
 		t.Fatalf("editor window header missing big.txt: %v", ttEW.Texts())
@@ -86,7 +89,7 @@ func TestEditorWindowDetachTakeoverAndSync(t *testing.T) {
 	if got := big.Buffer.String(); !strings.HasPrefix(got, "EWEDIT\n") {
 		t.Fatalf("buffer head = %q, want EWEDIT", got[:min(16, len(got))])
 	}
-	ew.state.Run(editor.Undo)
+	tab.state.Run(editor.Undo)
 	ttEW.Advance(50 * time.Millisecond)
 	if got := big.Buffer.String(); strings.HasPrefix(got, "EWEDIT") {
 		t.Fatalf("undo in editor window did not affect shared buffer: %q", got[:min(16, len(got))])
@@ -103,7 +106,7 @@ func TestEditorWindowDetachTakeoverAndSync(t *testing.T) {
 	if d, ok := a.bufs.Get("big.txt"); !ok || d != big {
 		t.Fatal("return replaced the Doc")
 	}
-	if ew.state != nil {
+	if tab.state != nil {
 		t.Fatal("returned primary state should stay mounted as doc.State, not with the window")
 	}
 }
@@ -132,13 +135,14 @@ func TestEditorWindowDetachSecondaryWhenOtherGroupShows(t *testing.T) {
 	if ew == nil {
 		t.Fatal("no editor window after detach")
 	}
-	if ew.ownsPrimary {
+	tab := ew.activeTab()
+	if tab != nil && tab.ownsPrimary {
 		t.Fatal("editor window took doc.State while the left group still shows the file")
 	}
-	if ew.state == nil || ew.state == doc.State || ew.state == oldSecondary {
+	if tab == nil || tab.state == nil || tab.state == doc.State || tab.state == oldSecondary {
 		t.Fatal("editor window must use its own fresh secondary State")
 	}
-	if ew.state.Buffer != doc.Buffer {
+	if tab.state.Buffer != doc.Buffer {
 		t.Fatal("secondary editor window does not share the Buffer")
 	}
 	if _, ok := left.fileTab("big.txt"); !ok {
@@ -147,7 +151,7 @@ func TestEditorWindowDetachSecondaryWhenOtherGroupShows(t *testing.T) {
 	if slices.Contains(groupTabRels(right), "big.txt") {
 		t.Fatal("right group kept big.txt after detach")
 	}
-	ewState := ew.state
+	ewState := tab.state
 	ewState.GoTo(editor.Pos{Line: 0, Col: 0})
 	ewState.Run(editor.Newline)
 	if !doc.Buffer.Modified() {
@@ -185,7 +189,7 @@ func TestEditorWindowSaveFromEditorWindow(t *testing.T) {
 		t.Fatal("detach small.txt = false")
 	}
 	ew := a.editorWindowFor("small.txt")
-	ew.state.GoTo(editor.Pos{Line: 0, Col: 0})
+	ew.activeTab().state.GoTo(editor.Pos{Line: 0, Col: 0})
 	ttEW := mountEditorWindowTester(t, a, ew)
 	ew.el.Focus()
 	ttEW.Type("SAVEDMARK\n")
@@ -316,7 +320,7 @@ func TestEditorWindowOpenStandalone(t *testing.T) {
 	if ew == nil {
 		t.Fatal("openEditorWindow returned nil for an open doc")
 	}
-	if ew.ownsPrimary || ew.state == d.State || ew.state.Buffer != d.Buffer {
+	if wt := ew.activeTab(); wt == nil || wt.ownsPrimary || wt.state == d.State || wt.state.Buffer != d.Buffer {
 		t.Fatal("standalone editor window must use a secondary State sharing the Buffer")
 	}
 	if again := a.openEditorWindow("big.txt", 0, 0); again != ew {
@@ -448,18 +452,19 @@ func TestEditorWindowIdentityInForEachState(t *testing.T) {
 		t.Fatal("detach = false")
 	}
 	ew := a.editorWindowFor("big.txt")
-	if ew == nil || ew.doc != doc {
+	if ew == nil || ew.activeTab() == nil || ew.activeTab().doc != doc {
 		t.Fatal("precondition: editor window doc identity")
 	}
 	foreignState := a.newSecondaryEditorState(doc)
-	foreign := &editorWindow{owner: a, rel: "big.txt", doc: &buffers.Doc{Rel: "big.txt"}, state: foreignState}
+	foreignTab := &editorWindowTab{rel: "big.txt", doc: &buffers.Doc{Rel: "big.txt"}, state: foreignState}
+	foreign := &editorWindow{owner: a, tabs: []*editorWindowTab{foreignTab}, ver: ui.NewSignal(0)}
 	a.orchestrator.editorWindows = append(a.orchestrator.editorWindows, foreign)
 	var seen []*editor.State
 	a.forEachEditorState(doc, func(st *editor.State) { seen = append(seen, st) })
 	if slices.Contains(seen, foreignState) {
 		t.Fatal("forEachEditorState visited a foreign same-rel editor window")
 	}
-	if !slices.Contains(seen, ew.state) {
+	if !slices.Contains(seen, ew.activeTab().state) {
 		t.Fatal("forEachEditorState skipped the real editor window state")
 	}
 }
@@ -476,8 +481,12 @@ func TestEditorWindowOpenStandaloneFontPrefs(t *testing.T) {
 	if ew == nil {
 		t.Fatal("openEditorWindow returned nil")
 	}
-	if ew.state.Font.Weight != 650 {
-		t.Fatalf("standalone editor window font weight = %v, want 650 (applyFontPrefsToState)", ew.state.Font.Weight)
+	if wt := ew.activeTab(); wt == nil || wt.state == nil || wt.state.Font.Weight != 650 {
+		weight := 0
+		if wt != nil && wt.state != nil {
+			weight = wt.state.Font.Weight
+		}
+		t.Fatalf("standalone editor window font weight = %v, want 650 (applyFontPrefsToState)", weight)
 	}
 	a.closeEditorWindow(ew, false)
 }

@@ -88,8 +88,12 @@ type App struct {
 	pendingEditorRoot   bool
 	pendingSkippedFiles []string
 	// activeEditorWindow is the satellite editor window with native
-	// focus; user-facing notices route to its toast sink, not the host.
+	// focus; user-facing notices and editor commands route to it.
 	activeEditorWindow *editorWindow
+	// pickerOwner/renameOwner are the windows rendering the picker and
+	// rename overlays (nil = host window).
+	pickerOwner *editorWindow
+	renameOwner *editorWindow
 
 	pendingFiles []string
 
@@ -511,7 +515,7 @@ func newApp(hub *runtimeHub) *App {
 		case "stash":
 			return filterPickItems(a.gitState.stashItems, query)
 		case "commands":
-			return filterPickItems(pickItemsFromCommands(a.commandList()), query)
+			return filterPickItems(pickItemsFromCommands(a.pickerCommands()), query)
 		case "recent":
 			return filterPickItems(pickItemsFromRecents(a.settings.Recent), query)
 		case "addproject":
@@ -645,8 +649,20 @@ func (a *App) consumeCrashNotice() {
 	})
 }
 
-// activeDoc returns the focused group's active doc, or nil.
+// activeDoc returns the focused editor window's active tab doc when it
+// holds native focus, else the focused group's active doc, or nil.
 func (a *App) activeDoc() *buffers.Doc {
+	if ew := a.activeEditorWindow; ew != nil {
+		if t := ew.activeTab(); t != nil {
+			if t.doc != nil {
+				return t.doc
+			}
+			if a.bufs != nil {
+				d, _ := a.bufs.Get(t.rel)
+				return d
+			}
+		}
+	}
 	g := a.focusedGroupPeek()
 	if g == nil || a.bufs == nil {
 		return nil

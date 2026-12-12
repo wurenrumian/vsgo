@@ -343,7 +343,7 @@ func (a *App) openMoveTabWindowPickerFor(g *editorGroup, t groupTab) {
 	a.moveTabID = t.ID
 	a.pickerMode.Set("moveTab")
 	a.pickerQuery.Set("")
-	a.pickerOpen.Set(true)
+	a.showPicker()
 	a.resetPickerSelection()
 	a.focusPickerInput()
 }

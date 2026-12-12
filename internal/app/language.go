@@ -139,7 +139,7 @@ func (a *App) openLanguagePicker(rel string) {
 	a.langTargetRel = rel
 	a.pickerMode.Set("language")
 	a.pickerQuery.Set("")
-	a.pickerOpen.Set(true)
+	a.showPicker()
 	a.resetPickerSelection()
 	a.focusPickerInput()
 }
