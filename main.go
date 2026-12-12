@@ -330,6 +330,13 @@ func main() {
 	if crash := latestUnseenCrashLog(app.CrashLogDir()); crash != "" {
 		a.NotifyCrashLogSoon(crash)
 	}
+	// Deep links in argv go to handleDeepLink, never to the file-path
+	// classification below (a URL is not a path to stat).
+	deepLinks, plainPaths := partitionDeepLinkPaths(launch.Paths)
+	launch.Paths = plainPaths
+	for _, raw := range deepLinks {
+		handleDeepLinkNW(a, raw, launch.NewWindow)
+	}
 	// Startup open per classifyLaunchPaths; none => last-session restore.
 	target := classifySelf(launch)
 	// Claim argv files before Run: the framework re-delivers them to
@@ -383,6 +390,11 @@ func main() {
 	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
 		lf, err := parseLaunchFlags(args, os.Getenv)
 		if err == nil && !lf.Version {
+			deepLinks, plainPaths := partitionDeepLinkPaths(lf.Paths)
+			lf.Paths = plainPaths
+			for _, raw := range deepLinks {
+				handleDeepLinkNW(a, raw, lf.NewWindow)
+			}
 			if workingDir == "" {
 				workingDir = "."
 			}
@@ -421,6 +433,13 @@ func main() {
 	// Files opened with the app (file manager, Dock drop, launch argv)
 	// arrive here; ones already claimed via argv or forwarding skip.
 	mygo.App.OnOpenFile(func(path string) { openFileFromOS(a, path) })
+	// Deep links (installed scheme, portable runtime registration
+	// below, macOS open events): same handler and claim set as the
+	// argv channels, so a URL delivered twice opens once.
+	mygo.App.OnOpenURL(func(raw string) { handleDeepLink(a, raw) })
+	if err := mygo.App.RegisterURLScheme("vsgo"); err != nil {
+		log.Printf("vsgo: registering vsgo:// scheme: %v", err)
+	}
 	// Auto-update window (background checks; dev/keyless builds no-op).
 	mygo.Use(updater.Plugin)
 	if err := mygo.App.Run(); err != nil {

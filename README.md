@@ -69,6 +69,19 @@ go tool mygo dev     # 开发构建（热重载）
 
 开发调试变量（`VSGO_SETTINGS` 设置文件重定向、`VSGO_SHOT` / `VSGO_GALLERY` 截图）见下方「开发」。
 
+## 深链
+
+VSGO 注册 `vsgo://` 协议（大小写不敏感），支持两种形式：
+
+- 打开文件并定位：`vsgo://open?path=C%3A%5Cwork%5Cmain.go&line=12&col=3`
+  （`path` 为 percent-encoded 的绝对路径，可为文件或目录；`line`/`col` 为 1-based 可选参数，`col` 缺省 1）。
+- 打开项目：`vsgo://open?project=C%3A%5Cwork%5Cvsgo`（必须为已存在的目录）。
+
+注册方式按分发形态而异：便携版在每次启动时运行时注册（`RegisterURLScheme`，可重复调用）；
+安装版由安装器注册；macOS 由打包配置 `mygo.json` 的 `urlSchemes` 声明。
+相对路径、缺失/不存在的目标、未知 host 或参数、非 `vsgo` scheme 等非法链接会被忽略（只记日志），
+不会弹出提示或退出应用；同一链接在一次启动内只处理一次。
+
 ## 自动更新
 
 - 更新包用 Ed25519 签名校验：公钥在 `mygo.json` 的 `updates.publicKey`，已安装的应用只接受该密钥签名的更新。
