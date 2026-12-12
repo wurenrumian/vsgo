@@ -41,12 +41,16 @@ type delayedShowTransport struct {
 }
 
 func (d *delayedShowTransport) Run(ctx context.Context, dirRel, name string, args ...string) ([]byte, error) {
-	// gitsvc prepends "-c k=v" config overrides before the subcommand,
-	// so skip those pairs when looking for "show".
+	// gitsvc prepends "-c k=v" config overrides and
+	// --no-optional-locks before the subcommand, so skip those when
+	// looking for "show".
 	subcmd := ""
 	for i := 0; i < len(args); i++ {
 		if args[i] == "-c" {
 			i++
+			continue
+		}
+		if args[i] == "--no-optional-locks" {
 			continue
 		}
 		subcmd = args[i]

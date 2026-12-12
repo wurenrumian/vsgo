@@ -90,9 +90,13 @@ func safeGitArgs(args ...string) []string {
 }
 
 // safeReadArgs adds core.hooksPath=/dev/null: reads may run on
-// untrusted repos, so no .git/config hook script may execute.
+// untrusted repos, so no .git/config hook script may execute. The
+// leading --no-optional-locks keeps read commands (notably status)
+// from refreshing the on-disk index, so a background read can never
+// collide with the user's own commit/stage over .git/index.lock.
 func safeReadArgs(args ...string) []string {
-	out := safeGitArgs("-c", "core.hooksPath=/dev/null")
+	out := []string{"--no-optional-locks"}
+	out = append(out, safeGitArgs("-c", "core.hooksPath=/dev/null")...)
 	return append(out, args...)
 }
 

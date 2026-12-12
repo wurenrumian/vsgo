@@ -8,6 +8,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/transport"
 )
 
@@ -28,6 +29,11 @@ func TestRefreshGitCachesLocalBaseByHead(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// Jobs leaked by earlier tests are already counted process-wide, so
+	// pin the level before this test starts any git work: unlike settle's
+	// lazy baseline (which can count this test's own first refresh job),
+	// this lets the pre-commit wait below see every job this test starts.
+	base := bg.Running()
 	lt, err := transport.NewLocal(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +78,12 @@ func TestRefreshGitCachesLocalBaseByHead(t *testing.T) {
 		a.gitState.timer = nil
 	}
 	a.closeWatcher()
-	settle(t, tt)
+	// settle's lazy baseline can count this test's own first refresh job,
+	// which blinds it to a later debounced refresh still running here.
+	// Wait against the level seen before the test started any work.
+	if !pollUntil(tt, func() bool { return bg.Running() <= base }) {
+		t.Fatalf("background git still running before commit: %d > %d\n%s", bg.Running(), base, bgStacks())
+	}
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("head two\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
