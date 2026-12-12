@@ -1245,3 +1245,291 @@ func SettingsCategoryGeneral() string {
 func (msgs Messages) SettingsCategoryGeneral() string {
 	return Catalog.Format(msgs.locale, "settings_category_general", nil)
 }
+
+// SettingsRowThemeMode says "Theme"
+// in the language the app shows.
+func SettingsRowThemeMode() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowThemeMode() })
+}
+
+// SettingsRowThemeMode says "Theme"
+// in the language of msgs.
+func (msgs Messages) SettingsRowThemeMode() string {
+	return Catalog.Format(msgs.locale, "settings_row_themeMode", nil)
+}
+
+// SettingsRowAppIcon says "App Icon"
+// in the language the app shows.
+func SettingsRowAppIcon() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowAppIcon() })
+}
+
+// SettingsRowAppIcon says "App Icon"
+// in the language of msgs.
+func (msgs Messages) SettingsRowAppIcon() string {
+	return Catalog.Format(msgs.locale, "settings_row_appIcon", nil)
+}
+
+// SettingsRowLocale says "Locale"
+// in the language the app shows.
+func SettingsRowLocale() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowLocale() })
+}
+
+// SettingsRowLocale says "Locale"
+// in the language of msgs.
+func (msgs Messages) SettingsRowLocale() string {
+	return Catalog.Format(msgs.locale, "settings_row_locale", nil)
+}
+
+// SettingsRowEditorSoftWrap says "Word Wrap"
+// in the language the app shows.
+func SettingsRowEditorSoftWrap() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowEditorSoftWrap() })
+}
+
+// SettingsRowEditorSoftWrap says "Word Wrap"
+// in the language of msgs.
+func (msgs Messages) SettingsRowEditorSoftWrap() string {
+	return Catalog.Format(msgs.locale, "settings_row_editorSoftWrap", nil)
+}
+
+// SettingsRowEditorTabSize says "Tab Size"
+// in the language the app shows.
+func SettingsRowEditorTabSize() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowEditorTabSize() })
+}
+
+// SettingsRowEditorTabSize says "Tab Size"
+// in the language of msgs.
+func (msgs Messages) SettingsRowEditorTabSize() string {
+	return Catalog.Format(msgs.locale, "settings_row_editorTabSize", nil)
+}
+
+// SettingsRowEditorFontSize says "Editor Font Size"
+// in the language the app shows.
+func SettingsRowEditorFontSize() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowEditorFontSize() })
+}
+
+// SettingsRowEditorFontSize says "Editor Font Size"
+// in the language of msgs.
+func (msgs Messages) SettingsRowEditorFontSize() string {
+	return Catalog.Format(msgs.locale, "settings_row_editorFontSize", nil)
+}
+
+// SettingsRowUiFontSize says "UI Font Size"
+// in the language the app shows.
+func SettingsRowUiFontSize() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowUiFontSize() })
+}
+
+// SettingsRowUiFontSize says "UI Font Size"
+// in the language of msgs.
+func (msgs Messages) SettingsRowUiFontSize() string {
+	return Catalog.Format(msgs.locale, "settings_row_uiFontSize", nil)
+}
+
+// SettingsRowUiDensity says "UI Density"
+// in the language the app shows.
+func SettingsRowUiDensity() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowUiDensity() })
+}
+
+// SettingsRowUiDensity says "UI Density"
+// in the language of msgs.
+func (msgs Messages) SettingsRowUiDensity() string {
+	return Catalog.Format(msgs.locale, "settings_row_uiDensity", nil)
+}
+
+// SettingsRowSidebarHidden says "Sidebar"
+// in the language the app shows.
+func SettingsRowSidebarHidden() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowSidebarHidden() })
+}
+
+// SettingsRowSidebarHidden says "Sidebar"
+// in the language of msgs.
+func (msgs Messages) SettingsRowSidebarHidden() string {
+	return Catalog.Format(msgs.locale, "settings_row_sidebarHidden", nil)
+}
+
+// SettingsRowEditorFontFamily says "Editor Font Family"
+// in the language the app shows.
+func SettingsRowEditorFontFamily() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowEditorFontFamily() })
+}
+
+// SettingsRowEditorFontFamily says "Editor Font Family"
+// in the language of msgs.
+func (msgs Messages) SettingsRowEditorFontFamily() string {
+	return Catalog.Format(msgs.locale, "settings_row_editorFontFamily", nil)
+}
+
+// SettingsRowEditorFontWeight says "Editor Font Weight"
+// in the language the app shows.
+func SettingsRowEditorFontWeight() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowEditorFontWeight() })
+}
+
+// SettingsRowEditorFontWeight says "Editor Font Weight"
+// in the language of msgs.
+func (msgs Messages) SettingsRowEditorFontWeight() string {
+	return Catalog.Format(msgs.locale, "settings_row_editorFontWeight", nil)
+}
+
+// SettingsRowEditorLineHeight says "Editor Line Height"
+// in the language the app shows.
+func SettingsRowEditorLineHeight() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowEditorLineHeight() })
+}
+
+// SettingsRowEditorLineHeight says "Editor Line Height"
+// in the language of msgs.
+func (msgs Messages) SettingsRowEditorLineHeight() string {
+	return Catalog.Format(msgs.locale, "settings_row_editorLineHeight", nil)
+}
+
+// SettingsRowEditorFontFeatures says "Editor Font Features"
+// in the language the app shows.
+func SettingsRowEditorFontFeatures() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowEditorFontFeatures() })
+}
+
+// SettingsRowEditorFontFeatures says "Editor Font Features"
+// in the language of msgs.
+func (msgs Messages) SettingsRowEditorFontFeatures() string {
+	return Catalog.Format(msgs.locale, "settings_row_editorFontFeatures", nil)
+}
+
+// SettingsRowColumnGuides says "Column Guides"
+// in the language the app shows.
+func SettingsRowColumnGuides() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowColumnGuides() })
+}
+
+// SettingsRowColumnGuides says "Column Guides"
+// in the language of msgs.
+func (msgs Messages) SettingsRowColumnGuides() string {
+	return Catalog.Format(msgs.locale, "settings_row_columnGuides", nil)
+}
+
+// SettingsRowPreviewMermaid says "Mermaid Preview"
+// in the language the app shows.
+func SettingsRowPreviewMermaid() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowPreviewMermaid() })
+}
+
+// SettingsRowPreviewMermaid says "Mermaid Preview"
+// in the language of msgs.
+func (msgs Messages) SettingsRowPreviewMermaid() string {
+	return Catalog.Format(msgs.locale, "settings_row_previewMermaid", nil)
+}
+
+// SettingsRowFormatOnSave says "Format on Save"
+// in the language the app shows.
+func SettingsRowFormatOnSave() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowFormatOnSave() })
+}
+
+// SettingsRowFormatOnSave says "Format on Save"
+// in the language of msgs.
+func (msgs Messages) SettingsRowFormatOnSave() string {
+	return Catalog.Format(msgs.locale, "settings_row_formatOnSave", nil)
+}
+
+// SettingsRowOrganizeImportsOnSave says "Organize Imports on Save"
+// in the language the app shows.
+func SettingsRowOrganizeImportsOnSave() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowOrganizeImportsOnSave() })
+}
+
+// SettingsRowOrganizeImportsOnSave says "Organize Imports on Save"
+// in the language of msgs.
+func (msgs Messages) SettingsRowOrganizeImportsOnSave() string {
+	return Catalog.Format(msgs.locale, "settings_row_organizeImportsOnSave", nil)
+}
+
+// SettingsRowFixAllOnSave says "Fix All on Save"
+// in the language the app shows.
+func SettingsRowFixAllOnSave() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowFixAllOnSave() })
+}
+
+// SettingsRowFixAllOnSave says "Fix All on Save"
+// in the language of msgs.
+func (msgs Messages) SettingsRowFixAllOnSave() string {
+	return Catalog.Format(msgs.locale, "settings_row_fixAllOnSave", nil)
+}
+
+// SettingsRowAutoSave says "Auto Save"
+// in the language the app shows.
+func SettingsRowAutoSave() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowAutoSave() })
+}
+
+// SettingsRowAutoSave says "Auto Save"
+// in the language of msgs.
+func (msgs Messages) SettingsRowAutoSave() string {
+	return Catalog.Format(msgs.locale, "settings_row_autoSave", nil)
+}
+
+// SettingsRowScmAllBranches says "All Branches (SCM)"
+// in the language the app shows.
+func SettingsRowScmAllBranches() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowScmAllBranches() })
+}
+
+// SettingsRowScmAllBranches says "All Branches (SCM)"
+// in the language of msgs.
+func (msgs Messages) SettingsRowScmAllBranches() string {
+	return Catalog.Format(msgs.locale, "settings_row_scmAllBranches", nil)
+}
+
+// SettingsRowConfirmBeforeQuit says "Confirm Before Quit"
+// in the language the app shows.
+func SettingsRowConfirmBeforeQuit() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowConfirmBeforeQuit() })
+}
+
+// SettingsRowConfirmBeforeQuit says "Confirm Before Quit"
+// in the language of msgs.
+func (msgs Messages) SettingsRowConfirmBeforeQuit() string {
+	return Catalog.Format(msgs.locale, "settings_row_confirmBeforeQuit", nil)
+}
+
+// SettingsRowRestoreLastProject says "Restore Last Project"
+// in the language the app shows.
+func SettingsRowRestoreLastProject() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowRestoreLastProject() })
+}
+
+// SettingsRowRestoreLastProject says "Restore Last Project"
+// in the language of msgs.
+func (msgs Messages) SettingsRowRestoreLastProject() string {
+	return Catalog.Format(msgs.locale, "settings_row_restoreLastProject", nil)
+}
+
+// SettingsRowZoom says "Window: Zoom"
+// in the language the app shows.
+func SettingsRowZoom() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowZoom() })
+}
+
+// SettingsRowZoom says "Window: Zoom"
+// in the language of msgs.
+func (msgs Messages) SettingsRowZoom() string {
+	return Catalog.Format(msgs.locale, "settings_row_zoom", nil)
+}
+
+// SettingsRowKeyboardShortcuts says "Keyboard Shortcuts"
+// in the language the app shows.
+func SettingsRowKeyboardShortcuts() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowKeyboardShortcuts() })
+}
+
+// SettingsRowKeyboardShortcuts says "Keyboard Shortcuts"
+// in the language of msgs.
+func (msgs Messages) SettingsRowKeyboardShortcuts() string {
+	return Catalog.Format(msgs.locale, "settings_row_keyboardShortcuts", nil)
+}

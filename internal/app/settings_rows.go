@@ -10,6 +10,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"vsgo/internal/locales"
 )
 
 // settingsRow is one panel line: a schema field plus its display
@@ -24,38 +26,122 @@ func (r settingsRow) Key() string      { return r.Field.Key }
 func (r settingsRow) Hint() string     { return r.Field.Hint }
 func (r settingsRow) Category() string { return r.Field.Category }
 
-// settingsRowTitles overrides the camelCase humanization for keys
-var settingsRowTitles = map[string]string{
-	"themeMode":             "Theme",
-	"appIcon":               "App Icon",
-	"locale":                "Locale",
-	"editorSoftWrap":        "Word Wrap",
-	"editorTabSize":         "Tab Size",
-	"editorFontSize":        "Editor Font Size",
-	"uiFontSize":            "UI Font Size",
-	"uiDensity":             "UI Density",
-	"sidebarHidden":         "Sidebar",
-	"editorFontFamily":      "Editor Font Family",
-	"editorFontWeight":      "Editor Font Weight",
-	"editorLineHeight":      "Editor Line Height",
-	"editorFontFeatures":    "Editor Font Features",
-	"columnGuides":          "Column Guides",
-	"previewMermaid":        "Mermaid Preview",
-	"formatOnSave":          "Format on Save",
-	"organizeImportsOnSave": "Organize Imports on Save",
-	"fixAllOnSave":          "Fix All on Save",
-	"scmAllBranches":        "All Branches (SCM)",
-	"confirmBeforeQuit":     "Confirm Before Quit",
-	"restoreLastProject":    "Restore Last Project",
-	zoomRowKey:              "Window: Zoom",
-	kbRowKey:                "Keyboard Shortcuts",
+// settingsRowTitle is the localized row title; unknown keys fall
+// back to the camelCase humanization.
+func settingsRowTitle(key string) string {
+	switch key {
+	case "themeMode":
+		return locales.SettingsRowThemeMode()
+	case "appIcon":
+		return locales.SettingsRowAppIcon()
+	case "locale":
+		return locales.SettingsRowLocale()
+	case "editorSoftWrap":
+		return locales.SettingsRowEditorSoftWrap()
+	case "editorTabSize":
+		return locales.SettingsRowEditorTabSize()
+	case "editorFontSize":
+		return locales.SettingsRowEditorFontSize()
+	case "uiFontSize":
+		return locales.SettingsRowUiFontSize()
+	case "uiDensity":
+		return locales.SettingsRowUiDensity()
+	case "sidebarHidden":
+		return locales.SettingsRowSidebarHidden()
+	case "editorFontFamily":
+		return locales.SettingsRowEditorFontFamily()
+	case "editorFontWeight":
+		return locales.SettingsRowEditorFontWeight()
+	case "editorLineHeight":
+		return locales.SettingsRowEditorLineHeight()
+	case "editorFontFeatures":
+		return locales.SettingsRowEditorFontFeatures()
+	case "columnGuides":
+		return locales.SettingsRowColumnGuides()
+	case "previewMermaid":
+		return locales.SettingsRowPreviewMermaid()
+	case "formatOnSave":
+		return locales.SettingsRowFormatOnSave()
+	case "organizeImportsOnSave":
+		return locales.SettingsRowOrganizeImportsOnSave()
+	case "fixAllOnSave":
+		return locales.SettingsRowFixAllOnSave()
+	case "autoSave":
+		return locales.SettingsRowAutoSave()
+	case "scmAllBranches":
+		return locales.SettingsRowScmAllBranches()
+	case "confirmBeforeQuit":
+		return locales.SettingsRowConfirmBeforeQuit()
+	case "restoreLastProject":
+		return locales.SettingsRowRestoreLastProject()
+	case zoomRowKey:
+		return locales.SettingsRowZoom()
+	case kbRowKey:
+		return locales.SettingsRowKeyboardShortcuts()
+	default:
+		return humanizeSettingsRowKey(key)
+	}
 }
 
-func settingsRowTitle(key string) string {
-	if t, ok := settingsRowTitles[key]; ok {
-		return t
+// settingsRowEnglishTitle is the source-language title regardless
+// of UI locale, kept so search matches in both languages.
+func settingsRowEnglishTitle(key string) string {
+	en := locales.In("en")
+	switch key {
+	case "themeMode":
+		return en.SettingsRowThemeMode()
+	case "appIcon":
+		return en.SettingsRowAppIcon()
+	case "locale":
+		return en.SettingsRowLocale()
+	case "editorSoftWrap":
+		return en.SettingsRowEditorSoftWrap()
+	case "editorTabSize":
+		return en.SettingsRowEditorTabSize()
+	case "editorFontSize":
+		return en.SettingsRowEditorFontSize()
+	case "uiFontSize":
+		return en.SettingsRowUiFontSize()
+	case "uiDensity":
+		return en.SettingsRowUiDensity()
+	case "sidebarHidden":
+		return en.SettingsRowSidebarHidden()
+	case "editorFontFamily":
+		return en.SettingsRowEditorFontFamily()
+	case "editorFontWeight":
+		return en.SettingsRowEditorFontWeight()
+	case "editorLineHeight":
+		return en.SettingsRowEditorLineHeight()
+	case "editorFontFeatures":
+		return en.SettingsRowEditorFontFeatures()
+	case "columnGuides":
+		return en.SettingsRowColumnGuides()
+	case "previewMermaid":
+		return en.SettingsRowPreviewMermaid()
+	case "formatOnSave":
+		return en.SettingsRowFormatOnSave()
+	case "organizeImportsOnSave":
+		return en.SettingsRowOrganizeImportsOnSave()
+	case "fixAllOnSave":
+		return en.SettingsRowFixAllOnSave()
+	case "autoSave":
+		return en.SettingsRowAutoSave()
+	case "scmAllBranches":
+		return en.SettingsRowScmAllBranches()
+	case "confirmBeforeQuit":
+		return en.SettingsRowConfirmBeforeQuit()
+	case "restoreLastProject":
+		return en.SettingsRowRestoreLastProject()
+	case zoomRowKey:
+		return en.SettingsRowZoom()
+	case kbRowKey:
+		return en.SettingsRowKeyboardShortcuts()
+	default:
+		return humanizeSettingsRowKey(key)
 	}
-	// Humanize camelCase: "fooBar" -> "Foo Bar".
+}
+
+func humanizeSettingsRowKey(key string) string {
 	var b strings.Builder
 	for i, r := range key {
 		if r >= 'A' && r <= 'Z' {

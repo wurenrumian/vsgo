@@ -31,8 +31,8 @@ func TestLocaleCatalogKeysMatch(t *testing.T) {
 	if en["@@locale"] != "en" || zh["@@locale"] != "zh-Hans" {
 		t.Fatalf("@@locale en=%q zh=%q", en["@@locale"], zh["@@locale"])
 	}
-	if len(en) != 102 || len(zh) != 102 {
-		t.Fatalf("catalog sizes en=%d zh=%d, want 102 incl @@locale (101 messages)", len(en), len(zh))
+	if len(en) != 126 || len(zh) != 126 {
+		t.Fatalf("catalog sizes en=%d zh=%d, want 126 incl @@locale (125 messages)", len(en), len(zh))
 	}
 	for k := range en {
 		zv, ok := zh[k]
@@ -175,5 +175,119 @@ func TestSettingsCategoryTitlesLocale(t *testing.T) {
 	}
 	if got := locales.SettingsSearchResults(); got != "搜索结果" {
 		t.Errorf("search results zh = %q, want 搜索结果", got)
+	}
+}
+
+var settingsRowTitleCases = []struct{ key, en, zh string }{
+	{"themeMode", "Theme", "主题"},
+	{"appIcon", "App Icon", "应用图标"},
+	{"locale", "Locale", "语言"},
+	{"editorSoftWrap", "Word Wrap", "自动换行"},
+	{"editorTabSize", "Tab Size", "制表符宽度"},
+	{"editorFontSize", "Editor Font Size", "编辑器字体大小"},
+	{"uiFontSize", "UI Font Size", "界面字体大小"},
+	{"uiDensity", "UI Density", "界面密度"},
+	{"sidebarHidden", "Sidebar", "侧边栏"},
+	{"editorFontFamily", "Editor Font Family", "编辑器字体"},
+	{"editorFontWeight", "Editor Font Weight", "编辑器字重"},
+	{"editorLineHeight", "Editor Line Height", "编辑器行高"},
+	{"editorFontFeatures", "Editor Font Features", "编辑器字体特性"},
+	{"columnGuides", "Column Guides", "列参考线"},
+	{"previewMermaid", "Mermaid Preview", "Mermaid 预览"},
+	{"formatOnSave", "Format on Save", "保存时格式化"},
+	{"organizeImportsOnSave", "Organize Imports on Save", "保存时整理导入"},
+	{"fixAllOnSave", "Fix All on Save", "保存时全部修复"},
+	{"autoSave", "Auto Save", "自动保存"},
+	{"scmAllBranches", "All Branches (SCM)", "全部分支（SCM）"},
+	{"confirmBeforeQuit", "Confirm Before Quit", "退出前确认"},
+	{"restoreLastProject", "Restore Last Project", "恢复上次项目"},
+	{zoomRowKey, "Window: Zoom", "窗口：缩放"},
+	{kbRowKey, "Keyboard Shortcuts", "键盘快捷键"},
+}
+
+func TestSettingsRowTitlesEnglishVerbatim(t *testing.T) {
+	if len(settingsRowTitleCases) != 24 {
+		t.Fatalf("settings row title cases = %d, want 24", len(settingsRowTitleCases))
+	}
+	seen := map[string]bool{}
+	for _, tc := range settingsRowTitleCases {
+		seen[tc.key] = true
+		if got := settingsRowTitle(tc.key); got != tc.en {
+			t.Errorf("%s en title = %q, want old literal %q", tc.key, got, tc.en)
+		}
+		if got := settingsRowEnglishTitle(tc.key); got != tc.en {
+			t.Errorf("%s english title = %q, want %q", tc.key, got, tc.en)
+		}
+	}
+	for _, f := range settingsSchema {
+		if !seen[f.Key] {
+			t.Errorf("schema key %q has no settings row title case", f.Key)
+		}
+	}
+	for _, k := range []string{zoomRowKey, kbRowKey} {
+		if !seen[k] {
+			t.Errorf("synthetic row %q has no settings row title case", k)
+		}
+	}
+	if got := settingsRowTitle("bogusKey"); got != "Bogus key" {
+		t.Errorf("unknown key title = %q, want humanized Bogus key", got)
+	}
+}
+
+func TestSettingsRowTitlesZhHansAndFallback(t *testing.T) {
+	a := New()
+	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1200, 800)
+	defer tt.SetLocale("")
+	tt.SetLocale("zh-Hans")
+	byKey := map[string]settingsRow{}
+	for _, r := range a.allSettingsRows() {
+		byKey[r.Key()] = r
+	}
+	if len(byKey) != 24 {
+		t.Fatalf("allSettingsRows = %d rows, want 24", len(byKey))
+	}
+	for _, tc := range settingsRowTitleCases {
+		if got := settingsRowTitle(tc.key); got != tc.zh {
+			t.Errorf("%s zh title = %q, want %q", tc.key, got, tc.zh)
+		}
+		if got := byKey[tc.key].Title; got != tc.zh {
+			t.Errorf("row %s title = %q, want zh %q", tc.key, got, tc.zh)
+		}
+		catKey := "settings_row_" + tc.key
+		if got := locales.Catalog.Format("en", catKey, nil); got != tc.en {
+			t.Errorf("%s catalog en = %q, want %q", catKey, got, tc.en)
+		}
+		if got := locales.Catalog.Format("zh-Hans", catKey, nil); got != tc.zh {
+			t.Errorf("%s catalog zh = %q, want %q", catKey, got, tc.zh)
+		}
+		if tc.zh == "" || tc.zh == tc.en {
+			t.Errorf("%s zh = %q, want non-empty distinct from en %q", tc.key, tc.zh, tc.en)
+		}
+		for _, unk := range []string{"fr", "xx-YY"} {
+			if got := locales.Catalog.Format(unk, catKey, nil); got != tc.en {
+				t.Errorf("%s unknown locale %s = %q, want en fallback %q", catKey, unk, got, tc.en)
+			}
+		}
+	}
+}
+
+func TestSettingsRowSearchMatchesBothLocales(t *testing.T) {
+	a := New()
+	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1200, 800)
+	defer tt.SetLocale("")
+	tt.SetLocale("zh-Hans")
+	row := settingsRow{
+		Field: settingsField{Key: "editorSoftWrap", Category: settingsCategoryEditor, Hint: "zzz"},
+		Title: "自动换行",
+	}
+	for _, q := range []string{"word", "自动换行", "自动换行 word", "编辑器", "editor"} {
+		if !settingsRowMatches(row, matchWords(q)) {
+			t.Errorf("zh row should match query %q via localized or English title/category", q)
+		}
+	}
+	if settingsRowMatches(row, matchWords("自动换行 nonexistentqq")) {
+		t.Error("row should not match a query with an absent word")
 	}
 }

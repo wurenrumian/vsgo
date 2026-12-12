@@ -368,9 +368,13 @@ func matchWords(query string) []string {
 	return strings.Fields(strings.ToLower(query))
 }
 
+// settingsRowMatches indexes the key, both titles, hint and both
+// category labels so search works in English and the UI language.
 func settingsRowMatches(row settingsRow, words []string) bool {
-	hay := strings.ToLower(row.Key() + " " + row.Title + " " + row.Hint() +
-		" " + row.Category() + " " + panelCategoryLabel(row.Category()))
+	hay := strings.ToLower(row.Key() + " " + row.Title + " " +
+		settingsRowEnglishTitle(row.Key()) + " " + row.Hint() +
+		" " + row.Category() + " " + panelCategoryLabel(row.Category()) +
+		" " + settingsCategoryTitle(row.Category()))
 	for _, w := range words {
 		if !strings.Contains(hay, w) {
 			return false
