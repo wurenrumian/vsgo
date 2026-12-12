@@ -245,6 +245,18 @@ func (a *App) gitPush() {
 	}, nil)
 }
 
+func (a *App) gitUpdateSubmodule(rel string) {
+	a.gitOp("Updating submodule", func(ctx context.Context, git *gitsvc.Service) error {
+		return git.UpdateSubmodule(ctx, rel)
+	}, nil)
+}
+
+func (a *App) gitUpdateAllSubmodules() {
+	a.gitOp("Updating submodules", func(ctx context.Context, git *gitsvc.Service) error {
+		return git.UpdateSubmodule(ctx, "")
+	}, nil)
+}
+
 func (a *App) gitCheckout(branch string) {
 	if branch == "" {
 		return
@@ -457,6 +469,9 @@ func (a *App) refreshGit() {
 				return // transient refresh failure: keep previous status intact
 			}
 			a.gitState.status.Set(st)
+			if a.activity.Peek() == "git" {
+				a.loadSubmodules(bundle, git, ctx)
+			}
 			if sel := a.gitState.sel.Peek(); sel != "" {
 				a.loadFileHunks(sel)
 			}
@@ -497,6 +512,35 @@ func (a *App) refreshGitSoon() {
 				return
 			}
 			a.refreshGit()
+		})
+	})
+}
+
+// loadSubmodules re-reads submodule status off the UI thread; failures
+// stay silent (most repos have no submodules). Gen guards reordering.
+func (a *App) loadSubmodules(bundle *projectBundle, git *gitsvc.Service, ctx context.Context) {
+	if a.gitState == nil || a.gitState.submodules == nil {
+		return
+	}
+	a.gitState.submodulesGen++
+	gen := a.gitState.submodulesGen
+	bg.Go(func() {
+		subs, err := git.Submodules(ctx)
+		if err != nil || ctx.Err() != nil {
+			return
+		}
+		a.postRun(func() {
+			if bundle != nil && bundle.destroyed {
+				return
+			}
+			if !a.bundleIsActive(bundle) {
+				return
+			}
+			if a.gitState == nil || a.gitState.submodulesGen != gen {
+				return
+			}
+			a.gitState.submodules.Set(subs)
+			a.gitState.submodulesBundle = bundle
 		})
 	})
 }
@@ -599,6 +643,10 @@ type gitState struct {
 	commitStatProject string
 	commitStatGen     int
 	commitFiles       *ui.Signal[[]gitsvc.CommitFile]
+	submodules        *ui.Signal[[]gitsvc.Submodule]
+	submoduleSel      *ui.Signal[string]
+	submodulesBundle  *projectBundle
+	submodulesGen     int
 	commitDiff        *ui.Signal[string]
 	hunks             *ui.Signal[[]gitsvc.Hunk]
 	msg               *ui.Signal[string]

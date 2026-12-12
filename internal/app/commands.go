@@ -134,6 +134,8 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.blameCurrentFile() }},
 		{ID: "git.undoLastCommit", Title: "Git: Undo Last Commit (Soft)", Category: "Git",
 			Run: func() { a.gitUndoLastCommit() }},
+		{ID: "git.updateSubmodules", Title: "Git: Update All Submodules", Category: "Git",
+			Run: func() { a.gitUpdateAllSubmodules() }},
 		{ID: "editor.action.revealDefinition", Title: "Go to Definition", Category: "Editor", DefaultKey: ui.KeyF12, EditorHandled: true,
 			Run: revealDef},
 		{ID: "editor.action.referenceSearch", Title: "Find All References", Category: "Editor", DefaultMods: ui.Shift, DefaultKey: ui.KeyF12,

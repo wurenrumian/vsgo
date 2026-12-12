@@ -163,6 +163,12 @@ func (a *App) gitView() {
 				})
 				ui.Text("COMMITS").Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Padding(8, 4, 2))
 				a.gitCommitList()
+				ui.Show(func() bool { return len(a.submoduleItems()) > 0 }, func() {
+					ui.Text(func() string {
+						return fmt.Sprintf("SUBMODULES (%d)", len(a.submoduleItems()))
+					}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Padding(8, 4, 2))
+					a.gitSubmoduleList()
+				})
 				// Hunks of the selected file (unstaged only;
 				// untracked and conflicted files never reach
 				ui.Show(func() bool { return len(a.gitState.hunks.Get()) > 0 }, func() {
@@ -365,6 +371,74 @@ func (a *App) gitCommitList() {
 			RowLabel(func(c gitsvc.LogCommit) string { return c.Short + " " + c.Subject }).
 			OnActivate(func(c gitsvc.LogCommit) { a.showCommitStat(c.Hash) })
 	})
+}
+
+// submoduleItems is the visible subarray: nil before first load, and
+// hidden while it still belongs to a parked bundle after a switch.
+func (a *App) submoduleItems() []gitsvc.Submodule {
+	if a.gitState == nil || a.gitState.submodules == nil {
+		return nil
+	}
+	if b := a.gitState.submodulesBundle; b != nil && b != a.activeBundle {
+		return nil
+	}
+	return a.gitState.submodules.Get()
+}
+
+func submoduleStateText(state byte) string {
+	if state == ' ' || state == 0 {
+		return " "
+	}
+	return string([]byte{state})
+}
+
+func submoduleShortHash(hash string) string {
+	if len(hash) > 7 {
+		return hash[:7]
+	}
+	return hash
+}
+
+// gitSubmoduleList is the SUBMODULES section: state, short hash, path.
+// Activating a row reveals it in Explorer; the tail button updates it.
+func (a *App) gitSubmoduleList() {
+	ui.List(func() []gitsvc.Submodule { return a.submoduleItems() },
+		func(sm gitsvc.Submodule) string { return sm.Path },
+		func(sm gitsvc.Submodule, r ui.ListRow) {
+			a.armRowReclick(r.Element(), nil, func() bool {
+				return a.gitState.submoduleSel != nil && a.gitState.submoduleSel.Peek() == sm.Path
+			}, func() { a.revealRel(sm.Path) })
+			row := ui.Row().Style(s.Width(s.Fill), s.Height(22), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
+			row.Tooltip(sm.Path)
+			row.ContextMenu(func(m *ui.Menu) {
+				m.Item("Update Submodule").OnClick(func() { a.gitUpdateSubmodule(sm.Path) })
+			})
+			row.Children(func() {
+				ui.Text(submoduleStateText(sm.State)).Style(s.Width(20), s.FontSize(11), s.FontWeight(s.Bold),
+					s.TextAlign(s.Center), s.NoShrink(true), s.TextColor(func() s.Color {
+						switch sm.State {
+						case 'U':
+							return colorDeleted
+						case '+':
+							return colorModified
+						default:
+							return colChromeMuted
+						}
+					}))
+				ui.Text(submoduleShortHash(sm.Hash)).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
+				ui.Text(sm.Path).Style(s.FontSize(13), s.SingleLine(true), s.Grow(1), s.MinWidth(0), s.TextColor(colChromeText))
+				if sm.Describe != "" {
+					ui.Text("("+sm.Describe+")").Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.NoShrink(true))
+				}
+				a.scmRowAction("↻", "Update Submodule "+sm.Path, func() { a.gitUpdateSubmodule(sm.Path) })
+			})
+		}).Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
+		s.Height(func() float32 { return listHeight(len(a.submoduleItems()), 22, 132) })).
+		Select(a.gitState.submoduleSel).
+		SelectionColor(colSelection).
+		RowHeight(22).
+		RowLabel(func(sm gitsvc.Submodule) string { return sm.Path }).
+		OnActivate(func(sm gitsvc.Submodule) { a.revealRel(sm.Path) })
 }
 
 // branchList is the inline branch panel under the SCM branch row:
