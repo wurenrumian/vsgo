@@ -501,6 +501,8 @@ func newApp(hub *runtimeHub) *App {
 	a.gitState.hunks = ui.NewSignalFunc([]gitsvc.Hunk(nil), func(x, y []gitsvc.Hunk) bool { return slices.Equal(x, y) })
 	a.gitState.submodules = ui.NewSignalFunc([]gitsvc.Submodule(nil), func(x, y []gitsvc.Submodule) bool { return slices.Equal(x, y) })
 	a.gitState.submoduleSel = ui.NewSignal("")
+	a.gitState.worktrees = ui.NewSignalFunc([]gitsvc.Worktree(nil), func(x, y []gitsvc.Worktree) bool { return slices.Equal(x, y) })
+	a.gitState.worktreeSel = ui.NewSignal("")
 	a.setSidebarWidth(st.SidebarWidth)
 	a.setBottomPanelHeight(st.BottomPanelHeight)
 	a.search.rowsMemo = ui.NewMemoFunc(func() []searchRow {

@@ -257,6 +257,33 @@ func (a *App) gitUpdateAllSubmodules() {
 	}, nil)
 }
 
+// gitAddWorktree prompts for a path and adds a worktree there.
+func (a *App) gitAddWorktree() {
+	a.openPrompt("Add Worktree Path", "", func(p string) {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			return
+		}
+		a.gitOp("Adding worktree", func(ctx context.Context, git *gitsvc.Service) error {
+			return git.AddWorktree(ctx, p, "")
+		}, nil)
+	})
+}
+
+// gitRemoveWorktree confirms then removes a linked worktree; the
+// main worktree is never offered for removal.
+func (a *App) gitRemoveWorktree(wt gitsvc.Worktree) {
+	if wt.Main || wt.Path == "" {
+		return
+	}
+	if !confirmAction(a, fmt.Sprintf("Remove worktree %s?", wt.Path), "Remove Worktree") {
+		return
+	}
+	a.gitOp("Removing worktree", func(ctx context.Context, git *gitsvc.Service) error {
+		return git.RemoveWorktree(ctx, wt.Path, false)
+	}, nil)
+}
+
 func (a *App) gitCheckout(branch string) {
 	if branch == "" {
 		return
@@ -471,6 +498,7 @@ func (a *App) refreshGit() {
 			a.gitState.status.Set(st)
 			if a.activity.Peek() == "git" {
 				a.loadSubmodules(bundle, git, ctx)
+				a.loadWorktrees(bundle, git, ctx)
 			}
 			if sel := a.gitState.sel.Peek(); sel != "" {
 				a.loadFileHunks(sel)
@@ -541,6 +569,38 @@ func (a *App) loadSubmodules(bundle *projectBundle, git *gitsvc.Service, ctx con
 			}
 			a.gitState.submodules.Set(subs)
 			a.gitState.submodulesBundle = bundle
+		})
+	})
+}
+
+// loadWorktrees re-reads the worktree list off the UI thread; failures
+// stay silent and clear the list (non-repo). Gen guards reordering.
+func (a *App) loadWorktrees(bundle *projectBundle, git *gitsvc.Service, ctx context.Context) {
+	if a.gitState == nil || a.gitState.worktrees == nil {
+		return
+	}
+	a.gitState.worktreesGen++
+	gen := a.gitState.worktreesGen
+	bg.Go(func() {
+		wts, err := git.Worktrees(ctx)
+		if ctx.Err() != nil {
+			return
+		}
+		if err != nil {
+			wts = nil
+		}
+		a.postRun(func() {
+			if bundle != nil && bundle.destroyed {
+				return
+			}
+			if !a.bundleIsActive(bundle) {
+				return
+			}
+			if a.gitState == nil || a.gitState.worktreesGen != gen {
+				return
+			}
+			a.gitState.worktrees.Set(wts)
+			a.gitState.worktreesBundle = bundle
 		})
 	})
 }
@@ -648,6 +708,10 @@ type gitState struct {
 	submoduleSel      *ui.Signal[string]
 	submodulesBundle  *projectBundle
 	submodulesGen     int
+	worktrees         *ui.Signal[[]gitsvc.Worktree]
+	worktreeSel       *ui.Signal[string]
+	worktreesBundle   *projectBundle
+	worktreesGen      int
 	commitDiff        *ui.Signal[string]
 	hunks             *ui.Signal[[]gitsvc.Hunk]
 	msg               *ui.Signal[string]

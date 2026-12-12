@@ -169,6 +169,12 @@ func (a *App) gitView() {
 					}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Padding(8, 4, 2))
 					a.gitSubmoduleList()
 				})
+				ui.Show(func() bool { return len(a.worktreeItems()) > 0 }, func() {
+					ui.Text(func() string {
+						return fmt.Sprintf("WORKTREES (%d)", len(a.worktreeItems()))
+					}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Padding(8, 4, 2))
+					a.gitWorktreeList()
+				})
 				// Hunks of the selected file (unstaged only;
 				// untracked and conflicted files never reach
 				ui.Show(func() bool { return len(a.gitState.hunks.Get()) > 0 }, func() {
@@ -439,6 +445,69 @@ func (a *App) gitSubmoduleList() {
 		RowHeight(22).
 		RowLabel(func(sm gitsvc.Submodule) string { return sm.Path }).
 		OnActivate(func(sm gitsvc.Submodule) { a.revealRel(sm.Path) })
+}
+
+// worktreeItems is the visible subarray, hidden while it belongs to
+// a parked bundle after a project switch (like submoduleItems).
+func (a *App) worktreeItems() []gitsvc.Worktree {
+	if a.gitState == nil || a.gitState.worktrees == nil {
+		return nil
+	}
+	if b := a.gitState.worktreesBundle; b != nil && b != a.activeBundle {
+		return nil
+	}
+	return a.gitState.worktrees.Get()
+}
+
+func worktreeLabel(wt gitsvc.Worktree) string {
+	if wt.Branch != "" {
+		return wt.Branch
+	}
+	if wt.Bare {
+		return "(bare)"
+	}
+	return "(detached)"
+}
+
+// gitWorktreeList is the WORKTREES section: main marker, branch, path.
+// Activating a row copies its path; it never opens a project.
+func (a *App) gitWorktreeList() {
+	ui.List(func() []gitsvc.Worktree { return a.worktreeItems() },
+		func(wt gitsvc.Worktree) string { return wt.Path },
+		func(wt gitsvc.Worktree, r ui.ListRow) {
+			a.armRowReclick(r.Element(), nil, func() bool {
+				return a.gitState.worktreeSel != nil && a.gitState.worktreeSel.Peek() == wt.Path
+			}, func() { a.copyText(wt.Path) })
+			row := ui.Row().Style(s.Width(s.Fill), s.Height(22), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
+			row.Tooltip(wt.Path)
+			row.ContextMenu(func(m *ui.Menu) {
+				m.Item("Copy Path").OnClick(func() { a.copyText(wt.Path) })
+				if !wt.Main {
+					m.Item("Remove Worktree…").OnClick(func() { a.gitRemoveWorktree(wt) })
+				}
+			})
+			row.OnClick(func() { a.copyText(wt.Path) })
+			row.Children(func() {
+				marker := " "
+				if wt.Main {
+					marker = "*"
+				}
+				ui.Text(marker).Style(s.Width(12), s.FontSize(12), s.FontWeight(s.Bold),
+					s.TextAlign(s.Center), s.NoShrink(true), s.TextColor(colChromeMuted))
+				ui.Text(worktreeLabel(wt)).Style(s.FontSize(12), s.SingleLine(true), s.NoShrink(true), s.TextColor(colChromeText))
+				ui.Text(wt.Path).Style(s.FontSize(12), s.SingleLine(true), s.Grow(1), s.MinWidth(0), s.TextColor(colChromeMuted))
+				if wt.Locked {
+					ui.Icon(iconLock).Style(s.Width(12), s.Height(12), s.TextColor(colChromeMuted), s.NoShrink(true)).Tooltip("locked")
+					ui.Text("locked").Style(s.FontSize(10), s.TextColor(colChromeMuted), s.NoShrink(true))
+				}
+			})
+		}).Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
+		s.Height(func() float32 { return listHeight(len(a.worktreeItems()), 22, 132) })).
+		Select(a.gitState.worktreeSel).
+		SelectionColor(colSelection).
+		RowHeight(22).
+		RowLabel(func(wt gitsvc.Worktree) string { return worktreeLabel(wt) + " " + wt.Path }).
+		OnActivate(func(wt gitsvc.Worktree) { a.copyText(wt.Path) })
 }
 
 // branchList is the inline branch panel under the SCM branch row:
