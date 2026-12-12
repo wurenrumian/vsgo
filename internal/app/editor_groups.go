@@ -22,6 +22,7 @@ func (a *App) resetLayout() {
 	a.tabChips = map[int]map[string]ui.Element{}
 	a.tabTitles = map[int]map[string]ui.Element{}
 	a.wiredStates = map[*editor.State]bool{}
+	a.resetLSPRequests()
 	g := a.newGroup()
 	a.layout = freshNode(g)
 	a.focusedGroupID.Set(g.ID)

@@ -74,6 +74,9 @@ func (a *App) closeDocNoConfirm(rel string) {
 	if d, ok := a.bufs.Get(rel); ok && d.State != nil {
 		delete(a.wiredStates, d.State)
 	}
+	if d, ok := a.bufs.Get(rel); ok {
+		a.forEachEditorState(d, a.forgetLSPState)
+	}
 	if a.lspm != nil {
 		a.lspm.Untrack(a.bufsPathURI(rel))
 	}

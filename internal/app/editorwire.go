@@ -16,6 +16,134 @@ import (
 	"vsgo/internal/lsp"
 )
 
+// Interactive LSP bounds: hover/completion popups are transient,
+// navigation is an explicit command. Vars so tests can shrink them.
+var (
+	lspHoverTimeout      = 1500 * time.Millisecond
+	lspCompletionTimeout = 2 * time.Second
+	lspNavigationTimeout = 5 * time.Second
+)
+
+// lspRequest tracks one in-flight interactive request. App-side
+// bookkeeping is UI-thread only; the background goroutine only
+// carries the returned ctx into the client call.
+type lspRequest struct {
+	st          *editor.State
+	seq         uint64
+	cancel      context.CancelFunc
+	doc         *buffers.Doc
+	bufs        *buffers.Manager
+	rel         string
+	version     uint64
+	offset      int
+	checkCursor bool
+}
+
+// beginLSPRequest supersedes st's previous request (cancel + seq
+// bump) and derives a bounded ctx from the project ctx.
+func (a *App) beginLSPRequest(st *editor.State, d *buffers.Doc, offset int, parent context.Context, timeout time.Duration, checkCursor bool) (lspRequest, context.Context) {
+	req := lspRequest{st: st, doc: d, bufs: a.bufs, offset: offset, checkCursor: checkCursor}
+	if d != nil {
+		req.rel = d.Rel
+		if d.Buffer != nil {
+			req.version = d.Buffer.Version()
+		}
+	}
+	if parent == nil {
+		parent = context.Background()
+	}
+	ctx, cancel := context.WithTimeout(parent, timeout)
+	req.cancel = cancel
+	if st != nil {
+		if a.lspSeq == nil {
+			a.lspSeq = map[*editor.State]uint64{}
+		}
+		if a.lspCancels == nil {
+			a.lspCancels = map[*editor.State]context.CancelFunc{}
+		}
+		if prev := a.lspCancels[st]; prev != nil {
+			prev()
+		}
+		a.lspSeq[st]++
+		req.seq = a.lspSeq[st]
+		a.lspCancels[st] = cancel
+	}
+	return req, ctx
+}
+
+// endLSPRequest releases req's ctx and map entry (UI thread).
+func (a *App) endLSPRequest(req lspRequest) {
+	if req.st != nil && req.seq != 0 && a.lspSeq[req.st] == req.seq {
+		delete(a.lspCancels, req.st)
+	}
+	if req.cancel != nil {
+		req.cancel()
+	}
+}
+
+// forgetLSPState cancels and drops st's interactive-request state.
+func (a *App) forgetLSPState(st *editor.State) {
+	if st == nil {
+		return
+	}
+	if cancel := a.lspCancels[st]; cancel != nil {
+		cancel()
+	}
+	delete(a.lspCancels, st)
+	delete(a.lspSeq, st)
+}
+
+// resetLSPRequests cancels every in-flight interactive request.
+func (a *App) resetLSPRequests() {
+	for _, cancel := range a.lspCancels {
+		if cancel != nil {
+			cancel()
+		}
+	}
+	a.lspCancels = nil
+	a.lspSeq = nil
+}
+
+// lspRequestCurrent reports whether req's result may still land:
+// same generation, same doc (no close/rekey), unchanged version,
+// and (for caret-driven kinds) an unmoved caret. Closure of a
+// seq-tracked doc is already covered because forgetLSPState
+// deletes its generation; the manager probe covers untracked
+// (st == nil) navigation from a closed doc.
+func (a *App) lspRequestCurrent(req lspRequest) bool {
+	if req.st != nil && a.lspSeq[req.st] != req.seq {
+		return false
+	}
+	if req.doc != nil {
+		if req.doc.Rel != req.rel {
+			return false
+		}
+		if req.doc.Buffer != nil && req.doc.Buffer.Version() != req.version {
+			return false
+		}
+		if req.bufs != nil {
+			cur, ok := req.bufs.Get(req.rel)
+			if ok {
+				if cur != req.doc {
+					return false
+				}
+			} else if req.st == nil {
+				return false
+			}
+		}
+	}
+	if req.checkCursor && req.st != nil && req.st.Cursor() != req.offset {
+		return false
+	}
+	return true
+}
+
+// lspCancelErr reports a superseded/timed-out request: silent,
+// never a toast.
+func lspCancelErr(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
 // wireEditor attaches LSP callbacks to a doc's editor state, once.
 func (a *App) wireEditor(d *buffers.Doc) {
 	if d == nil || d.State == nil {
@@ -81,12 +209,16 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 		}
 		uri, offset, explicit := d.URI(), r.Offset, r.Explicit
 		prefixLen := len(r.Prefix)
+		req, reqCtx := a.beginLSPRequest(st, d, offset, ctx, lspCompletionTimeout, true)
 		bg.Go(func() {
-			items, err := mgr.Completion(ctx, uri, offset, explicit)
-			if err != nil || len(items) == 0 {
-				return
-			}
-			a.postRun(func() { st.ShowCompletions(offset-prefixLen, items) })
+			items, err := mgr.Completion(reqCtx, uri, offset, explicit)
+			a.postRun(func() {
+				defer a.endLSPRequest(req)
+				if err != nil || len(items) == 0 || !a.lspRequestCurrent(req) {
+					return
+				}
+				st.ShowCompletions(offset-prefixLen, items)
+			})
 		})
 	}
 	st.OnHover = func(r editor.HoverRequest) {
@@ -95,12 +227,18 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 			return
 		}
 		uri, offset := d.URI(), r.Offset
+		// No caret check: a pointer hover's offset is under the
+		// pointer, not at the caret. Version+seq guard it instead.
+		req, reqCtx := a.beginLSPRequest(st, d, offset, ctx, lspHoverTimeout, false)
 		bg.Go(func() {
-			text, start, end, ok := mgr.Hover(ctx, uri, offset)
-			if !ok {
-				return
-			}
-			a.postRun(func() { st.ShowHover(start, end, text, nil) })
+			text, start, end, ok := mgr.Hover(reqCtx, uri, offset)
+			a.postRun(func() {
+				defer a.endLSPRequest(req)
+				if !ok || !a.lspRequestCurrent(req) {
+					return
+				}
+				st.ShowHover(start, end, text, nil)
+			})
 		})
 	}
 	st.OnDefinition = func(offset int) {
@@ -371,17 +509,24 @@ func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
 	if d == nil || d.External() || d.IsImage || d.Untitled() {
 		return
 	}
-	ctx := a.lspCtx
+	mgr := a.lspm
+	if mgr == nil {
+		return
+	}
 	uri := d.URI()
 	bundle := a.activeBundle
+	req, reqCtx := a.beginLSPRequest(a.focusedEditorStateFor(d), d, offset, a.lspCtx, lspNavigationTimeout, false)
 	bg.Go(func() {
-		locs, err := a.lspm.Definition(ctx, uri, offset)
+		locs, err := mgr.Definition(reqCtx, uri, offset)
 		a.postRun(func() {
-			if !a.bundleIsActive(bundle) {
+			defer a.endLSPRequest(req)
+			if !a.bundleIsActive(bundle) || !a.lspRequestCurrent(req) {
 				return
 			}
 			if err != nil {
-				a.toastError("definition: " + err.Error())
+				if !lspCancelErr(err) {
+					a.toastError("definition: " + err.Error())
+				}
 				return
 			}
 			if len(locs) == 0 {
@@ -440,26 +585,29 @@ func (a *App) gotoNavigation(d *buffers.Doc, offset int, kind navigationKind) {
 	case navSourceDefinition:
 		emptyMsg, unsupportedMsg, errPrefix = "no source definition", "This server does not support source definitions", "source definition: "
 	}
-	ctx := a.lspCtx
 	uri := d.URI()
 	bundle := a.activeBundle
-	ver := d.Snapshot().Version()
+	req, reqCtx := a.beginLSPRequest(a.focusedEditorStateFor(d), d, offset, a.lspCtx, lspNavigationTimeout, false)
 	bg.Go(func() {
 		var locs []lsp.Location
 		var err error
 		switch kind {
 		case navTypeDefinition:
-			locs, err = mgr.TypeDefinition(ctx, uri, offset)
+			locs, err = mgr.TypeDefinition(reqCtx, uri, offset)
 		case navImplementation:
-			locs, err = mgr.Implementation(ctx, uri, offset)
+			locs, err = mgr.Implementation(reqCtx, uri, offset)
 		case navSourceDefinition:
-			locs, err = mgr.SourceDefinition(ctx, uri, offset)
+			locs, err = mgr.SourceDefinition(reqCtx, uri, offset)
 		}
 		a.postRun(func() {
-			if !a.bundleIsActive(bundle) {
+			defer a.endLSPRequest(req)
+			if !a.bundleIsActive(bundle) || !a.lspRequestCurrent(req) {
 				return
 			}
 			if err != nil {
+				if lspCancelErr(err) {
+					return
+				}
 				lower := strings.ToLower(err.Error())
 				if errors.Is(err, lsp.ErrUnsupportedNavigation) ||
 					strings.Contains(lower, "method not found") ||
@@ -468,9 +616,6 @@ func (a *App) gotoNavigation(d *buffers.Doc, offset int, kind navigationKind) {
 					return
 				}
 				a.toastError(errPrefix + err.Error())
-				return
-			}
-			if d.Buffer.Version() != ver {
 				return
 			}
 			if len(locs) == 0 {
@@ -604,17 +749,24 @@ func (a *App) findReferences(d *buffers.Doc, offset int) {
 	if d == nil || d.External() || d.IsImage || d.Untitled() {
 		return
 	}
-	ctx := a.lspCtx
+	mgr := a.lspm
+	if mgr == nil {
+		return
+	}
 	uri := d.URI()
 	bundle := a.activeBundle
+	req, reqCtx := a.beginLSPRequest(a.focusedEditorStateFor(d), d, offset, a.lspCtx, lspNavigationTimeout, false)
 	bg.Go(func() {
-		locs, err := a.lspm.References(ctx, uri, offset)
+		locs, err := mgr.References(reqCtx, uri, offset)
 		a.postRun(func() {
-			if !a.bundleIsActive(bundle) {
+			defer a.endLSPRequest(req)
+			if !a.bundleIsActive(bundle) || !a.lspRequestCurrent(req) {
 				return
 			}
 			if err != nil {
-				a.toastError("references: " + err.Error())
+				if !lspCancelErr(err) {
+					a.toastError("references: " + err.Error())
+				}
 				return
 			}
 			if len(locs) == 0 {

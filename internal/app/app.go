@@ -189,6 +189,8 @@ type App struct {
 
 	wired       map[string]bool
 	wiredStates map[*editor.State]bool
+	lspSeq      map[*editor.State]uint64
+	lspCancels  map[*editor.State]context.CancelFunc
 	// pendingGoto is keyed by the group that asked for the landing, so
 	// a same-file view in another group never steals it.
 	pendingGoto   map[string]pendingJumpPos
@@ -401,6 +403,8 @@ func newApp(hub *runtimeHub) *App {
 		bottomPanelH:     ui.NewSignal[float32](bottomPanelDefaultHeight),
 		wired:            map[string]bool{},
 		wiredStates:      map[*editor.State]bool{},
+		lspSeq:           map[*editor.State]uint64{},
+		lspCancels:       map[*editor.State]context.CancelFunc{},
 		pendingGoto:      map[string]pendingJumpPos{},
 		pendingScroll:    map[string]int{},
 		activity:         ui.NewSignal("explorer"),
