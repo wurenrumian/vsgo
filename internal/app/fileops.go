@@ -316,8 +316,14 @@ func (a *App) applyTreeRename(n workspace.Node, name string) {
 			affected = append(affected, d)
 		}
 	}
-	if a.watcher != nil {
-		a.watcher.unwatchSubtree(n.Rel)
+	lw := a.watcher
+	var watchSnap subtreeWatchSnapshot
+	if lw != nil {
+		watchSnap = lw.snapshotSubtree(n.Rel)
+		lw.unwatchSubtree(n.Rel)
+	}
+	restoreWatches := func() {
+		lw.restoreSubtree(watchSnap)
 	}
 	t, bundle := a.proj.T, a.activeBundle
 	applyRename := func() {
@@ -389,9 +395,11 @@ func (a *App) applyTreeRename(n workspace.Node, name string) {
 			rerr := t.Rename(n.Rel, newRel)
 			a.postRun(func() {
 				if !a.bundleIsActive(bundle) || a.proj == nil || a.proj.T != t {
+					restoreWatches()
 					return
 				}
 				if rerr != nil {
+					restoreWatches()
 					a.toastMsg("rename: " + rerr.Error())
 					return
 				}
@@ -401,6 +409,7 @@ func (a *App) applyTreeRename(n workspace.Node, name string) {
 		return
 	}
 	if err := t.Rename(n.Rel, newRel); err != nil {
+		restoreWatches()
 		a.toastMsg("rename: " + err.Error())
 		return
 	}

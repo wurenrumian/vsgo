@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -417,5 +418,126 @@ func TestLocalWatcherLoopClosesHandleOnCtxDone(t *testing.T) {
 	case <-lw.done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("watcher handle still open after ctx cancel (loop leak)")
+	}
+}
+
+// renameFailTransport is a non-Local transport whose Rename always
+// fails, forcing applyTreeRename down its remote branch.
+type renameFailTransport struct {
+	transport.Transport
+	renames atomic.Int32
+}
+
+func (r *renameFailTransport) Rename(oldRel, newRel string) error {
+	r.renames.Add(1)
+	return errors.New("rename boom")
+}
+
+func TestRenameFailureRestoresLocalWatches(t *testing.T) {
+	skipIfShort(t)
+	a, tt, dir := openBatch20App(t, map[string]string{
+		"sub/keep.txt":       "keep\n",
+		"sub/inner/deep.txt": "deep\n",
+		"target/exists.txt":  "exists\n",
+	})
+	a.treeOpen.Add("sub")
+	a.treeOpen.Add("sub/inner")
+	a.syncWatches()
+	waitFor(t, "watches on sub subtree", func() bool {
+		return a.watcher != nil && a.watcher.watchedRel("sub") && a.watcher.watchedRel("sub/inner")
+	})
+
+	// Renaming a dir onto an existing non-empty dir fails on
+	// Windows and Linux alike.
+	a.applyTreeRename(mustTreeNode(t, a, "sub"), "target")
+	if _, err := os.Stat(filepath.Join(dir, "sub", "keep.txt")); err != nil {
+		t.Fatalf("sub should remain after failed rename: %v", err)
+	}
+	if !a.watcher.watchedRel("sub") || !a.watcher.watchedRel("sub/inner") {
+		t.Fatal("failed rename did not restore the subtree watches")
+	}
+	if !a.treeOpen.Has("sub") || !a.treeOpen.Has("sub/inner") {
+		t.Fatal("failed rename changed treeOpen")
+	}
+
+	// External changes under sub still refresh the tree.
+	ver := a.rootsVersion.Peek()
+	if err := os.WriteFile(filepath.Join(dir, "sub", "fresh.txt"), []byte("fresh\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "rootsVersion bump after external create in sub", func() bool {
+		tt.Advance(100 * time.Millisecond)
+		return a.rootsVersion.Peek() > ver
+	})
+	ver = a.rootsVersion.Peek()
+	if err := os.WriteFile(filepath.Join(dir, "sub", "fresh.txt"), []byte("changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "rootsVersion bump after external modify in sub", func() bool {
+		tt.Advance(100 * time.Millisecond)
+		return a.rootsVersion.Peek() > ver
+	})
+	ver = a.rootsVersion.Peek()
+	if err := os.Remove(filepath.Join(dir, "sub", "fresh.txt")); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "rootsVersion bump after external delete in sub", func() bool {
+		tt.Advance(100 * time.Millisecond)
+		return a.rootsVersion.Peek() > ver
+	})
+}
+
+func TestRenameFailureRestoresRemoteWatches(t *testing.T) {
+	var rt *renameFailTransport
+	a, tt, dir := setupSaveConflictApp(t, func(dir string) transport.Transport {
+		lt, err := transport.NewLocal(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rt = &renameFailTransport{Transport: lt}
+		return rt
+	}, map[string]string{"sub/keep.txt": "keep\n"})
+	if a.watcher != nil {
+		t.Fatal("non-Local transport must not start a local watcher")
+	}
+	var toasts atomic.Int32
+	a.toast = func(string) { toasts.Add(1) }
+	doc := a.openRel("sub/keep.txt", nil, false)
+	if doc == nil {
+		t.Fatal("openRel(sub/keep.txt) returned nil")
+	}
+	a.treeOpen.Add("sub")
+
+	a.applyTreeRename(mustTreeNode(t, a, "sub"), "moved")
+	waitFor(t, "remote rename failure processed", func() bool {
+		tt.Advance(50 * time.Millisecond)
+		return toasts.Load() >= 1
+	})
+	if got := rt.renames.Load(); got != 1 {
+		t.Fatalf("Rename calls = %d, want 1", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "sub", "keep.txt")); err != nil {
+		t.Fatalf("sub should remain after failed remote rename: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "moved")); !os.IsNotExist(err) {
+		t.Fatalf("moved must not exist after failed remote rename (stat err=%v)", err)
+	}
+	if got, ok := a.bufs.Get("sub/keep.txt"); !ok || got != doc {
+		t.Fatal("clean doc should stay keyed at the old rel after failed rename")
+	}
+	if _, ok := a.bufs.Get("moved/keep.txt"); ok {
+		t.Fatal("failed remote rename must not half-migrate the doc")
+	}
+	if !a.treeOpen.Has("sub") {
+		t.Fatal("failed remote rename changed treeOpen")
+	}
+
+	// Polling still works: an external edit reloads the clean doc.
+	if err := os.WriteFile(filepath.Join(dir, "sub", "keep.txt"), []byte("external\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.pollExternalOnce(a.bufs, a.activeBundle)
+	if !pollUntil(tt, func() bool { return doc.Buffer.String() == "external\n" }) {
+		t.Fatalf("pollExternal did not reload after failed rename; buffer = %q", doc.Buffer.String())
 	}
 }

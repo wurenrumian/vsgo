@@ -124,6 +124,70 @@ func (lw *localWatcher) unwatchSubtree(rel string) {
 	}
 }
 
+// subtreeWatchSnapshot is the watched/failed set under one rel,
+// captured before a rename unwatches it so a failed rename can
+// put the exact set back.
+type subtreeWatchSnapshot struct {
+	watched []string
+	failed  []string
+}
+
+func inWatchSubtree(root, dir string) bool {
+	return root == "." || dir == root || strings.HasPrefix(dir, root+"/")
+}
+
+func (lw *localWatcher) snapshotSubtree(rel string) subtreeWatchSnapshot {
+	if lw == nil {
+		return subtreeWatchSnapshot{}
+	}
+	lw.mu.Lock()
+	defer lw.mu.Unlock()
+	var snap subtreeWatchSnapshot
+	for dir := range lw.watched {
+		if inWatchSubtree(rel, dir) {
+			snap.watched = append(snap.watched, dir)
+		}
+	}
+	for dir := range lw.failed {
+		if inWatchSubtree(rel, dir) {
+			snap.failed = append(snap.failed, dir)
+		}
+	}
+	slices.Sort(snap.watched)
+	slices.Sort(snap.failed)
+	return snap
+}
+
+// restoreSubtree re-registers snap.watched dirs and puts
+// snap.failed back without re-toasting. A closed watcher (project
+// switched mid-rename) restores silently. No lock is held across
+// addWatch, so its postRun toast cannot deadlock.
+func (lw *localWatcher) restoreSubtree(snap subtreeWatchSnapshot) {
+	if lw == nil || lw.w == nil || lw.proj == nil || lw.proj.T == nil {
+		return
+	}
+	if lw.done != nil {
+		select {
+		case <-lw.done:
+			return
+		default:
+		}
+	}
+	lw.mu.Lock()
+	for _, rel := range snap.failed {
+		if !lw.watched[rel] {
+			lw.failed[rel] = true
+		}
+	}
+	lw.mu.Unlock()
+	for _, rel := range snap.watched {
+		lw.mu.Lock()
+		delete(lw.failed, rel)
+		lw.mu.Unlock()
+		lw.addWatch(rel)
+	}
+}
+
 // syncWatchesSyncLimit bounds the expanded-set size probed inline:
 // at most this many os.Stat calls run on the calling (UI) thread
 const syncWatchesSyncLimit = 8
