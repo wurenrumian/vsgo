@@ -171,6 +171,87 @@ func treeRenameSelection(n workspace.Node) (int, int) {
 	return 0, end
 }
 
+const (
+	treeMaxIndentDepth     = 8
+	treeIndentStep         = 14
+	treeNameMaxRunes       = 36
+	treeDeepNameMaxRunes   = 24
+	treeParentHintMaxRunes = 18
+)
+
+// treeIndentWidth caps left indent at treeMaxIndentDepth levels so deep
+// rows keep room for their name in the sidebar.
+func treeIndentWidth(depth int) float32 {
+	if depth <= 0 {
+		return 0
+	}
+	if depth > treeMaxIndentDepth {
+		depth = treeMaxIndentDepth
+	}
+	return float32(depth * treeIndentStep)
+}
+
+// middleEllipsis shortens name to maxRunes runes, keeping head and tail
+// (the tail carries any extension) joined by one ellipsis rune.
+func middleEllipsis(name string, maxRunes int) string {
+	r := []rune(name)
+	if maxRunes <= 0 || len(r) <= maxRunes {
+		return name
+	}
+	if maxRunes < 4 {
+		return string(r[:maxRunes])
+	}
+	tail := maxRunes / 3
+	segStart := 0
+	for i, ch := range r {
+		if ch == '/' {
+			segStart = i + 1
+		}
+	}
+	for i := len(r) - 1; i >= segStart; i-- {
+		if r[i] == '.' {
+			if ext := len(r) - i; i > segStart && ext+1 < maxRunes && ext > tail {
+				tail = ext
+			}
+			break
+		}
+	}
+	head := maxRunes - 1 - tail
+	if head < 1 {
+		head, tail = 1, maxRunes-2
+	}
+	return string(r[:head]) + "…" + string(r[len(r)-tail:])
+}
+
+// treeParentHint is rel's last two parent segments, for deep rows whose
+// own indent no longer shows where they sit.
+func treeParentHint(rel string) string {
+	parts := strings.Split(rel, "/")
+	if len(parts) < 2 {
+		return ""
+	}
+	parent := parts[:len(parts)-1]
+	if len(parent) > 2 {
+		parent = parent[len(parent)-2:]
+	}
+	return strings.Join(parent, "/")
+}
+
+// treeRowLabel is the displayed name and optional parent hint for a row
+// at depth. Compact chain names already contain their parents, so they
+// get no hint, and neither do shallow rows.
+func treeRowLabel(n workspace.Node, depth int) (string, string) {
+	budget := treeNameMaxRunes
+	hint := ""
+	if depth > treeMaxIndentDepth {
+		budget = treeDeepNameMaxRunes
+		if !strings.Contains(n.Name, "/") {
+			hint = middleEllipsis(treeParentHint(n.Rel), treeParentHintMaxRunes)
+		}
+	}
+	return middleEllipsis(n.Name, budget), hint
+}
+
 func (a *App) fileTree() {
 	roots := func() []workspace.Node {
 		a.rootsVersion.Get()
@@ -251,12 +332,16 @@ func (a *App) fileTree() {
 					} else {
 						a.fileIcon(n.Name)
 					}
-					ui.Text(n.Name).Style(s.FontSize(13), s.TextColor(func() s.Color {
+					label, hint := treeRowLabel(n, r.Depth())
+					ui.Text(label).Style(s.FontSize(13), s.SingleLine(true), s.MinWidth(0), s.TextColor(func() s.Color {
 						if a.ignoredAt(n.Rel) {
 							return colChromeMuted
 						}
 						return a.gitColor(n.Rel)
 					}))
+					if hint != "" {
+						ui.Text(hint).Style(s.FontSize(11), s.SingleLine(true), s.MinWidth(0), s.TextColor(colChromeMuted))
+					}
 					if n.IsDir {
 						ui.Show(func() bool { return a.dirDirty(n.Rel) }, func() {
 							ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(colorModified))
@@ -275,10 +360,31 @@ func (a *App) fileTree() {
 	tree.SelectionColor(colSelection)
 	a.treeEl = tree
 	tree.Style(s.Grow(1), s.Width(s.Fill), s.Padding(2, 6), s.Cursor(s.CursorPointer)).
-		Indent(14).
 		RowHeight(26).
 		Select(a.treeSel).
 		Expanded(a.treeOpen).
+		Prefix(func(r ui.TreeRow) {
+			depth := r.Depth()
+			ui.Row().Style(s.NoShrink(true), s.Gap(2), s.Align(s.Center), s.Padding(0, 4, 0, 2)).Children(func() {
+				if w := treeIndentWidth(depth); w > 0 {
+					ui.Box().Style(s.Width(w), s.NoShrink(true))
+				}
+				if depth > treeMaxIndentDepth {
+					ui.Text("↳").Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
+				}
+				r.Arrow().Style(s.Width(16), s.Height(16), s.NoShrink(true)).Children(func() {
+					ui.Text(func() string {
+						if !r.HasChildren() {
+							return ""
+						}
+						if r.Expanded() {
+							return "▾"
+						}
+						return "▸"
+					}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Width(16), s.TextAlign(s.Center))
+				})
+			})
+		}).
 		RowLabel(func(n workspace.Node) string { return n.Name }).
 		OnActivate(func(n workspace.Node) {
 			if !n.IsDir {
