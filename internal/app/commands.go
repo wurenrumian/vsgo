@@ -270,6 +270,8 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.resetZoom() }},
 		{ID: "workbench.action.showErrors", Title: "View: Show Errors", Category: "View",
 			Run: func() { a.toggleErrors() }},
+		{ID: "workbench.action.openCrashLogFolder", Title: "Help: Open Crash Log Folder", Category: "Help",
+			Run: func() { a.openCrashLogFolder() }},
 		// B1 gap-fill: these chords were registered in View without
 		{ID: "workbench.action.navigateBack", Title: "Go Back", Category: "Editor", DefaultMods: ui.Alt, DefaultKey: ui.KeyLeft,
 			Run: func() { a.jumpBy(-1) }},
@@ -453,6 +455,37 @@ func revealCommandFor(goos, path string) (string, []string) {
 	default:
 		return "xdg-open", []string{filepath.Dir(path)}
 	}
+}
+
+// openDirCommandFor builds the platform command that opens dir in a file manager.
+func openDirCommandFor(goos, dir string) (string, []string) {
+	switch goos {
+	case "windows":
+		return "explorer", []string{dir}
+	case "darwin":
+		return "open", []string{dir}
+	default:
+		return "xdg-open", []string{dir}
+	}
+}
+
+// openCrashLogFolder creates (if needed) and opens CrashLogDir in a file manager.
+func (a *App) openCrashLogFolder() {
+	dir := CrashLogDir()
+	if dir == "" {
+		a.toastMsg("Crash logging is disabled.")
+		return
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		a.toastError("Open crash logs: " + err.Error())
+		return
+	}
+	name, args := openDirCommandFor(runtime.GOOS, dir)
+	if err := startRevealCmd(name, args...); err != nil {
+		a.toastError("Open crash logs: " + err.Error())
+		return
+	}
+	a.toastMsg(dir)
 }
 
 func (a *App) openUserSettingsFile() {

@@ -2,10 +2,13 @@ package app
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -110,6 +113,47 @@ func formatErrorEntry(e errorEntry) string {
 	return e.At.Format("15:04:05") + " " + e.Msg
 }
 
+// formatErrorEntries renders entries one per line, trailing newline.
+func formatErrorEntries(entries []errorEntry) string {
+	if len(entries) == 0 {
+		return ""
+	}
+	lines := make([]string, len(entries))
+	for i, e := range entries {
+		lines[i] = formatErrorEntry(e)
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// saveErrorDialog is the native save dialog; a test seam.
+var saveErrorDialog = mygo.Dialog.Save
+
+// exportErrors writes the recorded error history to a local text file.
+func (a *App) exportErrors() {
+	var entries []errorEntry
+	if a.errorEntries != nil {
+		entries = a.errorEntries.Peek()
+	}
+	if len(entries) == 0 {
+		a.toastMsg("No errors to export.")
+		return
+	}
+	name := "vsgo-errors-" + time.Now().Format("20060102-150405") + ".txt"
+	defaultPath := name
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		defaultPath = filepath.Join(home, name)
+	}
+	path, err := saveErrorDialog(mygo.SaveDialogOptions{Title: "Export Errors", DefaultPath: defaultPath})
+	if err != nil || path == "" {
+		return
+	}
+	if err := os.WriteFile(path, []byte(formatErrorEntries(entries)), 0o644); err != nil {
+		a.toastError("Export errors: " + err.Error())
+		return
+	}
+	a.toastMsg("Exported errors to " + path)
+}
+
 func (a *App) copyErrorEntry(e errorEntry) {
 	ui.Current().Clipboard().SetText(formatErrorEntry(e))
 	a.toastMsg("Copied error to clipboard")
@@ -143,6 +187,16 @@ func (a *App) errorsPanel() {
 				s.FontSize(12), s.TextColor(colChromeMuted)).
 				Tooltip("Copy all recorded errors to the clipboard").
 				OnClick(func() { a.copyAllErrors() })
+			ui.Button("Export…").Style(s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+				s.FontSize(12), s.TextColor(colChromeMuted)).
+				Tooltip("Export all recorded errors to a text file").
+				OnClick(func() { a.exportErrors() })
+			ui.Button("Logs").Style(s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+				s.FontSize(12), s.TextColor(colChromeMuted)).
+				Tooltip("Open the crash log folder").
+				OnClick(func() { a.openCrashLogFolder() })
 			ui.Button("Clear").Style(s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(12), s.TextColor(colChromeMuted)).
