@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 
@@ -254,6 +255,7 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 	a.serverText.Set("connecting to " + originalHost + "…")
 	a.remoteState.Set(remoteStateConnecting)
 	dialSeq := a.beginRemoteDial(remoteHostLabel(cfg.User, originalHost))
+	start := time.Now()
 	bg.Go(func() {
 		t, err := a.dialNewTransportCtx(ctx, cfg)
 		a.postRun(func() {
@@ -265,10 +267,17 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 			}
 			a.endRemoteDial(dialSeq)
 			wasCancelled := errors.Is(err, context.Canceled) || errors.Is(ctx.Err(), context.Canceled)
+			diagErr := err
+			if diagErr == nil {
+				diagErr = ctx.Err()
+			}
 			a.sshConnecting.Set(false)
 			a.sshDialCancel = nil
 			cancel()
 			if err != nil {
+				if diagErr != nil {
+					a.recordOpError("ssh dial", classifySSHError(diagErr), start, diagErr)
+				}
 				if wasCancelled {
 					a.remoteState.Set(prevState)
 					a.serverText.Set("")
@@ -287,6 +296,7 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 				a.handlePanelDialError(cfg, originalHost, err)
 				return
 			}
+			a.recordOpSuccess("ssh dial", start)
 			a.sshOpen.Set(false)
 			a.clearTrustPrompt()
 			a.openProjectIntent(t, trustIntentExplicitRemote)
@@ -433,6 +443,7 @@ func (a *App) dialSSHHandled(cfg transport.SSHConfig, onSuccess func(transport.T
 	}
 	call := &sshDialCall{waiters: []sshDialWaiter{{seq: seq, onSuccess: onSuccess, onError: onError}}}
 	a.dialInflight[key] = call
+	start := time.Now()
 	bg.Go(func() {
 		ctx, cancel := context.WithCancel(a.rootContext())
 		defer cancel()
@@ -451,6 +462,7 @@ func (a *App) dialSSHHandled(cfg transport.SSHConfig, onSuccess func(transport.T
 				if latest == nil {
 					return // superseded failure: silent
 				}
+				a.recordOpError("ssh dial", classifySSHError(err), start, err)
 				if latest.onError != nil {
 					latest.onError(err)
 					return
@@ -463,6 +475,7 @@ func (a *App) dialSSHHandled(cfg transport.SSHConfig, onSuccess func(transport.T
 				_ = t.Close() // superseded intent: never leak, never activate
 				return
 			}
+			a.recordOpSuccess("ssh dial", start)
 			latest.onSuccess(t)
 		})
 	})

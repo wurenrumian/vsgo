@@ -15,23 +15,26 @@ import (
 
 // errorEntry is one recorded failure. seq keeps list keys stable even
 type errorEntry struct {
-	At  time.Time
-	Msg string
-	seq int
+	At     time.Time
+	Msg    string
+	Detail string
+	seq    int
 }
 
 // maxErrorEntries caps the history; the oldest entries are dropped.
 const maxErrorEntries = 50
 
-// recordError appends msg to the error history (oldest dropped past
-// the cap). It does not toast: toastError pairs the two.
-func (a *App) recordError(msg string) {
+func (a *App) recordError(msg string) { a.recordErrorDetail(msg, "") }
+
+// recordErrorDetail appends msg with copy-only detail (hidden from
+// the one-line panel row, included in Copy/Export text).
+func (a *App) recordErrorDetail(msg, detail string) {
 	if a.errorEntries == nil {
 		return
 	}
 	a.errorSeq++
 	entries := append(slices.Clone(a.errorEntries.Peek()), errorEntry{
-		At: time.Now(), Msg: msg, seq: a.errorSeq,
+		At: time.Now(), Msg: msg, Detail: detail, seq: a.errorSeq,
 	})
 	if len(entries) > maxErrorEntries {
 		entries = entries[len(entries)-maxErrorEntries:]
@@ -87,6 +90,11 @@ func (a *App) toastRateLimited(msg string) {
 	a.notify(notice{msg: msg, recordErr: true, rateLimit: true})
 }
 
+// toastRateLimitedMsg shows msg at most once per 30s without recording.
+func (a *App) toastRateLimitedMsg(msg string) {
+	a.notify(notice{msg: msg, rateLimit: true})
+}
+
 // toastWithAction shows msg with an action button (Undo/Trust/Open…);
 // falls back to plain toast when toastAction is nil.
 func (a *App) toastWithAction(msg, label string, fn func()) {
@@ -108,9 +116,14 @@ func (a *App) errorCount() int {
 	return len(a.errorEntries.Peek())
 }
 
-// formatErrorEntry is the clipboard form: "HH:MM:SS <message>".
+// formatErrorEntry is the clipboard form: "HH:MM:SS <message>" plus
+// copy-only detail lines when present.
 func formatErrorEntry(e errorEntry) string {
-	return e.At.Format("15:04:05") + " " + e.Msg
+	s := e.At.Format("15:04:05") + " " + e.Msg
+	if e.Detail != "" {
+		s += "\n" + e.Detail
+	}
+	return s
 }
 
 // formatErrorEntries renders entries one per line, trailing newline.

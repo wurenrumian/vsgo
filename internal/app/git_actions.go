@@ -179,6 +179,24 @@ func gitErrorText(err error) string {
 	return "git: " + err.Error()
 }
 
+// gitOpName maps a busy label to the diag operation name.
+func gitOpName(busy string) string {
+	switch busy {
+	case "Fetching":
+		return "git fetch"
+	case "Pulling":
+		return "git pull"
+	case "Pushing":
+		return "git push"
+	case "Committing":
+		return "git commit"
+	case "Undoing commit":
+		return "git undo commit"
+	default:
+		return "git " + strings.ToLower(busy)
+	}
+}
+
 // gitOp runs one mutating git operation off the UI thread: busy names
 func (a *App) gitOp(busy string, fn func(context.Context, *gitsvc.Service) error, done func()) {
 	if a.gitWriteBlocked() {
@@ -199,20 +217,35 @@ func (a *App) gitOp(busy string, fn func(context.Context, *gitsvc.Service) error
 	case "Fetching", "Pulling", "Pushing":
 		ctx, cancel = a.gitNetworkCtx()
 	}
+	start := time.Now()
 	bg.Go(func() {
 		err := fn(ctx, git)
+		cancelled := err != nil && (isOpCancelled(err) || ctx.Err() != nil)
+		cancelErr := ctx.Err()
 		if cancel != nil {
 			cancel()
 		}
 		a.postRun(func() {
+			op := gitOpName(busy)
+			diagErr := err
+			if diagErr == nil {
+				diagErr = cancelErr
+			}
 			if !a.bundleIsActive(bundle) {
+				if cancelled {
+					a.recordOpError(op, "exec", start, diagErr)
+				}
 				return
 			}
 			a.gitState.busy.Set("")
 			if err != nil {
-				a.toastError(gitErrorText(err))
+				a.recordOpError(op, "exec", start, err)
+				if !cancelled {
+					a.toastMsg(firstLine(gitErrorText(err)))
+				}
 				return
 			}
+			a.recordOpSuccess(op, start)
 			a.refreshGit()
 			a.refreshCommits()
 			if a.gitState.branchPanel.Peek() {
@@ -353,21 +386,27 @@ func (a *App) gitStashOp(busy string, fn func(context.Context, *gitsvc.Service) 
 	git := a.git
 	bundle := a.activeBundle
 	ctx := a.gitCtx()
+	start := time.Now()
 	bg.Go(func() {
 		err := fn(ctx, git)
+		cancelled := err != nil && (isOpCancelled(err) || ctx.Err() != nil)
 		a.postRun(func() {
+			op := gitOpName(busy)
 			if !a.bundleIsActive(bundle) {
+				if cancelled {
+					a.recordOpError(op, "exec", start, err)
+				}
 				return
 			}
 			a.gitState.busy.Set("")
 			if err != nil {
-				msg := gitErrorText(err)
-				if i := strings.IndexByte(msg, '\n'); i >= 0 {
-					msg = msg[:i]
+				a.recordOpErrorLimited(op, "exec", start, err)
+				if !cancelled {
+					a.toastRateLimitedMsg(firstLine(gitErrorText(err)))
 				}
-				a.toastRateLimited(msg)
 				return
 			}
+			a.recordOpSuccess(op, start)
 			a.refreshGitSoon()
 		})
 	})
@@ -469,6 +508,7 @@ func (a *App) refreshGit() {
 		t = a.proj.T
 	}
 	run := func() {
+		start := time.Now()
 		st := git.Refresh(ctx)
 		lost := false
 		if (st.NotRepo || st.Err != nil) && t != nil {
@@ -477,6 +517,8 @@ func (a *App) refreshGit() {
 			}
 		}
 		if ctx.Err() != nil {
+			cancelErr := ctx.Err()
+			a.postRun(func() { a.recordOpErrorLimited("git status", "exec", start, cancelErr) })
 			return // project switched/torn down mid-refresh: publish nothing
 		}
 		a.postRun(func() {
@@ -493,6 +535,7 @@ func (a *App) refreshGit() {
 				a.noteRemoteConnectionLost(bundle)
 			}
 			if st.Err != nil {
+				a.recordOpErrorLimited("git status", "exec", start, st.Err)
 				return // transient refresh failure: keep previous status intact
 			}
 			a.gitState.status.Set(st)

@@ -160,6 +160,7 @@ type App struct {
 	showErrors        *ui.Signal[bool]
 	errorEntries      *ui.Signal[[]errorEntry]
 	errorSeq          int
+	opDiag            opDiagState
 	serverText        *ui.Signal[string]
 	// lspStates is the last OnServerState per spec name ("running" /
 	lspStates *ui.Signal[map[string]string]
