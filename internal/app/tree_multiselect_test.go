@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -284,8 +285,12 @@ func TestTreeMultiDeleteOneConfirm(t *testing.T) {
 	if len(*confirms) != 1 || !strings.Contains((*confirms)[0], "Delete 2 selected items?") {
 		t.Fatalf("confirms = %q, want one Delete 2 selected items?", *confirms)
 	}
-	if *calls != 2 {
-		t.Fatalf("recycle calls = %d, want 2", *calls)
+	wantCalls := 0
+	if runtime.GOOS == "windows" {
+		wantCalls = 2
+	}
+	if *calls != wantCalls {
+		t.Fatalf("recycle calls = %d, want %d (recycle is Windows-only)", *calls, wantCalls)
 	}
 	if !fileThere(dir, "c.txt") {
 		t.Fatal("unselected c.txt must stay")
