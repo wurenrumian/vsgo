@@ -375,7 +375,7 @@ const (
 func (a *App) activityBar() {
 	ui.Column().Style(s.Height(s.Fill), s.Padding(activityCardInset)).Children(func() {
 		ui.Column().Style(s.Width(activityCardWidth), s.Height(s.Fill), s.Background(colActivityBG),
-			s.Radius(radiusCard), s.Padding(8, 4, 8, 4), s.Align(s.Center), s.Gap(4)).Children(func() {
+			s.Radius(radiusCard), s.Padding(8, 4, 8, 4), s.Align(s.Center), s.Gap(4)).Role(ui.RoleNavigation).Label("Activity Bar").Children(func() {
 			a.activityButton("explorer", iconFiles, "Explorer")
 			a.activityButton("search", iconSearch, "Search")
 			a.activityButton("git", iconBranch, "Source Control")
@@ -427,7 +427,7 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 
 func (a *App) mainArea() {
 	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Background(colFrameBG),
-		s.Padding(0, editorAreaInset, 0, editorAreaInset)).Children(func() {
+		s.Padding(0, editorAreaInset, 0, editorAreaInset)).Role(ui.RoleMain).Label("Editor").Children(func() {
 		ui.Show(func() bool { return a.renameOpen.Get() && a.renameOwner == nil }, func() {
 			a.renamePanel()
 		})
@@ -544,7 +544,7 @@ func (a *App) mainArea() {
 						ui.Box().Style(s.Grow(1))
 						ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl),
 							s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-							s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).
+							s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).Label("Close Commit").
 							Tooltip("Close").OnClick(func() { a.closeCommitStat() })
 					})
 					ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {

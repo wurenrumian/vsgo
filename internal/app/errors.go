@@ -185,7 +185,7 @@ func (a *App) copyAllErrors() {
 // errorsPanel is the VS Code-style bottom panel: header with a Clear
 func (a *App) errorsPanel() {
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Background(colSidebarBG),
-		s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {
+		s.Radius(radiusCard), s.Overflow(s.Clip)).Role(ui.RoleRegion).Label("Errors").Children(func() {
 		ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("ERRORS").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
 			ui.Text(func() string {
@@ -217,7 +217,7 @@ func (a *App) errorsPanel() {
 				OnClick(func() { a.clearErrors() })
 			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-				s.FontSize(13), s.TextColor(colChromeMuted)).
+				s.FontSize(13), s.TextColor(colChromeMuted)).Label("Close Errors").
 				Tooltip("Close Errors").
 				OnClick(func() { a.showErrors.Set(false) })
 		})

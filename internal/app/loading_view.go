@@ -16,7 +16,7 @@ type paneAction struct {
 // loadingPane is the shared in-sidebar loading state: muted text on
 // the pane padding, no border or divider (AGENTS.md hard rule 3).
 func loadingPane(text string) {
-	ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(6)).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(6)).Role(ui.RoleStatus).Label(text).Children(func() {
 		ui.Text(text).Style(mutedText, s.SingleLine(true))
 	})
 }
@@ -41,7 +41,7 @@ func offlineBanner(text string, retry func()) {
 	ui.Row().Style(s.Width(s.Fill), s.Padding(6, 12), s.Gap(8), s.Align(s.Center),
 		s.Background(colInputBG), s.Radius(radiusControl), s.Overflow(s.Clip)).Children(func() {
 		ui.Text("⚠").Style(s.FontSize(13), s.TextColor(colWarning), s.NoShrink(true))
-		ui.Text(text).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+		ui.Text(text).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).Role(ui.RoleAlert)
 		if retry != nil {
 			ui.Button("Retry").Style(styleBoxButton, s.Height(24), s.Padding(0, 10), s.NoShrink(true)).
 				FocusRing(false).Tooltip("Reconnect to the remote host").OnClick(retry)

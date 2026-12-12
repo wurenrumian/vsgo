@@ -401,7 +401,7 @@ func (a *App) keybindingsPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(60),
 		s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
-			s.Background(s.RGBA(0, 0, 0, 0.22))).OnClick(func() { a.closeKeybindingsPage() })
+			s.Background(s.RGBA(0, 0, 0, 0.22))).AccessHidden(true).OnClick(func() { a.closeKeybindingsPage() })
 		a.keybindingsCard()
 	})
 }
@@ -433,6 +433,7 @@ func (a *App) keybindingsCard() {
 		}), s.Padding(12), s.Gap(8),
 		s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
 		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}))
+	card.Role(ui.RoleDialog).Label("Keyboard Shortcuts")
 	card.OverlayShortcut(0, ui.KeyEscape, func() { a.closeKeybindingsPage() })
 	card.OnKey(func(k ui.KeyEvent) bool {
 		if k.Key == ui.KeyEscape && k.Mods == 0 {
@@ -447,6 +448,7 @@ func (a *App) keybindingsCard() {
 				s.TextColor(colChromeText), s.Grow(1))
 			field := ui.SearchField(a.kbPageQuery)
 			field.Placeholder("Search commands")
+			field.Label("Search commands")
 			field.Ref(&a.kbPageInputEl)
 			search := field.Style(s.Width(240), s.Height(28), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Background(colInputBG))
@@ -466,7 +468,7 @@ func (a *App) keybindingsCard() {
 			ui.Button("×").Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
 				s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).
-				FocusRing(false).OnClick(func() { a.closeKeybindingsPage() })
+				FocusRing(false).Label("Close Keyboard Shortcuts").Tooltip("Close Keyboard Shortcuts").OnClick(func() { a.closeKeybindingsPage() })
 		})
 		ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
@@ -559,7 +561,7 @@ func (a *App) kbRowEl(row kbCommandRow) {
 			Tooltip(kbSourceTooltip(row.Source))
 		if row.Conflict != nil {
 			ui.Icon(iconWarning).Style(s.Width(16), s.Height(16), s.TextColor(colWarning)).
-				Tooltip(kbConflictTooltip(row.Conflict))
+				Tooltip(kbConflictTooltip(row.Conflict)).Label("Shortcut conflict")
 		}
 		if row.Source != kbSrcDefault && !cmd.EditorHandled {
 			ui.Button("Reset").Style(styleBoxButton).
@@ -613,7 +615,7 @@ func (a *App) kbEditorRowEl(row editorKbRow) {
 			Tooltip(kbSourceTooltip(row.Source))
 		if row.Conflict != nil {
 			ui.Icon(iconWarning).Style(s.Width(16), s.Height(16), s.TextColor(colWarning)).
-				Tooltip(kbConflictTooltip(row.Conflict))
+				Tooltip(kbConflictTooltip(row.Conflict)).Label("Shortcut conflict")
 		}
 		if row.Source != kbSrcDefault {
 			ui.Button("Reset").Style(styleBoxButton).

@@ -135,7 +135,7 @@ func (a *App) remotePreparingBanner() {
 		ui.Text(func() string {
 			title, _ := a.remotePreparingState()
 			return title
-		}).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.SingleLine(true))
+		}).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.SingleLine(true)).Role(ui.RoleStatus)
 		ui.Text(func() string {
 			_, detail := a.remotePreparingState()
 			return detail
@@ -158,7 +158,7 @@ func (a *App) remoteBanner() {
 				return "Reconnecting to " + host + "…"
 			}
 			return "Disconnected from " + host
-		}).Style(s.FontSize(12), s.TextColor(colChromeText))
+		}).Style(s.FontSize(12), s.TextColor(colChromeText)).Role(ui.RoleAlert)
 		ui.Show(func() bool { return a.remoteState.Get() == remoteStateDisconnected }, func() {
 			ui.PrimaryButton("Reconnect").Style(s.Height(24), s.Padding(0, 12), s.Radius(radiusControl), s.Cursor(s.CursorPointer)).OnClick(func() { a.remoteReconnect() })
 		})
@@ -182,7 +182,7 @@ func (a *App) renamePanel() {
 	ui.Row().Style(s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Background(colOverlayBG), s.Radius(radiusControl), s.Overflow(s.Clip), s.Cursor(s.CursorDefault)).Children(func() {
 		ui.Text("Rename to:").Style(s.FontSize(13), s.TextColor(colChromeText))
 		input := ui.TextInput(a.renameInput)
-		input.Placeholder("new name").Style(s.Width(280), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+		input.Placeholder("new name").Label("Rename").Style(s.Width(280), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 		input.Focus()
 		input.OnSubmit(func() { a.ApplyRenamePanel() })
 		input.OnKey(func(k ui.KeyEvent) bool {

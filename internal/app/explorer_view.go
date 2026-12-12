@@ -216,7 +216,7 @@ func (a *App) treeSelectedNodes() []workspace.Node {
 }
 
 func (a *App) explorerView() {
-	ui.Column().Group().Style(fill).Children(func() {
+	ui.Column().Group().Style(fill).Role(ui.RoleRegion).Label("Explorer").Children(func() {
 		ui.Text("EXPLORER").Style(sectionHead)
 		ui.Row().Style(s.Padding(2, 12, 6), s.Gap(4), s.Align(s.Center)).Children(func() {
 			// The whole project row (chevron + name)
@@ -241,7 +241,7 @@ func (a *App) explorerView() {
 					}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 				})
 			})
-			toggle.Label("Toggle Project Folders").Tooltip("Collapse or expand the project").
+			toggle.Label("Toggle Project Folders").Tooltip("Collapse or expand the project").Expanded(func() bool { return a.treeRootOpen.Get() }).
 				OnClick(func() {
 					a.treeRootOpen.Set(!a.treeRootOpen.Peek())
 					a.saveSessionSoon()
@@ -507,6 +507,7 @@ func (a *App) fileTree() {
 				}
 				ui.Show(renaming, func() {
 					input := ui.TextInput(a.treeRenameInput)
+					input.Label("Rename " + n.Name)
 					input.Style(s.Grow(1), s.MinWidth(0), s.Height(22), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG), s.FontSize(13), s.TextColor(colChromeText))
 					wasFocused := input.Focused()
 					input.Focus()
@@ -673,7 +674,7 @@ func (a *App) sidebarPane() {
 }
 
 func (a *App) sidebar() {
-	ui.Column().Style(fill, s.Background(colSidebarBG), s.MarginY(8), s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {
+	ui.Column().Style(fill, s.Background(colSidebarBG), s.MarginY(8), s.Radius(radiusCard), s.Overflow(s.Clip)).Role(ui.RoleComplementary).Label("Sidebar").Children(func() {
 		ui.Show(func() bool { return !a.hasProject.Get() }, func() {
 			ui.Text("No project open.").Style(s.Padding(12))
 			ui.Text("Use “Open Folder…” in the title bar.").Style(mutedText, s.Padding(0, 12))

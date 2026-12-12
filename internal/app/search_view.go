@@ -44,10 +44,11 @@ type searchState struct {
 
 // searchView is the VS Code Search panel: query box + result list.
 func (a *App) searchView() {
-	ui.Column().Style(fill, s.Padding(8), s.Gap(8)).Children(func() {
+	ui.Column().Style(fill, s.Padding(8), s.Gap(8)).Role(ui.RoleRegion).Label("Search").Children(func() {
 		ui.Text("SEARCH").Style(sectionHead)
 		a.sidebarOfflineBanner()
 		q := ui.SearchField(a.search.query)
+		q.Label("Search")
 		q.Ref(&a.search.inputEl)
 		q.OnSubmit(func() { a.RunSearch() })
 		q.OnKey(func(k ui.KeyEvent) bool {
@@ -100,6 +101,7 @@ func (a *App) searchView() {
 		filterInput := func(sig *ui.Signal[string], placeholder string, stacked bool) {
 			in := ui.TextInput(sig)
 			in.Placeholder(placeholder)
+			in.Label(placeholder)
 			in.OnSubmit(func() { a.RunSearch() })
 			if stacked {
 				in.Style(s.Width(s.Fill), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
@@ -123,6 +125,7 @@ func (a *App) searchView() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			rep := ui.TextInput(a.search.replace)
 			rep.Placeholder("Replace…")
+			rep.Label("Replace")
 			rep.Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 			rep.OnSubmit(func() { a.ReplaceAllInSearch() })
 			ui.Button("Replace All").Style(styleBoxButton, s.Height(26), s.NoShrink(true)).Tooltip("Replace all matches; regex mode uses RE2 syntax and expands $1/${name}").OnClick(func() { a.ReplaceAllInSearch() })
@@ -347,7 +350,7 @@ func (a *App) searchToggle(label string, sig *ui.Signal[bool], tip string) ui.El
 		}),
 		s.Hover(s.Background(colChromeHover)),
 		s.Checked(s.Background(s.Palette.Accent)),
-	).Checked(func() bool { return sig.Get() }).Tooltip(tip).OnClick(func() {
+	).Checked(func() bool { return sig.Get() }).Label(tip).Tooltip(tip).OnClick(func() {
 		sig.Set(!sig.Peek())
 		a.scheduleSearch()
 	})

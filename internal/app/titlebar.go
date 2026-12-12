@@ -152,8 +152,9 @@ func (a *App) projectsPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(50),
 		s.Padding(72, 24, 0), s.Justify(s.Center)).Children(func() {
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
-			s.Background(s.Transparent)).OnClick(func() { a.closeProjectsPanel() })
+			s.Background(s.Transparent)).AccessHidden(true).OnClick(func() { a.closeProjectsPanel() })
 		ui.Column().Style(s.Width(420), s.Padding(10), s.Gap(6), s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).
+			Role(ui.RoleDialog).Label("Open Projects").
 			OverlayShortcut(0, ui.KeyEscape, func() { a.closeProjectsPanel() }).Children(func() {
 			ui.Text("Open Projects").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Padding(0, 4))
 			for _, b := range a.bundles {

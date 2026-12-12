@@ -417,7 +417,7 @@ func (a *App) settingsPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(60),
 		s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
-			s.Background(s.RGBA(0, 0, 0, 0.22))).OnClick(func() { a.closeSettings() })
+			s.Background(s.RGBA(0, 0, 0, 0.22))).AccessHidden(true).OnClick(func() { a.closeSettings() })
 		a.settingsCard()
 	})
 }
@@ -434,6 +434,7 @@ func (a *App) settingsCard() {
 		}), s.Padding(10), s.Gap(10),
 		s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
 		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}))
+	card.Role(ui.RoleDialog).Label(locales.SettingsPanelTitle())
 	card.OverlayShortcut(0, ui.KeyEscape, func() { a.closeSettings() })
 	card.OnKey(func(k ui.KeyEvent) bool {
 		if k.Key == ui.KeyEscape && k.Mods == 0 {
@@ -480,6 +481,7 @@ func (a *App) panelRailEl() {
 func (a *App) panelSearchFieldEl(grow bool) {
 	field := ui.SearchField(a.settingsQuery)
 	field.Placeholder("Search settings")
+	field.Label("Search settings")
 	field.Ref(&a.settingsInputEl)
 	search := field.Style(s.Height(28), s.Radius(radiusControl),
 		s.BorderWidth(0), s.Background(colInputBG))
@@ -608,7 +610,7 @@ func (a *App) panelChipsEl(scope, cat string, searching bool) {
 							}
 						})
 					})
-					btn.Label(settingsCategoryTitle(catName) + " category").
+					btn.Label(settingsCategoryTitle(catName) + " category").AccessSelected(selected).
 						OnClick(func() { st.cat.Set(catName) })
 				}
 			})
@@ -647,7 +649,7 @@ func (a *App) panelContentHeaderEl(st *settingsPanelState) {
 		ui.Button("×").Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(radiusControl),
 			s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
 			s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).
-			FocusRing(false).OnClick(func() { a.closeSettings() })
+			FocusRing(false).Label("Close Settings").Tooltip("Close Settings").OnClick(func() { a.closeSettings() })
 	})
 }
 
@@ -713,7 +715,7 @@ func (a *App) panelNavEl(scope, cat string, searching bool) {
 					}
 				})
 			})
-			btn.Label(settingsCategoryTitle(catName) + " category").
+			btn.Label(settingsCategoryTitle(catName) + " category").AccessSelected(selected).
 				OnClick(func() { st.cat.Set(catName) })
 		}
 	})

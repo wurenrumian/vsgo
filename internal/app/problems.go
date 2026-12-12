@@ -246,7 +246,7 @@ func (a *App) jumpToProblem(it problemItem) {
 func (a *App) problemsPanel() {
 	st := a.problemFilterState()
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Background(colSidebarBG),
-		s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {
+		s.Radius(radiusCard), s.Overflow(s.Clip)).Role(ui.RoleRegion).Label("Problems").Children(func() {
 		ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("PROBLEMS").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
 			ui.Text(func() string {
@@ -261,7 +261,7 @@ func (a *App) problemsPanel() {
 			ui.Box().Style(s.Grow(1))
 			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-				s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).
+				s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).Label("Close Problems").
 				Tooltip(fmt.Sprintf("Close Problems (%s)", a.commandKeyText("workbench.action.toggleProblemsPanel"))).
 				OnClick(func() { a.showProblems.Set(false) })
 		})

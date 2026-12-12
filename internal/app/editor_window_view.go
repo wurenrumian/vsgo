@@ -51,7 +51,7 @@ func (a *App) editorWindowView(ew *editorWindow) {
 			return s.Of(s.Width(s.Fill), s.Height(32), s.Padding(0, max(b.Right, 8), 0, 8))
 		}), s.Gap(8), s.Align(s.Center), s.Background(colFrameBG)).Children(func() {
 			ui.ScrollView().Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(28)).Children(func() {
-				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Role(ui.RoleTabList).Label("Open Editors").Children(func() {
 					ui.Dynamic(func() {
 						if ew.ver != nil {
 							_ = ew.ver.Get()
@@ -68,7 +68,7 @@ func (a *App) editorWindowView(ew *editorWindow) {
 		ui.Show(func() bool { return a.renameOpen.Get() && a.renameOwner == ew }, func() {
 			a.renamePanel()
 		})
-		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 8, 8, 8)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 8, 8, 8)).Role(ui.RoleMain).Label("Editor").Children(func() {
 			ui.Column().Style(editorPane).Children(func() {
 				ui.Dynamic(func() {
 					if ew.ver != nil {
@@ -122,7 +122,7 @@ func (a *App) editorWindowTabChip(ew *editorWindow, t *editorWindowTab, active b
 			s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
 			s.TextColor(colChromeMuted), s.FontSize(14), s.Cursor(s.CursorPointer),
 			s.Justify(s.Center), s.Align(s.Center)).FocusRing(false)
-		closeBtn.Label("Close Tab").Tooltip("Close Tab").
+		closeBtn.Label("Close " + filepath.Base(t.rel)).Tooltip("Close " + filepath.Base(t.rel)).
 			OnClick(func() { a.closeEditorWindowTab(ew, t.rel) })
 	})
 }

@@ -55,7 +55,7 @@ func (a *App) gitView() {
 	changesOf := func() []string { groups(); return mChanges }
 	untrackedOf := func() []string { groups(); return mUntracked }
 
-	ui.Column().Style(fill, s.Padding(8), s.Gap(8)).Children(func() {
+	ui.Column().Style(fill, s.Padding(8), s.Gap(8)).Role(ui.RoleRegion).Label("Source Control").Children(func() {
 		ui.Text("SOURCE CONTROL").Style(sectionHead)
 		a.sidebarOfflineBanner()
 		// Branch row: clickable name (branch panel) + ahead/behind. A
@@ -107,6 +107,7 @@ func (a *App) gitView() {
 		ui.Show(func() bool { return a.gitState.branchPanel.Get() }, func() { a.branchList() })
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			msg := ui.TextArea(a.gitState.msg).Lines(2, 4)
+			msg.Label("Commit message")
 			msg.Placeholder("Message for staged changes")
 			msg.Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 			msg.OnSubmit(func() { a.gitCommitMessage() })
@@ -221,14 +222,14 @@ func (a *App) gitView() {
 // blamePanel is the VS Code-style bottom panel for git blame: header
 func (a *App) blamePanel() {
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Background(colSidebarBG),
-		s.Radius(radiusCard), s.Overflow(s.Clip)).Children(func() {
+		s.Radius(radiusCard), s.Overflow(s.Clip)).Role(ui.RoleRegion).Label("Blame").Children(func() {
 		ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text("BLAME").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
 			ui.Text(func() string { return a.gitState.blameRel.Get() }).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
 			ui.Box().Style(s.Grow(1))
 			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-				s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).
+				s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).Label("Close Blame").
 				Tooltip("Close Blame").
 				OnClick(func() { a.closeBlamePanel() })
 		})

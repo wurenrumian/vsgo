@@ -16,6 +16,7 @@ func (a *App) groupTabBar(g *editorGroup) {
 		// The strip stays neutral: focus is drawn on the editor card's
 		// frame, so the bar must not restyle as the pointer moves.
 		bar := ui.Row().Style(s.Background(s.Transparent), s.Padding(4, 8, 4, 12), s.Gap(6), s.Align(s.Center))
+		bar.Role(ui.RoleTabList).Label("Open Editors")
 		bar.Children(func() {
 			if a.narrowGroups() {
 				a.groupSwitchPill(g)
@@ -66,6 +67,7 @@ func (a *App) groupSwitchPill(g *editorGroup) {
 	}).Style(s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0),
 		s.Background(colInputBG), s.Hover(s.Background(colChromeHover)),
 		s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer)).
+		Label("Switch Editor Group (" + groupPillLabel(idx, a.groupCount()) + ")").
 		FocusRing(false).Tooltip("Switch Editor Group").OnClick(func() { a.focusNextGroup() })
 }
 
@@ -131,7 +133,7 @@ func (a *App) groupTabChip(g *editorGroup, t groupTab) {
 					return colTabActiveText
 				}
 				return colTabInactive
-			})).FocusRing(false).Tooltip(a.groupTabTooltip(t, doc, isPreview)).OnClick(func() {
+			})).FocusRing(false).Role(ui.RoleTab).AccessSelected(func() bool { return g.Active.Get() == t.ID }).Tooltip(a.groupTabTooltip(t, doc, isPreview)).OnClick(func() {
 			a.activateTabInGroup(g, t.ID)
 		})
 		title.OnPointer(pointer)
@@ -146,7 +148,7 @@ func (a *App) groupTabChip(g *editorGroup, t groupTab) {
 		}
 		ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 			s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-			s.FontSize(13), s.TextColor(colChromeMuted)).OnClick(closeEntry)
+			s.FontSize(13), s.TextColor(colChromeMuted)).Label("Close " + tabDisplayName(t, a.docNameForTab)).Tooltip("Close " + tabDisplayName(t, a.docNameForTab)).OnClick(closeEntry)
 	})
 	if a.tabChips == nil {
 		a.tabChips = map[int]map[string]ui.Element{}
