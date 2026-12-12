@@ -10,7 +10,6 @@ import (
 	"time"
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
-	"vsgo/internal/transport"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -257,22 +256,14 @@ func (a *App) runSearch(gen int) {
 	}
 	ctx, cancel := context.WithCancel(a.gitCtx())
 	a.search.cancel = cancel
-	local, isLocal := t.(*transport.Local)
 	bg.Go(func() {
 		defer cancel()
-		if !isLocal {
-			out, err := t.Run(ctx, ".", "rg", args...)
-			a.postRun(func() {
-				if !a.bundleIsActive(bundle) {
-					return
-				}
-				a.deliverSearch(gen, out, err, dirtyHits, dirtyRels, m)
-			})
-			return
-		}
+		// Launch streams on both transports: local exec and SSH
+		// session stdout. The one-shot Run path waited for rg to exit
+		// before showing anything on a remote project.
 		procCtx, procCancel := context.WithCancel(ctx)
 		defer procCancel()
-		stdin, stdout, wait, err := local.Launch(procCtx, ".", "rg", args...)
+		stdin, stdout, wait, err := t.Launch(procCtx, ".", "rg", args...)
 		if err != nil {
 			cancelled := ctx.Err() != nil
 			a.postRun(func() {

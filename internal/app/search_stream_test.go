@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strconv"
 	"strings"
@@ -203,5 +204,80 @@ func TestStreamingLocalSearchPublishesResults(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("results = %+v, want src/sub/deep.go", a.search.results.Peek())
+	}
+}
+
+type nopWriteCloser struct{}
+
+func (nopWriteCloser) Write(p []byte) (int, error) { return len(p), nil }
+func (nopWriteCloser) Close() error                { return nil }
+
+// gatedSearchTransport is a non-local transport whose Launch streams
+// one hit and then holds the pipe open until release. Run fails the
+// test: a remote search that falls back to the one-shot path never
+// shows anything before the process exits.
+type gatedSearchTransport struct {
+	transport.Transport
+	release chan struct{}
+	started chan struct{}
+	once    sync.Once
+}
+
+func (g *gatedSearchTransport) Run(context.Context, string, string, ...string) ([]byte, error) {
+	return nil, errors.New("search used the one-shot Run path")
+}
+
+func (g *gatedSearchTransport) Launch(ctx context.Context, dirRel, name string, args ...string) (io.WriteCloser, io.Reader, func() error, error) {
+	pr, pw := io.Pipe()
+	g.once.Do(func() { close(g.started) })
+	go func() {
+		_, _ = io.WriteString(pw, "src/sub/deep.go:3:deep hit\n")
+		select {
+		case <-g.release:
+		case <-ctx.Done():
+		}
+		_ = pw.Close()
+	}()
+	return nopWriteCloser{}, pr, func() error { return nil }, nil
+}
+
+// T-0020: remote search now streams through Transport.Launch like the
+// local path; results appear while rg is still running, not only after
+// exit.
+func TestStreamingRemoteSearchPublishesBeforeExit(t *testing.T) {
+	dir := writeTreeFixture(t)
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := &gatedSearchTransport{
+		Transport: lt,
+		release:   make(chan struct{}),
+		started:   make(chan struct{}),
+	}
+	a := New()
+	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1200, 800)
+	a.proj = workspace.NewProject(tr)
+	a.bufs = buffers.NewManager(tr)
+	a.search.query.Set("deep")
+	a.runSearch(a.beginSearch())
+	select {
+	case <-tr.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("search never launched")
+	}
+	if !pollUntil(tt, func() bool { return len(a.search.results.Peek()) > 0 }) {
+		t.Fatal("no results while the stream was still open")
+	}
+	if !a.search.running.Peek() {
+		t.Fatal("search settled before the stream ended (one-shot path?)")
+	}
+	close(tr.release)
+	if !pollUntil(tt, func() bool { return !a.search.running.Peek() }) {
+		t.Fatal("search never settled after the stream ended")
+	}
+	if got := a.search.results.Peek(); len(got) != 1 || got[0].Rel != "src/sub/deep.go" {
+		t.Fatalf("results = %+v, want the streamed hit", got)
 	}
 }
