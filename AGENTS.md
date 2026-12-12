@@ -67,13 +67,17 @@
 go tool mygo build          # 正式构建（产物见上）
 go tool mygo dev            # 开发构建热重载
 go test ./internal/<pkg> -run '<Pattern>' -count=1   # 日常改动优先跑受影响包与局部用例
-go test ./... -short -count=1                        # 跨包回归（全量与 -race 由 CI 覆盖）
+go test ./... -short -count=1                        # 全量收口：协调者/CI 跑，worker 不跑
 go vet ./... ; go tool mygo vet . ; go tool staticcheck ./...
 gofmt -l .                  # 必须为空
 ```
 
 > 本地开发与小步改动**优先跑局部测试**（受影响包 + `-run` 过滤相关用例）加 `vet`/`staticcheck`/`gofmt`；
 > 除非涉及底层跨包重构或发版前收口，不要动辄在本地拉全量 `./internal/app` 套件。
+>
+> **派发 worker / 子代理的硬规则**：spec 必须写明只跑受影响包 + `-run` 过滤的定向用例；
+> **禁止全量 `go test ./...` 与 `go test ./internal/app -short`**。跨包证据最多列相关包。
+> 全量、`-short` 与 `-race` 由协调者在合并后统一跑，或交给 CI；worker 只交定向测试与静态门禁结果。
 
 环境变量：`VSGO_PROJECT` / `VSGO_THEME` / `VSGO_SETTINGS` / `VSGO_SHOT`
 说明见 README.md 环境变量表。
