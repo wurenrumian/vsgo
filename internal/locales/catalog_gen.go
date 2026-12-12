@@ -1533,3 +1533,459 @@ func SettingsRowKeyboardShortcuts() string {
 func (msgs Messages) SettingsRowKeyboardShortcuts() string {
 	return Catalog.Format(msgs.locale, "settings_row_keyboardShortcuts", nil)
 }
+
+// SettingsRowHintThemeMode says "system follows the OS appearance; dark/light force a mode."
+// in the language the app shows.
+func SettingsRowHintThemeMode() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintThemeMode() })
+}
+
+// SettingsRowHintThemeMode says "system follows the OS appearance; dark/light force a mode."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintThemeMode() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_themeMode", nil)
+}
+
+// SettingsRowHintAppIcon says "Application icon, applied immediately to the window/Dock/taskbar icon and the in-app brand spots. The installed execu…"
+// in the language the app shows.
+func SettingsRowHintAppIcon() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintAppIcon() })
+}
+
+// SettingsRowHintAppIcon says "Application icon, applied immediately to the window/Dock/taskbar icon and the in-app brand spots. The installed execu…"
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintAppIcon() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_appIcon", nil)
+}
+
+// SettingsRowHintLocale says "Interface language; \"\" (System) follows the OS language, en / zh-Hans force one. Applies immediately and persists acr…"
+// in the language the app shows.
+func SettingsRowHintLocale() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintLocale() })
+}
+
+// SettingsRowHintLocale says "Interface language; \"\" (System) follows the OS language, en / zh-Hans force one. Applies immediately and persists acr…"
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintLocale() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_locale", nil)
+}
+
+// SettingsRowHintEditorSoftWrap says "Wrap long lines; absent means the framework default (off)."
+// in the language the app shows.
+func SettingsRowHintEditorSoftWrap() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorSoftWrap() })
+}
+
+// SettingsRowHintEditorSoftWrap says "Wrap long lines; absent means the framework default (off)."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintEditorSoftWrap() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_editorSoftWrap", nil)
+}
+
+// SettingsRowHintEditorTabSize says "Tab width 0-32; 0 = unset sentinel, the editor's per-language/auto default applies."
+// in the language the app shows.
+func SettingsRowHintEditorTabSize() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorTabSize() })
+}
+
+// SettingsRowHintEditorTabSize says "Tab width 0-32; 0 = unset sentinel, the editor's per-language/auto default applies."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintEditorTabSize() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_editorTabSize", nil)
+}
+
+// SettingsRowHintEditorFontSize says "Editor font size 9-24; 0 = unset sentinel, the framework default (13) applies. User-level only."
+// in the language the app shows.
+func SettingsRowHintEditorFontSize() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorFontSize() })
+}
+
+// SettingsRowHintEditorFontSize says "Editor font size 9-24; 0 = unset sentinel, the framework default (13) applies. User-level only."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintEditorFontSize() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_editorFontSize", nil)
+}
+
+// SettingsRowHintUiFontSize says "Window UI font size 11-16; 0 = unset sentinel, the framework default (13) applies. Window-level, no folder override."
+// in the language the app shows.
+func SettingsRowHintUiFontSize() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintUiFontSize() })
+}
+
+// SettingsRowHintUiFontSize says "Window UI font size 11-16; 0 = unset sentinel, the framework default (13) applies. Window-level, no folder override."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintUiFontSize() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_uiFontSize", nil)
+}
+
+// SettingsRowHintUiDensity says "Interface density: \"\"/comfortable is the default row height; compact tightens list rows by 4px. Applies immediately. …"
+// in the language the app shows.
+func SettingsRowHintUiDensity() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintUiDensity() })
+}
+
+// SettingsRowHintUiDensity says "Interface density: \"\"/comfortable is the default row height; compact tightens list rows by 4px. Applies immediately. …"
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintUiDensity() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_uiDensity", nil)
+}
+
+// SettingsRowHintSidebarHidden says "Activity-bar sidebar folded away. Window-level, no folder override."
+// in the language the app shows.
+func SettingsRowHintSidebarHidden() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintSidebarHidden() })
+}
+
+// SettingsRowHintSidebarHidden says "Activity-bar sidebar folded away. Window-level, no folder override."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintSidebarHidden() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_sidebarHidden", nil)
+}
+
+// SettingsRowHintEditorFontFamily says "Code font family (comma list allowed); empty = framework default (monospace generic). Stored verbatim; a monospace ge…"
+// in the language the app shows.
+func SettingsRowHintEditorFontFamily() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorFontFamily() })
+}
+
+// SettingsRowHintEditorFontFamily says "Code font family (comma list allowed); empty = framework default (monospace generic). Stored verbatim; a monospace ge…"
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintEditorFontFamily() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_editorFontFamily", nil)
+}
+
+// SettingsRowHintEditorFontWeight says "0 = unset (400)."
+// in the language the app shows.
+func SettingsRowHintEditorFontWeight() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorFontWeight() })
+}
+
+// SettingsRowHintEditorFontWeight says "0 = unset (400)."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintEditorFontWeight() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_editorFontWeight", nil)
+}
+
+// SettingsRowHintEditorLineHeight says "0 = unset sentinel, framework default 1.5 applies."
+// in the language the app shows.
+func SettingsRowHintEditorLineHeight() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorLineHeight() })
+}
+
+// SettingsRowHintEditorLineHeight says "0 = unset sentinel, framework default 1.5 applies."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintEditorLineHeight() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_editorLineHeight", nil)
+}
+
+// SettingsRowHintEditorFontFeatures says "Comma-separated OpenType features, e.g. calt=0, liga=0; empty disables features."
+// in the language the app shows.
+func SettingsRowHintEditorFontFeatures() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorFontFeatures() })
+}
+
+// SettingsRowHintEditorFontFeatures says "Comma-separated OpenType features, e.g. calt=0, liga=0; empty disables features."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintEditorFontFeatures() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_editorFontFeatures", nil)
+}
+
+// SettingsRowHintColumnGuides says "Column ruler positions (e.g. 80, 100); empty hides. Folder [] explicitly hides the user value."
+// in the language the app shows.
+func SettingsRowHintColumnGuides() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintColumnGuides() })
+}
+
+// SettingsRowHintColumnGuides says "Column ruler positions (e.g. 80, 100); empty hides. Folder [] explicitly hides the user value."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintColumnGuides() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_columnGuides", nil)
+}
+
+// SettingsRowHintPreviewMermaid says "Render Mermaid diagrams in Markdown preview; off shows the fence source."
+// in the language the app shows.
+func SettingsRowHintPreviewMermaid() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintPreviewMermaid() })
+}
+
+// SettingsRowHintPreviewMermaid says "Render Mermaid diagrams in Markdown preview; off shows the fence source."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintPreviewMermaid() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_previewMermaid", nil)
+}
+
+// SettingsRowHintFormatOnSave says "Run Format Document as part of saving a file; absent means off."
+// in the language the app shows.
+func SettingsRowHintFormatOnSave() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintFormatOnSave() })
+}
+
+// SettingsRowHintFormatOnSave says "Run Format Document as part of saving a file; absent means off."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintFormatOnSave() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_formatOnSave", nil)
+}
+
+// SettingsRowHintOrganizeImportsOnSave says "Run Organize Imports as part of saving a file; absent means off."
+// in the language the app shows.
+func SettingsRowHintOrganizeImportsOnSave() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintOrganizeImportsOnSave() })
+}
+
+// SettingsRowHintOrganizeImportsOnSave says "Run Organize Imports as part of saving a file; absent means off."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintOrganizeImportsOnSave() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_organizeImportsOnSave", nil)
+}
+
+// SettingsRowHintFixAllOnSave says "Run Fix All (source.fixAll) as part of saving a file; absent means off."
+// in the language the app shows.
+func SettingsRowHintFixAllOnSave() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintFixAllOnSave() })
+}
+
+// SettingsRowHintFixAllOnSave says "Run Fix All (source.fixAll) as part of saving a file; absent means off."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintFixAllOnSave() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_fixAllOnSave", nil)
+}
+
+// SettingsRowHintAutoSave says "Save automatically after 1s idle (afterDelay) or when switching tabs/panes (onFocusChange); off disables. Window blur…"
+// in the language the app shows.
+func SettingsRowHintAutoSave() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintAutoSave() })
+}
+
+// SettingsRowHintAutoSave says "Save automatically after 1s idle (afterDelay) or when switching tabs/panes (onFocusChange); off disables. Window blur…"
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintAutoSave() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_autoSave", nil)
+}
+
+// SettingsRowHintScmAllBranches says "Source Control history includes commits from all branches and tags."
+// in the language the app shows.
+func SettingsRowHintScmAllBranches() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintScmAllBranches() })
+}
+
+// SettingsRowHintScmAllBranches says "Source Control history includes commits from all branches and tags."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintScmAllBranches() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_scmAllBranches", nil)
+}
+
+// SettingsRowHintConfirmBeforeQuit says "Ask before quitting the app."
+// in the language the app shows.
+func SettingsRowHintConfirmBeforeQuit() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintConfirmBeforeQuit() })
+}
+
+// SettingsRowHintConfirmBeforeQuit says "Ask before quitting the app."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintConfirmBeforeQuit() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_confirmBeforeQuit", nil)
+}
+
+// SettingsRowHintRestoreLastProject says "Reopen the last project on startup; absent = on."
+// in the language the app shows.
+func SettingsRowHintRestoreLastProject() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintRestoreLastProject() })
+}
+
+// SettingsRowHintRestoreLastProject says "Reopen the last project on startup; absent = on."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintRestoreLastProject() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_restoreLastProject", nil)
+}
+
+// SettingsRowHintZoom says "Window zoom level; {zoomIn} / {zoomOut} step, {zoomReset} resets."
+// in the language the app shows.
+func SettingsRowHintZoom(zoomIn string, zoomOut string, zoomReset string) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintZoom(zoomIn, zoomOut, zoomReset) })
+}
+
+// SettingsRowHintZoom says "Window zoom level; {zoomIn} / {zoomOut} step, {zoomReset} resets."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintZoom(zoomIn string, zoomOut string, zoomReset string) string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_zoom", map[string]any{"zoomIn": zoomIn, "zoomOut": zoomOut, "zoomReset": zoomReset})
+}
+
+// SettingsRowHintKeyboardShortcuts says "Open the Keyboard Shortcuts page: reassign, reset, and inspect conflicts."
+// in the language the app shows.
+func SettingsRowHintKeyboardShortcuts() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintKeyboardShortcuts() })
+}
+
+// SettingsRowHintKeyboardShortcuts says "Open the Keyboard Shortcuts page: reassign, reset, and inspect conflicts."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintKeyboardShortcuts() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_keyboardShortcuts", nil)
+}
+
+// SettingsReset says "Reset"
+// in the language the app shows.
+func SettingsReset() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsReset() })
+}
+
+// SettingsReset says "Reset"
+// in the language of msgs.
+func (msgs Messages) SettingsReset() string {
+	return Catalog.Format(msgs.locale, "settings_reset", nil)
+}
+
+// SettingsInherit says "Inherit"
+// in the language the app shows.
+func SettingsInherit() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsInherit() })
+}
+
+// SettingsInherit says "Inherit"
+// in the language of msgs.
+func (msgs Messages) SettingsInherit() string {
+	return Catalog.Format(msgs.locale, "settings_inherit", nil)
+}
+
+// SettingsResetTooltip says "Restore the default"
+// in the language the app shows.
+func SettingsResetTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsResetTooltip() })
+}
+
+// SettingsResetTooltip says "Restore the default"
+// in the language of msgs.
+func (msgs Messages) SettingsResetTooltip() string {
+	return Catalog.Format(msgs.locale, "settings_reset_tooltip", nil)
+}
+
+// SettingsResetZoomTooltip says "Reset zoom to 100%"
+// in the language the app shows.
+func SettingsResetZoomTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsResetZoomTooltip() })
+}
+
+// SettingsResetZoomTooltip says "Reset zoom to 100%"
+// in the language of msgs.
+func (msgs Messages) SettingsResetZoomTooltip() string {
+	return Catalog.Format(msgs.locale, "settings_reset_zoom_tooltip", nil)
+}
+
+// SettingsInheritTooltip says "Remove the folder value and inherit the user value"
+// in the language the app shows.
+func SettingsInheritTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsInheritTooltip() })
+}
+
+// SettingsInheritTooltip says "Remove the folder value and inherit the user value"
+// in the language of msgs.
+func (msgs Messages) SettingsInheritTooltip() string {
+	return Catalog.Format(msgs.locale, "settings_inherit_tooltip", nil)
+}
+
+// SettingsOverriddenByFolder says "Overridden by folder. "
+// in the language the app shows.
+func SettingsOverriddenByFolder() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsOverriddenByFolder() })
+}
+
+// SettingsOverriddenByFolder says "Overridden by folder. "
+// in the language of msgs.
+func (msgs Messages) SettingsOverriddenByFolder() string {
+	return Catalog.Format(msgs.locale, "settings_overridden_by_folder", nil)
+}
+
+// SettingsFolderBadge says "folder"
+// in the language the app shows.
+func SettingsFolderBadge() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsFolderBadge() })
+}
+
+// SettingsFolderBadge says "folder"
+// in the language of msgs.
+func (msgs Messages) SettingsFolderBadge() string {
+	return Catalog.Format(msgs.locale, "settings_folder_badge", nil)
+}
+
+// SettingsOverriddenTooltip says "Overridden by this folder's .vsgo/settings.json"
+// in the language the app shows.
+func SettingsOverriddenTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsOverriddenTooltip() })
+}
+
+// SettingsOverriddenTooltip says "Overridden by this folder's .vsgo/settings.json"
+// in the language of msgs.
+func (msgs Messages) SettingsOverriddenTooltip() string {
+	return Catalog.Format(msgs.locale, "settings_overridden_tooltip", nil)
+}
+
+// SettingsOn says "On"
+// in the language the app shows.
+func SettingsOn() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsOn() })
+}
+
+// SettingsOn says "On"
+// in the language of msgs.
+func (msgs Messages) SettingsOn() string {
+	return Catalog.Format(msgs.locale, "settings_on", nil)
+}
+
+// SettingsOff says "Off"
+// in the language the app shows.
+func SettingsOff() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsOff() })
+}
+
+// SettingsOff says "Off"
+// in the language of msgs.
+func (msgs Messages) SettingsOff() string {
+	return Catalog.Format(msgs.locale, "settings_off", nil)
+}
+
+// SettingsVisible says "Visible"
+// in the language the app shows.
+func SettingsVisible() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsVisible() })
+}
+
+// SettingsVisible says "Visible"
+// in the language of msgs.
+func (msgs Messages) SettingsVisible() string {
+	return Catalog.Format(msgs.locale, "settings_visible", nil)
+}
+
+// SettingsHidden says "Hidden"
+// in the language the app shows.
+func SettingsHidden() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsHidden() })
+}
+
+// SettingsHidden says "Hidden"
+// in the language of msgs.
+func (msgs Messages) SettingsHidden() string {
+	return Catalog.Format(msgs.locale, "settings_hidden", nil)
+}
+
+// SettingsDefault says "Default"
+// in the language the app shows.
+func SettingsDefault() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsDefault() })
+}
+
+// SettingsDefault says "Default"
+// in the language of msgs.
+func (msgs Messages) SettingsDefault() string {
+	return Catalog.Format(msgs.locale, "settings_default", nil)
+}
+
+// SettingsFontFamilyDefault says "Default (monospace generic)"
+// in the language the app shows.
+func SettingsFontFamilyDefault() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsFontFamilyDefault() })
+}
+
+// SettingsFontFamilyDefault says "Default (monospace generic)"
+// in the language of msgs.
+func (msgs Messages) SettingsFontFamilyDefault() string {
+	return Catalog.Format(msgs.locale, "settings_font_family_default", nil)
+}

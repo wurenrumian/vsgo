@@ -20,10 +20,23 @@ type settingsRow struct {
 	Title             string
 	ManualZoom        bool
 	ManualKeybindings bool
+	manualHint        string
+	manualHintEn      string
 }
 
-func (r settingsRow) Key() string      { return r.Field.Key }
-func (r settingsRow) Hint() string     { return r.Field.Hint }
+func (r settingsRow) Key() string { return r.Field.Key }
+func (r settingsRow) Hint() string {
+	if r.manualHint != "" {
+		return r.manualHint
+	}
+	return settingsRowHint(r.Key())
+}
+func (r settingsRow) EnglishHint() string {
+	if r.manualHintEn != "" {
+		return r.manualHintEn
+	}
+	return settingsRowEnglishHint(r.Key())
+}
 func (r settingsRow) Category() string { return r.Field.Category }
 
 // settingsRowTitle is the localized row title; unknown keys fall
@@ -141,6 +154,117 @@ func settingsRowEnglishTitle(key string) string {
 	}
 }
 
+// settingsRowHint is the localized hint; the manual zoom row carries
+// its hint on the row because it embeds live key texts.
+func settingsRowHint(key string) string {
+	switch key {
+	case "themeMode":
+		return locales.SettingsRowHintThemeMode()
+	case "appIcon":
+		return locales.SettingsRowHintAppIcon()
+	case "locale":
+		return locales.SettingsRowHintLocale()
+	case "editorSoftWrap":
+		return locales.SettingsRowHintEditorSoftWrap()
+	case "editorTabSize":
+		return locales.SettingsRowHintEditorTabSize()
+	case "editorFontSize":
+		return locales.SettingsRowHintEditorFontSize()
+	case "uiFontSize":
+		return locales.SettingsRowHintUiFontSize()
+	case "uiDensity":
+		return locales.SettingsRowHintUiDensity()
+	case "sidebarHidden":
+		return locales.SettingsRowHintSidebarHidden()
+	case "editorFontFamily":
+		return locales.SettingsRowHintEditorFontFamily()
+	case "editorFontWeight":
+		return locales.SettingsRowHintEditorFontWeight()
+	case "editorLineHeight":
+		return locales.SettingsRowHintEditorLineHeight()
+	case "editorFontFeatures":
+		return locales.SettingsRowHintEditorFontFeatures()
+	case "columnGuides":
+		return locales.SettingsRowHintColumnGuides()
+	case "previewMermaid":
+		return locales.SettingsRowHintPreviewMermaid()
+	case "formatOnSave":
+		return locales.SettingsRowHintFormatOnSave()
+	case "organizeImportsOnSave":
+		return locales.SettingsRowHintOrganizeImportsOnSave()
+	case "fixAllOnSave":
+		return locales.SettingsRowHintFixAllOnSave()
+	case "autoSave":
+		return locales.SettingsRowHintAutoSave()
+	case "scmAllBranches":
+		return locales.SettingsRowHintScmAllBranches()
+	case "confirmBeforeQuit":
+		return locales.SettingsRowHintConfirmBeforeQuit()
+	case "restoreLastProject":
+		return locales.SettingsRowHintRestoreLastProject()
+	case kbRowKey:
+		return locales.SettingsRowHintKeyboardShortcuts()
+	default:
+		return ""
+	}
+}
+
+// settingsRowEnglishHint is the source-language hint regardless of
+// UI locale, kept so search matches in both languages.
+func settingsRowEnglishHint(key string) string {
+	en := locales.In("en")
+	switch key {
+	case "themeMode":
+		return en.SettingsRowHintThemeMode()
+	case "appIcon":
+		return en.SettingsRowHintAppIcon()
+	case "locale":
+		return en.SettingsRowHintLocale()
+	case "editorSoftWrap":
+		return en.SettingsRowHintEditorSoftWrap()
+	case "editorTabSize":
+		return en.SettingsRowHintEditorTabSize()
+	case "editorFontSize":
+		return en.SettingsRowHintEditorFontSize()
+	case "uiFontSize":
+		return en.SettingsRowHintUiFontSize()
+	case "uiDensity":
+		return en.SettingsRowHintUiDensity()
+	case "sidebarHidden":
+		return en.SettingsRowHintSidebarHidden()
+	case "editorFontFamily":
+		return en.SettingsRowHintEditorFontFamily()
+	case "editorFontWeight":
+		return en.SettingsRowHintEditorFontWeight()
+	case "editorLineHeight":
+		return en.SettingsRowHintEditorLineHeight()
+	case "editorFontFeatures":
+		return en.SettingsRowHintEditorFontFeatures()
+	case "columnGuides":
+		return en.SettingsRowHintColumnGuides()
+	case "previewMermaid":
+		return en.SettingsRowHintPreviewMermaid()
+	case "formatOnSave":
+		return en.SettingsRowHintFormatOnSave()
+	case "organizeImportsOnSave":
+		return en.SettingsRowHintOrganizeImportsOnSave()
+	case "fixAllOnSave":
+		return en.SettingsRowHintFixAllOnSave()
+	case "autoSave":
+		return en.SettingsRowHintAutoSave()
+	case "scmAllBranches":
+		return en.SettingsRowHintScmAllBranches()
+	case "confirmBeforeQuit":
+		return en.SettingsRowHintConfirmBeforeQuit()
+	case "restoreLastProject":
+		return en.SettingsRowHintRestoreLastProject()
+	case kbRowKey:
+		return en.SettingsRowHintKeyboardShortcuts()
+	default:
+		return ""
+	}
+}
+
 func humanizeSettingsRowKey(key string) string {
 	var b strings.Builder
 	for i, r := range key {
@@ -168,15 +292,17 @@ func (a *App) allSettingsRows() []settingsRow {
 	rows = append(rows, settingsRow{
 		Field: settingsField{
 			Key: zoomRowKey, Category: settingsCategoryWindow,
-			Kind: settingsKindNumber, Hint: a.zoomRowHint(),
+			Kind: settingsKindNumber,
 		},
-		Title:      settingsRowTitle(zoomRowKey),
-		ManualZoom: true,
+		Title:        settingsRowTitle(zoomRowKey),
+		ManualZoom:   true,
+		manualHint:   a.zoomRowHint(),
+		manualHintEn: a.zoomRowEnglishHint(),
 	})
 	rows = append(rows, settingsRow{
 		Field: settingsField{
 			Key: kbRowKey, Category: settingsCategoryWindow,
-			Kind: settingsKindText, Hint: "Open the Keyboard Shortcuts page: reassign, reset, and inspect conflicts.",
+			Kind: settingsKindText,
 		},
 		Title:             settingsRowTitle(kbRowKey),
 		ManualKeybindings: true,
@@ -447,7 +573,7 @@ func (a *App) panelBoolControl(row settingsRow, scope string, overridden bool) {
 	ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 		sw := ui.Switch(sig, "").Label(row.Title + " toggle")
 		if overridden {
-			sw.Disabled(true).Tooltip("Overridden by this folder's .vsgo/settings.json")
+			sw.Disabled(true).Tooltip(locales.SettingsOverriddenTooltip())
 		}
 		ui.Text(func() string {
 			if key == "sidebarHidden" {
@@ -492,7 +618,7 @@ func (a *App) panelThemeControl(row settingsRow, scope string, overridden bool) 
 				}),
 			).Label(ch.label)
 			if overridden {
-				btn.Disabled(true).Tooltip("Overridden by this folder's .vsgo/settings.json")
+				btn.Disabled(true).Tooltip(locales.SettingsOverriddenTooltip())
 			}
 			btn.OnClick(func() {
 				if overridden || cur() == ch.mode {
@@ -523,7 +649,7 @@ func (a *App) panelEnumControl(row settingsRow, scope string, overridden bool) {
 	sel := ui.Select(sig, slices.Clone(row.Field.Options)).
 		Label(row.Title + " select")
 	if overridden {
-		sel.Disabled(true).Tooltip("Overridden by this folder's .vsgo/settings.json")
+		sel.Disabled(true).Tooltip(locales.SettingsOverriddenTooltip())
 	}
 	sel.Style(s.Width(180), s.Height(28))
 }
@@ -591,7 +717,7 @@ func (a *App) panelNumberControl(row settingsRow, scope string, overridden bool)
 		}
 		_ = a.panelWriteScoped(key, rawJSON, scope)
 	}
-	label := "Default"
+	label := locales.SettingsDefault()
 	if raw != 0 {
 		label = formatNumberValue(raw, f)
 	}
@@ -663,7 +789,7 @@ func (a *App) panelTextControl(row settingsRow, scope string, overridden bool) {
 		s.BorderWidth(0), s.Background(colInputBG))
 	el.OnFocusLeave(commit)
 	if overridden {
-		el.Disabled(true).Tooltip("Overridden by this folder's .vsgo/settings.json")
+		el.Disabled(true).Tooltip(locales.SettingsOverriddenTooltip())
 	}
 }
 
@@ -700,7 +826,7 @@ func (a *App) panelListControl(row settingsRow, scope string, overridden bool) {
 		s.BorderWidth(0), s.Background(colInputBG))
 	el.OnFocusLeave(commit)
 	if overridden {
-		el.Disabled(true).Tooltip("Overridden by this folder's .vsgo/settings.json")
+		el.Disabled(true).Tooltip(locales.SettingsOverriddenTooltip())
 	}
 }
 
@@ -713,7 +839,7 @@ func (a *App) panelFontFamilyControl(row settingsRow, scope string, overridden b
 	cur := decodeStringRaw(a.panelScopeRaw(key, scope))
 	display := cur
 	if display == "" {
-		display = fontDefaultLabel
+		display = fontDefaultLabel()
 	}
 	sig := st.enumSig(id, display)
 	textSig := st.textSig(id, cur)
@@ -726,7 +852,7 @@ func (a *App) panelFontFamilyControl(row settingsRow, scope string, overridden b
 			options = append(options, fam.Name)
 		}
 	}
-	options = append(options, fontDefaultLabel)
+	options = append(options, fontDefaultLabel())
 
 	first := true
 	ui.Watch(func() string { return sig.Get() }, func(v, _ string) {
@@ -738,7 +864,7 @@ func (a *App) panelFontFamilyControl(row settingsRow, scope string, overridden b
 			return
 		}
 		stored := v
-		if v == fontDefaultLabel {
+		if isFontDefaultLabel(v) {
 			stored = ""
 		}
 		if stored == decodeStringRaw(a.panelScopeRaw(key, scope)) {
@@ -760,7 +886,7 @@ func (a *App) panelFontFamilyControl(row settingsRow, scope string, overridden b
 	ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 		sel := ui.Select(sig, options).Label(row.Title + " select")
 		if overridden {
-			sel.Disabled(true).Tooltip("Overridden by this folder's .vsgo/settings.json")
+			sel.Disabled(true).Tooltip(locales.SettingsOverriddenTooltip())
 		}
 		sel.Style(s.Width(200), s.Height(28))
 		input := ui.TextInput(textSig)
@@ -784,14 +910,14 @@ func (a *App) panelFontFamilyControl(row settingsRow, scope string, overridden b
 
 func onOffLabel(on bool) string {
 	if on {
-		return "On"
+		return locales.SettingsOn()
 	}
-	return "Off"
+	return locales.SettingsOff()
 }
 
 func visibleLabel(visible bool) string {
 	if visible {
-		return "Visible"
+		return locales.SettingsVisible()
 	}
-	return "Hidden"
+	return locales.SettingsHidden()
 }

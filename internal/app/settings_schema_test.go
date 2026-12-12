@@ -67,7 +67,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 		default:
 			t.Errorf("schema key %q: unknown category %q", f.Key, f.Category)
 		}
-		if f.Hint == "" {
+		if settingsRowHint(f.Key) == "" {
 			t.Errorf("schema key %q: empty Hint", f.Key)
 		}
 	}

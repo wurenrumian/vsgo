@@ -27,14 +27,30 @@ const kbRowKey = "keyboardShortcuts"
 
 // zoomRowHint renders the manual Zoom row's hint from the zoom
 func (a *App) zoomRowHint() string {
-	return fmt.Sprintf("Window zoom level; %s / %s step, %s resets.",
+	return locales.SettingsRowHintZoom(
+		a.commandKeyText("workbench.action.zoomIn"),
+		a.commandKeyText("workbench.action.zoomOut"),
+		a.commandKeyText("workbench.action.zoomReset"))
+}
+
+func (a *App) zoomRowEnglishHint() string {
+	en := locales.In("en")
+	return en.SettingsRowHintZoom(
 		a.commandKeyText("workbench.action.zoomIn"),
 		a.commandKeyText("workbench.action.zoomOut"),
 		a.commandKeyText("workbench.action.zoomReset"))
 }
 
 // fontDefaultLabel is the editorFontFamily dropdown entry standing
-const fontDefaultLabel = "Default (monospace generic)"
+func fontDefaultLabel() string { return locales.SettingsFontFamilyDefault() }
+
+// isFontDefaultLabel reports whether s is the font-family default
+// entry in any shipped locale, so a locale switch cannot strand the
+// persistent select signal on a stale display string.
+func isFontDefaultLabel(s string) bool {
+	return s == locales.In("en").SettingsFontFamilyDefault() ||
+		s == locales.In("zh-Hans").SettingsFontFamilyDefault()
+}
 
 // panelCategoryOrder is the rail's preferred category order; any
 var panelCategoryOrder = []string{
@@ -191,6 +207,7 @@ func (a *App) panelWriteScoped(key string, raw json.RawMessage, scope string) er
 		a.panelSyncSignals()
 		return err
 	}
+	a.panelSyncSignals()
 	a.panelBump()
 	return nil
 }
@@ -345,7 +362,7 @@ func (a *App) panelSyncSignals() {
 					if sig, ok := st.enums[id]; ok {
 						want := decodeStringRaw(raw)
 						if want == "" {
-							want = fontDefaultLabel
+							want = fontDefaultLabel()
 						}
 						if sig.Peek() != want {
 							sig.Set(want)
@@ -368,11 +385,12 @@ func matchWords(query string) []string {
 	return strings.Fields(strings.ToLower(query))
 }
 
-// settingsRowMatches indexes the key, both titles, hint and both
-// category labels so search works in English and the UI language.
+// settingsRowMatches indexes the key, both titles, both hints and
+// both category labels so search works in English and the UI language.
 func settingsRowMatches(row settingsRow, words []string) bool {
 	hay := strings.ToLower(row.Key() + " " + row.Title + " " +
-		settingsRowEnglishTitle(row.Key()) + " " + row.Hint() +
+		settingsRowEnglishTitle(row.Key()) + " " + row.Hint() + " " +
+		row.EnglishHint() +
 		" " + row.Category() + " " + panelCategoryLabel(row.Category()) +
 		" " + settingsCategoryTitle(row.Category()))
 	for _, w := range words {
@@ -740,7 +758,7 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 	overridden := scope == panelScopeUser && !row.ManualZoom && !row.ManualKeybindings && a.folderHas(row.Key())
 	hint := row.Hint()
 	if overridden {
-		hint = "Overridden by folder. " + hint
+		hint = locales.SettingsOverriddenByFolder() + hint
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center),
 		s.Radius(radiusControl), s.Hover(s.Background(colChromeHover))).Children(func() {
@@ -751,8 +769,8 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 				ui.Text(row.Key()).Style(s.FontSize(11), s.TextColor(colChromeMuted),
 					s.Font("monospace"), s.SingleLine(true), s.MinWidth(0))
 				if overridden {
-					ui.Text("folder").Style(s.FontSize(11), s.TextColor(s.Palette.Accent)).
-						Tooltip("Overridden by this folder's .vsgo/settings.json")
+					ui.Text(locales.SettingsFolderBadge()).Style(s.FontSize(11), s.TextColor(s.Palette.Accent)).
+						Tooltip(locales.SettingsOverriddenTooltip())
 				}
 			})
 			if hint != "" {
@@ -762,15 +780,15 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 		a.panelControlEl(row, scope, overridden)
 		switch {
 		case row.ManualZoom && scope == panelScopeUser:
-			ui.Button("Reset").Style(styleBoxButton).Label(row.Title + " reset").
-				Tooltip("Reset zoom to 100%").OnClick(func() { a.panelReset(row, scope) })
+			ui.Button(locales.SettingsReset()).Style(styleBoxButton).Label(row.Title + " reset").
+				Tooltip(locales.SettingsResetZoomTooltip()).OnClick(func() { a.panelReset(row, scope) })
 		case scope == panelScopeFolder && a.folderHas(row.Key()):
-			ui.Button("Inherit").Style(styleBoxButton).Label(row.Title + " inherit").
-				Tooltip("Remove the folder value and inherit the user value").
+			ui.Button(locales.SettingsInherit()).Style(styleBoxButton).Label(row.Title + " inherit").
+				Tooltip(locales.SettingsInheritTooltip()).
 				OnClick(func() { a.panelReset(row, scope) })
 		case scope == panelScopeUser && !row.ManualKeybindings && !a.isPrefDefault(row.Key()):
-			ui.Button("Reset").Style(styleBoxButton).Label(row.Title + " reset").
-				Tooltip("Restore the default").OnClick(func() { a.panelReset(row, scope) })
+			ui.Button(locales.SettingsReset()).Style(styleBoxButton).Label(row.Title + " reset").
+				Tooltip(locales.SettingsResetTooltip()).OnClick(func() { a.panelReset(row, scope) })
 		}
 	})
 }

@@ -31,8 +31,8 @@ func TestLocaleCatalogKeysMatch(t *testing.T) {
 	if en["@@locale"] != "en" || zh["@@locale"] != "zh-Hans" {
 		t.Fatalf("@@locale en=%q zh=%q", en["@@locale"], zh["@@locale"])
 	}
-	if len(en) != 126 || len(zh) != 126 {
-		t.Fatalf("catalog sizes en=%d zh=%d, want 126 incl @@locale (125 messages)", len(en), len(zh))
+	if len(en) != 164 || len(zh) != 164 {
+		t.Fatalf("catalog sizes en=%d zh=%d, want 164 incl @@locale (163 messages)", len(en), len(zh))
 	}
 	for k := range en {
 		zv, ok := zh[k]
@@ -279,7 +279,7 @@ func TestSettingsRowSearchMatchesBothLocales(t *testing.T) {
 	defer tt.SetLocale("")
 	tt.SetLocale("zh-Hans")
 	row := settingsRow{
-		Field: settingsField{Key: "editorSoftWrap", Category: settingsCategoryEditor, Hint: "zzz"},
+		Field: settingsField{Key: "editorSoftWrap", Category: settingsCategoryEditor},
 		Title: "自动换行",
 	}
 	for _, q := range []string{"word", "自动换行", "自动换行 word", "编辑器", "editor"} {
@@ -289,5 +289,208 @@ func TestSettingsRowSearchMatchesBothLocales(t *testing.T) {
 	}
 	if settingsRowMatches(row, matchWords("自动换行 nonexistentqq")) {
 		t.Error("row should not match a query with an absent word")
+	}
+}
+
+var settingsRowHintCases = []struct{ key, en, zh string }{
+	{"themeMode", "system follows the OS appearance; dark/light force a mode.", "system 跟随系统外观；dark/light 强制使用指定模式。"},
+	{"appIcon", "Application icon, applied immediately to the window/Dock/taskbar icon and the in-app brand spots. The installed executable/desktop icon stays the default A3 (build-time resource). User-level only, no folder override; a3 is the default.", "应用图标，会立即应用到窗口/Dock/任务栏图标以及应用内品牌位置。已安装的可执行文件/桌面图标仍为默认的 A3（构建时资源）。仅用户级，无文件夹覆盖；a3 为默认值。"},
+	{"locale", "Interface language; \"\" (System) follows the OS language, en / zh-Hans force one. Applies immediately and persists across restarts. User-level only, no folder override.", "界面语言；\"\"（System）跟随系统语言，en / zh-Hans 强制使用指定语言。立即生效并在重启后保留。仅用户级，无文件夹覆盖。"},
+	{"editorSoftWrap", "Wrap long lines; absent means the framework default (off).", "对长行自动换行；未设置时使用框架默认值（关）。"},
+	{"editorTabSize", "Tab width 0-32; 0 = unset sentinel, the editor's per-language/auto default applies.", "制表符宽度 0-32；0 表示未设置，使用编辑器的按语言/自动默认值。"},
+	{"editorFontSize", "Editor font size 9-24; 0 = unset sentinel, the framework default (13) applies. User-level only.", "编辑器字体大小 9-24；0 表示未设置，使用框架默认值（13）。仅用户级。"},
+	{"uiFontSize", "Window UI font size 11-16; 0 = unset sentinel, the framework default (13) applies. Window-level, no folder override.", "窗口界面字体大小 11-16；0 表示未设置，使用框架默认值（13）。窗口级，无文件夹覆盖。"},
+	{"uiDensity", "Interface density: \"\"/comfortable is the default row height; compact tightens list rows by 4px. Applies immediately. Window-level, no folder override.", "界面密度：\"\"/comfortable 为默认行高；compact 将列表行收紧 4px。立即生效。窗口级，无文件夹覆盖。"},
+	{"sidebarHidden", "Activity-bar sidebar folded away. Window-level, no folder override.", "收起活动栏侧边栏。窗口级，无文件夹覆盖。"},
+	{"editorFontFamily", "Code font family (comma list allowed); empty = framework default (monospace generic). Stored verbatim; a monospace generic tail is added at apply time.", "代码字体（可用逗号列表）；为空时使用框架默认值（monospace generic）。原样存储；应用时会在末尾追加 monospace generic。"},
+	{"editorFontWeight", "0 = unset (400).", "0 表示未设置（400）。"},
+	{"editorLineHeight", "0 = unset sentinel, framework default 1.5 applies.", "0 表示未设置，使用框架默认值 1.5。"},
+	{"editorFontFeatures", "Comma-separated OpenType features, e.g. calt=0, liga=0; empty disables features.", "逗号分隔的 OpenType 特性，例如 calt=0, liga=0；为空时禁用特性。"},
+	{"columnGuides", "Column ruler positions (e.g. 80, 100); empty hides. Folder [] explicitly hides the user value.", "列参考线位置（例如 80, 100）；为空时隐藏。文件夹中的 [] 会显式隐藏用户值。"},
+	{"previewMermaid", "Render Mermaid diagrams in Markdown preview; off shows the fence source.", "在 Markdown 预览中渲染 Mermaid 图表；关闭时显示代码围栏源码。"},
+	{"formatOnSave", "Run Format Document as part of saving a file; absent means off.", "保存文件时运行“格式化文档”；未设置时为关闭。"},
+	{"organizeImportsOnSave", "Run Organize Imports as part of saving a file; absent means off.", "保存文件时运行“整理导入”；未设置时为关闭。"},
+	{"fixAllOnSave", "Run Fix All (source.fixAll) as part of saving a file; absent means off.", "保存文件时运行“全部修复”（source.fixAll）；未设置时为关闭。"},
+	{"autoSave", "Save automatically after 1s idle (afterDelay) or when switching tabs/panes (onFocusChange); off disables. Window blur is not saved. User-level only, no folder override.", "空闲 1 秒后（afterDelay）或切换标签页/窗格时（onFocusChange）自动保存；off 禁用。窗口失焦时不保存。仅用户级，无文件夹覆盖。"},
+	{"scmAllBranches", "Source Control history includes commits from all branches and tags.", "源代码管理历史包含所有分支和标签的提交。"},
+	{"confirmBeforeQuit", "Ask before quitting the app.", "退出应用前先确认。"},
+	{"restoreLastProject", "Reopen the last project on startup; absent = on.", "启动时重新打开上次项目；未设置时为开启。"},
+	{kbRowKey, "Open the Keyboard Shortcuts page: reassign, reset, and inspect conflicts.", "打开键盘快捷键页面：重新分配、重置并查看冲突。"},
+}
+
+func TestSettingsRowHintsEnglishVerbatim(t *testing.T) {
+	if len(settingsRowHintCases) != 23 {
+		t.Fatalf("settings row hint cases = %d, want 23", len(settingsRowHintCases))
+	}
+	seen := map[string]bool{}
+	for _, tc := range settingsRowHintCases {
+		seen[tc.key] = true
+		if got := settingsRowHint(tc.key); got != tc.en {
+			t.Errorf("%s en hint = %q, want old literal %q", tc.key, got, tc.en)
+		}
+		if got := settingsRowEnglishHint(tc.key); got != tc.en {
+			t.Errorf("%s english hint = %q, want %q", tc.key, got, tc.en)
+		}
+	}
+	for _, f := range settingsSchema {
+		if !seen[f.Key] {
+			t.Errorf("schema key %q has no settings row hint case", f.Key)
+		}
+	}
+	if got := locales.In("en").SettingsRowHintZoom("IN", "OUT", "RESET"); got != "Window zoom level; IN / OUT step, RESET resets." {
+		t.Errorf("en zoom hint template = %q", got)
+	}
+}
+
+func TestSettingsRowHintsZhHansAndFallback(t *testing.T) {
+	a := New()
+	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1200, 800)
+	defer tt.SetLocale("")
+	tt.SetLocale("zh-Hans")
+	byKey := map[string]settingsRow{}
+	for _, r := range a.allSettingsRows() {
+		byKey[r.Key()] = r
+	}
+	for _, tc := range settingsRowHintCases {
+		if got := settingsRowHint(tc.key); got != tc.zh {
+			t.Errorf("%s zh hint = %q, want %q", tc.key, got, tc.zh)
+		}
+		if got := byKey[tc.key].Hint(); got != tc.zh {
+			t.Errorf("row %s hint = %q, want zh %q", tc.key, got, tc.zh)
+		}
+		if got := byKey[tc.key].EnglishHint(); got != tc.en {
+			t.Errorf("row %s english hint = %q, want %q", tc.key, got, tc.en)
+		}
+		catKey := "settings_row_hint_" + tc.key
+		if got := locales.Catalog.Format("en", catKey, nil); got != tc.en {
+			t.Errorf("%s catalog en = %q, want %q", catKey, got, tc.en)
+		}
+		if got := locales.Catalog.Format("zh-Hans", catKey, nil); got != tc.zh {
+			t.Errorf("%s catalog zh = %q, want %q", catKey, got, tc.zh)
+		}
+		if tc.zh == "" || tc.zh == tc.en {
+			t.Errorf("%s zh = %q, want non-empty distinct from en %q", tc.key, tc.zh, tc.en)
+		}
+		if got := locales.Catalog.Format("fr", catKey, nil); got != tc.en {
+			t.Errorf("%s unknown locale = %q, want en fallback %q", catKey, got, tc.en)
+		}
+	}
+	if got := locales.In("zh-Hans").SettingsRowHintZoom("IN", "OUT", "RESET"); got != "窗口缩放级别；IN / OUT 步进，RESET 重置。" {
+		t.Errorf("zh zoom hint template = %q", got)
+	}
+	args := map[string]any{"zoomIn": "IN", "zoomOut": "OUT", "zoomReset": "RESET"}
+	if got := locales.Catalog.Format("fr", "settings_row_hint_zoom", args); got != "Window zoom level; IN / OUT step, RESET resets." {
+		t.Errorf("zoom hint unknown-locale fallback = %q", got)
+	}
+	zoom := byKey[zoomRowKey]
+	if !strings.Contains(zoom.Hint(), "窗口缩放级别") || !strings.Contains(zoom.EnglishHint(), "Window zoom level; ") {
+		t.Errorf("zoom row hints zh=%q en=%q", zoom.Hint(), zoom.EnglishHint())
+	}
+}
+
+func TestSettingsRowSearchMatchesHintsBothLocales(t *testing.T) {
+	a := New()
+	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1200, 800)
+	defer tt.SetLocale("")
+	tt.SetLocale("zh-Hans")
+	byKey := map[string]settingsRow{}
+	for _, r := range a.allSettingsRows() {
+		byKey[r.Key()] = r
+	}
+	cases := []struct{ key, query string }{
+		{"editorSoftWrap", "long lines"},
+		{"editorSoftWrap", "对长行自动换行"},
+		{"editorSoftWrap", "long 对长行"},
+		{"themeMode", "follows the OS appearance"},
+		{"themeMode", "跟随系统外观"},
+		{"editorTabSize", "per-language"},
+		{"editorTabSize", "按语言"},
+	}
+	for _, tc := range cases {
+		if !settingsRowMatches(byKey[tc.key], matchWords(tc.query)) {
+			t.Errorf("row %s should match hint query %q in either locale", tc.key, tc.query)
+		}
+	}
+}
+
+func TestSettingsRowButtonsAndLabelsLocale(t *testing.T) {
+	en := locales.In("en")
+	zh := locales.In("zh-Hans")
+	cases := []struct {
+		key, wantEn, wantZh string
+		enFn, zhFn          func() string
+	}{
+		{"settings_reset", "Reset", "重置", en.SettingsReset, zh.SettingsReset},
+		{"settings_inherit", "Inherit", "继承", en.SettingsInherit, zh.SettingsInherit},
+		{"settings_reset_tooltip", "Restore the default", "恢复默认值", en.SettingsResetTooltip, zh.SettingsResetTooltip},
+		{"settings_reset_zoom_tooltip", "Reset zoom to 100%", "重置缩放到 100%", en.SettingsResetZoomTooltip, zh.SettingsResetZoomTooltip},
+		{"settings_inherit_tooltip", "Remove the folder value and inherit the user value", "删除文件夹值并继承用户值", en.SettingsInheritTooltip, zh.SettingsInheritTooltip},
+		{"settings_overridden_by_folder", "Overridden by folder. ", "已被文件夹设置覆盖。 ", en.SettingsOverriddenByFolder, zh.SettingsOverriddenByFolder},
+		{"settings_folder_badge", "folder", "文件夹", en.SettingsFolderBadge, zh.SettingsFolderBadge},
+		{"settings_overridden_tooltip", "Overridden by this folder's .vsgo/settings.json", "已被此文件夹的 .vsgo/settings.json 覆盖", en.SettingsOverriddenTooltip, zh.SettingsOverriddenTooltip},
+		{"settings_on", "On", "开", en.SettingsOn, zh.SettingsOn},
+		{"settings_off", "Off", "关", en.SettingsOff, zh.SettingsOff},
+		{"settings_visible", "Visible", "可见", en.SettingsVisible, zh.SettingsVisible},
+		{"settings_hidden", "Hidden", "已隐藏", en.SettingsHidden, zh.SettingsHidden},
+		{"settings_default", "Default", "默认", en.SettingsDefault, zh.SettingsDefault},
+		{"settings_font_family_default", "Default (monospace generic)", "默认（monospace generic）", en.SettingsFontFamilyDefault, zh.SettingsFontFamilyDefault},
+	}
+	for _, tc := range cases {
+		if got := tc.enFn(); got != tc.wantEn {
+			t.Errorf("%s en = %q, want old literal %q", tc.key, got, tc.wantEn)
+		}
+		if got := tc.zhFn(); got != tc.wantZh {
+			t.Errorf("%s zh = %q, want %q", tc.key, got, tc.wantZh)
+		}
+		if got := locales.Catalog.Format("fr", tc.key, nil); got != tc.wantEn {
+			t.Errorf("%s unknown locale = %q, want en fallback %q", tc.key, got, tc.wantEn)
+		}
+	}
+	a := New()
+	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1200, 800)
+	defer tt.SetLocale("")
+	if onOffLabel(true) != "On" || onOffLabel(false) != "Off" || visibleLabel(true) != "Visible" || visibleLabel(false) != "Hidden" {
+		t.Errorf("en status labels = %q/%q/%q/%q", onOffLabel(true), onOffLabel(false), visibleLabel(true), visibleLabel(false))
+	}
+	if fontDefaultLabel() != "Default (monospace generic)" {
+		t.Errorf("en font default label = %q", fontDefaultLabel())
+	}
+	tt.SetLocale("zh-Hans")
+	if onOffLabel(true) != "开" || onOffLabel(false) != "关" || visibleLabel(true) != "可见" || visibleLabel(false) != "已隐藏" {
+		t.Errorf("zh status labels = %q/%q/%q/%q", onOffLabel(true), onOffLabel(false), visibleLabel(true), visibleLabel(false))
+	}
+	if fontDefaultLabel() != "默认（monospace generic）" {
+		t.Errorf("zh font default label = %q", fontDefaultLabel())
+	}
+	if !isFontDefaultLabel("Default (monospace generic)") || !isFontDefaultLabel("默认（monospace generic）") || isFontDefaultLabel("Consolas") {
+		t.Error("isFontDefaultLabel should accept both locales' default labels only")
+	}
+}
+
+func TestSettingsRowResetButtonZhHans(t *testing.T) {
+	_, tt, p, _ := openPanelProjectApp(t, "")
+	defer tt.SetLocale("")
+	tt.SetLocale("zh-Hans")
+	panelOpen(t, tt)
+	panelClick(t, tt, "编辑器 category")
+	if !tt.HasText("制表符宽度") {
+		t.Fatalf("zh Tab Size row missing; texts=%q", tt.Texts())
+	}
+	if tt.HasText("重置") {
+		t.Fatalf("reset button shown for unmodified Tab Size; texts=%q", tt.Texts())
+	}
+	panelClick(t, tt, "制表符宽度 increase")
+	if !pollUntil(tt, func() bool { return loadSettings(p).EditorTabSize == 5 }) {
+		t.Fatalf("tab size after increase = %d, want 5", loadSettings(p).EditorTabSize)
+	}
+	if !tt.HasText("重置") {
+		t.Fatalf("zh reset button missing after modifying Tab Size; texts=%q", tt.Texts())
+	}
+	panelClick(t, tt, "制表符宽度 reset")
+	if !pollUntil(tt, func() bool { return loadSettings(p).EditorTabSize == 0 }) {
+		t.Fatalf("tab size after zh reset click = %d, want 0 (default)", loadSettings(p).EditorTabSize)
 	}
 }

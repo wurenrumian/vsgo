@@ -436,7 +436,7 @@ func TestSettingsNewSchemaRows(t *testing.T) {
 		"restoreLastProject": settingsCategoryGeneral, "previewMermaid": settingsCategoryEditor,
 	} {
 		f, _ := fieldOf(key)
-		if f.Category != cat || f.Folder || f.Hint == "" {
+		if f.Category != cat || f.Folder || settingsRowHint(key) == "" {
 			t.Errorf("%s row = %+v, want category %s folder=false hint", key, f, cat)
 		}
 	}
