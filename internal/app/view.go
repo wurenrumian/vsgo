@@ -60,12 +60,11 @@ func (a *App) windowNarrow() bool {
 
 // listRowHeight maps a comfortable base row height to the density in
 // force: compact subtracts 4px, floored at 18 so rows stay clickable.
-// The tracked Get subscribes Dynamic callers (the sidebar) to density
-// changes; the settings field is the value source so direct assignment
-// in tests also takes effect.
+// This runs in row styles, not bindings, so it must not track: density
+// changes rebuild the pane through applyThemeNow.
 func (a *App) listRowHeight(base float32) float32 {
 	if a.uiDensity != nil {
-		_ = a.uiDensity.Get()
+		_ = a.uiDensity.Peek()
 	}
 	if normalizeUIDensity(a.settings.UiDensity) == "compact" {
 		if v := base - 4; v > 18 {
