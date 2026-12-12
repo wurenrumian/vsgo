@@ -14,8 +14,10 @@ import (
 // history and waits for its stat card (T-0042).
 func openCommitCard(t *testing.T, a *App, tt *ui.Tester) {
 	t.Helper()
-	if err := tt.Click("Source Control"); err != nil {
-		t.Fatal(err)
+	if a.activity.Peek() != "git" || !a.sidebarVisible.Peek() {
+		if err := tt.Click("Source Control"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	tt.Advance(150 * time.Millisecond)
 	if !pollUntil(tt, func() bool { return len(a.gitState.commits.Peek()) > 0 }) {
