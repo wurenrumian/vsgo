@@ -90,6 +90,7 @@
   "command_workbench_action_zoomReset": "Reset Zoom",
   "command_workbench_action_showErrors": "View: Show Errors",
   "command_workbench_action_openCrashLogFolder": "Help: Open Crash Log Folder",
+  "command_help_checkForUpdates": "Help: Check for Updates…",
   "command_workbench_action_navigateBack": "Go Back",
   "command_workbench_action_navigateForward": "Go Forward",
   "command_workbench_action_toggleProblemsPanel": "View: Show Problems",

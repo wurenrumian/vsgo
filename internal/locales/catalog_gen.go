@@ -1114,6 +1114,18 @@ func (msgs Messages) CommandWorkbenchActionOpenCrashLogFolder() string {
 	return Catalog.Format(msgs.locale, "command_workbench_action_openCrashLogFolder", nil)
 }
 
+// CommandHelpCheckForUpdates says "Help: Check for Updates…"
+// in the language the app shows.
+func CommandHelpCheckForUpdates() string {
+	return i18n.Say(func(l string) string { return In(l).CommandHelpCheckForUpdates() })
+}
+
+// CommandHelpCheckForUpdates says "Help: Check for Updates…"
+// in the language of msgs.
+func (msgs Messages) CommandHelpCheckForUpdates() string {
+	return Catalog.Format(msgs.locale, "command_help_checkForUpdates", nil)
+}
+
 // CommandWorkbenchActionNavigateBack says "Go Back"
 // in the language the app shows.
 func CommandWorkbenchActionNavigateBack() string {

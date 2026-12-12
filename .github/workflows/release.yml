@@ -95,6 +95,8 @@ jobs:
       # -skip-dmg: disk images need macOS (the macOS job below does them).
       # -skip-installer: NSIS setup.exe is the windows job's job.
       - name: Build all platforms (mygo cross-compile)
+        env:
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: >-
           go tool mygo build
           -platform windows/amd64,linux/amd64,darwin/arm64
@@ -134,6 +136,38 @@ jobs:
             build/linux-amd64/*.rpm \
             build/linux-amd64/*.tar.gz \
             SHA256SUMS-linux.txt --clobber
+          # Deltas exist only against a previously published manifest;
+          # skip cleanly on the first signed release instead of failing.
+          ls build/linux-amd64/*.delta >/dev/null 2>&1 \
+            && gh release upload "$TAG" build/linux-amd64/*.delta --clobber || true
+
+      # Update archives/deltas first; manifests go last (below) so apps
+      # never see a manifest whose files are missing. The darwin update
+      # files ride along with the .app artifact above, but upload to the
+      # release from here (the macOS job only packages dmg/pkg).
+      - name: Attach darwin update assets to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          gh release upload "$TAG" \
+            build/darwin-arm64/vsgo-*.tar.gz --clobber
+          ls build/darwin-arm64/*.delta >/dev/null 2>&1 \
+            && gh release upload "$TAG" build/darwin-arm64/*.delta --clobber || true
+
+      # Manifests last: one separate upload after every archive/delta.
+      - name: Attach update manifests to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          gh release upload "$TAG" \
+            build/linux-amd64/update-linux-amd64.json \
+            build/darwin-arm64/update-darwin-arm64.json --clobber
 
   package-macos:
     name: package macOS (.dmg/.pkg)
@@ -209,6 +243,8 @@ jobs:
           go-version-file: go.mod
 
       - name: Build (mygo, incl. NSIS setup.exe)
+        env:
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: go tool mygo build
 
       - name: List build outputs
@@ -247,4 +283,18 @@ jobs:
           gh release upload "$TAG" \
             build/windows-amd64/vsgo.exe \
             build/windows-amd64/vsgo-setup-*.exe \
+            build/windows-amd64/vsgo-*.tar.gz \
             SHA256SUMS-windows.txt --clobber
+          ls build/windows-amd64/*.delta >/dev/null 2>&1 \
+            && gh release upload "$TAG" build/windows-amd64/*.delta --clobber || true
+
+      # Manifest last, in its own upload after every archive/delta.
+      - name: Attach Windows update manifest to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${{ github.ref_name }}"
+          gh release upload "$TAG" \
+            build/windows-amd64/update-windows-amd64.json --clobber

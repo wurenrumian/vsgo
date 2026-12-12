@@ -90,6 +90,7 @@
   "command_workbench_action_zoomReset": "重置缩放",
   "command_workbench_action_showErrors": "查看：显示错误",
   "command_workbench_action_openCrashLogFolder": "帮助：打开崩溃日志文件夹",
+  "command_help_checkForUpdates": "帮助：检查更新…",
   "command_workbench_action_navigateBack": "后退",
   "command_workbench_action_navigateForward": "前进",
   "command_workbench_action_toggleProblemsPanel": "查看：显示问题面板",

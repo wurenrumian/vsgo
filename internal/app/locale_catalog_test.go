@@ -31,8 +31,8 @@ func TestLocaleCatalogKeysMatch(t *testing.T) {
 	if en["@@locale"] != "en" || zh["@@locale"] != "zh-Hans" {
 		t.Fatalf("@@locale en=%q zh=%q", en["@@locale"], zh["@@locale"])
 	}
-	if len(en) != 249 || len(zh) != 249 {
-		t.Fatalf("catalog sizes en=%d zh=%d, want 249 incl @@locale (248 messages)", len(en), len(zh))
+	if len(en) != 250 || len(zh) != 250 {
+		t.Fatalf("catalog sizes en=%d zh=%d, want 250 incl @@locale (249 messages)", len(en), len(zh))
 	}
 	for k := range en {
 		zv, ok := zh[k]
@@ -58,6 +58,7 @@ var commandTitleSamples = map[string][2]string{
 	"workbench.view.explorer":              {"View: Show Explorer", "查看：显示资源管理器"},
 	"workbench.view.scm":                   {"View: Show Source Control", "查看：显示源代码管理"},
 	"workbench.action.openCrashLogFolder":  {"Help: Open Crash Log Folder", "帮助：打开崩溃日志文件夹"},
+	"help.checkForUpdates":                 {"Help: Check for Updates…", "帮助：检查更新…"},
 	"workbench.action.openSettings":        {"Preferences: Open Settings", "首选项：打开设置"},
 	"workbench.action.remote.disconnect":   {"Remote: Disconnect from SSH Host", "远程：断开 SSH 主机连接"},
 	"editor.action.formatDocument":         {"Format Document", "格式化文档"},
@@ -70,8 +71,8 @@ func TestCommandTitlesEnglishVerbatim(t *testing.T) {
 	a := New()
 	closeAppOnCleanup(t, a)
 	cmds := a.commandList()
-	if len(cmds) != 93 {
-		t.Fatalf("command count = %d, want 93", len(cmds))
+	if len(cmds) != 94 {
+		t.Fatalf("command count = %d, want 94", len(cmds))
 	}
 	for id, want := range commandTitleSamples {
 		c, ok := a.commandByID(id)

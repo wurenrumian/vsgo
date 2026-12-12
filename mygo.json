@@ -5,5 +5,35 @@
   "out": "build",
   "i18n": { "dir": "internal/locales", "source": "en" },
   "ios": { "minimumSystemVersion": "17.0" },
-  "android": { "minSdk": 26 }
+  "android": { "minSdk": 26 },
+  "fileAssociations": [
+    { "ext": ["md", "markdown", "mdx"], "name": "Markdown Document", "mimeType": "text/markdown" },
+    { "ext": ["txt", "log"], "name": "Text Document", "mimeType": "text/plain" },
+    { "ext": ["go", "mod", "sum"], "name": "Go Source File", "mimeType": "text/x-go" },
+    { "ext": ["js", "mjs", "cjs", "jsx", "ts", "tsx"], "name": "TypeScript/JavaScript Source File", "mimeType": "text/javascript" },
+    { "ext": ["json", "jsonc"], "name": "JSON Document", "mimeType": "application/json" },
+    { "ext": ["yaml", "yml"], "name": "YAML Document", "mimeType": "text/yaml" },
+    { "ext": ["toml"], "name": "TOML Document", "mimeType": "application/toml" },
+    { "ext": ["py", "pyw"], "name": "Python Source File", "mimeType": "text/x-python" },
+    { "ext": ["rs"], "name": "Rust Source File", "mimeType": "text/rust" },
+    { "ext": ["c", "h", "cc", "cpp", "cxx", "hpp"], "name": "C/C++ Source File", "mimeType": "text/x-c" },
+    { "ext": ["java"], "name": "Java Source File", "mimeType": "text/x-java-source" },
+    { "ext": ["cs"], "name": "C# Source File", "mimeType": "text/x-csharp" },
+    { "ext": ["sh", "bash", "zsh"], "name": "Shell Script", "mimeType": "application/x-sh" },
+    { "ext": ["ps1", "psm1"], "name": "PowerShell Script", "mimeType": "text/x-powershell" },
+    { "ext": ["html", "htm"], "name": "HTML Document", "mimeType": "text/html" },
+    { "ext": ["css", "scss", "sass", "less"], "name": "Stylesheet", "mimeType": "text/css" },
+    { "ext": ["xml", "svg"], "name": "XML Document", "mimeType": "application/xml" },
+    { "ext": ["sql"], "name": "SQL Document", "mimeType": "application/sql" },
+    { "ext": ["lua"], "name": "Lua Source File", "mimeType": "text/x-lua" },
+    { "ext": ["rb"], "name": "Ruby Source File", "mimeType": "text/x-ruby" },
+    { "ext": ["php"], "name": "PHP Source File", "mimeType": "application/x-httpd-php" },
+    { "ext": ["vue", "svelte"], "name": "Web Component Source File", "mimeType": "text/x-vue" },
+    { "ext": ["zig"], "name": "Zig Source File", "mimeType": "text/x-zig" },
+    { "ext": ["ini", "cfg", "conf"], "name": "Configuration File", "mimeType": "text/plain" }
+  ],
+  "updates": {
+    "publicKey": "5uVhsn9V0teDEdrVmIKPc+ORCob/bz5gBkYKHH1iwcQ=",
+    "github": "wurenrumian/vsgo"
+  }
 }

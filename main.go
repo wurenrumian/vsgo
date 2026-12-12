@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -331,6 +332,9 @@ func main() {
 	}
 	// Startup open per classifyLaunchPaths; none => last-session restore.
 	target := classifySelf(launch)
+	// Claim argv files before Run: the framework re-delivers them to
+	// OnOpenFile during launch, and this startup open already did them.
+	target = claimLaunchFiles(openClaims, target)
 	if len(target.Ignored) > 0 {
 		log.Printf("vsgo: ignoring launch paths %q", target.Ignored)
 	}
@@ -383,6 +387,9 @@ func main() {
 				workingDir = "."
 			}
 			t := classifyLaunchPaths(lf, workingDir, statPath)
+			// Claim before opening: the framework delivers these same
+			// files to OnOpenFile right after this handler returns.
+			t = claimLaunchFiles(openClaims, t)
 			if len(t.Ignored) > 0 {
 				log.Printf("vsgo: ignoring forwarded launch paths %q", t.Ignored)
 			}
@@ -411,6 +418,11 @@ func main() {
 			focusFirstWindow()
 		}
 	})
+	// Files opened with the app (file manager, Dock drop, launch argv)
+	// arrive here; ones already claimed via argv or forwarding skip.
+	mygo.App.OnOpenFile(func(path string) { openFileFromOS(a, path) })
+	// Auto-update window (background checks; dev/keyless builds no-op).
+	mygo.Use(updater.Plugin)
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}

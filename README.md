@@ -69,6 +69,14 @@ go tool mygo dev     # 开发构建（热重载）
 
 开发调试变量（`VSGO_SETTINGS` 设置文件重定向、`VSGO_SHOT` / `VSGO_GALLERY` 截图）见下方「开发」。
 
+## 自动更新
+
+- 更新包用 Ed25519 签名校验：公钥在 `mygo.json` 的 `updates.publicKey`，已安装的应用只接受该密钥签名的更新。
+- 签名私钥只存放在 CI secret `MYGO_UPDATER_PRIVATE_KEY`（发布工作流构建时注入），**必须另存到密码管理器**；丢失私钥将无法再向已安装用户推送更新。
+- 发布 `vX.Y.Z` 标签即触发 release 工作流；各平台的更新归档、delta 增量文件随 Release 资产上传，manifest（`update-*.json`）最后上传。
+- 本地 `go tool mygo build` 不设私钥时仍可正常构建，只是跳过更新文件的生成。
+- 应用内可通过命令面板的「帮助：检查更新…」手动检查（开发构建会说明无法检查的原因）。
+
 ## 设计语言
 
 经典 VS Code 的骨架 + 更柔和的现代语汇：克制的钢蓝强调色、圆角浮卡式面板
