@@ -1,6 +1,7 @@
 package app
 
 import (
+	"path"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
@@ -68,14 +69,14 @@ func (a *App) visibleTreeIndex(rel string) int {
 	found := -1
 	var walk func(nodes []workspace.Node)
 	walk = func(nodes []workspace.Node) {
-		for _, n := range nodes {
+		for _, n := range compactTreeNodes(nodes, a.cachedTreeChildren) {
 			if n.Rel == rel {
 				found = idx
 				return
 			}
 			idx++
 			if n.IsDir && a.treeOpen.Has(n.Rel) {
-				walk(a.proj.Children(n.Rel))
+				walk(a.cachedTreeChildren(n.Rel))
 				if found >= 0 {
 					return
 				}
@@ -154,10 +155,16 @@ func (a *App) explorerIconAction(icon *ui.SVG, tip string, onClick func()) {
 // treeRenameSelection is the initial editor selection (in runes) for
 // an inline rename: the stem for files, the whole name for folders.
 func treeRenameSelection(n workspace.Node) (int, int) {
-	end := utf8.RuneCountInString(n.Name)
 	if n.IsDir {
-		return 0, end
+		// A compact row's Name joins the chain; the rename editor
+		// holds only the tail's base name.
+		name := n.Name
+		if b := path.Base(n.Rel); b != "." && b != "/" {
+			name = b
+		}
+		return 0, utf8.RuneCountInString(name)
 	}
+	end := utf8.RuneCountInString(n.Name)
 	if i := strings.LastIndex(n.Name, "."); i > 0 {
 		return 0, utf8.RuneCountInString(n.Name[:i])
 	}
@@ -173,7 +180,7 @@ func (a *App) fileTree() {
 		if a.remoteHost.Get() != "" && a.treeLoading != nil && a.treeLoading.Get() && !a.proj.Cached(".") {
 			return nil
 		}
-		return a.proj.Roots()
+		return compactTreeNodes(a.proj.Roots(), a.cachedTreeChildren)
 	}
 	tree := ui.Tree(roots,
 		func(n workspace.Node) string { return n.Rel },
@@ -185,7 +192,7 @@ func (a *App) fileTree() {
 				a.prefetchDirAsync(n.Rel)
 				return nil
 			}
-			return a.proj.Children(n.Rel)
+			return compactTreeNodes(a.proj.Children(n.Rel), a.cachedTreeChildren)
 		},
 		func(n workspace.Node, r ui.TreeRow) {
 			// The menu hangs on a full-width row container (not the

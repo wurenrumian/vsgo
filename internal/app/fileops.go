@@ -231,7 +231,7 @@ func (a *App) startTreeRename(n workspace.Node) {
 	a.revealGuard = true
 	a.treeSel.Set(n.Rel)
 	a.revealGuard = false
-	a.treeRenameInput.Set(n.Name)
+	a.treeRenameInput.Set(path.Base(n.Rel)) // compact rows join the chain in Name
 	a.treeRenameRel.Set(n.Rel)
 }
 
