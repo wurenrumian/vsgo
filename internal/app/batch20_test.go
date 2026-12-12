@@ -18,7 +18,7 @@ import (
 func openBatch20App(t *testing.T, files map[string]string) (*App, *ui.Tester, string) {
 	t.Helper()
 	_ = tempSettingsFile(t)
-	dir := t.TempDir()
+	dir := tempDirRetry(t)
 	for rel, content := range files {
 		p := filepath.Join(dir, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {

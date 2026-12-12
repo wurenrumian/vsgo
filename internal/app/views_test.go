@@ -24,7 +24,7 @@ import (
 // file and a deep Go file for the T-0022 view tests.
 func writeViewsFixture(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := tempDirRetry(t)
 	// 1x1 PNG via the stdlib encoder (deterministic bytes for the test).
 	img := image.NewRGBA(image.Rect(0, 0, 1, 1))
 	img.Set(0, 0, color.RGBA{R: 0xff, A: 0xff})

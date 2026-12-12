@@ -35,7 +35,7 @@ func blameGit(t *testing.T, dir, author, date string, args ...string) {
 // a test click can target Bob's row).
 func openBlameApp(t *testing.T) (*App, *ui.Tester, string) {
 	t.Helper()
-	dir := t.TempDir()
+	dir := tempDirRetry(t)
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module fixture\n\ngo 1.27\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

@@ -58,7 +58,11 @@ func tempDirRetry(t *testing.T) string {
 	}
 	t.Cleanup(func() {
 		var err error
-		for range 50 {
+		// gopls exits before closeAppOnCleanup returns, but children
+		// it spawned (go list, vet) can outlive it briefly and keep
+		// fixture files open on Windows. 2s covers that lag; the loop
+		// only costs time when removal actually fails.
+		for range 100 {
 			if err = os.RemoveAll(dir); err == nil {
 				return
 			}
@@ -117,7 +121,7 @@ func treeFixtureDir(t *testing.T) string {
 func writeTreeFixture(t *testing.T) string {
 	t.Helper()
 	tpl := treeFixtureDir(t)
-	dir := t.TempDir()
+	dir := tempDirRetry(t)
 	if err := os.CopyFS(dir, os.DirFS(tpl)); err != nil {
 		t.Fatal(err)
 	}

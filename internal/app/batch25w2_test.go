@@ -251,7 +251,7 @@ func TestSSHStubSameHostIndependentTransports(t *testing.T) {
 
 func remoteBaseRepo(t *testing.T, files map[string]string) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := tempDirRetry(t)
 	for rel, content := range files {
 		p := filepath.Join(dir, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
