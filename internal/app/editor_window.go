@@ -42,6 +42,9 @@ type editorWindow struct {
 	ctx         *ui.Context
 	toast       func(string)
 	toastAction func(string, string, func())
+	dragRel     string
+	dragStart   ui.Point
+	dragActive  bool
 }
 
 func (ew *editorWindow) tabFor(rel string) *editorWindowTab {
@@ -231,6 +234,7 @@ func defaultOpenEditorNative(ew *editorWindow) *mygo.Window {
 // prepares the state itself (primary takeover when possible).
 func (a *App) openEditorWindow(rel string, returnGroup, returnIndex int) *editorWindow {
 	if ew := a.editorWindowFor(rel); ew != nil {
+		a.pinPreviewForEditorWindow(rel)
 		ew.activateTab(rel)
 		a.focusEditorWindow(ew)
 		return ew
@@ -256,6 +260,7 @@ func (a *App) openEditorWindow(rel string, returnGroup, returnIndex int) *editor
 		rel: rel, doc: d, state: st, ownsPrimary: false,
 		returnGroup: returnGroup, returnIndex: returnIndex,
 	})
+	a.pinPreviewForEditorWindow(rel)
 	return ew
 }
 
@@ -268,6 +273,7 @@ func (a *App) openInEditorWindow(rel string, pos *editor.Pos) *editorWindowTab {
 		return nil
 	}
 	if ew, t := a.editorWindowTabFor(rel); ew != nil && t != nil {
+		a.pinPreviewForEditorWindow(rel)
 		ew.activateTab(rel)
 		a.focusEditorWindow(ew)
 		if pos != nil && t.state != nil {
@@ -319,6 +325,7 @@ func (a *App) openInEditorWindow(rel string, pos *editor.Pos) *editorWindowTab {
 		rel: rel, doc: d, state: st, ownsPrimary: false,
 		returnGroup: rg, returnIndex: -1,
 	})
+	a.pinPreviewForEditorWindow(rel)
 	a.focusEditorWindow(ew)
 	a.saveSessionSoon()
 	return t
@@ -404,6 +411,7 @@ func (a *App) detachTabToEditorWindow(g *editorGroup, t groupTab) bool {
 		return false
 	}
 	if ew := a.editorWindowFor(t.Rel); ew != nil {
+		a.pinPreviewForEditorWindow(t.Rel)
 		ew.activateTab(t.Rel)
 		a.focusEditorWindow(ew)
 		return true
@@ -464,6 +472,7 @@ func (a *App) detachTabToEditorWindow(g *editorGroup, t groupTab) bool {
 		rel: t.Rel, doc: d, state: st, ownsPrimary: ownsPrimary,
 		returnGroup: g.ID, returnIndex: virtualReturnIndex(idx, existing, g.ID),
 	})
+	a.pinPreviewForEditorWindow(t.Rel)
 	g.removeTab(t.ID)
 	if !a.pruneEmptyGroups() {
 		a.groupTabsChanged()
@@ -589,42 +598,189 @@ func (a *App) closeEditorWindow(ew *editorWindow, returnTab bool) {
 	ew.toastAction = nil
 }
 
-// closeEditorWindowTab returns one tab to the host layout and drops it
-// from the editor window; the last tab closes the window.
+// pinPreviewForEditorWindow pins rel's doc so it cannot float as a
+// preview once it lives in (or returns from) an editor window.
+func (a *App) pinPreviewForEditorWindow(rel string) {
+	if a == nil || rel == "" {
+		return
+	}
+	if a.bufs != nil {
+		if d, ok := a.bufs.Get(rel); ok && d != nil {
+			d.Transient = false
+		}
+	}
+	if a.previewRel == rel {
+		a.previewRel = ""
+	}
+	for _, g := range a.leafGroups() {
+		if g != nil && g.Preview != nil && g.Preview.Peek() == rel {
+			g.Preview.Set("")
+		}
+	}
+}
+
+// promoteHostViewAfterEditorTabClose makes the first host view of rel
+// the primary when the closing editor tab owned doc.State.
+func (a *App) promoteHostViewAfterEditorTabClose(t *editorWindowTab) {
+	if a == nil || t == nil || t.doc == nil {
+		return
+	}
+	if !t.ownsPrimary || t.state == nil || t.state != t.doc.State {
+		return
+	}
+	for _, g := range a.leafGroups() {
+		if _, ok := g.fileTab(t.rel); !ok {
+			continue
+		}
+		st := g.States[t.rel]
+		if st == nil || st == t.doc.State {
+			return
+		}
+		old := t.doc.State
+		t.doc.State = st
+		a.wireEditorState(t.doc, st)
+		if a.primaryGroup == nil {
+			a.primaryGroup = map[string]int{}
+		}
+		a.primaryGroup[t.rel] = g.ID
+		delete(g.States, t.rel)
+		delete(a.wiredStates, old)
+		g.shownRel = ""
+		g.bump()
+		return
+	}
+}
+
+// closeEditorWindowTab closes one editor-window tab with the same
+// semantics as closeTabInGroup: the sole view closes (and confirms)
+// the doc, while a file the host also shows only drops this view.
 func (a *App) closeEditorWindowTab(ew *editorWindow, rel string) {
 	if ew == nil || ew.owner == nil {
 		return
 	}
 	a = ew.owner
-	idx := -1
-	var t *editorWindowTab
-	for i, x := range ew.tabs {
-		if x.rel == rel {
-			idx, t = i, x
-			break
-		}
-	}
+	t := ew.tabFor(rel)
 	if t == nil {
 		return
 	}
-	if len(ew.tabs) == 1 {
-		a.closeEditorWindow(ew, true)
+	if a.relTabCount(rel) <= 1 {
+		a.CloseDoc(rel)
+		if !ew.cleaned {
+			ew.syncTitle()
+			ew.bump()
+			ew.focusEditor()
+		}
 		return
 	}
+	a.promoteHostViewAfterEditorTabClose(t)
+	a.removeEditorWindowTab(rel)
+	if !ew.cleaned {
+		ew.syncTitle()
+		ew.bump()
+		ew.focusEditor()
+	}
+}
+
+// editorWindowDropOnHost reports whether local (editor-window content
+// coordinates) falls inside the host window's screen rect.
+func editorWindowDropOnHost(local ui.Point, ewRect, hostRect screenRect) bool {
+	return hostRect.contains(ewRect.X+int(local.X), ewRect.Y+int(local.Y))
+}
+
+func editorWindowScreenRect(ew *editorWindow) screenRect {
+	if ew == nil || ew.win == nil {
+		return screenRect{}
+	}
+	b := ew.win.ContentBounds()
+	return screenRect{X: b.X, Y: b.Y, W: b.Width, H: b.Height}
+}
+
+func (a *App) editorWindowDropOnHostWindow(ew *editorWindow, local ui.Point) bool {
+	if a == nil {
+		return false
+	}
+	return editorWindowDropOnHost(local, editorWindowScreenRect(ew), a.windowScreenRect())
+}
+
+// editorWindowTabPointer is the editor chip's pointer path: a press
+// may become a drag back to the host window; a plain click activates.
+func (a *App) editorWindowTabPointer(ew *editorWindow, t *editorWindowTab, ev ui.PointerEvent) {
+	if ew == nil || t == nil {
+		return
+	}
+	switch ev.Kind {
+	case ui.PointerPress:
+		if ev.Button != 0 {
+			return
+		}
+		ew.dragRel = t.rel
+		ew.dragStart = ev.Window
+		ew.dragActive = false
+	case ui.PointerMove:
+		if ew.dragRel != t.rel {
+			return
+		}
+		if !ew.dragActive {
+			dx, dy := ev.Window.X-ew.dragStart.X, ev.Window.Y-ew.dragStart.Y
+			if dx*dx+dy*dy < 36 {
+				return
+			}
+			ew.dragActive = true
+		}
+	case ui.PointerRelease:
+		rel, active := ew.dragRel, ew.dragActive
+		ew.dragRel, ew.dragActive = "", false
+		if rel != t.rel {
+			return
+		}
+		if !active {
+			ew.activateTab(t.rel)
+			ew.focusEditor()
+			return
+		}
+		if a.editorWindowDropOnHostWindow(ew, ev.Window) {
+			a.returnEditorWindowTabToHost(ew, rel)
+		}
+	case ui.PointerCancel:
+		ew.dragRel, ew.dragActive = "", false
+	}
+}
+
+// returnEditorWindowTabToHost moves one tab back into the host layout
+// (the drag-back landing). The doc stays open; the last tab ends the
+// window without returning semantics.
+func (a *App) returnEditorWindowTabToHost(ew *editorWindow, rel string) {
+	if ew == nil || ew.owner == nil {
+		return
+	}
+	a = ew.owner
+	t := ew.tabFor(rel)
+	if t == nil {
+		return
+	}
+	a.pinPreviewForEditorWindow(rel)
+	idx := slices.Index(ew.tabs, t)
 	ew.tabs = slices.Delete(ew.tabs, idx, idx+1)
 	if ew.active == rel {
 		ew.active = ""
-		if idx < len(ew.tabs) {
-			ew.active = ew.tabs[idx].rel
-		} else {
-			ew.active = ew.tabs[len(ew.tabs)-1].rel
+		if len(ew.tabs) > 0 {
+			if idx < len(ew.tabs) {
+				ew.active = ew.tabs[idx].rel
+			} else {
+				ew.active = ew.tabs[len(ew.tabs)-1].rel
+			}
 		}
 	}
-	ew.syncTitle()
 	a.insertEditorWindowTab(ew, t)
 	a.disposeEditorWindowTabState(t)
+	if len(ew.tabs) == 0 {
+		a.closeEditorWindow(ew, false)
+		return
+	}
+	ew.syncTitle()
 	ew.bump()
 	ew.focusEditor()
+	a.saveSessionSoon()
 }
 
 // removeEditorWindowTab drops rel's tab without returning it: the doc
@@ -858,7 +1014,7 @@ func (a *App) editorWindowTabChip(ew *editorWindow, t *editorWindowTab, active b
 		bg = colEditorBG
 	}
 	chip := ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 10), s.Gap(6), s.Align(s.Center), s.Radius(radiusTab), s.Cursor(s.CursorPointer), s.Background(bg))
-	chip.OnClick(func() { ew.activateTab(t.rel); ew.focusEditor() })
+	chip.OnPointer(func(ev ui.PointerEvent) { a.editorWindowTabPointer(ew, t, ev) })
 	chip.Children(func() {
 		a.fileIcon(filepath.Base(t.rel))
 		ui.Text(filepath.Base(t.rel)).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))

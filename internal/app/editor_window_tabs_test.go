@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"vsgo/internal/buffers"
 	"vsgo/internal/lsp"
 )
 
@@ -96,7 +97,107 @@ func TestEditorWindowTabsDetachTwoFilesOneWindow(t *testing.T) {
 	}
 }
 
-func TestEditorWindowTabCloseReturnsAndActivatesNeighbor(t *testing.T) {
+func TestEditorWindowTabCloseHostStillShowsOnlyDropsView(t *testing.T) {
+	a, tt, _ := openCrossWindowApp(t)
+	big := a.openRel("big.txt", nil, false)
+	a.openRel("small.txt", nil, false)
+	tt.Advance(200 * time.Millisecond)
+	g := a.focusedGroupPeek()
+	if !a.detachTabToEditorWindow(g, fileGroupTab("big.txt")) {
+		t.Fatal("detach big.txt = false")
+	}
+	if !a.detachTabToEditorWindow(g, fileGroupTab("small.txt")) {
+		t.Fatal("detach small.txt = false")
+	}
+	ew := a.editorWindowFor("big.txt")
+	if a.openRel("big.txt", nil, false) != big {
+		t.Fatal("host reopen of big.txt should return the same Doc")
+	}
+	if got := a.relTabCount("big.txt"); got != 2 {
+		t.Fatalf("precondition: relTabCount(big.txt) = %d, want 2", got)
+	}
+	bigTab := ew.tabFor("big.txt")
+	bigTab.state.GoTo(editor.Pos{Line: 0, Col: 0})
+	bigTab.state.Run(editor.Newline)
+	if !big.Buffer.Modified() {
+		t.Fatal("precondition: big.txt should be dirty")
+	}
+	prompts := 0
+	a.closeDialog = func(*buffers.Doc) closeChoice { prompts++; return closeCancel }
+	ew.activateTab("big.txt")
+
+	a.closeEditorWindowTab(ew, "big.txt")
+
+	if prompts != 0 {
+		t.Fatalf("closing a non-last view prompted %d times, want 0", prompts)
+	}
+	if got := ewTabRels(ew); !slices.Equal(got, []string{"small.txt"}) {
+		t.Fatalf("editor window tabs = %v, want [small.txt]", got)
+	}
+	if ew.activeTab() == nil || ew.activeTab().rel != "small.txt" {
+		t.Fatalf("active tab after close = %v, want small.txt", ew.activeTab())
+	}
+	if ew.title != "small.txt" {
+		t.Fatalf("window title after close = %q, want small.txt", ew.title)
+	}
+	if !slices.Contains(groupTabRels(a.focusedGroupPeek()), "big.txt") {
+		t.Fatalf("host group tabs = %v, want big.txt retained", groupTabRels(a.focusedGroupPeek()))
+	}
+	if d, ok := a.bufs.Get("big.txt"); !ok || d != big {
+		t.Fatal("non-last view close must keep the Doc in bufs")
+	}
+	if !big.Buffer.Modified() {
+		t.Fatal("non-last view close must keep unsaved edits")
+	}
+	if got := a.relTabCount("big.txt"); got != 1 {
+		t.Fatalf("relTabCount(big.txt) = %d, want 1 (host only)", got)
+	}
+}
+
+func TestEditorWindowTabCloseSoleCleanClosesDoc(t *testing.T) {
+	a, tt, _ := openCrossWindowApp(t)
+	a.openRel("big.txt", nil, false)
+	a.openRel("small.txt", nil, false)
+	tt.Advance(200 * time.Millisecond)
+	g := a.focusedGroupPeek()
+	if !a.detachTabToEditorWindow(g, fileGroupTab("big.txt")) {
+		t.Fatal("detach big.txt = false")
+	}
+	if !a.detachTabToEditorWindow(g, fileGroupTab("small.txt")) {
+		t.Fatal("detach small.txt = false")
+	}
+	ew := a.editorWindowFor("big.txt")
+	ew.activateTab("big.txt")
+
+	a.closeEditorWindowTab(ew, "big.txt")
+
+	if _, ok := a.bufs.Get("big.txt"); ok {
+		t.Fatal("closing the sole clean view must close the Doc")
+	}
+	if got := ewTabRels(ew); !slices.Equal(got, []string{"small.txt"}) {
+		t.Fatalf("editor window tabs = %v, want [small.txt]", got)
+	}
+	if ew.activeTab() == nil || ew.activeTab().rel != "small.txt" {
+		t.Fatalf("active tab after close = %v, want small.txt", ew.activeTab())
+	}
+	if ew.title != "small.txt" {
+		t.Fatalf("window title after close = %q, want small.txt", ew.title)
+	}
+
+	a.closeEditorWindowTab(ew, "small.txt")
+
+	if _, ok := a.bufs.Get("small.txt"); ok {
+		t.Fatal("closing the last sole tab must close its Doc")
+	}
+	if len(a.orchestrator.editorWindows) != 0 {
+		t.Fatalf("closing the last tab should end the editor window: %d left", len(a.orchestrator.editorWindows))
+	}
+	if slices.Contains(groupTabRels(a.focusedGroupPeek()), "small.txt") {
+		t.Fatal("closed sole tab must not fall back to the host layout")
+	}
+}
+
+func TestEditorWindowTabCloseDirtyCancelKeepsTab(t *testing.T) {
 	a, tt, _ := openCrossWindowApp(t)
 	big := a.openRel("big.txt", nil, false)
 	a.openRel("small.txt", nil, false)
@@ -116,30 +217,55 @@ func TestEditorWindowTabCloseReturnsAndActivatesNeighbor(t *testing.T) {
 		t.Fatal("precondition: big.txt should be dirty")
 	}
 	ew.activateTab("big.txt")
+	a.closeDialog = func(d *buffers.Doc) closeChoice {
+		if d != big {
+			t.Errorf("closeDialog doc = %v, want big.txt", d)
+		}
+		return closeCancel
+	}
 
 	a.closeEditorWindowTab(ew, "big.txt")
 
-	if got := groupTabRels(a.focusedGroupPeek()); !slices.Equal(got, []string{"big.txt"}) {
-		t.Fatalf("host group tabs = %v, want [big.txt]", got)
+	if got := ewTabRels(ew); !slices.Equal(got, []string{"big.txt", "small.txt"}) {
+		t.Fatalf("cancelled close must keep editor tabs, got %v", got)
+	}
+	if d, ok := a.bufs.Get("big.txt"); !ok || d != big || !big.Buffer.Modified() {
+		t.Fatal("cancelled close must keep the dirty Doc")
+	}
+	if slices.Contains(groupTabRels(a.focusedGroupPeek()), "big.txt") {
+		t.Fatal("cancelled close must not move the tab to the host")
+	}
+}
+
+func TestEditorWindowTabCloseDirtyDiscardClosesDoc(t *testing.T) {
+	a, tt, _ := openCrossWindowApp(t)
+	a.openRel("big.txt", nil, false)
+	a.openRel("small.txt", nil, false)
+	tt.Advance(200 * time.Millisecond)
+	g := a.focusedGroupPeek()
+	if !a.detachTabToEditorWindow(g, fileGroupTab("big.txt")) {
+		t.Fatal("detach big.txt = false")
+	}
+	if !a.detachTabToEditorWindow(g, fileGroupTab("small.txt")) {
+		t.Fatal("detach small.txt = false")
+	}
+	ew := a.editorWindowFor("big.txt")
+	bigTab := ew.tabFor("big.txt")
+	bigTab.state.GoTo(editor.Pos{Line: 0, Col: 0})
+	bigTab.state.Run(editor.Newline)
+	ew.activateTab("big.txt")
+	a.closeDialog = func(*buffers.Doc) closeChoice { return closeDiscard }
+
+	a.closeEditorWindowTab(ew, "big.txt")
+
+	if _, ok := a.bufs.Get("big.txt"); ok {
+		t.Fatal("discard close must close the Doc")
 	}
 	if got := ewTabRels(ew); !slices.Equal(got, []string{"small.txt"}) {
 		t.Fatalf("editor window tabs = %v, want [small.txt]", got)
 	}
 	if ew.activeTab() == nil || ew.activeTab().rel != "small.txt" {
-		t.Fatalf("active tab after close = %v, want small.txt", ew.activeTab())
-	}
-	if ew.title != "small.txt" {
-		t.Fatalf("window title after close = %q, want small.txt", ew.title)
-	}
-	if d, ok := a.bufs.Get("big.txt"); !ok || d != big {
-		t.Fatal("close tab must keep the Doc in bufs")
-	}
-	if !big.Buffer.Modified() {
-		t.Fatal("close tab must keep unsaved edits")
-	}
-	big.State.Run(editor.Undo)
-	if big.Buffer.Modified() {
-		t.Fatal("undo history lost: edit through returned primary should undo")
+		t.Fatalf("active tab after discard = %v, want small.txt", ew.activeTab())
 	}
 }
 
@@ -421,5 +547,231 @@ func TestEditorWindowForIgnoresOtherOwnersTab(t *testing.T) {
 	a.pickerOwner = own
 	if hasNewWindow(a.pickerCommands()) {
 		t.Fatal("editor-window picker should hide newWindow")
+	}
+}
+
+func TestEditorWindowDropOnHostGeometry(t *testing.T) {
+	ewRect := screenRect{X: 100, Y: 100, W: 400, H: 300}
+	host := screenRect{X: 0, Y: 0, W: 200, H: 200}
+	cases := []struct {
+		local ui.Point
+		want  bool
+	}{
+		{ui.Point{X: 50, Y: 50}, true},
+		{ui.Point{X: 150, Y: 150}, false},
+		{ui.Point{X: -150, Y: 50}, false},
+		{ui.Point{X: 50, Y: -50}, true},
+	}
+	for _, c := range cases {
+		if got := editorWindowDropOnHost(c.local, ewRect, host); got != c.want {
+			t.Errorf("dropOnHost local %v = %v, want %v", c.local, got, c.want)
+		}
+	}
+	edge := screenRect{X: 200, Y: 200, W: 100, H: 100}
+	if editorWindowDropOnHost(ui.Point{X: 99, Y: 100}, ewRect, edge) {
+		t.Error("screen (199,200) must be outside host starting at (200,200)")
+	}
+	if !editorWindowDropOnHost(ui.Point{X: 100, Y: 100}, ewRect, edge) {
+		t.Error("screen (200,200) must be inside host starting at (200,200)")
+	}
+	if editorWindowDropOnHost(ui.Point{X: 50, Y: 50}, ewRect, screenRect{}) {
+		t.Error("empty host rect must never hit")
+	}
+}
+
+func TestEditorWindowTabReturnToHostKeepsDoc(t *testing.T) {
+	a, tt, _ := openCrossWindowApp(t)
+	big := a.openRel("big.txt", nil, false)
+	a.openRel("small.txt", nil, false)
+	tt.Advance(200 * time.Millisecond)
+	g := a.focusedGroupPeek()
+	if !a.detachTabToEditorWindow(g, fileGroupTab("big.txt")) {
+		t.Fatal("detach big.txt = false")
+	}
+	if !a.detachTabToEditorWindow(g, fileGroupTab("small.txt")) {
+		t.Fatal("detach small.txt = false")
+	}
+	ew := a.editorWindowFor("big.txt")
+	bigTab := ew.tabFor("big.txt")
+	bigTab.state.GoTo(editor.Pos{Line: 0, Col: 0})
+	bigTab.state.Run(editor.Newline)
+	if !big.Buffer.Modified() {
+		t.Fatal("precondition: big.txt should be dirty")
+	}
+	ew.activateTab("big.txt")
+
+	a.returnEditorWindowTabToHost(ew, "big.txt")
+
+	if got := ewTabRels(ew); !slices.Equal(got, []string{"small.txt"}) {
+		t.Fatalf("editor window tabs = %v, want [small.txt]", got)
+	}
+	if ew.activeTab() == nil || ew.activeTab().rel != "small.txt" {
+		t.Fatalf("active tab after return = %v, want small.txt", ew.activeTab())
+	}
+	if !slices.Contains(groupTabRels(a.focusedGroupPeek()), "big.txt") {
+		t.Fatalf("host group tabs = %v, want big.txt returned", groupTabRels(a.focusedGroupPeek()))
+	}
+	if d, ok := a.bufs.Get("big.txt"); !ok || d != big {
+		t.Fatal("return must keep the same Doc in bufs")
+	}
+	if !big.Buffer.Modified() {
+		t.Fatal("return must keep unsaved edits")
+	}
+	if got := a.relTabCount("big.txt"); got != 1 {
+		t.Fatalf("relTabCount(big.txt) = %d, want 1 (host only)", got)
+	}
+}
+
+func TestEditorWindowTabReturnLastTabClosesWindowKeepsDoc(t *testing.T) {
+	a, tt, _ := openCrossWindowApp(t)
+	big := a.openRel("big.txt", nil, false)
+	tt.Advance(200 * time.Millisecond)
+	g := a.focusedGroupPeek()
+	if !a.detachTabToEditorWindow(g, fileGroupTab("big.txt")) {
+		t.Fatal("detach big.txt = false")
+	}
+	ew := a.editorWindowFor("big.txt")
+
+	a.returnEditorWindowTabToHost(ew, "big.txt")
+
+	if len(a.orchestrator.editorWindows) != 0 {
+		t.Fatalf("returning the last tab should end the window: %d left", len(a.orchestrator.editorWindows))
+	}
+	if !slices.Contains(groupTabRels(a.focusedGroupPeek()), "big.txt") {
+		t.Fatalf("host group tabs = %v, want big.txt returned", groupTabRels(a.focusedGroupPeek()))
+	}
+	if d, ok := a.bufs.Get("big.txt"); !ok || d != big {
+		t.Fatal("returning the last tab must not close the Doc")
+	}
+}
+
+func TestEditorWindowTabPointerClickBelowThresholdActivates(t *testing.T) {
+	a, tt, _ := openCrossWindowApp(t)
+	a.openRel("big.txt", nil, false)
+	a.openRel("small.txt", nil, false)
+	tt.Advance(200 * time.Millisecond)
+	g := a.focusedGroupPeek()
+	if !a.detachTabToEditorWindow(g, fileGroupTab("big.txt")) {
+		t.Fatal("detach big.txt = false")
+	}
+	if !a.detachTabToEditorWindow(g, fileGroupTab("small.txt")) {
+		t.Fatal("detach small.txt = false")
+	}
+	ew := a.editorWindowFor("big.txt")
+	ew.activateTab("small.txt")
+	bigTab := ew.tabFor("big.txt")
+
+	a.editorWindowTabPointer(ew, bigTab, ui.PointerEvent{Kind: ui.PointerPress, Button: 0, Window: ui.Point{X: 10, Y: 10}})
+	a.editorWindowTabPointer(ew, bigTab, ui.PointerEvent{Kind: ui.PointerMove, Window: ui.Point{X: 12, Y: 12}})
+	if ew.dragActive {
+		t.Fatal("move below the 6px threshold must not activate the drag")
+	}
+	a.editorWindowTabPointer(ew, bigTab, ui.PointerEvent{Kind: ui.PointerRelease, Button: 0, Window: ui.Point{X: 12, Y: 12}})
+
+	if ew.activeTab() == nil || ew.activeTab().rel != "big.txt" {
+		t.Fatalf("click below threshold should activate big.txt, got %v", ew.activeTab())
+	}
+	if ew.dragRel != "" || ew.dragActive {
+		t.Fatalf("drag state not cleared after click: rel=%q active=%v", ew.dragRel, ew.dragActive)
+	}
+	if got := ewTabRels(ew); !slices.Equal(got, []string{"big.txt", "small.txt"}) {
+		t.Fatalf("plain click must not move tabs, got %v", got)
+	}
+
+	smallTab := ew.tabFor("small.txt")
+	a.editorWindowTabPointer(ew, smallTab, ui.PointerEvent{Kind: ui.PointerPress, Button: 0, Window: ui.Point{X: 10, Y: 10}})
+	a.editorWindowTabPointer(ew, smallTab, ui.PointerEvent{Kind: ui.PointerMove, Window: ui.Point{X: 40, Y: 10}})
+	if !ew.dragActive {
+		t.Fatal("move beyond the threshold should activate the drag")
+	}
+	a.editorWindowTabPointer(ew, smallTab, ui.PointerEvent{Kind: ui.PointerCancel})
+	if ew.dragRel != "" || ew.dragActive {
+		t.Fatalf("PointerCancel must clear drag state: rel=%q active=%v", ew.dragRel, ew.dragActive)
+	}
+	if got := ewTabRels(ew); !slices.Equal(got, []string{"big.txt", "small.txt"}) {
+		t.Fatalf("cancelled drag must not move tabs, got %v", got)
+	}
+}
+
+func TestEditorWindowDetachPinsPreview(t *testing.T) {
+	a, tt, _ := openCrossWindowApp(t)
+	a.openRel("small.txt", nil, false)
+	tt.Advance(200 * time.Millisecond)
+	d := a.openPreviewRel("big.txt", nil)
+	if d == nil || !d.Transient {
+		t.Fatal("precondition: big.txt should open as a floating preview")
+	}
+	if a.previewRel != "big.txt" {
+		t.Fatalf("precondition: previewRel = %q, want big.txt", a.previewRel)
+	}
+	g := a.focusedGroupPeek()
+	g.Preview.Set("big.txt")
+
+	if !a.detachTabToEditorWindow(g, fileGroupTab("big.txt")) {
+		t.Fatal("detach big.txt = false")
+	}
+	if d.Transient {
+		t.Fatal("detached preview must be pinned (!Transient)")
+	}
+	if a.previewRel != "" {
+		t.Fatalf("previewRel = %q, want cleared after detach", a.previewRel)
+	}
+	for _, gg := range a.leafGroups() {
+		if gg.Preview != nil && gg.Preview.Peek() == "big.txt" {
+			t.Fatalf("group %d Preview still holds big.txt after detach", gg.ID)
+		}
+	}
+
+	ew := a.editorWindowFor("big.txt")
+	if ew == nil {
+		t.Fatal("no editor window after detach")
+	}
+	a.closeEditorWindow(ew, true)
+	if !slices.Contains(groupTabRels(a.focusedGroupPeek()), "big.txt") {
+		t.Fatalf("host group tabs = %v, want big.txt returned", groupTabRels(a.focusedGroupPeek()))
+	}
+	if d.Transient {
+		t.Fatal("returned tab must stay pinned (!Transient)")
+	}
+}
+
+func TestEditorWindowHostOpenDoesNotStealFocus(t *testing.T) {
+	a, tt, _ := openCrossWindowApp(t)
+	big := a.openRel("big.txt", nil, false)
+	tt.Advance(200 * time.Millisecond)
+	g := a.focusedGroupPeek()
+	if !a.detachTabToEditorWindow(g, fileGroupTab("big.txt")) {
+		t.Fatal("detach big.txt = false")
+	}
+	ew := a.editorWindowFor("big.txt")
+	wt := ew.tabFor("big.txt")
+	if wt == nil || !wt.ownsPrimary || wt.state != big.State {
+		t.Fatal("precondition: editor tab should own the primary state")
+	}
+	a.activeEditorWindow = nil
+
+	if got := a.openRel("big.txt", nil, false); got != big {
+		t.Fatal("host open should return the same Doc")
+	}
+
+	if !slices.Contains(groupTabRels(a.focusedGroupPeek()), "big.txt") {
+		t.Fatalf("host group tabs = %v, want big.txt opened in host", groupTabRels(a.focusedGroupPeek()))
+	}
+	if ew.tabFor("big.txt") == nil {
+		t.Fatal("host open must keep the editor window tab")
+	}
+	if got := a.relTabCount("big.txt"); got != 2 {
+		t.Fatalf("relTabCount(big.txt) = %d, want 2", got)
+	}
+	if a.activeEditorWindow != nil {
+		t.Fatalf("host open must not mark the editor window active, got %v", a.activeEditorWindow)
+	}
+	hostGroup := a.focusedGroupPeek()
+	st := hostGroup.States["big.txt"]
+	if st == nil {
+		t.Fatal("host view should get a secondary state while the editor tab owns primary")
+	}
+	if st == big.State {
+		t.Fatal("host secondary state must differ from doc.State (editor owns primary)")
 	}
 }

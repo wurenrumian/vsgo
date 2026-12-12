@@ -157,12 +157,7 @@ func (a *App) openTabInGroup(g *editorGroup, t groupTab) {
 		a.syncLayoutSignals()
 		return
 	}
-	if t.Kind == tabFile {
-		if ew := a.editorWindowFor(t.Rel); ew != nil {
-			a.focusEditorWindow(ew)
-			return
-		}
-	}
+
 	g.addTab(t)
 	if t.Kind == tabFile {
 		a.ensureStateForTab(g, t)

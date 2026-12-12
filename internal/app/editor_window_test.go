@@ -67,10 +67,19 @@ func TestEditorWindowDetachTakeoverAndSync(t *testing.T) {
 	if a.Orchestrator().len() != windowsBefore {
 		t.Fatalf("workbench window count changed: %d -> %d", windowsBefore, a.Orchestrator().len())
 	}
-	// Re-opening the detached file must not mirror it back into a group.
+	// Re-opening the detached file in the host opens a second view
+	// there (shared Buffer) without stealing native focus; the
+	// editor window keeps its tab.
+	a.activeEditorWindow = nil
 	a.openRel("big.txt", nil, false)
-	if got := groupTabRels(a.focusedGroupPeek()); slices.Contains(got, "big.txt") {
-		t.Fatalf("openRel mirrored detached file into a group: %v", got)
+	if got := groupTabRels(a.focusedGroupPeek()); !slices.Contains(got, "big.txt") {
+		t.Fatalf("openRel should open a host view of the detached file: %v", got)
+	}
+	if ew.tabFor("big.txt") == nil {
+		t.Fatal("host open must keep the editor window tab")
+	}
+	if a.activeEditorWindow != nil {
+		t.Fatal("host open must not mark the editor window active")
 	}
 
 	// Both windows edit the same Buffer: typing in the editor window is
@@ -100,8 +109,8 @@ func TestEditorWindowDetachTakeoverAndSync(t *testing.T) {
 	if len(a.orchestrator.editorWindows) != 0 {
 		t.Fatalf("editor window record leaked: %d", len(a.orchestrator.editorWindows))
 	}
-	if got := groupTabRels(g); !slices.Equal(got, []string{"big.txt", "small.txt"}) {
-		t.Fatalf("tabs after return = %v, want [big.txt small.txt]", got)
+	if got := groupTabRels(g); !slices.Equal(got, []string{"small.txt", "big.txt"}) {
+		t.Fatalf("tabs after return = %v, want [small.txt big.txt] (host-opened slot kept)", got)
 	}
 	if d, ok := a.bufs.Get("big.txt"); !ok || d != big {
 		t.Fatal("return replaced the Doc")
