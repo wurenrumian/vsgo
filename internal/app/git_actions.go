@@ -643,6 +643,7 @@ type gitState struct {
 	commitStatProject string
 	commitStatGen     int
 	commitFiles       *ui.Signal[[]gitsvc.CommitFile]
+	commitNumstat     *ui.Signal[map[string]gitsvc.DiffStat]
 	submodules        *ui.Signal[[]gitsvc.Submodule]
 	submoduleSel      *ui.Signal[string]
 	submodulesBundle  *projectBundle

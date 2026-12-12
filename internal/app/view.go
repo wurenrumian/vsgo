@@ -509,12 +509,30 @@ func (a *App) mainArea() {
 								return parseCommitStat(a.gitState.commitStat.Get()).Summary
 							}).Style(s.FontSize(12), s.TextColor(colChromeMuted))
 							ui.Show(func() bool { return len(a.gitState.commitFiles.Get()) > 0 }, func() {
-								ui.Text(func() string {
-									return fmt.Sprintf("Files (%d)", len(a.gitState.commitFiles.Get()))
-								}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText), s.Padding(4, 0, 0))
+								ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+									ui.Text(func() string {
+										return fmt.Sprintf("Files (%d)", len(a.gitState.commitFiles.Get()))
+									}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText))
+									ui.Box().Style(s.Grow(1))
+									ui.Text(func() string {
+										add, _ := commitNumstatTotals(a.getCommitNumstat())
+										if add == 0 {
+											return ""
+										}
+										return fmt.Sprintf("+%d", add)
+									}).Style(s.FontSize(11), s.TextColor(colorAdded), s.NoShrink(true))
+									ui.Text(func() string {
+										_, del := commitNumstatTotals(a.getCommitNumstat())
+										if del == 0 {
+											return ""
+										}
+										return fmt.Sprintf("-%d", del)
+									}).Style(s.FontSize(11), s.TextColor(colorDeleted), s.NoShrink(true))
+								})
 							})
 							ui.Dynamic(func() {
 								hash := a.gitState.commitSel.Get()
+								numstat := a.getCommitNumstat()
 								for _, f := range a.gitState.commitFiles.Get() {
 									f := f
 									letter, ink := commitFileChip(f)
@@ -527,6 +545,14 @@ func (a *App) mainArea() {
 										ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 											ui.Text(letter).Style(s.Width(14), s.FontSize(11), s.FontWeight(s.Bold), s.TextAlign(s.Center), s.TextColor(ink), s.NoShrink(true))
 											ui.Text(f.Path).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+											if st, ok := numstat[f.Path]; ok {
+												if st.Additions > 0 {
+													ui.Text(fmt.Sprintf("+%d", st.Additions)).Style(s.FontSize(11), s.TextColor(colorAdded), s.NoShrink(true))
+												}
+												if st.Deletions > 0 {
+													ui.Text(fmt.Sprintf("-%d", st.Deletions)).Style(s.FontSize(11), s.TextColor(colorDeleted), s.NoShrink(true))
+												}
+											}
 										})
 									})
 								}

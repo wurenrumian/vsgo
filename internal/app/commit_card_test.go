@@ -156,3 +156,38 @@ func TestCommitCardClickOutsideCloses(t *testing.T) {
 		t.Fatalf("outside click leaked selection state; commitSel=%q", a.gitState.commitSel.Peek())
 	}
 }
+
+func TestCommitCardNumstat(t *testing.T) {
+	skipIfShort(t)
+	t.Setenv("VSGO_SETTINGS", filepath.Join(t.TempDir(), "settings.json"))
+	a, tt := openGitFixture(t)
+	openCommitCard(t, a, tt)
+	tt.Advance(150 * time.Millisecond)
+
+	stats := a.gitState.commitNumstat.Peek()
+	if len(stats) == 0 {
+		t.Fatalf("commitNumstat not landed; stat=%q texts=%q", a.gitState.commitStat.Peek(), tt.Texts())
+	}
+	// Fixture "init" commit: go.mod 3 lines, main.go 3 lines, no deletions.
+	if st := stats["main.go"]; st.Additions != 3 || st.Deletions != 0 {
+		t.Fatalf("main.go stat = %+v, want +3 -0 (map %+v)", st, stats)
+	}
+	if st := stats["go.mod"]; st.Additions != 3 || st.Deletions != 0 {
+		t.Fatalf("go.mod stat = %+v, want +3 -0 (map %+v)", st, stats)
+	}
+	if add, del := commitNumstatTotals(stats); add != 6 || del != 0 {
+		t.Fatalf("totals = +%d -%d, want +6 -0", add, del)
+	}
+	if !tt.HasText("+3") || !tt.HasText("+6") {
+		t.Fatalf("card missing per-file/header stats; texts=%q", tt.Texts())
+	}
+	if tt.HasText("-0") {
+		t.Fatalf("zero deletions rendered; texts=%q", tt.Texts())
+	}
+
+	a.closeCommitStat()
+	tt.Advance(150 * time.Millisecond)
+	if got := a.gitState.commitNumstat.Peek(); len(got) != 0 {
+		t.Fatalf("commitNumstat survived card close: %+v", got)
+	}
+}

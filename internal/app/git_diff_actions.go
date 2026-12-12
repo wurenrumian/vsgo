@@ -212,6 +212,22 @@ func (a *App) closeCommitStat() {
 	a.gitState.commitStat.Set("")
 	a.gitState.commitSel.Set("")
 	a.gitState.commitFiles.Set(nil)
+	a.gitState.commitNumstat.Set(nil)
+}
+
+func commitNumstatTotals(m map[string]gitsvc.DiffStat) (add, del int) {
+	for _, st := range m {
+		add += st.Additions
+		del += st.Deletions
+	}
+	return add, del
+}
+
+func (a *App) getCommitNumstat() map[string]gitsvc.DiffStat {
+	if a.gitState.commitNumstat == nil {
+		return nil
+	}
+	return a.gitState.commitNumstat.Get()
 }
 
 // showCommitStat fetches `git show --stat` for a history row into the
@@ -230,6 +246,10 @@ func (a *App) showCommitStat(hash string) {
 	bg.Go(func() {
 		text, err := git.ShowStat(ctx, hash)
 		files, ferr := git.CommitFiles(ctx, hash)
+		numstat, nerr := git.CommitNumstat(ctx, hash)
+		if nerr != nil {
+			numstat = map[string]gitsvc.DiffStat{}
+		}
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
 				return
@@ -248,6 +268,7 @@ func (a *App) showCommitStat(hash string) {
 				} else {
 					a.gitState.commitFiles.Set(files)
 				}
+				a.gitState.commitNumstat.Set(numstat)
 			}
 		})
 	})

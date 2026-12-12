@@ -226,6 +226,71 @@ func parseCommitFiles(out []byte, toProject func(string) (string, bool)) []Commi
 	return files
 }
 
+// DiffStat is the added/deleted line count for one file.
+type DiffStat struct {
+	Additions int
+	Deletions int
+}
+
+// ParseNumstat parses `git show --numstat -z` output: "add<tab>del<tab>path<NUL>"
+// entries. Binary files ("-<tab>-<tab>path") are recorded as 0/0. Malformed
+// entries (empty path, extra fields, non-numeric counts) are skipped.
+func ParseNumstat(out []byte) map[string]DiffStat {
+	stats := make(map[string]DiffStat)
+	for _, entry := range strings.Split(string(out), "\x00") {
+		if entry == "" {
+			continue
+		}
+		fields := strings.Split(entry, "\t")
+		if len(fields) != 3 {
+			continue
+		}
+		path := strings.TrimRight(fields[2], "\r\n")
+		if path == "" {
+			continue
+		}
+		st, ok := parseNumstatCounts(fields[0], fields[1])
+		if !ok {
+			continue
+		}
+		stats[path] = st
+	}
+	return stats
+}
+
+func parseNumstatCounts(add, del string) (DiffStat, bool) {
+	if add == "-" && del == "-" {
+		return DiffStat{}, true
+	}
+	a, errA := strconv.Atoi(add)
+	d, errD := strconv.Atoi(del)
+	if errA != nil || errD != nil {
+		return DiffStat{}, false
+	}
+	return DiffStat{Additions: a, Deletions: d}, true
+}
+
+// CommitNumstat returns per-file added/deleted counts for rev, keyed by
+// project-relative path; outside-project files are dropped.
+func (s *Service) CommitNumstat(ctx context.Context, rev string) (map[string]DiffStat, error) {
+	if rev == "" || strings.HasPrefix(rev, "-") {
+		return nil, errors.New("invalid revision")
+	}
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("show", "--format=", "--numstat", "-z", rev)...)
+	if err != nil {
+		return nil, err
+	}
+	_ = s.projectPrefix(ctx)
+	raw := ParseNumstat(out)
+	stats := make(map[string]DiffStat, len(raw))
+	for repoRel, st := range raw {
+		if proj, ok := s.toProject(repoRel); ok {
+			stats[proj] = st
+		}
+	}
+	return stats, nil
+}
+
 // CommitTextPair: (parent, commit) text; "" for added/deleted side; binary = ErrBinaryFile.
 func (s *Service) CommitTextPair(ctx context.Context, rev, rel string) (string, string, error) {
 	if rev == "" || strings.HasPrefix(rev, "-") {
