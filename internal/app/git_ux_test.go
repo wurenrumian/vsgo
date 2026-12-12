@@ -285,7 +285,7 @@ func TestMultilineCommitBox(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(150 * time.Millisecond)
-	if err := tt.Click("Message for staged changes"); err != nil {
+	if err := tt.Click("Commit message"); err != nil {
 		t.Fatalf("click commit box: %v; texts=%q", err, tt.Texts())
 	}
 	tt.Type("subject line")

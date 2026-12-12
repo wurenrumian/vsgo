@@ -329,12 +329,18 @@ func (f *failRemoveTransport) Remove(rel string) error {
 	return f.Transport.Remove(rel)
 }
 
+// LookPath reports no remote trash tools so the wrapped transport falls
+// back to Remove; the wrapper is not *Local, so deletes otherwise take
+// the remote trash path.
+func (f *failRemoveTransport) LookPath(string) bool { return false }
+
 // A failing item stays put and selected; the rest are deleted and a
 // single summary toast reports the outcome.
 func TestTreeMultiDeleteFailureSummary(t *testing.T) {
 	a, tt, dir := multiFixture(t)
 	_, toasts, _ := stubDeleteWorld(t, a, true)
-	// A wrapped transport is not *Local, so deletes go through Remove.
+	// No gio/trash-put on the wrapped transport: removeForDelete falls
+	// back to Remove, where b.txt fails.
 	a.proj.T = &failRemoveTransport{Transport: a.proj.T, failRel: "b.txt"}
 
 	a.treeMulti.Replace("a.txt", "b.txt", "c.txt")
