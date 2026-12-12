@@ -37,6 +37,7 @@ func (a *App) openProjectIntent(t transport.Transport, intent trustIntent) {
 	a.closedStack = nil
 	if existing := a.bundleByKey(key); existing != nil {
 		_ = t.Close()
+		a.pendingEditorRoot = false
 		if intent == trustIntentExplicitLocal && !existing.trusted {
 			a.trustBundle(existing)
 		}

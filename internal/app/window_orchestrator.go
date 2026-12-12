@@ -210,13 +210,18 @@ func defaultOpenNativeWindow(a *App, id int) *mygo.Window {
 	if !mygo.App.IsReady() {
 		return nil
 	}
+	title, stateKey := "vsgo", windowStateKey(id)
+	if a.isEditorOnly() {
+		title = a.editorWindowTitle()
+		stateKey = "editor-" + windowStateKey(id)
+	}
 	return mygo.NewWindow(mygo.WindowOptions{
-		Title:         "vsgo",
+		Title:         title,
 		Width:         1280,
 		Height:        800,
 		MinWidth:      640,
 		MinHeight:     400,
-		StateKey:      windowStateKey(id),
+		StateKey:      stateKey,
 		TitleBarStyle: mygo.TitleBarHidden,
 		Content:       ui.View(a.ThemedView),
 	})
@@ -225,9 +230,29 @@ func defaultOpenNativeWindow(a *App, id int) *mygo.Window {
 // openWindow registers from (if needed), mints a blank App in the
 // smallest free slot, and opens its native window when ready.
 func (o *windowOrchestrator) openWindow(from *App) *windowEntry {
+	return o.openWindowPrepared(from, nil)
+}
+
+// openEditorOnlyWindow mints an editor-only window: prepare runs
+// before the first captureAllWindows so the slot never enters
+// Windows[] even transiently, and the pending root/files are set
+// before openNative so the window is titled from the first file.
+func (o *windowOrchestrator) openEditorOnlyWindow(from *App, root transport.Transport, files []string) *windowEntry {
+	return o.openWindowPrepared(from, func(na *App) {
+		na.setEditorOnly(true)
+		na.pendingEditorRoot = true
+		na.queuePendingRoot(root, trustIntentExplicitLocal)
+		na.pendingFiles = append(na.pendingFiles, files...)
+	})
+}
+
+func (o *windowOrchestrator) openWindowPrepared(from *App, prepare func(*App)) *windowEntry {
 	o.ensureRegistered(from)
 	na := o.newApp()
 	na.restoredLast = true // blank window: startup restore is per-state, not Last-based
+	if prepare != nil {
+		prepare(na)
+	}
 	e := o.ensureRegistered(na)
 	if o.hub != nil {
 		o.hub.dropWindowState(e.slot)
@@ -244,18 +269,34 @@ func (o *windowOrchestrator) openWindow(from *App) *windowEntry {
 
 // captureAllWindows snapshots every entry into the hub's canonical
 // Windows list (creation order) and mirrors it into each App.
+// Editor-only windows never enter Windows[]; when every entry is
+// editor-only the previous canonical snapshot is kept verbatim, so
+// closing the last (editor-only) window cannot erase the main
+// window's retained snapshot.
 func (o *windowOrchestrator) captureAllWindows() []isettings.WindowState {
 	if len(o.entries) == 0 {
 		return nil
 	}
 	states := make([]isettings.WindowState, 0, len(o.entries))
 	for _, e := range o.entries {
+		if e.app != nil && e.app.isEditorOnly() {
+			continue
+		}
 		states = append(states, captureWindowState(e.app))
+	}
+	if len(states) == 0 {
+		if o.hub != nil {
+			return o.hub.windowStates()
+		}
+		return nil
 	}
 	if o.hub != nil {
 		o.hub.setWindowStates(states)
 	}
 	for _, e := range o.entries {
+		if e.app != nil && e.app.isEditorOnly() {
+			continue
+		}
 		e.app.settings.Windows = cloneWindowStates(states)
 	}
 	return states
@@ -263,7 +304,12 @@ func (o *windowOrchestrator) captureAllWindows() []isettings.WindowState {
 
 func (o *windowOrchestrator) publisherApp() *App {
 	for _, e := range o.entries {
-		if e.slot == "main" {
+		if e.slot == "main" && !e.app.isEditorOnly() {
+			return e.app
+		}
+	}
+	for _, e := range o.entries {
+		if !e.app.isEditorOnly() {
 			return e.app
 		}
 	}

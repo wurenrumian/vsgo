@@ -191,14 +191,19 @@ func TestClassifyLaunchPaths(t *testing.T) {
 			want: launchTarget{ProjectDir: proj},
 		},
 		{
-			name: "relative file only: no project",
+			name: "relative file only: no project, FileOnly",
 			lf:   launchFlags{Paths: []string{"proj/a.go"}},
-			want: launchTarget{Files: []string{fileA}},
+			want: launchTarget{Files: []string{fileA}, FileOnly: true},
 		},
 		{
-			name: "nested file only: no project",
+			name: "nested file only: no project, FileOnly",
 			lf:   launchFlags{Paths: []string{"proj/sub/b.go"}},
-			want: launchTarget{Files: []string{fileB}},
+			want: launchTarget{Files: []string{fileB}, FileOnly: true},
+		},
+		{
+			name: "-n file only keeps NewWindow and FileOnly",
+			lf:   launchFlags{NewWindow: true, Paths: []string{"proj/a.go"}},
+			want: launchTarget{Files: []string{fileA}, NewWindow: true, FileOnly: true},
 		},
 		{
 			name: "absolute dir + file in it",
@@ -223,7 +228,7 @@ func TestClassifyLaunchPaths(t *testing.T) {
 		{
 			name: "nonexistent paths ignored, never files",
 			lf:   launchFlags{Paths: []string{"nope.go", fileA, "missing-dir"}},
-			want: launchTarget{Files: []string{fileA}, Ignored: []string{"nope.go", "missing-dir"}},
+			want: launchTarget{Files: []string{fileA}, Ignored: []string{"nope.go", "missing-dir"}, FileOnly: true},
 		},
 		{
 			name: "nothing anywhere",

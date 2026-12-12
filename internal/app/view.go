@@ -172,6 +172,11 @@ func (a *App) View() {
 		a.pendingFiles = nil
 		a.openLaunchFiles(files)
 	}
+	if len(a.pendingSkippedFiles) > 0 {
+		skipped := a.pendingSkippedFiles
+		a.pendingSkippedFiles = nil
+		a.toastSkippedLaunchFiles(skipped)
+	}
 
 	for _, c := range a.commandList() {
 		if c.DefaultKey == 0 || c.EditorHandled {
@@ -260,20 +265,25 @@ func (a *App) View() {
 	})
 
 	ui.Column().Style(fill, s.Background(colFrameBG), s.Cursor(s.CursorDefault)).Children(func() {
-		a.titleBar(c)
-		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
-			a.activityBar()
-			ui.Show(func() bool { return a.sidebarVisible.Get() }, func() {
-				a.sidebarPane()
-			})
-			a.mainArea()
-			ui.Show(func() bool { return a.sidebarVisible.Get() }, func() {
-				a.sidebarGrip()
-			})
+		ui.Show(func() bool { return a.editorOnlyOn() }, func() {
+			a.editorOnlyView(c)
 		})
-		// Inset by wrapper padding, not own margins: Fill-width margins overflow the right edge.
-		ui.Column().Style(s.Padding(0, 8, 8, 8)).Children(func() {
-			a.statusBar()
+		ui.Show(func() bool { return !a.editorOnlyOn() }, func() {
+			a.titleBar(c)
+			ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+				a.activityBar()
+				ui.Show(func() bool { return a.sidebarVisible.Get() }, func() {
+					a.sidebarPane()
+				})
+				a.mainArea()
+				ui.Show(func() bool { return a.sidebarVisible.Get() }, func() {
+					a.sidebarGrip()
+				})
+			})
+			// Inset by wrapper padding, not own margins: Fill-width margins overflow the right edge.
+			ui.Column().Style(s.Padding(0, 8, 8, 8)).Children(func() {
+				a.statusBar()
+			})
 		})
 		ui.Show(func() bool { return a.settingsOpen.Get() }, func() {
 			a.settingsPanel()

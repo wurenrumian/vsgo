@@ -46,12 +46,12 @@ func (a *App) slotID() string {
 func captureWindowState(a *App) isettings.WindowState {
 	st := isettings.WindowState{ID: a.slotID()}
 	for _, b := range a.bundles {
-		if b == nil || b.destroyed {
+		if b == nil || b.destroyed || b.editorRoot {
 			continue
 		}
 		st.OpenProjects = append(st.OpenProjects, b.desc)
 	}
-	if a.activeBundle != nil {
+	if a.activeBundle != nil && !a.activeBundle.editorRoot {
 		st.ActiveProject = a.activeBundle.key
 	}
 	st.SidebarWidth = a.settings.SidebarWidth

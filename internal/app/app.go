@@ -81,6 +81,12 @@ type App struct {
 
 	pendingRoot       transport.Transport
 	pendingRootIntent trustIntent
+	// editorOnly marks a shell-less editor window (file-only launch):
+	// the parent dir roots a synthetic bundle (editorRoot) for
+	// save/LSP, but no workbench chrome and no Windows[] entry.
+	editorOnly          *ui.Signal[bool]
+	pendingEditorRoot   bool
+	pendingSkippedFiles []string
 
 	pendingFiles []string
 
@@ -411,6 +417,7 @@ func newApp(hub *runtimeHub) *App {
 		kbRecordingID:    ui.NewSignal(""),
 		kbRecSigs:        map[string]*ui.Signal[ui.KeyShortcut]{},
 		sidebarVisible:   ui.NewSignal(!st.SidebarHidden),
+		editorOnly:       ui.NewSignal(false),
 		mruVer:           ui.NewSignal(0),
 		symVer:           ui.NewSignal(0),
 		docSymsVer:       ui.NewSignal(0),

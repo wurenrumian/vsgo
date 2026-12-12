@@ -78,18 +78,20 @@ func parseLaunchFlags(args []string, getenv func(string) string) (launchFlags, e
 }
 
 // launchTarget: project dir + files to open; Ignored = dropped paths verbatim.
+// FileOnly is true for a pure file launch (no explicit -project/VSGO_PROJECT
+// and no directory path): it opens an editor-only window, never a project.
 type launchTarget struct {
 	ProjectDir string
 	Files      []string
 	Ignored    []string
 	NewWindow  bool
+	FileOnly   bool
 }
 
 // classifyLaunchPaths (pure apart from statFn): explicit -project/VSGO_PROJECT
-// wins verbatim; else first existing dir; files join Files. A file-only
-// launch leaves ProjectDir empty so a running instance opens it as an
-// external read-only doc instead of claiming its parent as a project.
-// Nonexistent paths are Ignored, never created.
+// wins verbatim; else first existing dir; files join Files. A pure file-only
+// launch sets FileOnly and leaves ProjectDir empty: the parent dir is never
+// claimed as a project. Nonexistent paths are Ignored, never created.
 func classifyLaunchPaths(lf launchFlags, cwd string, statFn func(path string) (isDir, ok bool)) launchTarget {
 	abs := func(p string) string {
 		if !filepath.IsAbs(p) {
@@ -118,6 +120,7 @@ func classifyLaunchPaths(lf launchFlags, cwd string, statFn func(path string) (i
 		}
 		out.Files = append(out.Files, a)
 	}
+	out.FileOnly = out.ProjectDir == "" && len(out.Files) > 0
 	return out
 }
 
@@ -245,17 +248,26 @@ func main() {
 	if len(target.Ignored) > 0 {
 		log.Printf("vsgo: ignoring launch paths %q", target.Ignored)
 	}
-	if target.ProjectDir != "" || len(target.Files) > 0 {
+	if target.FileOnly {
+		a.OpenFileOnlyLaunch(target.Files, target.NewWindow)
+	} else if target.ProjectDir != "" || len(target.Files) > 0 {
 		a.OpenLaunchPaths(target.ProjectDir, target.Files)
 	}
 	mygo.App.WhenReady(func() {
+		winTitle, stateKey := "vsgo", "main"
+		if target.FileOnly {
+			stateKey = "editor-main"
+			if len(target.Files) > 0 {
+				winTitle = filepath.Base(target.Files[0])
+			}
+		}
 		w := mygo.NewWindow(mygo.WindowOptions{
-			Title:     "vsgo",
+			Title:     winTitle,
 			Width:     1280,
 			Height:    800,
 			MinWidth:  640,
 			MinHeight: 400,
-			StateKey:  "main",
+			StateKey:  stateKey,
 			// Hidden title bar: view draws its own (+ native controls overlay).
 			TitleBarStyle: mygo.TitleBarHidden,
 			Content:       ui.View(a.ThemedView),
@@ -279,7 +291,9 @@ func main() {
 			if len(t.Ignored) > 0 {
 				log.Printf("vsgo: ignoring forwarded launch paths %q", t.Ignored)
 			}
-			if t.ProjectDir != "" || len(t.Files) > 0 || t.NewWindow {
+			if t.FileOnly {
+				a.OpenFileOnlyLaunch(t.Files, t.NewWindow)
+			} else if t.ProjectDir != "" || len(t.Files) > 0 || t.NewWindow {
 				if t.NewWindow {
 					a.OpenLaunchPathsNewWindow(t.ProjectDir, t.Files)
 				} else {

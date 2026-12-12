@@ -13,13 +13,16 @@ import (
 // the "main" slot's mirror only; other slots live in Windows[] via
 // the orchestrator capture.
 func (a *App) recordOpenProjects() {
-	if a.slotID() == "main" {
+	if a.slotID() == "main" && !a.isEditorOnly() {
 		out := make([]RecentProject, 0, len(a.bundles))
 		for _, b := range a.bundles {
+			if b == nil || b.destroyed || b.editorRoot {
+				continue
+			}
 			out = append(out, b.desc)
 		}
 		a.settings.OpenProjects = out
-		if a.activeBundle != nil {
+		if a.activeBundle != nil && !a.activeBundle.editorRoot {
 			a.settings.ActiveProject = a.activeBundle.key
 		} else {
 			a.settings.ActiveProject = ""
@@ -81,7 +84,7 @@ func (a *App) parkBundle(b *projectBundle) {
 
 // coldActivate is the pre-bundle openProject reset half: residual
 func (a *App) coldActivate(b *projectBundle) {
-	if b.desc.Kind == "local" {
+	if b.desc.Kind == "local" && !b.editorRoot {
 		a.recordRecent(RecentProject{Kind: "local", Path: b.t.RootAbs()})
 	}
 	a.tabs.Set(nil)
@@ -614,11 +617,48 @@ func (a *App) resetToWelcome() {
 // openProjectLocal opens a local directory (used by the folder dialog and
 // the VSGO_PROJECT env var for smoke runs). Switching only parks the
 func (a *App) openProjectLocal(dir string) {
+	if a.isEditorOnly() {
+		rootAbs := ""
+		if a.activeBundle != nil && a.activeBundle.editorRoot && a.activeBundle.t != nil {
+			rootAbs = a.activeBundle.t.RootAbs()
+		}
+		if rootAbs == "" && a.pendingEditorRoot && a.pendingRoot != nil {
+			rootAbs = a.pendingRoot.RootAbs()
+		}
+		if rootAbs != "" && sameLocalRootPath(rootAbs, dir) {
+			// The synthetic root itself is chosen as the project:
+			// promote it in place instead of building a second bundle.
+			if a.activeBundle != nil && a.activeBundle.editorRoot {
+				a.activeBundle.editorRoot = false
+			}
+			a.pendingEditorRoot = false
+			if a.atLocalRoot(dir) && a.activeBundle != nil && !a.activeBundle.trusted {
+				a.trustBundle(a.activeBundle)
+			}
+			a.setEditorOnly(false)
+			if a.activeBundle != nil {
+				a.recordOpenProjects()
+			}
+			return
+		}
+	}
 	if a.atLocalRoot(dir) {
 		if a.activeBundle != nil && !a.activeBundle.trusted {
 			a.trustBundle(a.activeBundle)
 		}
+		if a.isEditorOnly() {
+			if a.activeBundle != nil {
+				a.activeBundle.editorRoot = false
+			}
+			a.setEditorOnly(false)
+			a.recordOpenProjects()
+		}
 		return
+	}
+	editorBundle := a.activeBundle
+	wasEO := a.isEditorOnly() && editorBundle != nil && editorBundle.editorRoot
+	if wasEO && !a.settleBundle(editorBundle) {
+		return // upgrade canceled: stay editor-only
 	}
 	lt, err := transport.NewLocal(dir)
 	if err != nil {
@@ -626,4 +666,23 @@ func (a *App) openProjectLocal(dir string) {
 		return
 	}
 	a.openProjectIntent(lt, trustIntentExplicitLocal)
+	if a.isEditorOnly() && !a.atLocalRoot(dir) {
+		return // focused another window or failed: stay editor-only
+	}
+	if wasEO && editorBundle != a.activeBundle {
+		a.destroyBundle(editorBundle)
+	}
+	if a.isEditorOnly() {
+		if a.pendingRoot != nil {
+			_ = a.pendingRoot.Close()
+			a.pendingRoot = nil
+			a.pendingRootIntent = trustIntentRestore
+		}
+		a.pendingEditorRoot = false
+		if a.activeBundle != nil {
+			a.activeBundle.editorRoot = false
+		}
+		a.setEditorOnly(false)
+		a.recordOpenProjects()
+	}
 }

@@ -60,7 +60,9 @@ func (a *App) restoreLastProject() {
 	}
 	a.restoredLast = true
 	a.consumeCrashNotice()
-	a.seedStubsFromSettings()
+	if !(a.isEditorOnly() && a.pendingRoot != nil) {
+		a.seedStubsFromSettings()
+	}
 	if a.pendingRoot != nil || len(a.pendingFiles) > 0 {
 		return
 	}
@@ -111,6 +113,9 @@ func (a *App) restoreLastProject() {
 
 // restoreSession gives a reopened project its files back: expanded
 func (a *App) restoreSession() {
+	if a.activeBundle != nil && a.activeBundle.editorRoot {
+		return // synthetic root: never replay a real project's session
+	}
 	ses, ok := a.settings.Sessions[a.currentSessionKey()]
 	if !ok || a.bufs == nil {
 		return
@@ -157,6 +162,9 @@ func (a *App) restoreSession() {
 
 // saveSessionSoon snapshots the current session (open files, active
 func (a *App) saveSessionSoon() {
+	if a.activeBundle != nil && a.activeBundle.editorRoot {
+		return // synthetic root has no persisted session
+	}
 	key := a.currentSessionKey()
 	if key == "" || a.bufs == nil {
 		return

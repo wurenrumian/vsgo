@@ -57,6 +57,7 @@ type projectBundle struct {
 	destroyed         bool
 	lastUsed          int
 	attachMissingOnly bool
+	editorRoot        bool // synthetic file-parent root of an editor-only window; never persisted as a project
 
 	// versioned by baseHeadRev so a HEAD move invalidates them.
 	// prewarm reads it off the UI thread. Park does NOT bump it —
@@ -282,7 +283,8 @@ func (a *App) buildBundle(t transport.Transport, desc RecentProject) *projectBun
 
 // buildBundleIntent is buildBundle with the open classification
 func (a *App) buildBundleIntent(t transport.Transport, desc RecentProject, intent trustIntent) *projectBundle {
-	b := &projectBundle{desc: desc, intent: intent}
+	b := &projectBundle{desc: desc, intent: intent, editorRoot: a.pendingEditorRoot}
+	a.pendingEditorRoot = false
 	a.materializeBundle(b, t)
 	if a.seedStubsDone && a.activeBundle == nil && !a.startupFrontDone && len(a.bundles) > 0 {
 		a.startupFrontDone = true
