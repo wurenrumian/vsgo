@@ -210,11 +210,18 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 		uri, offset, explicit := d.URI(), r.Offset, r.Explicit
 		prefixLen := len(r.Prefix)
 		req, reqCtx := a.beginLSPRequest(st, d, offset, ctx, lspCompletionTimeout, true)
+		diagStart := time.Now()
 		bg.Go(func() {
 			items, err := mgr.Completion(reqCtx, uri, offset, explicit)
 			a.postRun(func() {
 				defer a.endLSPRequest(req)
-				if err != nil || len(items) == 0 || !a.lspRequestCurrent(req) {
+				if err != nil {
+					if a.lspRequestCurrent(req) {
+						a.recordLSPError("completion", diagStart, err)
+					}
+					return
+				}
+				if len(items) == 0 || !a.lspRequestCurrent(req) {
 					return
 				}
 				st.ShowCompletions(offset-prefixLen, items)
@@ -230,11 +237,20 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 		// No caret check: a pointer hover's offset is under the
 		// pointer, not at the caret. Version+seq guard it instead.
 		req, reqCtx := a.beginLSPRequest(st, d, offset, ctx, lspHoverTimeout, false)
+		diagStart := time.Now()
 		bg.Go(func() {
 			text, start, end, ok := mgr.Hover(reqCtx, uri, offset)
 			a.postRun(func() {
 				defer a.endLSPRequest(req)
-				if !ok || !a.lspRequestCurrent(req) {
+				if !ok {
+					if a.lspRequestCurrent(req) {
+						if ctxErr := reqCtx.Err(); ctxErr != nil {
+							a.recordLSPError("hover", diagStart, ctxErr)
+						}
+					}
+					return
+				}
+				if !a.lspRequestCurrent(req) {
 					return
 				}
 				st.ShowHover(start, end, text, nil)
@@ -516,6 +532,7 @@ func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
 	uri := d.URI()
 	bundle := a.activeBundle
 	req, reqCtx := a.beginLSPRequest(a.focusedEditorStateFor(d), d, offset, a.lspCtx, lspNavigationTimeout, false)
+	diagStart := time.Now()
 	bg.Go(func() {
 		locs, err := mgr.Definition(reqCtx, uri, offset)
 		a.postRun(func() {
@@ -524,8 +541,9 @@ func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
 				return
 			}
 			if err != nil {
+				a.recordLSPError("definition", diagStart, err)
 				if !lspCancelErr(err) {
-					a.toastError("definition: " + err.Error())
+					a.toastMsg("definition: " + err.Error())
 				}
 				return
 			}
@@ -576,18 +594,19 @@ func (a *App) gotoNavigation(d *buffers.Doc, offset int, kind navigationKind) {
 	if len(lsp.SpecsForLanguage(d.LanguageID())) == 0 {
 		return
 	}
-	var emptyMsg, unsupportedMsg, errPrefix string
+	var emptyMsg, unsupportedMsg, errPrefix, diagKind string
 	switch kind {
 	case navTypeDefinition:
-		emptyMsg, unsupportedMsg, errPrefix = "no type definition", "This server does not support type definitions", "type definition: "
+		emptyMsg, unsupportedMsg, errPrefix, diagKind = "no type definition", "This server does not support type definitions", "type definition: ", "type-definition"
 	case navImplementation:
-		emptyMsg, unsupportedMsg, errPrefix = "no implementation", "This server does not support implementations", "implementation: "
+		emptyMsg, unsupportedMsg, errPrefix, diagKind = "no implementation", "This server does not support implementations", "implementation: ", "implementation"
 	case navSourceDefinition:
-		emptyMsg, unsupportedMsg, errPrefix = "no source definition", "This server does not support source definitions", "source definition: "
+		emptyMsg, unsupportedMsg, errPrefix, diagKind = "no source definition", "This server does not support source definitions", "source definition: ", "source-definition"
 	}
 	uri := d.URI()
 	bundle := a.activeBundle
 	req, reqCtx := a.beginLSPRequest(a.focusedEditorStateFor(d), d, offset, a.lspCtx, lspNavigationTimeout, false)
+	diagStart := time.Now()
 	bg.Go(func() {
 		var locs []lsp.Location
 		var err error
@@ -605,6 +624,7 @@ func (a *App) gotoNavigation(d *buffers.Doc, offset int, kind navigationKind) {
 				return
 			}
 			if err != nil {
+				a.recordLSPError(diagKind, diagStart, err)
 				if lspCancelErr(err) {
 					return
 				}
@@ -612,10 +632,10 @@ func (a *App) gotoNavigation(d *buffers.Doc, offset int, kind navigationKind) {
 				if errors.Is(err, lsp.ErrUnsupportedNavigation) ||
 					strings.Contains(lower, "method not found") ||
 					strings.Contains(lower, "-32601") {
-					a.toastRateLimited(unsupportedMsg)
+					a.toastRateLimitedMsg(unsupportedMsg)
 					return
 				}
-				a.toastError(errPrefix + err.Error())
+				a.toastMsg(errPrefix + err.Error())
 				return
 			}
 			if len(locs) == 0 {
@@ -756,6 +776,7 @@ func (a *App) findReferences(d *buffers.Doc, offset int) {
 	uri := d.URI()
 	bundle := a.activeBundle
 	req, reqCtx := a.beginLSPRequest(a.focusedEditorStateFor(d), d, offset, a.lspCtx, lspNavigationTimeout, false)
+	diagStart := time.Now()
 	bg.Go(func() {
 		locs, err := mgr.References(reqCtx, uri, offset)
 		a.postRun(func() {
@@ -764,8 +785,9 @@ func (a *App) findReferences(d *buffers.Doc, offset int) {
 				return
 			}
 			if err != nil {
+				a.recordLSPError("references", diagStart, err)
 				if !lspCancelErr(err) {
-					a.toastError("references: " + err.Error())
+					a.toastMsg("references: " + err.Error())
 				}
 				return
 			}

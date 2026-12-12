@@ -256,8 +256,16 @@ func (a *App) runSearch(gen int) {
 	}
 	ctx, cancel := context.WithCancel(a.gitCtx())
 	a.search.cancel = cancel
+	start := time.Now()
 	bg.Go(func() {
 		defer cancel()
+		var firstAt time.Time
+		firstDur := func() time.Duration {
+			if firstAt.IsZero() {
+				return 0
+			}
+			return firstAt.Sub(start)
+		}
 		// Launch streams on both transports: local exec and SSH
 		// session stdout. The one-shot Run path waited for rg to exit
 		// before showing anything on a remote project.
@@ -267,7 +275,7 @@ func (a *App) runSearch(gen int) {
 		if err != nil {
 			cancelled := ctx.Err() != nil
 			a.postRun(func() {
-				a.finishStreamingSearchError(gen, bundle, cancelled, err, dirtyHits, dirtyRels, m)
+				a.finishStreamingSearchError(gen, bundle, cancelled, start, err, dirtyHits, dirtyRels, m)
 			})
 			return
 		}
@@ -275,9 +283,13 @@ func (a *App) runSearch(gen int) {
 			_ = stdin.Close()
 		}
 		emit := func(snapshot []searchHit) {
+			if firstAt.IsZero() && len(snapshot) > 0 {
+				firstAt = time.Now()
+			}
 			cancelled := ctx.Err() != nil
+			fd := firstDur()
 			a.postRun(func() {
-				a.publishStreamingSearch(gen, bundle, cancelled, snapshot, dirtyHits, dirtyRels, m, false)
+				a.publishStreamingSearch(gen, bundle, cancelled, start, fd, snapshot, dirtyHits, dirtyRels, m, false)
 			})
 		}
 		rgHits, cappedStream := streamRgHits(ctx, stdout, searchMaxHits+1, searchStreamInterval, emit)
@@ -286,8 +298,9 @@ func (a *App) runSearch(gen int) {
 		}
 		_ = wait()
 		cancelled := ctx.Err() != nil
+		fd := firstDur()
 		a.postRun(func() {
-			a.publishStreamingSearch(gen, bundle, cancelled, rgHits, dirtyHits, dirtyRels, m, true)
+			a.publishStreamingSearch(gen, bundle, cancelled, start, fd, rgHits, dirtyHits, dirtyRels, m, true)
 		})
 	})
 }

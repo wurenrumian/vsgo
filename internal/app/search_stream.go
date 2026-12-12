@@ -164,14 +164,17 @@ func buildSearchResults(rgHits, dirty []searchHit, dirtyRels []string, m *search
 // is still current; the final publish settles ran/running.
 // cancelled is sampled on the search goroutine at emit time, since
 // the goroutine's deferred cancel runs before this callback drains.
-func (a *App) publishStreamingSearch(gen int, bundle *projectBundle, cancelled bool, rgHits, dirty []searchHit, dirtyRels []string, m *searchMatcher, final bool) {
-	if !a.searchCurrent(gen) || !a.bundleIsActive(bundle) {
-		return
-	}
+func (a *App) publishStreamingSearch(gen int, bundle *projectBundle, cancelled bool, start time.Time, first time.Duration, rgHits, dirty []searchHit, dirtyRels []string, m *searchMatcher, final bool) {
 	if cancelled {
 		if final {
-			a.search.running.Set(false)
+			a.recordOpErrorLimited("search", "stream", start, context.Canceled)
+			if a.searchCurrent(gen) && a.bundleIsActive(bundle) {
+				a.search.running.Set(false)
+			}
 		}
+		return
+	}
+	if !a.searchCurrent(gen) || !a.bundleIsActive(bundle) {
 		return
 	}
 	hits, capped := buildSearchResults(rgHits, dirty, dirtyRels, m)
@@ -180,12 +183,18 @@ func (a *App) publishStreamingSearch(gen int, bundle *projectBundle, cancelled b
 	if final {
 		a.search.ran.Set(true)
 		a.search.running.Set(false)
+		a.recordOpSuccessStage("search", "done", start, first)
 	}
 }
 
 // finishStreamingSearchError settles a failed local Launch like
 // deliverSearch settles a failed one-shot run.
-func (a *App) finishStreamingSearchError(gen int, bundle *projectBundle, cancelled bool, err error, dirty []searchHit, dirtyRels []string, m *searchMatcher) {
+func (a *App) finishStreamingSearchError(gen int, bundle *projectBundle, cancelled bool, start time.Time, err error, dirty []searchHit, dirtyRels []string, m *searchMatcher) {
+	if cancelled {
+		a.recordOpErrorLimited("search", "start", start, context.Canceled)
+	} else if err != nil {
+		a.recordOpErrorLimited("search", "start", start, err)
+	}
 	if !a.searchCurrent(gen) || !a.bundleIsActive(bundle) {
 		return
 	}
@@ -196,7 +205,7 @@ func (a *App) finishStreamingSearchError(gen int, bundle *projectBundle, cancell
 	a.search.running.Set(false)
 	a.search.ran.Set(true)
 	if detail := searchErrorDetail(err); detail != "" {
-		a.toastRateLimited("search: " + detail)
+		a.toastRateLimitedMsg("search: " + detail)
 		if len(dirty) == 0 {
 			a.search.results.Set(nil)
 			a.search.capped.Set(false)

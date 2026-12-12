@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vsgo/internal/gitsvc"
+	"vsgo/internal/lsp"
 	"vsgo/internal/transport"
 )
 
@@ -121,6 +122,80 @@ func TestDiagRecordSuccessAndDedup(t *testing.T) {
 	}
 	if rec := a.opDiagRecent(); len(rec) != 3 || rec[0].Stage != "ok" {
 		t.Fatalf("recent = %+v", rec)
+	}
+}
+
+func TestLSPDiagClassifyCategories(t *testing.T) {
+	cases := []struct {
+		err  error
+		want string
+	}{
+		{context.DeadlineExceeded, "timeout"},
+		{fmt.Errorf("call: %w", context.DeadlineExceeded), "timeout"},
+		{context.Canceled, "cancelled"},
+		{lsp.ErrUnsupportedNavigation, "unsupported"},
+		{errors.New("jsonrpc error -32601: method not found"), "unsupported"},
+		{errors.New("request timed out"), "timeout"},
+		{errors.New("exec: gopls: pipe closed"), "exec"},
+	}
+	for _, c := range cases {
+		if got := classifyLSPError(c.err); got != c.want {
+			t.Errorf("classifyLSPError(%v) = %q, want %q", c.err, got, c.want)
+		}
+	}
+	if got := classifyLSPError(nil); got != "" {
+		t.Errorf("nil classify = %q, want empty", got)
+	}
+}
+
+func TestLSPDiagRecordTimeoutSummaryDetailAndLimit(t *testing.T) {
+	a := New()
+	closeAppOnCleanup(t, a)
+	start := time.Now().Add(-1500 * time.Millisecond)
+	err := fmt.Errorf("textDocument/hover: %w\nserver stack line", context.DeadlineExceeded)
+	if !a.recordLSPError("hover", start, err) {
+		t.Fatal("first timeout not recorded")
+	}
+	if a.recordLSPError("hover", start, err) {
+		t.Fatal("repeat timeout recorded within suppress window")
+	}
+	if a.errorCount() != 1 {
+		t.Fatalf("errorCount = %d, want 1", a.errorCount())
+	}
+	e := a.errorEntries.Peek()[0]
+	if !strings.HasPrefix(e.Msg, "lsp hover: timeout: textDocument/hover: context deadline exceeded (") || !strings.HasSuffix(e.Msg, ")") {
+		t.Fatalf("summary = %q", e.Msg)
+	}
+	if cp := formatErrorEntry(e); !strings.Contains(cp, "\nserver stack line") {
+		t.Fatalf("copy missing detail: %q", cp)
+	}
+	rec := a.opDiagRecent()
+	if len(rec) != 1 || rec[0].Op != "lsp hover" || rec[0].Category != "timeout" || rec[0].Cancelled {
+		t.Fatalf("recent = %+v", rec)
+	}
+}
+
+func TestSearchDiagCancelledLimitedAndSuccessRecent(t *testing.T) {
+	a := New()
+	closeAppOnCleanup(t, a)
+	start := time.Now().Add(-5 * time.Millisecond)
+	if !a.recordOpErrorLimited("search", "stream", start, context.Canceled) {
+		t.Fatal("first cancelled search not recorded")
+	}
+	if a.recordOpErrorLimited("search", "stream", start, context.Canceled) {
+		t.Fatal("repeat cancelled search recorded within suppress window")
+	}
+	if a.errorCount() != 1 || !strings.HasPrefix(a.errorEntries.Peek()[0].Msg, "search: stream: cancelled:") {
+		t.Fatalf("entries = %+v", a.errorEntries.Peek())
+	}
+	a.recordOpSuccessStage("search", "done", start, 3*time.Millisecond)
+	if a.errorCount() != 1 {
+		t.Fatalf("success entered error center: %+v", a.errorEntries.Peek())
+	}
+	rec := a.opDiagRecent()
+	last := rec[len(rec)-1]
+	if last.Op != "search" || last.Stage != "done" || last.First != 3*time.Millisecond {
+		t.Fatalf("recent last = %+v", last)
 	}
 }
 

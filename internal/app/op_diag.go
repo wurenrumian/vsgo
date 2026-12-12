@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"vsgo/internal/lsp"
 	"vsgo/internal/transport"
 )
 
@@ -18,6 +19,7 @@ type opDiagRecord struct {
 	Stage     string
 	Category  string
 	Duration  time.Duration
+	First     time.Duration
 	Err       string
 	Cancelled bool
 	At        time.Time
@@ -115,6 +117,34 @@ func classifySSHError(err error) string {
 	}
 }
 
+// classifyLSPError buckets an LSP failure: timeout, cancelled,
+// unsupported (provider absent / method not found), else exec.
+func classifyLSPError(err error) string {
+	if err == nil {
+		return ""
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "timeout"
+	}
+	if errors.Is(err, context.Canceled) {
+		return "cancelled"
+	}
+	if errors.Is(err, lsp.ErrUnsupportedNavigation) {
+		return "unsupported"
+	}
+	msg := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(msg, "method not found") || strings.Contains(msg, "-32601"):
+		return "unsupported"
+	case strings.Contains(msg, "deadline exceeded") || strings.Contains(msg, "timed out") || strings.Contains(msg, "timeout"):
+		return "timeout"
+	case strings.Contains(msg, "context canceled") || strings.Contains(msg, "request canceled"):
+		return "cancelled"
+	default:
+		return "exec"
+	}
+}
+
 func (a *App) opDiagNoteLocked(r opDiagRecord, ok bool) {
 	if a.opDiag.last == nil {
 		a.opDiag.last = map[string]time.Time{}
@@ -134,6 +164,15 @@ func (a *App) recordOpSuccess(op string, start time.Time) {
 	now := time.Now()
 	a.opDiag.mu.Lock()
 	a.opDiagNoteLocked(opDiagRecord{Op: op, Stage: "ok", Duration: now.Sub(start), At: now}, true)
+	a.opDiag.mu.Unlock()
+}
+
+// recordOpSuccessStage records a success under stage with an optional
+// first-result duration (0 when the operation produced no stream).
+func (a *App) recordOpSuccessStage(op, stage string, start time.Time, first time.Duration) {
+	now := time.Now()
+	a.opDiag.mu.Lock()
+	a.opDiagNoteLocked(opDiagRecord{Op: op, Stage: stage, Duration: now.Sub(start), First: first, At: now}, true)
 	a.opDiag.mu.Unlock()
 }
 
@@ -182,6 +221,54 @@ func (a *App) recordOpErrorMode(op, stage string, start time.Time, err error, li
 	}
 	a.recordErrorDetail(summary, detail)
 	return true
+}
+
+// recordOpErrorClassified records one classified diag entry: the
+// category is the summary token and the full error text is copy-only
+// detail, so Copy/Copy All carry it even for single-line errors.
+func (a *App) recordOpErrorClassified(op, category string, start time.Time, err error, limited bool) bool {
+	if err == nil {
+		return false
+	}
+	now := time.Now()
+	full := strings.TrimSpace(err.Error())
+	summary := fmt.Sprintf("%s: %s: %s (%s)", op, category, firstLine(full), opDurationString(now.Sub(start)))
+	cancelled := category == "cancelled"
+	if limited {
+		key := op + "|" + category
+		a.opDiag.mu.Lock()
+		if a.opDiag.last == nil {
+			a.opDiag.last = map[string]time.Time{}
+		}
+		if last, ok := a.opDiag.last[key]; ok && now.Sub(last) < opDiagSuppressWindow {
+			a.opDiag.mu.Unlock()
+			return false
+		}
+		a.opDiag.last[key] = now
+		a.opDiagNoteLocked(opDiagRecord{Op: op, Stage: category, Category: category,
+			Duration: now.Sub(start), Err: summary, Cancelled: cancelled, At: now}, false)
+		a.opDiag.mu.Unlock()
+	} else {
+		a.opDiag.mu.Lock()
+		a.opDiagNoteLocked(opDiagRecord{Op: op, Stage: category, Category: category,
+			Duration: now.Sub(start), Err: summary, Cancelled: cancelled, At: now}, false)
+		a.opDiag.mu.Unlock()
+	}
+	a.recordErrorDetail(summary, full)
+	return true
+}
+
+// recordLSPError records one failed/timed-out interactive LSP request
+// under "lsp <kind>". Transient kinds and timeout/cancel/unsupported
+// repeats are suppressed within the window; explicit navigation exec
+// failures are not.
+func (a *App) recordLSPError(kind string, start time.Time, err error) bool {
+	category := classifyLSPError(err)
+	if category == "" {
+		return false
+	}
+	limited := category != "exec" || kind == "hover" || kind == "completion"
+	return a.recordOpErrorClassified("lsp "+kind, category, start, err, limited)
 }
 
 func (a *App) opDiagRecent() []opDiagRecord {

@@ -280,4 +280,103 @@ func TestStreamingRemoteSearchPublishesBeforeExit(t *testing.T) {
 	if got := a.search.results.Peek(); len(got) != 1 || got[0].Rel != "src/sub/deep.go" {
 		t.Fatalf("results = %+v, want the streamed hit", got)
 	}
+	if a.errorCount() != 0 {
+		t.Fatalf("successful search recorded errors: %+v", a.errorEntries.Peek())
+	}
+	foundDone := false
+	for _, r := range a.opDiagRecent() {
+		if r.Op == "search" && r.Stage == "done" {
+			foundDone = true
+		}
+	}
+	if !foundDone {
+		t.Fatalf("recent = %+v, want search done success", a.opDiagRecent())
+	}
+}
+
+type failLaunchTransport struct{ transport.Transport }
+
+func (f *failLaunchTransport) Launch(ctx context.Context, dirRel, name string, args ...string) (io.WriteCloser, io.Reader, func() error, error) {
+	return nil, nil, nil, errors.New("exit status 1\nrg: no such file or directory")
+}
+
+func TestSearchLaunchFailureRecordsStartDiag(t *testing.T) {
+	dir := writeTreeFixture(t)
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := &failLaunchTransport{Transport: lt}
+	a := New()
+	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1200, 800)
+	a.proj = workspace.NewProject(tr)
+	a.bufs = buffers.NewManager(tr)
+	a.search.query.Set("deep")
+	a.runSearch(a.beginSearch())
+	if !pollUntil(tt, func() bool { return a.errorCount() == 1 }) {
+		t.Fatalf("no start diag entry; entries=%+v", a.errorEntries.Peek())
+	}
+	e := a.errorEntries.Peek()[0]
+	if !strings.HasPrefix(e.Msg, "search: start: exit status 1 (") {
+		t.Fatalf("summary = %q", e.Msg)
+	}
+	if cp := formatErrorEntry(e); !strings.Contains(cp, "rg: no such file or directory") {
+		t.Fatalf("copy missing detail: %q", cp)
+	}
+	a.runSearch(a.beginSearch())
+	if !pollUntil(tt, func() bool { return !a.search.running.Peek() }) {
+		t.Fatal("retry search never settled")
+	}
+	if a.errorCount() != 1 {
+		t.Fatalf("retry recorded entries = %+v, want still one", a.errorEntries.Peek())
+	}
+}
+
+func TestSearchStreamCancelRecordsStreamDiag(t *testing.T) {
+	dir := writeTreeFixture(t)
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := &gatedSearchTransport{
+		Transport: lt,
+		release:   make(chan struct{}),
+		started:   make(chan struct{}),
+	}
+	defer close(tr.release)
+	a := New()
+	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1200, 800)
+	a.proj = workspace.NewProject(tr)
+	a.bufs = buffers.NewManager(tr)
+	a.search.query.Set("deep")
+	a.runSearch(a.beginSearch())
+	select {
+	case <-tr.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("search never launched")
+	}
+	if !pollUntil(tt, func() bool { return len(a.search.results.Peek()) > 0 }) {
+		t.Fatal("no streamed hit to cancel")
+	}
+	if a.search.cancel == nil {
+		t.Fatal("search cancel func not stored")
+	}
+	a.search.cancel()
+	if !pollUntil(tt, func() bool { return !a.search.running.Peek() }) {
+		t.Fatal("cancelled search never settled")
+	}
+	if !pollUntil(tt, func() bool { return a.errorCount() >= 1 }) {
+		t.Fatal("no cancelled diag entry")
+	}
+	e := a.errorEntries.Peek()[0]
+	if !strings.HasPrefix(e.Msg, "search: stream: cancelled:") || !strings.Contains(e.Msg, "context canceled") {
+		t.Fatalf("cancelled summary = %q", e.Msg)
+	}
+	rec := a.opDiagRecent()
+	last := rec[len(rec)-1]
+	if last.Op != "search" || last.Stage != "stream" || last.Category != "cancelled" || !last.Cancelled {
+		t.Fatalf("recent last = %+v", last)
+	}
 }

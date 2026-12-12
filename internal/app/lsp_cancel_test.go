@@ -25,8 +25,9 @@ import (
 
 type slowLSPTransport struct {
 	transport.Transport
-	gate   chan struct{} // non-nil: hover/completion/nav replies wait for it
-	locURI string
+	gate       chan struct{} // non-nil: hover/completion/nav replies wait for it
+	locURI     string
+	failMethod string
 
 	mu    sync.Mutex
 	calls []string
@@ -52,6 +53,12 @@ func (t *slowLSPTransport) saw(method string) bool {
 		}
 	}
 	return false
+}
+
+func (t *slowLSPTransport) setFail(method string) {
+	t.mu.Lock()
+	t.failMethod = method
+	t.mu.Unlock()
 }
 
 func (t *slowLSPTransport) Launch(ctx context.Context, dirRel, name string, args ...string) (io.WriteCloser, io.Reader, func() error, error) {
@@ -149,7 +156,18 @@ func (p *slowLSPServer) serve(r io.Reader) {
 			p.reply(id, `null`)
 		case "textDocument/hover", "textDocument/completion", "textDocument/definition", "textDocument/references":
 			method := msg.Method
+			p.t.mu.Lock()
+			fail := p.t.failMethod == method
+			p.t.mu.Unlock()
 			go func() {
+				if fail {
+					p.writeFrame(map[string]any{
+						"jsonrpc": "2.0",
+						"id":      id,
+						"error":   map[string]any{"code": -32603, "message": "fake request exploded"},
+					})
+					return
+				}
 				if p.t.gate != nil {
 					select {
 					case <-p.t.gate:
@@ -314,7 +332,7 @@ func TestLSPRequestGenerationStaleRules(t *testing.T) {
 // ---------- hover ----------
 
 func TestHoverResultShowsWhenCurrent(t *testing.T) {
-	_, tt, _, st, fake := setupSlowLSPApp(t, nil)
+	a, tt, _, st, fake := setupSlowLSPApp(t, nil)
 	off := strings.LastIndex(lspCancelSrc, "helper()") + 2
 	st.OnHover(editor.HoverRequest{Offset: off})
 	waitForSlowCall(t, fake, "textDocument/hover")
@@ -322,6 +340,9 @@ func TestHoverResultShowsWhenCurrent(t *testing.T) {
 		tt.Advance(20 * time.Millisecond)
 		return tt.HasText("slow-lsp-hover")
 	})
+	if a.errorCount() != 0 {
+		t.Fatalf("successful hover recorded errors: %+v", a.errorEntries.Peek())
+	}
 }
 
 func TestHoverStaleAfterEditDropped(t *testing.T) {
@@ -345,7 +366,7 @@ func completionTestOffset() int {
 }
 
 func TestCompletionShowsWhenCurrent(t *testing.T) {
-	_, tt, _, st, fake := setupSlowLSPApp(t, nil)
+	a, tt, _, st, fake := setupSlowLSPApp(t, nil)
 	off := completionTestOffset()
 	st.GoTo(lspPosAt(lspCancelSrc, off))
 	st.OnCompletion(editor.CompletionRequest{Offset: off})
@@ -354,6 +375,9 @@ func TestCompletionShowsWhenCurrent(t *testing.T) {
 		tt.Advance(20 * time.Millisecond)
 		return tt.HasText("slowItem")
 	})
+	if a.errorCount() != 0 {
+		t.Fatalf("successful completion recorded errors: %+v", a.errorEntries.Peek())
+	}
 }
 
 func TestCompletionStaleAfterCaretMoveDropped(t *testing.T) {
@@ -426,7 +450,7 @@ func TestReferencesStaleAfterEditNoPicker(t *testing.T) {
 
 // ---------- timeout against a server that never answers ----------
 
-func TestSlowLSPHoverTimeoutSilent(t *testing.T) {
+func TestSlowLSPHoverTimeoutRecordsDiag(t *testing.T) {
 	a, tt, _, st, fake := setupSlowLSPApp(t, make(chan struct{}))
 	defer close(fake.gate)
 
@@ -462,7 +486,89 @@ func TestSlowLSPHoverTimeoutSilent(t *testing.T) {
 	if len(msgs) != 0 {
 		t.Fatalf("timeout produced toasts: %q", msgs)
 	}
-	if a.errorCount() != 0 {
-		t.Fatalf("timeout recorded errors: %+v", a.errorEntries.Peek())
+	if a.errorCount() != 1 {
+		t.Fatalf("timeout diag entries = %+v, want one timeout entry", a.errorEntries.Peek())
+	}
+	e := a.errorEntries.Peek()[0]
+	if !strings.HasPrefix(e.Msg, "lsp hover: timeout: context deadline exceeded (") {
+		t.Fatalf("timeout summary = %q", e.Msg)
+	}
+	if e.Detail != "context deadline exceeded" || !strings.Contains(formatErrorEntry(e), "\ncontext deadline exceeded") {
+		t.Fatalf("timeout copy detail missing: entry=%+v copy=%q", e, formatErrorEntry(e))
+	}
+}
+
+func TestLSPCompletionTimeoutRecordsDiag(t *testing.T) {
+	a, tt, _, st, fake := setupSlowLSPApp(t, make(chan struct{}))
+	defer close(fake.gate)
+
+	old := lspCompletionTimeout
+	lspCompletionTimeout = 60 * time.Millisecond
+	defer func() { lspCompletionTimeout = old }()
+
+	var mu sync.Mutex
+	var msgs []string
+	a.toast = func(s string) {
+		mu.Lock()
+		msgs = append(msgs, s)
+		mu.Unlock()
+	}
+	off := completionTestOffset()
+	st.GoTo(lspPosAt(lspCancelSrc, off))
+	st.OnCompletion(editor.CompletionRequest{Offset: off})
+	waitForSlowCall(t, fake, "textDocument/completion")
+	waitLSPSettled(t, tt, a, st)
+	if a.errorCount() != 1 {
+		t.Fatalf("completion timeout entries = %+v, want one", a.errorEntries.Peek())
+	}
+	e := a.errorEntries.Peek()[0]
+	if !strings.HasPrefix(e.Msg, "lsp completion: timeout:") || !strings.Contains(e.Msg, "context deadline exceeded") {
+		t.Fatalf("completion timeout summary = %q", e.Msg)
+	}
+	if e.Detail == "" || !strings.Contains(formatErrorEntry(e), e.Detail) {
+		t.Fatalf("completion timeout copy missing detail: %+v", e)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(msgs) != 0 {
+		t.Fatalf("completion timeout produced toasts: %q", msgs)
+	}
+}
+
+func TestLSPDefinitionExecRecordsDiag(t *testing.T) {
+	a, tt, d, st, fake := setupSlowLSPApp(t, nil)
+	fake.setFail("textDocument/definition")
+
+	var mu sync.Mutex
+	var msgs []string
+	a.toast = func(s string) {
+		mu.Lock()
+		msgs = append(msgs, s)
+		mu.Unlock()
+	}
+	off := strings.LastIndex(lspCancelSrc, "helper()") + 2
+	a.gotoDefinition(d, off)
+	waitForSlowCall(t, fake, "textDocument/definition")
+	waitLSPSettled(t, tt, a, st)
+	if a.errorCount() != 1 {
+		t.Fatalf("definition exec entries = %+v, want one", a.errorEntries.Peek())
+	}
+	e := a.errorEntries.Peek()[0]
+	if !strings.HasPrefix(e.Msg, "lsp definition: exec:") {
+		t.Fatalf("definition exec summary = %q", e.Msg)
+	}
+	if cp := formatErrorEntry(e); !strings.Contains(cp, "fake request exploded") {
+		t.Fatalf("definition exec copy missing detail: %q", cp)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	found := false
+	for _, m := range msgs {
+		if strings.HasPrefix(m, "definition: ") && strings.Contains(m, "fake request exploded") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("toasts = %q, want definition exec toast", msgs)
 	}
 }
