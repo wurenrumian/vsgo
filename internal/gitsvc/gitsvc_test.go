@@ -180,8 +180,8 @@ func TestSafeGitArgsNeutraliseConfigHooks(t *testing.T) {
 			t.Errorf("safeReadArgs missing %q in %q", want, joined)
 		}
 	}
-	if !strings.HasPrefix(strings.Join(safeReadArgs("status"), " "), "-c ") {
-		t.Errorf("safeReadArgs must prepend -c overrides before the subcommand: %v", safeReadArgs("status"))
+	if args := safeReadArgs("status"); len(args) < 2 || args[0] != "--no-optional-locks" || args[1] != "-c" {
+		t.Errorf("safeReadArgs must start with --no-optional-locks then -c overrides: %v", args)
 	}
 	write := strings.Join(safeGitArgs("commit", "-q"), " ")
 	for _, banned := range []string{"core.hooksPath", "credential.helper", "core.askPass"} {
