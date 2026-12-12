@@ -264,7 +264,7 @@ func (a *App) scmAction(label, tip string, onClick func()) {
 	ui.Button(label).Style(
 		s.Height(20), s.Padding(0, 5), s.Radius(radiusControl), s.BorderWidth(0),
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-		s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer),
+		s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), s.NoShrink(true),
 	).Tooltip(tip).
 		Disabled(func() bool { return a.gitState.busy.Get() != "" }).
 		OnClick(onClick)
@@ -311,7 +311,7 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 						_, ink := statusBadge(a.fileStatus(rel), staged)
 						return ink
 					}))
-				ui.Text(path.Base(rel)).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true),
+				ui.Text(path.Base(rel)).Style(s.FontSize(13), s.SingleLine(true), s.MinWidth(0),
 					s.TextColor(colChromeText))
 				ui.Text(func() string {
 					d := path.Dir(rel)

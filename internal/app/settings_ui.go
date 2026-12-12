@@ -398,110 +398,245 @@ func (a *App) settingsCard() {
 		return false
 	})
 	card.Children(func() {
-		ui.Column().Style(s.Width(232), s.Height(s.Fill), s.Padding(12), s.Gap(8),
-			s.Background(colEditorBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault)).Children(func() {
-			ui.Text("Settings").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(colChromeText))
-			field := ui.SearchField(a.settingsQuery)
-			field.Placeholder("Search settings")
-			field.Ref(&a.settingsInputEl)
-			search := field.Style(s.Width(s.Fill), s.Height(28), s.Radius(radiusControl),
-				s.BorderWidth(0), s.Background(colInputBG))
-			search.Focus()
-			search.OnKey(func(k ui.KeyEvent) bool {
-				if k.Key == ui.KeyEscape {
-					a.closeSettings()
-					return true
-				}
-				return false
-			})
-			ui.Dynamic(func() {
-				_ = st.ver.Get()
-				cat := st.cat.Get()
-				scope := a.panelScopeBound()
-				searching := strings.TrimSpace(a.settingsQuery.Get()) != ""
-				a.panelNavEl(scope, cat, searching)
-			})
-			ui.Column().Style(s.Grow(1))
-			if a.proj != nil {
-				seg := ui.Segmented(st.scope, "User", "Folder")
-				seg.Label("Settings scope")
-				seg.Tooltip("User: your settings.json. Folder: this project's .vsgo/settings.json")
-				seg.FillEqually()
-				seg.Style(s.Height(30), s.Padding(3), s.Gap(3), s.Radius(15),
-					s.BorderWidth(0), s.Background(colButtonHover), s.Cursor(s.CursorDefault))
-				for i := range 2 {
-					seg.Choice(i).Style(s.Radius(12), s.Padding(0, 12), s.BorderWidth(0),
-						s.Background(s.Transparent), s.Cursor(s.CursorPointer),
-						s.FontSize(13), s.TextColor(colChromeMuted),
-						s.Hover(s.Background(colChromeHover)),
-						s.Pressed(s.Background(colChromePressed)),
-						s.Checked(s.Background(colEditorBG), s.TextColor(colChromeText),
-							s.FontWeight(s.Semibold)))
-				}
-			} else {
-				ui.Text("User").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colChromeText),
-					s.Background(colButtonBG), s.Padding(4, 10), s.Radius(radiusControl))
+		ui.DynamicOn(func() bool { return a.windowNarrow() }, func(narrow bool) {
+			if narrow {
+				a.settingsCardNarrowBody()
+				return
 			}
-			ui.Text(func() string {
-				if a.panelScopeBound() == panelScopeFolder {
-					if !a.activeTrusted() {
-						return "Folder scope: locked — project not trusted, folder settings are not applied"
-					}
-					return "Folder scope: .vsgo/settings.json in this project"
-				}
-				return "User scope: your settings.json"
-			}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
-		})
-		ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Padding(6, 6, 6, 2), s.Gap(8)).Children(func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-				ui.Text(func() string {
-					if strings.TrimSpace(a.settingsQuery.Get()) != "" {
-						return "Search Results"
-					}
-					cat := st.cat.Get()
-					scope := a.panelScopeBound()
-					rows := a.rowsForScope(scope)
-					if cat == "" || !slices.ContainsFunc(rows, func(r settingsRow) bool { return r.Category() == cat }) {
-						cat = a.panelFirstCategory(scope)
-					}
-					return panelCategoryLabel(cat)
-				}).Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Grow(1))
-				ui.Text(func() string {
-					return fmt.Sprintf("%d settings", len(a.panelFilteredRows(a.panelScopeBound())))
-				}).Style(s.FontSize(12), s.TextColor(colChromeMuted))
-				ui.Text(a.commandKeyText("workbench.action.openSettings")).Style(s.FontSize(12), s.TextColor(colChromeMuted))
-				ui.Button("×").Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(radiusControl),
-					s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
-					s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).
-					FocusRing(false).OnClick(func() { a.closeSettings() })
-			})
-			ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-					ui.Dynamic(func() {
-						_ = st.ver.Get() // rebuild on every panel write
-						cat := st.cat.Get()
-						scope := a.panelScopeBound()
-						query := strings.TrimSpace(a.settingsQuery.Get())
-						filtered := a.panelFilteredRows(scope)
-						if query != "" {
-							a.panelSearchResultsEl(filtered)
-						} else {
-							a.panelCategoryRowsEl(scope, cat)
-						}
-						if len(filtered) == 0 {
-							ui.Text("No matching settings").Style(mutedText, s.Padding(0, 10, 0, 4))
-						}
-					})
-				})
-			})
-			ui.Text(func() string {
-				if a.panelScopeBound() == panelScopeFolder {
-					return "Changes save to this project's .vsgo/settings.json via its Transport (a remote project's file stays on the remote machine)."
-				}
-				return "Changes save to your user settings.json; a folder's .vsgo/settings.json can override Folder-enabled keys."
-			}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+			a.panelRailEl()
+			a.panelContentEl(st)
 		})
 	})
+}
+
+// panelRailEl is the wide layout's west rail: title, search, category
+// nav and the scope control.
+func (a *App) panelRailEl() {
+	st := a.panelState()
+	ui.Column().Style(s.Width(232), s.Height(s.Fill), s.Padding(12), s.Gap(8),
+		s.Background(colEditorBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault)).Children(func() {
+		ui.Text("Settings").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+		a.panelSearchFieldEl(false)
+		ui.Dynamic(func() {
+			_ = st.ver.Get()
+			cat := st.cat.Get()
+			scope := a.panelScopeBound()
+			searching := strings.TrimSpace(a.settingsQuery.Get()) != ""
+			a.panelNavEl(scope, cat, searching)
+		})
+		ui.Column().Style(s.Grow(1))
+		a.panelScopeControlEl(st, 0)
+		a.panelScopeHintEl(false)
+	})
+}
+
+// panelSearchFieldEl is the panel's settings search box; grow gives it
+// the remaining row width (narrow top row), otherwise it fills its column.
+func (a *App) panelSearchFieldEl(grow bool) {
+	field := ui.SearchField(a.settingsQuery)
+	field.Placeholder("Search settings")
+	field.Ref(&a.settingsInputEl)
+	search := field.Style(s.Height(28), s.Radius(radiusControl),
+		s.BorderWidth(0), s.Background(colInputBG))
+	if grow {
+		search.Style(s.Grow(1), s.MinWidth(0))
+	} else {
+		search.Style(s.Width(s.Fill))
+	}
+	search.Focus()
+	search.OnKey(func(k ui.KeyEvent) bool {
+		if k.Key == ui.KeyEscape {
+			a.closeSettings()
+			return true
+		}
+		return false
+	})
+}
+
+// panelScopeControlEl is the User/Folder scope segmented control (or
+// the User pill without a project). w>0 pins its width; 0 leaves it to
+// the parent column.
+func (a *App) panelScopeControlEl(st *settingsPanelState, w float32) {
+	if a.proj != nil {
+		seg := ui.Segmented(st.scope, "User", "Folder")
+		seg.Label("Settings scope")
+		seg.Tooltip("User: your settings.json. Folder: this project's .vsgo/settings.json")
+		seg.FillEqually()
+		styled := seg.Style(s.Height(30), s.Padding(3), s.Gap(3), s.Radius(15),
+			s.BorderWidth(0), s.Background(colButtonHover), s.Cursor(s.CursorDefault))
+		if w > 0 {
+			styled.Style(s.Width(w))
+		}
+		for i := range 2 {
+			seg.Choice(i).Style(s.Radius(12), s.Padding(0, 12), s.BorderWidth(0),
+				s.Background(s.Transparent), s.Cursor(s.CursorPointer),
+				s.FontSize(13), s.TextColor(colChromeMuted),
+				s.Hover(s.Background(colChromeHover)),
+				s.Pressed(s.Background(colChromePressed)),
+				s.Checked(s.Background(colEditorBG), s.TextColor(colChromeText),
+					s.FontWeight(s.Semibold)))
+		}
+	} else {
+		ui.Text("User").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colChromeText),
+			s.Background(colButtonBG), s.Padding(4, 10), s.Radius(radiusControl))
+	}
+}
+
+// panelScopeHintEl is the one-line scope explanation under the control.
+func (a *App) panelScopeHintEl(grow bool) {
+	el := ui.Text(func() string {
+		if a.panelScopeBound() == panelScopeFolder {
+			if !a.activeTrusted() {
+				return "Folder scope: locked — project not trusted, folder settings are not applied"
+			}
+			return "Folder scope: .vsgo/settings.json in this project"
+		}
+		return "User scope: your settings.json"
+	}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+	if grow {
+		el.Style(s.Grow(1), s.MinWidth(0))
+	}
+}
+
+// settingsCardNarrowBody is the narrow layout: one column holding the
+// search row, category chips, the scope row, then the same header,
+// rows and footer as the wide content column.
+func (a *App) settingsCardNarrowBody() {
+	st := a.panelState()
+	ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Gap(8)).Children(func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text("Settings").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+			a.panelSearchFieldEl(true)
+		})
+		ui.Dynamic(func() {
+			_ = st.ver.Get()
+			cat := st.cat.Get()
+			scope := a.panelScopeBound()
+			searching := strings.TrimSpace(a.settingsQuery.Get()) != ""
+			a.panelChipsEl(scope, cat, searching)
+		})
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			a.panelScopeControlEl(st, 190)
+			a.panelScopeHintEl(true)
+		})
+		a.panelContentHeaderEl(st)
+		a.panelRowsScrollEl(st)
+		a.panelContentFooterEl()
+	})
+}
+
+// panelChipsEl is the narrow category switcher: chips in two rows so
+// no row outgrows the card. Labels match the rail's for a11y/tests.
+func (a *App) panelChipsEl(scope, cat string, searching bool) {
+	st := a.panelState()
+	cats := a.categoriesForScope(scope)
+	if len(cats) == 0 {
+		return
+	}
+	ui.Column().Style(s.Gap(4)).Children(func() {
+		half := (len(cats) + 1) / 2
+		for start := 0; start < len(cats); start += half {
+			rowCats := cats[start:min(start+half, len(cats))]
+			ui.Row().Style(s.Gap(4)).Children(func() {
+				for _, c := range rowCats {
+					catName, n := c, a.changedCount(c, scope)
+					selected := catName == cat && !searching
+					btn := ui.Button("").Style(s.Height(28), s.Padding(0, 10), s.Radius(14),
+						s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Align(s.Center),
+						s.Background(func() s.Color {
+							if selected {
+								return colButtonBG
+							}
+							return colButtonHover
+						}), s.Hover(s.Background(stateHoverColor(selected, colButtonHover))))
+					btn.Children(func() {
+						ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+							lbl := ui.Text(panelCategoryLabel(catName)).Style(s.FontSize(12), s.SingleLine(true))
+							if selected {
+								lbl.Style(s.TextColor(s.Palette.Accent), s.FontWeight(s.Bold))
+							} else {
+								lbl.Style(s.TextColor(colChromeMuted))
+							}
+							if n > 0 {
+								ui.Text(strconv.Itoa(n)).Style(s.FontSize(11), s.TextColor(s.Palette.Accent),
+									s.Background(colButtonBG), s.Padding(0, 6), s.Radius(radiusControl))
+							}
+						})
+					})
+					btn.Label(panelCategoryLabel(catName) + " category").
+						OnClick(func() { st.cat.Set(catName) })
+				}
+			})
+		}
+	})
+}
+
+// panelContentEl is the wide layout's right column.
+func (a *App) panelContentEl(st *settingsPanelState) {
+	ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Padding(6, 6, 6, 2), s.Gap(8)).Children(func() {
+		a.panelContentHeaderEl(st)
+		a.panelRowsScrollEl(st)
+		a.panelContentFooterEl()
+	})
+}
+
+// panelContentHeaderEl is the category/search-results title row.
+func (a *App) panelContentHeaderEl(st *settingsPanelState) {
+	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Text(func() string {
+			if strings.TrimSpace(a.settingsQuery.Get()) != "" {
+				return "Search Results"
+			}
+			cat := st.cat.Get()
+			scope := a.panelScopeBound()
+			rows := a.rowsForScope(scope)
+			if cat == "" || !slices.ContainsFunc(rows, func(r settingsRow) bool { return r.Category() == cat }) {
+				cat = a.panelFirstCategory(scope)
+			}
+			return panelCategoryLabel(cat)
+		}).Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Grow(1))
+		ui.Text(func() string {
+			return fmt.Sprintf("%d settings", len(a.panelFilteredRows(a.panelScopeBound())))
+		}).Style(s.FontSize(12), s.TextColor(colChromeMuted))
+		ui.Text(a.commandKeyText("workbench.action.openSettings")).Style(s.FontSize(12), s.TextColor(colChromeMuted))
+		ui.Button("×").Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(radiusControl),
+			s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
+			s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).
+			FocusRing(false).OnClick(func() { a.closeSettings() })
+	})
+}
+
+// panelRowsScrollEl is the scrolling rows area shared by both layouts.
+func (a *App) panelRowsScrollEl(st *settingsPanelState) {
+	ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+			ui.Dynamic(func() {
+				_ = st.ver.Get() // rebuild on every panel write
+				cat := st.cat.Get()
+				scope := a.panelScopeBound()
+				query := strings.TrimSpace(a.settingsQuery.Get())
+				filtered := a.panelFilteredRows(scope)
+				if query != "" {
+					a.panelSearchResultsEl(filtered)
+				} else {
+					a.panelCategoryRowsEl(scope, cat)
+				}
+				if len(filtered) == 0 {
+					ui.Text("No matching settings").Style(mutedText, s.Padding(0, 10, 0, 4))
+				}
+			})
+		})
+	})
+}
+
+// panelContentFooterEl is the save-target note at the column foot.
+func (a *App) panelContentFooterEl() {
+	ui.Text(func() string {
+		if a.panelScopeBound() == panelScopeFolder {
+			return "Changes save to this project's .vsgo/settings.json via its Transport (a remote project's file stays on the remote machine)."
+		}
+		return "Changes save to your user settings.json; a folder's .vsgo/settings.json can override Folder-enabled keys."
+	}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
 }
 
 // panelNavEl is the left category rail with modified-count badges.
@@ -585,9 +720,9 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(row.Title).Style(s.FontSize(13), s.TextColor(colChromeText),
-					s.FontWeight(s.Medium), s.SingleLine(true))
+					s.FontWeight(s.Medium), s.SingleLine(true), s.MinWidth(0))
 				ui.Text(row.Key()).Style(s.FontSize(11), s.TextColor(colChromeMuted),
-					s.Font("monospace"), s.SingleLine(true))
+					s.Font("monospace"), s.SingleLine(true), s.MinWidth(0))
 				if overridden {
 					ui.Text("folder").Style(s.FontSize(11), s.TextColor(s.Palette.Accent)).
 						Tooltip("Overridden by this folder's .vsgo/settings.json")

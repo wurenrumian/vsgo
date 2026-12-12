@@ -777,7 +777,7 @@ func (a *App) pickerPanel() {
 					ui.Row().Style(s.Gap(8), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
 						if it.File {
 							a.fileIcon(path.Base(it.Rel))
-							ui.Text(path.Base(it.Rel)).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))
+							ui.Text(path.Base(it.Rel)).Style(s.FontSize(13), s.SingleLine(true), s.MinWidth(0))
 							if dir := path.Dir(it.Rel); dir != "." {
 								ui.Text(dir).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 							} else {
@@ -787,7 +787,7 @@ func (a *App) pickerPanel() {
 						}
 						if it.Loc != nil {
 							// Location/symbol rows in the files
-							ui.Text(it.Title).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))
+							ui.Text(it.Title).Style(s.FontSize(13), s.SingleLine(true), s.MinWidth(0))
 							if it.Sub != "" {
 								ui.Text(it.Sub).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 							} else {

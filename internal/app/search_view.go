@@ -98,29 +98,42 @@ func (a *App) searchView() {
 				return fmt.Sprintf("%s results in %d files", n, len(files))
 			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 		})
-		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-			inc := ui.TextInput(a.search.include)
-			inc.Placeholder("files to include")
-			inc.OnSubmit(func() { a.RunSearch() })
-			inc.Style(s.Grow(1), s.MinWidth(0), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
-			exc := ui.TextInput(a.search.exclude)
-			exc.Placeholder("files to exclude")
-			exc.OnSubmit(func() { a.RunSearch() })
-			exc.Style(s.Grow(1), s.MinWidth(0), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+		filterInput := func(sig *ui.Signal[string], placeholder string, stacked bool) {
+			in := ui.TextInput(sig)
+			in.Placeholder(placeholder)
+			in.OnSubmit(func() { a.RunSearch() })
+			if stacked {
+				in.Style(s.Width(s.Fill), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+			} else {
+				in.Style(s.Grow(1), s.MinWidth(0), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+			}
+		}
+		ui.Dynamic(func() {
+			if a.windowNarrow() {
+				ui.Column().Style(s.Gap(4)).Children(func() {
+					filterInput(a.search.include, "files to include", true)
+					filterInput(a.search.exclude, "files to exclude", true)
+				})
+				return
+			}
+			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+				filterInput(a.search.include, "files to include", false)
+				filterInput(a.search.exclude, "files to exclude", false)
+			})
 		})
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			rep := ui.TextInput(a.search.replace)
 			rep.Placeholder("Replace…")
 			rep.Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 			rep.OnSubmit(func() { a.ReplaceAllInSearch() })
-			ui.Button("Replace All").Style(styleBoxButton, s.Height(26)).Tooltip("Replace all matches; regex mode uses RE2 syntax and expands $1/${name}").OnClick(func() { a.ReplaceAllInSearch() })
+			ui.Button("Replace All").Style(styleBoxButton, s.Height(26), s.NoShrink(true)).Tooltip("Replace all matches; regex mode uses RE2 syntax and expands $1/${name}").OnClick(func() { a.ReplaceAllInSearch() })
 		})
 		ui.Show(func() bool { return a.searchReplaceRunning().Get() }, func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Text(func() string {
 					return fmt.Sprintf("Replacing… %d files done", a.searchReplaceProgress().Get())
 				}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-				ui.Button("Cancel").Style(styleBoxButton, s.Height(26)).Tooltip("Cancel Replace All; files already replaced stay changed").OnClick(func() { a.CancelReplaceAll() })
+				ui.Button("Cancel").Style(styleBoxButton, s.Height(26), s.NoShrink(true)).Tooltip("Cancel Replace All; files already replaced stay changed").OnClick(func() { a.CancelReplaceAll() })
 			})
 		})
 		ui.Show(func() bool { return a.search.replace.Get() != "" }, func() {
@@ -189,7 +202,7 @@ func (a *App) searchView() {
 						} else {
 							ui.Icon(iconChevronDown).Style(s.Width(14), s.Height(14), s.TextColor(colChromeMuted))
 						}
-						ui.Text(filepath.Base(row.Rel)).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
+						ui.Text(filepath.Base(row.Rel)).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.MinWidth(0))
 						if dir := filepath.Dir(filepath.FromSlash(row.Rel)); dir != "." {
 							ui.Text(filepath.ToSlash(dir)).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 						}
@@ -203,12 +216,12 @@ func (a *App) searchView() {
 					return
 				}
 				ui.Row().Style(s.Gap(6), s.Padding(0, 8, 0, 28)).Children(func() {
-					ui.Text(fmt.Sprint(row.Line)).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
+					ui.Text(fmt.Sprint(row.Line)).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.MinWidth(0))
 					if pre, hit, post := splitHighlight(row.Text, row.Col, row.Len); hit != "" {
 						if pre != "" {
-							ui.Text(pre).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
+							ui.Text(pre).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.MinWidth(0))
 						}
-						ui.Text(hit).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.SingleLine(true))
+						ui.Text(hit).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.SingleLine(true), s.MinWidth(0))
 						if post != "" {
 							ui.Text(post).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 						}

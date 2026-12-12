@@ -51,6 +51,12 @@ func (a *App) cardHeight(maxH, margin, minH float32) float32 {
 	return cardHeightFor(h, maxH, margin, minH)
 }
 
+// windowNarrow reports the narrow band (narrowBand 0, <900px). The
+// tracked Get keeps DynamicOn callers rebuilding across the edge.
+func (a *App) windowNarrow() bool {
+	return a.winSize != nil && a.winSize.Get().Width < splitNarrowWidth
+}
+
 var (
 	colorModified = s.RGB(0xd0, 0x8a, 0x2e) // orange-ish worktree changes
 	colorAdded    = s.RGB(0x4b, 0xa3, 0x5f) // green staged/added
