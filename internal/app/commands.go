@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
 	"vsgo/internal/procutil"
 )
@@ -421,26 +422,50 @@ func (a *App) escShortcutOccupancy() []escShortcut {
 	}
 }
 
-// openFolderSettings ensures.vsgo/settings.json exists through the
-// project Transport (creating.vsgo/ and a "{}" file when missing),
+// openFolderSettings ensures .vsgo/settings.json exists through the
+// project Transport (creating .vsgo/ and a "{}" file when missing) on a
+// background goroutine; slow remote Stat/Mkdir/Write must not block the UI.
 func (a *App) openFolderSettings() {
 	if a.proj == nil || a.bufs == nil {
 		a.toastError("Open a folder first to edit its .vsgo/settings.json.")
 		return
 	}
-	t := a.proj.T
-	if _, err := t.Stat(folderSettingsRel); err != nil {
-		if merr := t.MkdirAll(".vsgo"); merr != nil {
-			a.toastError(folderSettingsRel + ": " + merr.Error())
-			return
-		}
-		if werr := t.Write(folderSettingsRel, []byte("{}")); werr != nil {
-			a.toastError(folderSettingsRel + ": " + werr.Error())
-			return
-		}
-		a.invalidateTree()
+	if a.folderSettingsInFlight {
+		return
 	}
-	a.openRel(folderSettingsRel, nil, false)
+	a.folderSettingsInFlight = true
+	t := a.proj.T
+	bundle := a.activeBundle
+	ctx := a.gitCtx()
+	bg.Go(func() {
+		created := false
+		var err error
+		if cerr := ctx.Err(); cerr != nil {
+			err = cerr
+		} else if _, serr := t.Stat(folderSettingsRel); serr != nil {
+			if merr := t.MkdirAll(".vsgo"); merr != nil {
+				err = merr
+			} else if werr := t.Write(folderSettingsRel, []byte("{}")); werr != nil {
+				err = werr
+			} else {
+				created = true
+			}
+		}
+		a.postRun(func() {
+			a.folderSettingsInFlight = false
+			if a.proj == nil || a.proj.T != t || !a.bundleIsActive(bundle) {
+				return
+			}
+			if err != nil {
+				a.toastError(folderSettingsRel + ": " + err.Error())
+				return
+			}
+			if created {
+				a.invalidateTree()
+			}
+			a.openRel(folderSettingsRel, nil, false)
+		})
+	})
 }
 
 // startRevealCmd launches the OS file-manager reveal; a test seam

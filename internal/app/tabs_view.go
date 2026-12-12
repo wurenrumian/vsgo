@@ -354,6 +354,7 @@ func (a *App) markdownSurface(g *editorGroup, doc *buffers.Doc, onBack func()) {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(16, 24, 24), s.Gap(14)).Children(func() {
 				ui.Dynamic(func() {
 					_ = doc.State.Version()
+					_ = a.previewVersion().Get()
 					for _, chunk := range splitMermaidChunksFor(doc.Buffer.String(), a.effectivePreviewMermaid()) {
 						chunk := chunk
 						if chunk.diagram {

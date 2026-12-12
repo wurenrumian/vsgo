@@ -327,18 +327,21 @@ type App struct {
 	folder            folderPrefs
 	viewCtx           *ui.Context
 
-	mdPreview      *ui.Signal[bool]
-	mdPreviewGroup int // group owning the whole-pane preview; 0 = legacy/global
-	imageVer       *ui.Signal[int]
-	imageCache     map[imageCacheKey]imageCacheEntry
-	mermaidCache   map[string]mermaidCacheEntry
-	baseFlightMu   sync.Mutex
-	baseInFlight   map[baseFlightKey]bool
-	treeEl         *ui.TreeElement[workspace.Node, string]
-	revealGuard    bool
-	appIconSig     *ui.Signal[string]
-	panelSt        *settingsPanelState
-	orchestrator   *windowOrchestrator
+	mdPreview              *ui.Signal[bool]
+	mdPreviewGroup         int // group owning the whole-pane preview; 0 = legacy/global
+	imageVer               *ui.Signal[int]
+	imageCache             map[imageCacheKey]imageCacheEntry
+	mermaidCache           map[string]mermaidCacheEntry
+	mermaidPending         map[string]bool
+	previewVer             *ui.Signal[int]
+	folderSettingsInFlight bool
+	baseFlightMu           sync.Mutex
+	baseInFlight           map[baseFlightKey]bool
+	treeEl                 *ui.TreeElement[workspace.Node, string]
+	revealGuard            bool
+	appIconSig             *ui.Signal[string]
+	panelSt                *settingsPanelState
+	orchestrator           *windowOrchestrator
 }
 
 func New() *App { return newApp(nil) }
@@ -436,6 +439,8 @@ func newApp(hub *runtimeHub) *App {
 		mdPreview:        ui.NewSignal(false),
 		imageVer:         ui.NewSignal(0),
 		imageCache:       map[imageCacheKey]imageCacheEntry{},
+		mermaidPending:   map[string]bool{},
+		previewVer:       ui.NewSignal(0),
 		pickerLoading:    ui.NewSignal(false),
 	}
 	a.search = &searchState{

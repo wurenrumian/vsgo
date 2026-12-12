@@ -12,6 +12,8 @@ import (
 	_ "github.com/Broderick-Westrope/pele-go/all" // register every diagram type
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"vsgo/internal/bg"
 )
 
 // mdChunk is one slice of a Markdown document: either Markdown
@@ -164,8 +166,34 @@ func mermaidCacheKey(dark, preview bool, srcText string) string {
 	return fmt.Sprintf("%t/%t/%x", dark, preview, sha256.Sum256([]byte(srcText)))
 }
 
-// mermaidImageSource renders one diagram (cached by source+theme+switch;
-// the cache clears wholesale past 64 diagrams rather than growing
+var errMermaidPending = errors.New("mermaid render pending")
+
+// mermaidRender builds one cache entry off the UI thread; a test seam.
+var mermaidRender = func(ctx context.Context, srcText string, dark bool) mermaidCacheEntry {
+	res, err := pele.Render(ctx, srcText, pele.Options{})
+	if err != nil {
+		return mermaidCacheEntry{err: err}
+	}
+	decoded, derr := ui.DecodeImage([]byte(substitutePeleVars(res.SVG, dark)))
+	switch {
+	case derr != nil:
+		return mermaidCacheEntry{err: fmt.Errorf("decode diagram: %w", derr)}
+	case decoded == nil:
+		return mermaidCacheEntry{err: errors.New("decode diagram: unsupported SVG")}
+	default:
+		return mermaidCacheEntry{src: decoded, width: res.Width, height: res.Height}
+	}
+}
+
+func (a *App) previewVersion() *ui.Signal[int] {
+	if a.previewVer == nil {
+		a.previewVer = ui.NewSignal(0)
+	}
+	return a.previewVer
+}
+
+// mermaidImageSource returns the cached diagram, or errMermaidPending
+// while a background render runs (cache clears wholesale past 64).
 func (a *App) mermaidImageSource(srcText string) (ui.ImageSource, float64, float64, error) {
 	dark := a.effectiveDark()
 	const widthBucket = 640
@@ -176,33 +204,43 @@ func (a *App) mermaidImageSource(srcText string) (ui.ImageSource, float64, float
 	if e, ok := a.mermaidCache[key]; ok {
 		return e.src, e.width, e.height, e.err
 	}
-	var entry mermaidCacheEntry
-	res, err := pele.Render(context.Background(), srcText, pele.Options{})
-	switch {
-	case err != nil:
-		entry.err = err
-	default:
-		decoded, derr := ui.DecodeImage([]byte(substitutePeleVars(res.SVG, dark)))
-		switch {
-		case derr != nil:
-			entry.err = fmt.Errorf("decode diagram: %w", derr)
-		case decoded == nil:
-			entry.err = errors.New("decode diagram: unsupported SVG")
-		default:
-			entry.src, entry.width, entry.height = decoded, res.Width, res.Height
-		}
+	if a.mermaidPending == nil {
+		a.mermaidPending = map[string]bool{}
 	}
-	// Bounded: never exceed 64 entries — clear wholesale before
-	if len(a.mermaidCache) >= 64 {
-		a.mermaidCache = map[string]mermaidCacheEntry{}
+	if a.mermaidPending[key] {
+		return nil, 0, 0, errMermaidPending
 	}
-	a.mermaidCache[key] = entry
-	return entry.src, entry.width, entry.height, entry.err
+	a.mermaidPending[key] = true
+	bundle := a.activeBundle
+	ctx := a.gitCtx()
+	bg.Go(func() {
+		entry := mermaidRender(ctx, srcText, dark)
+		a.postRun(func() {
+			delete(a.mermaidPending, key)
+			if !a.bundleIsActive(bundle) {
+				return
+			}
+			if len(a.mermaidCache) >= 64 {
+				a.mermaidCache = map[string]mermaidCacheEntry{}
+			}
+			a.mermaidCache[key] = entry
+			a.previewVersion().Update(func(v int) int { return v + 1 })
+		})
+	})
+	return nil, 0, 0, errMermaidPending
 }
 
 // mermaidDiagramView is one rendered diagram in the Markdown
 func (a *App) mermaidDiagramView(srcText string) {
 	imgSrc, w, h, err := a.mermaidImageSource(srcText)
+	if errors.Is(err, errMermaidPending) {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(6),
+			s.Background(colInputBG), s.Radius(radiusControl)).Children(func() {
+			ui.Text(strings.TrimSpace(srcText)).Style(s.FontSize(12), s.TextColor(colChromeText))
+			ui.Text("Rendering diagram…").Style(s.FontSize(11), s.TextColor(colChromeText))
+		})
+		return
+	}
 	if err != nil || imgSrc == nil {
 		msg := "Mermaid diagram failed to render."
 		if err != nil {

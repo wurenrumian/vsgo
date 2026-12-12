@@ -37,6 +37,11 @@ func TestMermaidImageSourceCacheHitAndBound(t *testing.T) {
 	// Bound: 70 more distinct diagrams never exceed 64 entries.
 	for i := range 70 {
 		s := fmt.Sprintf("flowchart LR\n  A[Node %d] --> B\n", i)
+		v0 := a.previewVersion().Peek()
+		a.mermaidImageSource(s) // pending; published from the UI thread
+		waitFor(t, fmt.Sprintf("diagram %d publish", i), func() bool {
+			return a.previewVersion().Peek() > v0
+		})
 		if _, _, _, err := a.mermaidImageSource(s); err != nil {
 			t.Fatalf("diagram %d: %v", i, err)
 		}

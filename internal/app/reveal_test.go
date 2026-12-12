@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"runtime"
 	"testing"
+	"time"
 )
 
 func TestRevealCommandFor(t *testing.T) {
@@ -79,10 +80,23 @@ func TestRevealLocalConfigFilesCreateAndReveal(t *testing.T) {
 }
 
 func TestOpenFolderSettingsCreatesAndOpens(t *testing.T) {
-	a, _ := openTreeApp(t)
+	a, tt := openTreeApp(t)
+	waitOpen := func() {
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			settleStep(tt)
+			if _, ok := a.bufs.Get(folderSettingsRel); ok && a.activeRel.Peek() == folderSettingsRel {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("folder settings never opened; tabs=%v", a.tabs.Peek())
+			}
+		}
+	}
 	if !a.runCommandByID("workbench.action.openFolderSettings") {
 		t.Fatal("openFolderSettings command missing")
 	}
+	waitOpen()
 	p := filepath.Join(a.proj.T.RootAbs(), ".vsgo", "settings.json")
 	data, err := os.ReadFile(p)
 	if err != nil || string(data) != "{}" {
@@ -97,6 +111,7 @@ func TestOpenFolderSettingsCreatesAndOpens(t *testing.T) {
 	}
 	// Second run focuses the same doc instead of duplicating it.
 	a.openFolderSettings()
+	waitOpen()
 	if d2, _ := a.bufs.Get(folderSettingsRel); d2 != d {
 		t.Fatal("second openFolderSettings did not focus the existing doc")
 	}
