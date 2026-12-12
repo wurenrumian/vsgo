@@ -110,6 +110,8 @@ type App struct {
 	hasProject      *ui.Signal[bool]
 	projectName     *ui.Signal[string]
 	treeSel         *ui.Signal[string]
+	treeMulti       *ui.Set[string]
+	treeAnchor      string
 	treeRenameRel   *ui.Signal[string]
 	treeRenameInput *ui.Signal[string]
 	treeOpen        *ui.Set[string]
@@ -408,6 +410,7 @@ func newApp(hub *runtimeHub) *App {
 		themeMode:        ui.NewSignal(themeMode),
 		hasProject:       ui.NewSignal(false),
 		treeSel:          ui.NewSignal(""),
+		treeMulti:        ui.NewSet[string](),
 		treeRenameRel:    ui.NewSignal(""),
 		treeRenameInput:  ui.NewSignal(""),
 		treeOpen:         ui.NewSet[string](),

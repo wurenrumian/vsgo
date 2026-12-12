@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo"
@@ -275,9 +276,28 @@ func (a *App) View() {
 		if rel == "" || rel == prev || a.proj == nil || a.revealGuard {
 			return
 		}
+		// Multi-select gestures move the current row too, but only a
+		// plain single choice previews its file.
+		if a.treeMulti != nil && a.treeMulti.PeekLen() == 1 && !a.treeMulti.PeekHas(rel) {
+			return
+		}
+		if a.treeMulti != nil && a.treeMulti.PeekLen() > 1 {
+			return
+		}
 		if n, ok := a.proj.Find(rel); ok && !n.IsDir {
 			a.openPreviewRel(rel, nil)
 		}
+	})
+
+	ui.Watch(func() string {
+		if a.treeOpen == nil {
+			return ""
+		}
+		keys := a.treeOpen.Keys()
+		slices.Sort(keys)
+		return strings.Join(keys, "\x00")
+	}, func(_, _ string) {
+		a.pruneTreeMulti()
 	})
 
 	ui.Column().Style(fill, s.Background(colFrameBG), s.Cursor(s.CursorDefault)).Children(func() {

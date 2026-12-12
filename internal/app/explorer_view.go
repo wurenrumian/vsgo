@@ -15,6 +15,7 @@ import (
 // collapseTree clears every expanded folder (Explorer "Collapse").
 func (a *App) collapseTree() {
 	a.treeOpen.Clear()
+	a.pruneTreeMulti()
 	a.saveSessionSoon()
 }
 
@@ -50,6 +51,7 @@ func (a *App) revealRel(rel string) {
 	a.setActivity("explorer")
 	a.revealGuard = true
 	a.treeSel.Set(rel)
+	a.seedTreeMulti(rel)
 	a.revealGuard = false
 	a.saveSessionSoon()
 	if a.treeEl != nil {
@@ -59,32 +61,158 @@ func (a *App) revealRel(rel string) {
 	}
 }
 
-// visibleTreeIndex is rel's row in the flattened visible tree (the
-// roots with expanded folders opened), or -1 when not showing.
-func (a *App) visibleTreeIndex(rel string) int {
-	if a.proj == nil || !a.treeRootOpen.Peek() {
-		return -1
+// visibleTreeNodes is the flattened rows the tree shows now: compacted
+// roots with expanded folders opened, in display order.
+func (a *App) visibleTreeNodes() []workspace.Node {
+	if a.proj == nil || a.treeRootOpen == nil || !a.treeRootOpen.Peek() {
+		return nil
 	}
-	idx := 0
-	found := -1
+	var out []workspace.Node
 	var walk func(nodes []workspace.Node)
 	walk = func(nodes []workspace.Node) {
 		for _, n := range compactTreeNodes(nodes, a.cachedTreeChildren) {
-			if n.Rel == rel {
-				found = idx
-				return
-			}
-			idx++
-			if n.IsDir && a.treeOpen.Has(n.Rel) {
+			out = append(out, n)
+			if n.IsDir && a.treeOpen != nil && a.treeOpen.PeekHas(n.Rel) {
 				walk(a.cachedTreeChildren(n.Rel))
-				if found >= 0 {
-					return
-				}
 			}
 		}
 	}
 	walk(a.proj.Roots())
-	return found
+	return out
+}
+
+// visibleTreeIndex is rel's row in visibleTreeNodes, or -1.
+func (a *App) visibleTreeIndex(rel string) int {
+	for i, n := range a.visibleTreeNodes() {
+		if n.Rel == rel {
+			return i
+		}
+	}
+	return -1
+}
+
+// effectiveTreeAnchor is the row plain clicks anchor new gestures on:
+// the last plain/toggle-clicked row while it stays selected, else the
+// current row.
+func (a *App) effectiveTreeAnchor() string {
+	if a.treeAnchor != "" && (a.treeMulti == nil || a.treeMulti.PeekLen() == 0 || a.treeMulti.PeekHas(a.treeAnchor)) {
+		return a.treeAnchor
+	}
+	if a.treeSel != nil {
+		return a.treeSel.Peek()
+	}
+	return ""
+}
+
+// seedTreeMulti makes rel the only selected row.
+func (a *App) seedTreeMulti(rel string) {
+	a.treeAnchor = rel
+	if a.treeMulti == nil {
+		return
+	}
+	if rel == "" {
+		a.treeMulti.Clear()
+		return
+	}
+	a.treeMulti.Replace(rel)
+}
+
+func (a *App) treeMultiPeekKeys() []string {
+	if a.treeMulti == nil {
+		return nil
+	}
+	return a.treeMulti.PeekKeys()
+}
+
+// restoreTreeMulti pours a parked project's selection back, seeding
+// from its current row when the snapshot predates multi-select.
+func (a *App) restoreTreeMulti(list []string, anchor, sel string) {
+	a.treeAnchor = anchor
+	if a.treeMulti == nil {
+		return
+	}
+	switch {
+	case len(list) > 0:
+		a.treeMulti.Replace(list...)
+	case sel != "":
+		a.treeMulti.Replace(sel)
+		if a.treeAnchor == "" {
+			a.treeAnchor = sel
+		}
+	default:
+		a.treeMulti.Clear()
+	}
+}
+
+// clearTreeMulti drops every multi-selected row and the anchor.
+func (a *App) clearTreeMulti() {
+	a.treeAnchor = ""
+	if a.treeMulti != nil {
+		a.treeMulti.Clear()
+	}
+}
+
+// resetTreeMultiToSel collapses the selection to the current row.
+func (a *App) resetTreeMultiToSel() {
+	if a.treeMulti == nil {
+		return
+	}
+	sel := ""
+	if a.treeSel != nil {
+		sel = a.treeSel.Peek()
+	}
+	if sel == "" {
+		a.clearTreeMulti()
+		return
+	}
+	a.treeMulti.Replace(sel)
+	a.treeAnchor = sel
+}
+
+// pruneTreeMulti drops selected rows that are not showing (folded,
+// deleted, or from another project).
+func (a *App) pruneTreeMulti() {
+	if a.treeAnchor == "" && (a.treeMulti == nil || a.treeMulti.PeekLen() == 0) {
+		return
+	}
+	vis := map[string]bool{}
+	for _, n := range a.visibleTreeNodes() {
+		vis[n.Rel] = true
+	}
+	if a.treeMulti != nil {
+		for _, rel := range a.treeMulti.PeekKeys() {
+			if !vis[rel] {
+				a.treeMulti.Delete(rel)
+			}
+		}
+	}
+	if a.treeAnchor != "" && !vis[a.treeAnchor] {
+		a.treeAnchor = ""
+	}
+}
+
+// treeSelectedNodes is the current selection in visible order,
+// falling back to the current row when nothing is multi-selected.
+func (a *App) treeSelectedNodes() []workspace.Node {
+	if a.treeMulti != nil && a.treeMulti.PeekLen() > 0 {
+		var out []workspace.Node
+		for _, n := range a.visibleTreeNodes() {
+			if a.treeMulti.PeekHas(n.Rel) {
+				out = append(out, n)
+			}
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	if a.proj != nil && a.treeSel != nil {
+		if sel := a.treeSel.Peek(); sel != "" {
+			if n, ok := a.proj.Find(sel); ok {
+				return []workspace.Node{n}
+			}
+		}
+	}
+	return nil
 }
 
 func (a *App) explorerView() {
@@ -285,19 +413,46 @@ func (a *App) fileTree() {
 				}
 			})
 			row.Tooltip(n.Rel)
+			// Press mods decide this click's kind: plain clicks keep
+			// expand/preview semantics; Cmd/Ctrl and Shift clicks only
+			// (multi-)select through the tree's own choice handling.
+			pressMulti := false
+			wasSel := false
+			r.Element().OnPointer(func(ev ui.PointerEvent) {
+				if ev.Kind != ui.PointerPress || ev.Button != 0 {
+					return
+				}
+				pressMulti = ev.Mods&(ui.Cmd|ui.Shift) != 0
+				if ev.Mods&ui.Shift == 0 {
+					a.treeAnchor = n.Rel
+				}
+				if !n.IsDir {
+					wasSel = !pressMulti && a.treeSel.Peek() == n.Rel
+					if !pressMulti {
+						a.noteRowPress(n.Rel, ev)
+					}
+				}
+			})
 			if n.IsDir {
 				// the row lands on the list's row node (the
 				r.Element().OnClick(func() {
+					if pressMulti {
+						return
+					}
 					if a.treeRenameRel != nil && a.treeRenameRel.Peek() == n.Rel {
 						return
 					}
 					a.treeOpen.Toggle(n.Rel)
+					a.pruneTreeMulti()
 					a.syncWatches() // watch the newly expanded dir (no-op remote)
 					a.saveSessionSoon()
 				})
 			} else {
 				// Re-clicking the already-selected file re-previews
-				a.armRowReclick(r.Element(), func() string { return n.Rel }, func() bool { return a.treeSel.Peek() == n.Rel }, func() {
+				r.Element().OnClick(func() {
+					if !wasSel || pressMulti {
+						return
+					}
 					if a.treeRenameRel != nil && a.treeRenameRel.Peek() == n.Rel {
 						return
 					}
@@ -362,6 +517,7 @@ func (a *App) fileTree() {
 	tree.Style(s.Grow(1), s.Width(s.Fill), s.Padding(2, 6), s.Cursor(s.CursorPointer)).
 		RowHeight(26).
 		Select(a.treeSel).
+		SelectMany(a.treeMulti).
 		Expanded(a.treeOpen).
 		Prefix(func(r ui.TreeRow) {
 			depth := r.Depth()
@@ -407,10 +563,21 @@ func (a *App) fileTree() {
 					a.startTreeRename(n)
 				}
 			}
-			return true
+		case ui.KeyDelete:
+			if a.treeRenameRel != nil && a.treeRenameRel.Peek() != "" {
+				return true
+			}
+			if len(a.treeSelectedNodes()) > 0 {
+				a.deleteSelected()
+				return true
+			}
 		case ui.KeyEscape:
 			if a.treeRenameRel != nil && a.treeRenameRel.Peek() != "" {
 				a.cancelTreeRename()
+				return true
+			}
+			if a.treeMulti != nil && a.treeMulti.PeekLen() > 1 {
+				a.resetTreeMultiToSel()
 				return true
 			}
 		}

@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 
@@ -47,8 +48,14 @@ func (a *App) fileContextMenu(m *ui.Menu, n workspace.Node) {
 	m.Item("New Folder…").OnClick(func() { a.promptNewFolder(dir) })
 	if n.Rel != "." {
 		m.Separator()
-		m.Item("Rename…").OnClick(func() { a.startTreeRename(n) })
-		m.Item("Delete").OnClick(func() { a.deleteNode(n) })
+		if a.treeMulti == nil || a.treeMulti.PeekLen() <= 1 || n.Rel == a.effectiveTreeAnchor() {
+			m.Item("Rename…").OnClick(func() { a.startTreeRename(n) })
+		}
+		delLabel := "Delete"
+		if a.treeMulti != nil && a.treeMulti.PeekLen() > 1 && a.treeMulti.PeekHas(n.Rel) {
+			delLabel = fmt.Sprintf("Delete %d Items", a.treeMulti.PeekLen())
+		}
+		m.Item(delLabel).OnClick(func() { a.deleteNode(n) })
 	}
 }
 
@@ -67,6 +74,7 @@ func (a *App) invalidateTree() {
 		}
 	}
 	a.rootsVersion.Update(func(v int) int { return v + 1 })
+	a.pruneTreeMulti()
 }
 
 // joinRel joins dir+name as a clean project-relative slash path.
@@ -81,7 +89,7 @@ func joinRel(dir, name string) (string, error) {
 // treeTargetDir is the directory a toolbar "New File/Folder" lands in:
 // the selected tree folder, the folder of the selected file, or the
 func (a *App) treeTargetDir() string {
-	sel := a.treeSel.Peek()
+	sel := a.effectiveTreeAnchor()
 	if sel == "" || a.proj == nil {
 		return "."
 	}
@@ -237,6 +245,7 @@ func (a *App) startTreeRename(n workspace.Node) {
 	a.revealGuard = true
 	a.treeSel.Set(n.Rel)
 	a.revealGuard = false
+	a.treeAnchor = n.Rel
 	a.treeRenameInput.Set(path.Base(n.Rel)) // compact rows join the chain in Name
 	a.treeRenameRel.Set(n.Rel)
 }
@@ -375,6 +384,21 @@ func (a *App) applyTreeRename(n workspace.Node, name string) {
 				a.treeOpen.Delete(dir)
 				a.treeOpen.Add(treeRenameMap(n.Rel, newRel, dir))
 			}
+		}
+		if a.treeMulti != nil {
+			var moved []string
+			for _, rel := range a.treeMulti.PeekKeys() {
+				if treeRenameMap(n.Rel, newRel, rel) != rel {
+					moved = append(moved, rel)
+				}
+			}
+			for _, rel := range moved {
+				a.treeMulti.Delete(rel)
+				a.treeMulti.Add(treeRenameMap(n.Rel, newRel, rel))
+			}
+		}
+		if a.treeAnchor != "" {
+			a.treeAnchor = treeRenameMap(n.Rel, newRel, a.treeAnchor)
 		}
 		a.invalidateTree()
 		if p := path.Dir(newRel); p != "." {
@@ -647,6 +671,14 @@ func (a *App) deleteLifecycleCtx(bundle *projectBundle, fallback context.Context
 }
 
 func (a *App) deleteNode(n workspace.Node) {
+	if a.treeMulti != nil && a.treeMulti.PeekLen() > 1 && a.treeMulti.PeekHas(n.Rel) {
+		a.deleteSelected()
+		return
+	}
+	a.deleteNodeSingle(n)
+}
+
+func (a *App) deleteNodeSingle(n workspace.Node) {
 	if a.proj == nil {
 		return
 	}
@@ -684,6 +716,190 @@ func (a *App) deleteNode(n workspace.Node) {
 	restoreWatches := func() { lw.restoreSubtree(watchSnap) }
 	ctx := a.deleteLifecycleCtx(bundle, a.gitCtx())
 	bg.Go(func() { a.performDeleteCaptured(ctx, t, bundle, n.Rel, n.IsDir, isLocal, canRecycle, restoreWatches) })
+}
+
+// deleteSelected deletes the current tree selection: one row keeps
+// single-delete semantics, several rows go through deleteNodes.
+func (a *App) deleteSelected() {
+	nodes := a.treeSelectedNodes()
+	switch {
+	case len(nodes) == 0:
+	case len(nodes) == 1:
+		a.deleteNodeSingle(nodes[0])
+	default:
+		a.deleteNodes(nodes)
+	}
+}
+
+func relAtOrUnder(rel, root string) bool {
+	return rel == root || strings.HasPrefix(rel, root+"/")
+}
+
+// uncoveredTreeNodes sorts parents first and drops nodes a selected
+// ancestor already covers.
+func uncoveredTreeNodes(nodes []workspace.Node) []workspace.Node {
+	sort.Slice(nodes, func(i, j int) bool { return nodes[i].Rel < nodes[j].Rel })
+	out := nodes[:0]
+	for _, n := range nodes {
+		covered := false
+		for _, m := range out {
+			if relAtOrUnder(n.Rel, m.Rel) {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// removeForDelete is the batch counterpart of performDeleteCaptured's
+// core: recycle when supported, else permanent remove. There is no
+// per-item fallback prompt; batch failures surface in one summary.
+func removeForDelete(ctx context.Context, t transport.Transport, rel string, isDir, canRecycle bool) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if t == nil {
+		return fmt.Errorf("no project transport")
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !canRecycle {
+		return t.Remove(rel)
+	}
+	rctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	err := recycleBin(rctx, t.RelToAbs(rel), isDir)
+	cancel()
+	return err
+}
+
+// deleteNodes removes every node under one confirmation. A failed
+// item stays put with its watches restored; the rest still go and
+// the failures are reported in a single summary toast.
+func (a *App) deleteNodes(nodes []workspace.Node) {
+	if a.proj == nil || len(nodes) == 0 {
+		return
+	}
+	nodes = uncoveredTreeNodes(nodes)
+	if len(nodes) == 0 {
+		return
+	}
+	if len(nodes) == 1 {
+		a.deleteNodeSingle(nodes[0])
+		return
+	}
+	if a.bufs != nil {
+		for _, d := range a.bufs.Docs() {
+			if !d.Buffer.Modified() {
+				continue
+			}
+			for _, n := range nodes {
+				if relAtOrUnder(d.Rel, n.Rel) {
+					a.toastMsg("Save or close the file first.")
+					return
+				}
+			}
+		}
+	}
+	t := a.proj.T
+	bundle := a.activeBundle
+	_, isLocal := t.(*transport.Local)
+	canRecycle := supportsRecycleBin(isLocal)
+	msg := fmt.Sprintf("Delete %d selected items?", len(nodes))
+	for _, n := range nodes {
+		if n.IsDir {
+			msg += " Folders are deleted with their contents."
+			break
+		}
+	}
+	if !confirmAction(a, msg, "Delete") {
+		return
+	}
+	if a.bufs != nil {
+		for _, d := range a.bufs.Docs() {
+			for _, n := range nodes {
+				if relAtOrUnder(d.Rel, n.Rel) {
+					a.closeDocNow(d.Rel)
+					break
+				}
+			}
+		}
+	}
+	lw := a.watcher
+	if bundle != nil && bundle.watcher != nil {
+		lw = bundle.watcher
+	}
+	type watchItem struct {
+		rel  string
+		snap subtreeWatchSnapshot
+	}
+	var snaps []watchItem
+	if lw != nil {
+		for _, n := range nodes {
+			snaps = append(snaps, watchItem{n.Rel, lw.snapshotSubtree(n.Rel)})
+			lw.unwatchSubtree(n.Rel)
+		}
+	}
+	ctx := a.deleteLifecycleCtx(bundle, a.gitCtx())
+	bg.Go(func() {
+		var failed []string
+		restore := func(rel string) {
+			if lw == nil {
+				return
+			}
+			for _, s := range snaps {
+				if s.rel == rel {
+					lw.restoreSubtree(s.snap)
+					return
+				}
+			}
+		}
+		for i, n := range nodes {
+			if err := removeForDelete(ctx, t, n.Rel, n.IsDir, canRecycle); err != nil {
+				failed = append(failed, n.Rel)
+				restore(n.Rel)
+				if ctx.Err() != nil {
+					for _, rest := range nodes[i+1:] {
+						failed = append(failed, rest.Rel)
+						restore(rest.Rel)
+					}
+					break
+				}
+			}
+		}
+		failedSet := map[string]bool{}
+		for _, rel := range failed {
+			failedSet[rel] = true
+		}
+		var gone []string
+		for _, n := range nodes {
+			if !failedSet[n.Rel] {
+				gone = append(gone, n.Rel)
+			}
+		}
+		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
+			for _, rel := range gone {
+				if a.treeMulti != nil {
+					a.treeMulti.Delete(rel)
+				}
+				if a.treeAnchor == rel {
+					a.treeAnchor = ""
+				}
+			}
+			a.invalidateTree()
+			a.refreshGitSoon()
+			if len(failed) > 0 {
+				a.toastMsg(fmt.Sprintf("Deleted %d of %d items. Failed: %s", len(gone), len(nodes), strings.Join(failed, ", ")))
+			}
+		})
+	})
 }
 
 // performDelete is the direct-call seam (tests drive the

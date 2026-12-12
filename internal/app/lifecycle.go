@@ -91,6 +91,7 @@ func (a *App) coldActivate(b *projectBundle) {
 	a.tabs.Set(nil)
 	a.closeCommitStat()
 	a.treeSel.Set("")
+	a.clearTreeMulti()
 	a.previewRel = ""
 	a.setMarkdownPreview(false)
 	a.diffState = nil
@@ -557,6 +558,7 @@ func (a *App) resetToWelcome() {
 	a.projectKey = ""
 	a.sessionKey = ""
 	a.treeSel.Set("")
+	a.clearTreeMulti()
 	a.treeOpen.Clear()
 	a.rootsVersion.Update(func(v int) int { return v + 1 })
 	a.tabs.Set(nil)

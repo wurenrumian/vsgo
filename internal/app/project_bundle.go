@@ -119,6 +119,8 @@ type bundleSnapshot struct {
 
 	msg          string
 	treeSel      string
+	treeMulti    []string
+	treeAnchor   string
 	treeOpenList []string
 	treeRootOpen bool
 	layout       *settings.LayoutSnapshot
@@ -496,6 +498,8 @@ func (a *App) captureSnapshot() *bundleSnapshot {
 		msg:          a.gitState.msg.Peek(),
 		treeSel:      a.treeSel.Peek(),
 		treeOpenList: a.treeOpen.PeekKeys(),
+		treeMulti:    a.treeMultiPeekKeys(),
+		treeAnchor:   a.treeAnchor,
 		treeRootOpen: a.treeRootOpen.Peek(),
 		layout:       a.captureLayoutSnapshot(),
 		diffStates:   a.captureGroupDiffs(),
@@ -567,6 +571,8 @@ func (a *App) applySnapshot(b *projectBundle) {
 	for _, rel := range s.treeOpenList {
 		a.treeOpen.Add(rel)
 	}
+	a.restoreTreeMulti(s.treeMulti, s.treeAnchor, s.treeSel)
+	a.pruneTreeMulti()
 }
 
 // plainToBundle copies the App's plain per-project mirrors into b
