@@ -169,6 +169,7 @@
   标记只存本机 `state.json`（`TrustedProjects`），不向远程同步。
 - 线程契约：UI 线程唯一构建视图/写信号；IO 在 `bg.Go` 线程执行，结果经 `App.postRun` 投递回 UI 线程后
   才改状态；后台回写前自检 bundle 仍为当前且未销毁，迟到结果按代数丢弃。
+- 生命周期 ctx：App 根 ctx（`rootContext`，`newApp` 建）→ bundle ctx（派生自根，`closeBundle`/`destroyBundle` 只取消单个 bundle，parked 保活）→ 请求 ctx；应用终局（`destroyAllBundles`，含窗口关闭 `disposeForClose`）只取消根一次（`cancelRoot` 幂等），parked bundle 的 watcher/LSP/轮询随之退出。`gitCtx`/`deleteLifecycleCtx`/SSH 拨号无 bundle 时回退根 ctx 而非 `Background`；`transport` 同步 API（如 `NewSSH`/`resolve`）与测试 helper（`pollExternalOnce`）保留 `Background` 包装。
 - 环境变量（用户面）：`VSGO_PROJECT`（启动打开目录）、`VSGO_THEME`（`system|dark|light`）、
   `VSGO_SETTINGS`（设置文件路径，测试隔离用）、`VSGO_SHOT`（截图运行：跳过单实例锁）、
   `VSGO_NEW_INSTANCE=1`（第二进程逃生口）、`VSGO_KEYBINDINGS`（键位文件路径，优先于默认位置）。

@@ -622,14 +622,14 @@ var confirmPermanentDelete = func(a *App, message string) bool {
 	return confirmAction(a, message, "Delete Permanently")
 }
 
-func deleteLifecycleCtx(bundle *projectBundle, fallback context.Context) context.Context {
+func (a *App) deleteLifecycleCtx(bundle *projectBundle, fallback context.Context) context.Context {
 	if bundle != nil && bundle.ctx != nil {
 		return bundle.ctx
 	}
 	if fallback != nil {
 		return fallback
 	}
-	return context.Background()
+	return a.rootContext()
 }
 
 func (a *App) deleteNode(n workspace.Node) {
@@ -668,7 +668,7 @@ func (a *App) deleteNode(n workspace.Node) {
 		lw.unwatchSubtree(n.Rel)
 	}
 	restoreWatches := func() { lw.restoreSubtree(watchSnap) }
-	ctx := deleteLifecycleCtx(bundle, a.gitCtx())
+	ctx := a.deleteLifecycleCtx(bundle, a.gitCtx())
 	bg.Go(func() { a.performDeleteCaptured(ctx, t, bundle, n.Rel, n.IsDir, isLocal, canRecycle, restoreWatches) })
 }
 
@@ -691,7 +691,7 @@ func (a *App) performDelete(rel string, isDir, isLocal bool) {
 	if lw != nil {
 		restoreWatches = func() { lw.restoreSubtree(watchSnap) }
 	}
-	ctx := deleteLifecycleCtx(a.activeBundle, a.gitCtx())
+	ctx := a.deleteLifecycleCtx(a.activeBundle, a.gitCtx())
 	a.performDeleteCaptured(ctx, t, a.activeBundle, rel, isDir, isLocal, isLocal, restoreWatches)
 }
 
@@ -701,7 +701,7 @@ func (a *App) performDelete(rel string, isDir, isLocal bool) {
 // delete is abandoned or fails; a successful delete leaves them off.
 func (a *App) performDeleteCaptured(ctx context.Context, t transport.Transport, bundle *projectBundle, rel string, isDir, isLocal, canRecycle bool, restore func()) {
 	if ctx == nil {
-		ctx = deleteLifecycleCtx(bundle, a.gitCtx())
+		ctx = a.deleteLifecycleCtx(bundle, a.gitCtx())
 	}
 	abandon := func() {
 		if restore != nil {

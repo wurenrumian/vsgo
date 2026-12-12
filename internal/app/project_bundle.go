@@ -382,7 +382,7 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 		})
 	}
 	b.lspm.ConfigurationFunc = a.lspConfigurationFunc(b)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(a.rootContext())
 	b.ctx, b.cancel = ctx, cancel
 	go b.lspm.SyncLoop(ctx)
 	go a.pollExternal(ctx, b.bufs, b)

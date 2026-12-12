@@ -442,7 +442,7 @@ func (a *App) gitCtx() context.Context {
 	if a.lspCtx != nil {
 		return a.lspCtx
 	}
-	return context.Background()
+	return a.rootContext()
 }
 
 // gitNetworkCtx bounds one fetch/pull/push to 60s on top of the

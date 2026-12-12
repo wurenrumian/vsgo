@@ -68,6 +68,10 @@ type App struct {
 	git         *gitsvc.Service
 	lspCtx      context.Context
 	lspCancel   context.CancelFunc
+	rootMu      sync.Mutex
+	rootCtx     context.Context
+	rootCancel  context.CancelFunc
+	rootDone    bool
 	watcher     *localWatcher
 	warnedLarge map[string]bool
 
@@ -351,6 +355,36 @@ func New() *App { return newApp(nil) }
 // NewWithHub creates an App sharing hub (nil behaves like New).
 func NewWithHub(hub *runtimeHub) *App { return newApp(hub) }
 
+// rootContext returns the App lifecycle root (lazily created for bare test Apps); bundle and dial contexts derive from it.
+func (a *App) rootContext() context.Context {
+	a.rootMu.Lock()
+	defer a.rootMu.Unlock()
+	if a.rootCtx == nil {
+		a.rootCtx, a.rootCancel = context.WithCancel(context.Background())
+		if a.rootDone {
+			a.rootCancel()
+		}
+	}
+	return a.rootCtx
+}
+
+// cancelRoot cancels the root once; later calls are no-ops and rootContext stays cancelled.
+func (a *App) cancelRoot() {
+	a.rootMu.Lock()
+	if a.rootDone {
+		a.rootMu.Unlock()
+		return
+	}
+	a.rootDone = true
+	cancel := a.rootCancel
+	if a.rootCtx == nil {
+		a.rootCtx, cancel = context.WithCancel(context.Background())
+		a.rootCancel = cancel
+	}
+	a.rootMu.Unlock()
+	cancel()
+}
+
 func newApp(hub *runtimeHub) *App {
 	if hub == nil {
 		if runningUnderTest() {
@@ -447,6 +481,7 @@ func newApp(hub *runtimeHub) *App {
 		previewVer:       ui.NewSignal(0),
 		pickerLoading:    ui.NewSignal(false),
 	}
+	a.rootCtx, a.rootCancel = context.WithCancel(context.Background())
 	a.search = &searchState{
 		query:     ui.NewSignal(""),
 		results:   ui.NewSignalFunc([]searchHit(nil), func(a, b []searchHit) bool { return slices.Equal(a, b) }),

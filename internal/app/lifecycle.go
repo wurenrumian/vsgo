@@ -356,6 +356,7 @@ func (a *App) destroyAllBundles() {
 		a.destroyBundleMode(b, false)
 	}
 	a.proj, a.bufs, a.git, a.lspm, a.watcher = nil, nil, nil, nil, nil
+	a.cancelRoot()
 }
 
 // disposeForClose is the window-close teardown for this App

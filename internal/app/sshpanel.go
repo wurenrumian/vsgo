@@ -246,7 +246,7 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 	prevState := a.remoteState.Peek()
 	a.closeSSHBrowser()
 	a.dialSeq++
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(a.rootContext())
 	a.sshDialGen++
 	gen := a.sshDialGen
 	a.sshDialCancel = cancel
@@ -373,16 +373,11 @@ func (a *App) trustSSHHostKey(replace bool) {
 	a.dialPanelSSH(cfg, originalHost)
 }
 
-// dialNewTransport is the SSH dial seam: tests inject dialTransport
-func (a *App) dialNewTransport(cfg transport.SSHConfig) (transport.Transport, error) {
-	return a.dialNewTransportCtx(context.Background(), cfg)
-}
-
-// dialNewTransportCtx is dialNewTransport with the attempt context:
-// the ctx seam wins, then the legacy seam (which cannot abort —
+// dialNewTransportCtx is the SSH dial seam: the ctx seam wins, then
+// the legacy seam (which cannot abort mid-dial, pre-checked only).
 func (a *App) dialNewTransportCtx(ctx context.Context, cfg transport.SSHConfig) (transport.Transport, error) {
 	if ctx == nil {
-		ctx = context.Background()
+		ctx = a.rootContext()
 	}
 	if cfg.KeepAliveSeconds == 0 {
 		cfg.KeepAliveSeconds = sshKeepAliveSeconds
@@ -439,7 +434,9 @@ func (a *App) dialSSHHandled(cfg transport.SSHConfig, onSuccess func(transport.T
 	call := &sshDialCall{waiters: []sshDialWaiter{{seq: seq, onSuccess: onSuccess, onError: onError}}}
 	a.dialInflight[key] = call
 	bg.Go(func() {
-		t, err := a.dialNewTransport(cfg)
+		ctx, cancel := context.WithCancel(a.rootContext())
+		defer cancel()
+		t, err := a.dialNewTransportCtx(ctx, cfg)
 		a.postRun(func() {
 			if a.dialInflight[key] == call {
 				delete(a.dialInflight, key)
