@@ -8,6 +8,7 @@ import (
 	"path"
 	"runtime"
 	"strings"
+	"time"
 
 	"vsgo/internal/procutil"
 
@@ -599,6 +600,29 @@ func supportsRecycleBin(isLocal bool) bool {
 	return supportsRecycleBinOn(isLocal, runtime.GOOS)
 }
 
+func deleteConfirmMessage(rel string, canRecycle bool) string {
+	if canRecycle {
+		return fmt.Sprintf("Move %s to the Recycle Bin?", rel)
+	}
+	return fmt.Sprintf("Delete %s permanently? This cannot be undone.", rel)
+}
+
+// confirmPermanentDelete is asked only after a recycle failure; the
+// file stays put until the user confirms here.
+var confirmPermanentDelete = func(a *App, message string) bool {
+	return confirmAction(a, message, "Delete Permanently")
+}
+
+func deleteLifecycleCtx(bundle *projectBundle, fallback context.Context) context.Context {
+	if bundle != nil && bundle.ctx != nil {
+		return bundle.ctx
+	}
+	if fallback != nil {
+		return fallback
+	}
+	return context.Background()
+}
+
 func (a *App) deleteNode(n workspace.Node) {
 	if a.proj == nil {
 		return
@@ -611,16 +635,11 @@ func (a *App) deleteNode(n workspace.Node) {
 			}
 		}
 	}
-	// Capture transport + bundle on the UI thread: the delete runs
 	t := a.proj.T
 	bundle := a.activeBundle
 	_, isLocal := t.(*transport.Local)
 	canRecycle := supportsRecycleBin(isLocal)
-	confirmMsg := fmt.Sprintf("Delete %s permanently? This cannot be undone.", n.Rel)
-	if canRecycle {
-		confirmMsg = fmt.Sprintf("Delete %s? It will be moved to the Recycle Bin.", n.Rel)
-	}
-	if !confirmAction(a, confirmMsg, "Delete") {
+	if !confirmAction(a, deleteConfirmMessage(n.Rel, canRecycle), "Delete") {
 		return
 	}
 	if a.bufs != nil {
@@ -635,11 +654,13 @@ func (a *App) deleteNode(n workspace.Node) {
 	} else if a.watcher != nil {
 		a.watcher.unwatchSubtree(n.Rel)
 	}
-	bg.Go(func() { a.performDeleteCaptured(t, bundle, n.Rel, n.IsDir, isLocal, canRecycle) })
+	ctx := deleteLifecycleCtx(bundle, a.gitCtx())
+	bg.Go(func() { a.performDeleteCaptured(ctx, t, bundle, n.Rel, n.IsDir, isLocal, canRecycle) })
 }
 
 // performDelete is the direct-call seam (tests drive the
 // recycle/fallback paths without a dialog): it captures the current
+// transport, bundle and lifecycle ctx.
 func (a *App) performDelete(rel string, isDir, isLocal bool) {
 	var t transport.Transport
 	if a.proj != nil {
@@ -648,45 +669,88 @@ func (a *App) performDelete(rel string, isDir, isLocal bool) {
 	if isDir && a.watcher != nil {
 		a.watcher.unwatchSubtree(rel)
 	}
-	a.performDeleteCaptured(t, a.activeBundle, rel, isDir, isLocal, isLocal)
+	ctx := deleteLifecycleCtx(a.activeBundle, a.gitCtx())
+	a.performDeleteCaptured(ctx, t, a.activeBundle, rel, isDir, isLocal, isLocal)
 }
 
-// performDeleteCaptured is performDelete's execution half against
-// project switch it must not touch the new project's tree/git.
-func (a *App) performDeleteCaptured(t transport.Transport, bundle *projectBundle, rel string, isDir, isLocal, canRecycle bool) {
-	var err error
-	var note string
-	if t == nil {
-		err = fmt.Errorf("no project transport")
-	} else if canRecycle {
-		if rerr := recycleBin(t.RelToAbs(rel), isDir); rerr != nil {
-			if rmErr := t.Remove(rel); rmErr != nil {
-				err = rmErr
-			} else {
-				note = fmt.Sprintf("Could not move to the Recycle Bin (%v); deleted permanently instead.", rerr)
+// performDeleteCaptured runs against the captured project; a project
+// switch must not let its tree/git refresh touch the new project.
+func (a *App) performDeleteCaptured(ctx context.Context, t transport.Transport, bundle *projectBundle, rel string, isDir, isLocal, canRecycle bool) {
+	if ctx == nil {
+		ctx = deleteLifecycleCtx(bundle, a.gitCtx())
+	}
+	done := func(err error) {
+		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
 			}
+			if err != nil {
+				a.toastMsg("delete: " + err.Error())
+				return
+			}
+			a.invalidateTree()
+			a.refreshGitSoon()
+		})
+	}
+	if t == nil {
+		done(fmt.Errorf("no project transport"))
+		return
+	}
+	if !canRecycle {
+		if err := ctx.Err(); err != nil {
+			done(err)
+			return
 		}
-	} else {
-		err = t.Remove(rel)
+		done(t.Remove(rel))
+		return
+	}
+	if err := ctx.Err(); err != nil {
+		done(err)
+		return
+	}
+	rctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	rerr := recycleBin(rctx, t.RelToAbs(rel), isDir)
+	cancel()
+	if rerr == nil {
+		done(nil)
+		return
+	}
+	if ctx.Err() != nil {
+		return
 	}
 	a.postRun(func() {
-		if !a.bundleIsActive(bundle) {
+		if !a.bundleIsActive(bundle) || (bundle != nil && bundle.destroyed) || ctx.Err() != nil {
 			return
 		}
-		if err != nil {
-			a.toastMsg("delete: " + err.Error())
+		a.toastMsg(fmt.Sprintf("Could not move %s to the Recycle Bin: %v", rel, rerr))
+		if !confirmPermanentDelete(a, fmt.Sprintf("Could not move %s to the Recycle Bin.\nDelete it permanently?", rel)) {
 			return
 		}
-		if note != "" {
-			a.toastMsg(note)
+		if !a.bundleIsActive(bundle) || (bundle != nil && bundle.destroyed) || ctx.Err() != nil {
+			return
 		}
-		a.invalidateTree()
-		a.refreshGitSoon()
+		bg.Go(func() {
+			if ctx.Err() != nil {
+				return
+			}
+			rmCtx, rmCancel := context.WithTimeout(ctx, 30*time.Second)
+			defer rmCancel()
+			if rmCtx.Err() != nil {
+				return
+			}
+			done(t.Remove(rel))
+		})
 	})
 }
 
-// recycleBin moves abs (a local absolute path) to the Windows Recycle
-var recycleBin = func(abs string, isDir bool) error {
+// recycleBin moves abs (a local absolute path) to the Windows Recycle Bin.
+var recycleBin = func(ctx context.Context, abs string, isDir bool) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if runtime.GOOS != "windows" {
 		return fmt.Errorf("recycle bin is Windows-only")
 	}
@@ -697,7 +761,7 @@ var recycleBin = func(abs string, isDir bool) error {
 	if isDir {
 		dirFlag = "1"
 	}
-	cmd := procutil.NoWindow(exec.CommandContext(context.Background(), "powershell",
+	cmd := procutil.NoWindow(exec.CommandContext(ctx, "powershell",
 		"-NoProfile", "-NonInteractive", "-Command", script))
 	cmd.Env = append(os.Environ(),
 		"VSGO_DELETE_PATH="+abs,

@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"image"
 	"image/color"
@@ -330,21 +331,27 @@ func TestAltZFlipsPersistedSoftWrapOnce(t *testing.T) {
 
 func TestPerformDeleteRecycleAndFallback(t *testing.T) {
 	dir := writeViewsFixture(t)
-	a, _ := openViewsApp(t, dir)
+	a, tt := openViewsApp(t, dir)
 	orig := recycleBin
 	t.Cleanup(func() { recycleBin = orig })
+	origConfirm := confirmPermanentDelete
+	t.Cleanup(func() { confirmPermanentDelete = origConfirm })
 
 	// Recycle success: the permanent remove never runs, so the file
 	// stays (the stub stands in for the OS recycle).
 	victim := "main.go"
 	calls := 0
 	var gotAbs string
-	recycleBin = func(abs string, isDir bool) error {
+	recycleBin = func(ctx context.Context, abs string, isDir bool) error {
 		calls++
 		gotAbs = abs
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		return nil
 	}
 	a.performDelete(victim, false, true)
+	tt.Advance(100 * time.Millisecond)
 	if calls != 1 {
 		t.Fatalf("recycleBin calls = %d, want 1", calls)
 	}
@@ -355,14 +362,18 @@ func TestPerformDeleteRecycleAndFallback(t *testing.T) {
 		t.Fatalf("successful recycle must not permanently remove: %v", err)
 	}
 
-	// Recycle failure: permanent fallback removes the file (and the
-	// toast path, not asserted here, announces the fallback).
-	recycleBin = func(abs string, isDir bool) error {
+	// Recycle failure with explicit confirmation: only then is the
+	// file permanently removed.
+	recycleBin = func(context.Context, string, bool) error {
 		return errors.New("boom")
 	}
+	confirmPermanentDelete = func(a *App, message string) bool { return true }
 	a.performDelete(victim, false, true)
-	if _, err := os.Stat(filepath.Join(dir, victim)); !os.IsNotExist(err) {
-		t.Fatalf("fallback remove should delete the file, stat err = %v", err)
+	if !pollUntil(tt, func() bool {
+		_, err := os.Stat(filepath.Join(dir, victim))
+		return os.IsNotExist(err)
+	}) {
+		t.Fatal("confirmed fallback remove should delete the file")
 	}
 }
 
@@ -374,7 +385,7 @@ func TestRecycleBinRealWindows(t *testing.T) {
 	if err := os.WriteFile(p, []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := recycleBin(p, false); err != nil {
+	if err := recycleBin(context.Background(), p, false); err != nil {
 		t.Fatalf("real recycleBin failed: %v", err)
 	}
 	if _, err := os.Stat(p); !os.IsNotExist(err) {

@@ -1,11 +1,16 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"vsgo/internal/transport"
 )
 
 // Batch33 W1 (T-0081) regression tests: window-close persistence,
@@ -240,14 +245,14 @@ func TestPerformDeleteCapturedTransportAndPostRunGuard(t *testing.T) {
 	// Delete a MISSING file through the captured A transport: the
 	// error toast must be swallowed by the bundle guard, not shown
 	// against project B.
-	a.performDeleteCaptured(capturedT, capturedB, "missing.txt", false, true, false)
+	a.performDeleteCaptured(context.Background(), capturedT, capturedB, "missing.txt", false, true, false)
 	tt.Advance(100 * time.Millisecond)
 	if len(toasts) != 0 {
 		t.Fatalf("inactive-bundle postRun toasted %v, want the guard to swallow it", toasts)
 	}
 
 	// Delete victim.txt through captured A: A's copy goes, B's stays.
-	a.performDeleteCaptured(capturedT, capturedB, "victim.txt", false, true, false)
+	a.performDeleteCaptured(context.Background(), capturedT, capturedB, "victim.txt", false, true, false)
 	tt.Advance(100 * time.Millisecond)
 	if _, err := os.Stat(filepath.Join(dirA, "victim.txt")); !os.IsNotExist(err) {
 		t.Fatalf("origin project copy stat err = %v, want deleted", err)
@@ -277,15 +282,159 @@ func TestSupportsRecycleBinMatrixAndPermanentDelete(t *testing.T) {
 	orig := recycleBin
 	t.Cleanup(func() { recycleBin = orig })
 	calls := 0
-	recycleBin = func(string, bool) error { calls++; return nil }
+	recycleBin = func(context.Context, string, bool) error { calls++; return nil }
 
-	a.performDeleteCaptured(a.proj.T, a.activeBundle, "gone.txt", false, true, false)
+	a.performDeleteCaptured(context.Background(), a.proj.T, a.activeBundle, "gone.txt", false, true, false)
 	tt.Advance(100 * time.Millisecond)
 	if calls != 0 {
 		t.Fatalf("recycleBin attempted %d times with canRecycle=false, want 0", calls)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "gone.txt")); !os.IsNotExist(err) {
 		t.Fatalf("permanent delete stat err = %v, want gone", err)
+	}
+}
+
+type removeCountingTransport struct {
+	transport.Transport
+	removes atomic.Int32
+}
+
+func (c *removeCountingTransport) Remove(rel string) error {
+	c.removes.Add(1)
+	return c.Transport.Remove(rel)
+}
+
+func TestDeleteRecycleFailureKeepsFileUntilConfirmed(t *testing.T) {
+	a, tt := newBundleTesterApp(t, 1200)
+	dir := bundleProjDir(t, "alpha", map[string]string{"victim.txt": "x\n"})
+	openBundleDir(t, a, dir)
+	ct := &removeCountingTransport{Transport: a.proj.T}
+
+	orig := recycleBin
+	t.Cleanup(func() { recycleBin = orig })
+	origConfirm := confirmPermanentDelete
+	t.Cleanup(func() { confirmPermanentDelete = origConfirm })
+	recycleBin = func(context.Context, string, bool) error { return errors.New("boom") }
+
+	var toasts []string
+	a.toast = func(msg string) { toasts = append(toasts, msg) }
+	confirmed := false
+	var confirmMsg string
+	confirmPermanentDelete = func(a *App, message string) bool {
+		confirmMsg = message
+		return confirmed
+	}
+
+	a.performDeleteCaptured(context.Background(), ct, a.activeBundle, "victim.txt", false, true, true)
+	tt.Advance(100 * time.Millisecond)
+	if _, err := os.Stat(filepath.Join(dir, "victim.txt")); err != nil {
+		t.Fatalf("recycle failure without confirmation must keep file: %v", err)
+	}
+	if ct.removes.Load() != 0 {
+		t.Fatalf("Remove called %d times before confirmation, want 0", ct.removes.Load())
+	}
+	if !strings.Contains(confirmMsg, "Delete it permanently?") {
+		t.Fatalf("confirm message = %q, want permanent-delete prompt", confirmMsg)
+	}
+	foundToast := false
+	for _, m := range toasts {
+		if strings.Contains(m, "Could not move victim.txt to the Recycle Bin") {
+			foundToast = true
+		}
+	}
+	if !foundToast {
+		t.Fatalf("toasts = %v, want recycle-failure toast before confirm", toasts)
+	}
+
+	confirmed = true
+	a.performDeleteCaptured(context.Background(), ct, a.activeBundle, "victim.txt", false, true, true)
+	if !pollUntil(tt, func() bool {
+		_, err := os.Stat(filepath.Join(dir, "victim.txt"))
+		return os.IsNotExist(err)
+	}) {
+		t.Fatal("confirmed permanent delete should remove the file")
+	}
+	if ct.removes.Load() != 1 {
+		t.Fatalf("Remove calls after confirmation = %d, want 1", ct.removes.Load())
+	}
+}
+
+func TestDeleteRemoteAlwaysPermanent(t *testing.T) {
+	if msg := deleteConfirmMessage("sub/x.txt", false); !strings.Contains(msg, "permanently") || strings.Contains(msg, "Recycle Bin") {
+		t.Fatalf("non-recycle confirm = %q, want permanent wording without Recycle Bin", msg)
+	}
+	if msg := deleteConfirmMessage("sub/x.txt", true); !strings.Contains(msg, "Move sub/x.txt to the Recycle Bin?") {
+		t.Fatalf("recycle confirm = %q, want Move-to-Recycle-Bin wording", msg)
+	}
+	if supportsRecycleBinOn(false, "windows") {
+		t.Fatal("remote transport must not support the Recycle Bin")
+	}
+
+	a, tt := newBundleTesterApp(t, 1200)
+	dir := bundleProjDir(t, "alpha", map[string]string{"gone.txt": "x\n"})
+	openBundleDir(t, a, dir)
+	orig := recycleBin
+	t.Cleanup(func() { recycleBin = orig })
+	calls := 0
+	recycleBin = func(context.Context, string, bool) error { calls++; return nil }
+
+	a.performDeleteCaptured(context.Background(), a.proj.T, a.activeBundle, "gone.txt", false, false, false)
+	tt.Advance(100 * time.Millisecond)
+	if calls != 0 {
+		t.Fatalf("recycleBin attempted %d times for permanent delete, want 0", calls)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "gone.txt")); !os.IsNotExist(err) {
+		t.Fatalf("permanent delete stat err = %v, want gone", err)
+	}
+}
+
+func TestRecycleBinHonoursCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	start := time.Now()
+	err := recycleBin(ctx, filepath.Join(t.TempDir(), "x.txt"), false)
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("recycleBin(canceled ctx) err = %v, want context.Canceled", err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("recycleBin(canceled ctx) took %v, want immediate return", elapsed)
+	}
+}
+
+func TestDeleteRecycleFailureAbandonedAfterProjectSwitch(t *testing.T) {
+	a, tt := newBundleTesterApp(t, 1200)
+	dirA := bundleProjDir(t, "alpha", map[string]string{"victim.txt": "a\n"})
+	dirB := bundleProjDir(t, "beta", map[string]string{"victim.txt": "b\n"})
+	bA := openBundleDir(t, a, dirA)
+	ct := &removeCountingTransport{Transport: a.proj.T}
+
+	orig := recycleBin
+	t.Cleanup(func() { recycleBin = orig })
+	origConfirm := confirmPermanentDelete
+	t.Cleanup(func() { confirmPermanentDelete = origConfirm })
+	recycleBin = func(context.Context, string, bool) error { return errors.New("boom") }
+	confirmCalls := 0
+	confirmPermanentDelete = func(a *App, message string) bool { confirmCalls++; return true }
+
+	a.postRun(func() { openBundleDir(t, a, dirB) })
+	tt.Advance(100 * time.Millisecond)
+	if a.activeBundle == bA {
+		t.Fatal("B did not become active")
+	}
+
+	a.performDeleteCaptured(context.Background(), ct, bA, "victim.txt", false, true, true)
+	tt.Advance(100 * time.Millisecond)
+	if confirmCalls != 0 {
+		t.Fatalf("confirmPermanentDelete called %d times after switch, want 0", confirmCalls)
+	}
+	if ct.removes.Load() != 0 {
+		t.Fatalf("Remove called %d times after switch, want 0", ct.removes.Load())
+	}
+	if _, err := os.Stat(filepath.Join(dirA, "victim.txt")); err != nil {
+		t.Fatalf("origin file must survive abandoned delete: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dirB, "victim.txt")); err != nil {
+		t.Fatalf("new project file must survive: %v", err)
 	}
 }
 
