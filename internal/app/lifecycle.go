@@ -1,10 +1,10 @@
 package app
 
 import (
-	"fmt"
 	"slices"
 
 	"vsgo/internal/buffers"
+	"vsgo/internal/locales"
 	"vsgo/internal/transport"
 )
 
@@ -494,7 +494,7 @@ func (a *App) closeOtherBundles(keep *projectBundle) {
 		}
 	}
 	if kept > 0 {
-		a.toastMsg(fmt.Sprintf("Kept %d project(s) with unsaved changes.", kept))
+		a.toastMsg(locales.ToastKeptProjectsUnsaved(kept))
 	}
 }
 
@@ -529,7 +529,7 @@ func (a *App) enforceBundleLimit() {
 			a.destroyBundle(victim)
 			continue
 		}
-		a.toastMsg("Kept the least recently used project with unsaved changes; too many projects are open.")
+		a.toastMsg(locales.ToastKeptLruProject())
 		return
 	}
 }

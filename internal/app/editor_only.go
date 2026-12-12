@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -9,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"vsgo/internal/locales"
 	"vsgo/internal/transport"
 )
 
@@ -147,7 +147,7 @@ func (a *App) toastSkippedLaunchFiles(skipped []string) {
 	for _, f := range skipped {
 		names = append(names, filepath.Base(f))
 	}
-	a.toastMsg(fmt.Sprintf("Skipped %s: outside the opened folder.", strings.Join(names, ", ")))
+	a.toastMsg(locales.ToastSkippedOutsideFolder(strings.Join(names, ", ")))
 }
 
 // findEditorOnlyWindow returns a registered editor-only window, if any.
@@ -218,7 +218,7 @@ func (a *App) OpenFileOnlyLaunchAt(files []string, newWindow bool, pos map[strin
 			}
 			opened, skipped := splitRelativizable(root, files)
 			if len(opened) == 0 {
-				target.toastMsg(fmt.Sprintf("%s is outside the editor window's folder; open it from a workspace window or close the editor window first.", filepath.Base(files[0])))
+				target.toastMsg(locales.ToastFileOutsideEditorWindowFolder(filepath.Base(files[0])))
 				return
 			}
 			if eo != target {
@@ -243,7 +243,7 @@ func (a *App) OpenFileOnlyLaunchAt(files []string, newWindow bool, pos map[strin
 	opened, skipped := splitRelativizable(lt, files)
 	if len(opened) == 0 {
 		_ = lt.Close()
-		target.toastMsg("No launch files could be opened.")
+		target.toastMsg(locales.ToastNoLaunchFilesOpened())
 		return
 	}
 	hasEntries := a.orchestrator != nil && a.orchestrator.len() > 0

@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/buffers"
+	"vsgo/internal/locales"
 )
 
 // One editor.State must not mount twice (mount detaches and reuses the
@@ -122,7 +123,7 @@ func (a *App) splitFocusedGroup(axis string) {
 		copyTab = t
 	}
 	if copyTab.ID == "" {
-		a.toastMsg("No active file to split.")
+		a.toastMsg(locales.ToastNoActiveFileToSplit())
 		return
 	}
 	fresh := a.newGroup()
@@ -145,7 +146,7 @@ func (a *App) closeEditorGroup() {
 		return
 	}
 	if a.groupCount() < 2 {
-		a.toastMsg("The last editor group cannot be closed.")
+		a.toastMsg(locales.ToastLastEditorGroupCannotClose())
 		return
 	}
 	a.closeGroup(g)
@@ -190,7 +191,7 @@ func (a *App) openActiveToSide() {
 		a.openFileToSide(t.Rel)
 		return
 	}
-	a.toastMsg("No active file to open to the side.")
+	a.toastMsg(locales.ToastNoActiveFileToOpenToSide())
 }
 
 // openFileToSide opens rel in a fresh group to the right of the focused
@@ -354,7 +355,7 @@ func (a *App) clearMarkdownPreviewInGroup(id int) {
 func (a *App) openMarkdownPreviewTab() {
 	rel := a.focusedEffectiveRelPeek()
 	if rel == "" || !isMarkdownPath(displayRelForMarkdown(rel, a.bufsDoc(rel))) {
-		a.toastMsg("Markdown preview is only available for Markdown files.")
+		a.toastMsg(locales.ToastMarkdownPreviewOnlyMarkdown())
 		return
 	}
 	g := a.focusedGroupPeek()

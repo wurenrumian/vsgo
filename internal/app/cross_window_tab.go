@@ -1,12 +1,11 @@
 package app
 
 import (
-	"fmt"
-
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/buffers"
+	"vsgo/internal/locales"
 	"vsgo/internal/transport"
 )
 
@@ -108,11 +107,11 @@ func bundleIsSSH(b *projectBundle) bool {
 // the whole bundle transfers (snapshot reopen in target).
 func (a *App) planCrossWindowMove(g *editorGroup, t groupTab, target *App) (tabMoveMode, string) {
 	if target == nil {
-		return 0, "Reopen Tab in Window needs a target workbench window."
+		return 0, locales.ToastReopenNeedsTargetWindow()
 	}
 	b := a.activeBundle
 	if b == nil || b.destroyed {
-		return 0, "No project is open in this window."
+		return 0, locales.ToastNoProjectOpenWindow()
 	}
 	key := b.key
 	if key == "" {
@@ -121,22 +120,22 @@ func (a *App) planCrossWindowMove(g *editorGroup, t groupTab, target *App) (tabM
 	hub := a.ensureHub()
 	if dst := target.bundleByKey(key); dst != nil {
 		if owner, owned := hub.projectOwnerSlot(key); owned && owner != target.slotID() {
-			return 0, fmt.Sprintf("Project %s is already open in another window.", bundleDisplayName(b))
+			return 0, locales.ToastProjectNameAlreadyOpenOtherWindow(bundleDisplayName(b))
 		}
 		if bundleIsSSH(dst) && !dst.built {
-			return 0, "The remote project is not connected in the target window yet."
+			return 0, locales.ToastRemoteNotConnectedTargetWindow()
 		}
 		return tabMoveExisting, ""
 	}
 	if owner, owned := hub.projectOwnerSlot(key); owned && owner != a.slotID() {
-		return 0, fmt.Sprintf("Project %s is already open in another window.", bundleDisplayName(b))
+		return 0, locales.ToastProjectNameAlreadyOpenOtherWindow(bundleDisplayName(b))
 	}
 	// Relinquish path: the source bundle transfers wholesale.
 	if bundleIsSSH(b) {
-		return 0, "Remote tabs can only be reopened in a window that already has the project connected."
+		return 0, locales.ToastRemoteTabsOnlyConnectedWindow()
 	}
 	if !a.tabIsLastProjectDoc(t) {
-		return 0, fmt.Sprintf("Reopen failed: project %s stays in this window while it has other tabs open (single-window ownership).", bundleDisplayName(b))
+		return 0, locales.ToastReopenFailedProjectStays(bundleDisplayName(b))
 	}
 	return tabMoveTransfer, ""
 }
@@ -150,18 +149,18 @@ func (a *App) settleTabForMove(d *buffers.Doc) bool {
 	switch confirmClose(a, d) {
 	case closeSave:
 		if !a.saveDoc(d) {
-			a.toastMsg("Reopen canceled: the file could not be saved.")
+			a.toastMsg(locales.ToastReopenCanceledSaveFailed())
 			return false
 		}
 		if _, open := a.bufs.Get(d.Rel); !open || d.Buffer.Modified() {
-			a.toastMsg("Reopen canceled: the file could not be saved.")
+			a.toastMsg(locales.ToastReopenCanceledSaveFailed())
 			return false
 		}
 		return true
 	case closeDiscard:
 		return true
 	default:
-		a.toastMsg("Reopen canceled.")
+		a.toastMsg(locales.ToastReopenCanceled())
 		return false
 	}
 }
@@ -192,23 +191,23 @@ func (a *App) reopenTabInWindow(target *App, g *editorGroup, t groupTab) bool {
 		return false
 	}
 	if t.Kind != tabFile {
-		a.toastMsg("Only file tabs can be reopened in another window.")
+		a.toastMsg(locales.ToastOnlyFileTabsReopenedAnotherWindow())
 		return false
 	}
 	if buffers.IsExternalKey(t.Rel) || buffers.IsUntitledKey(t.Rel) {
-		a.toastMsg("Only project file tabs can be reopened in another window.")
+		a.toastMsg(locales.ToastOnlyProjectFileTabsReopenedAnotherWindow())
 		return false
 	}
 	if target == nil {
-		a.toastMsg("Reopen Tab in Window needs a target workbench window.")
+		a.toastMsg(locales.ToastReopenNeedsTargetWindow())
 		return false
 	}
 	if target == a {
-		a.toastMsg("This tab is already in this window.")
+		a.toastMsg(locales.ToastTabAlreadyInWindow())
 		return false
 	}
 	if a.orchestrator != nil && a.orchestrator.entryForApp(target) == nil {
-		a.toastMsg("The target window is closed.")
+		a.toastMsg(locales.ToastTargetWindowClosed())
 		return false
 	}
 	mode, fail := a.planCrossWindowMove(g, t, target)
@@ -218,7 +217,7 @@ func (a *App) reopenTabInWindow(target *App, g *editorGroup, t groupTab) bool {
 	}
 	doc, ok := a.bufs.Get(t.Rel)
 	if !ok {
-		a.toastMsg("The tab's file is no longer open.")
+		a.toastMsg(locales.ToastTabFileNoLongerOpen())
 		return false
 	}
 	if !a.settleTabForMove(doc) {
@@ -238,7 +237,7 @@ func (a *App) reopenTabInWindow(target *App, g *editorGroup, t groupTab) bool {
 		pos := snap.Cursor
 		td := target.openRel(t.Rel, &pos, false)
 		if td == nil {
-			a.toastMsg(fmt.Sprintf("Could not open %s in the target window.", t.Rel))
+			a.toastMsg(locales.ToastCouldNotOpenInTargetWindow(t.Rel))
 			return false
 		}
 		target.applyTabViewSnapshot(t.Rel, snap)
@@ -252,13 +251,13 @@ func (a *App) reopenTabInWindow(target *App, g *editorGroup, t groupTab) bool {
 			target.openProjectLocal(root)
 		}
 		if target.bundleByKey(bundle.key) == nil {
-			a.toastMsg(fmt.Sprintf("Could not open project %s in the target window.", bundleDisplayName(bundle)))
+			a.toastMsg(locales.ToastCouldNotOpenProjectInTargetWindow(bundleDisplayName(bundle)))
 			return false
 		}
 		pos := snap.Cursor
 		td := target.openRel(t.Rel, &pos, false)
 		if td == nil {
-			target.toastMsg(fmt.Sprintf("Could not open %s.", t.Rel))
+			target.toastMsg(locales.ToastCouldNotOpenPath(t.Rel))
 			return false
 		}
 		target.applyTabViewSnapshot(t.Rel, snap)
@@ -266,7 +265,7 @@ func (a *App) reopenTabInWindow(target *App, g *editorGroup, t groupTab) bool {
 	if a.orchestrator != nil {
 		a.orchestrator.activateSlot(target.slotID())
 	}
-	a.toastMsg(fmt.Sprintf("Reopened %s in %s.", name, moveWindowTitle(target)))
+	a.toastMsg(locales.ToastReopenedInWindow(name, moveWindowTitle(target)))
 	return true
 }
 
@@ -323,12 +322,12 @@ func (a *App) moveTabWindowItems(g *editorGroup, t groupTab) []pickItem {
 func (a *App) openMoveTabWindowPicker() {
 	g := a.focusedGroupPeek()
 	if g == nil {
-		a.toastMsg("No active tab to reopen.")
+		a.toastMsg(locales.ToastNoActiveTabToReopen())
 		return
 	}
 	t, ok := g.activeTab()
 	if !ok {
-		a.toastMsg("No active tab to reopen.")
+		a.toastMsg(locales.ToastNoActiveTabToReopen())
 		return
 	}
 	a.openMoveTabWindowPickerFor(g, t)
@@ -336,7 +335,7 @@ func (a *App) openMoveTabWindowPicker() {
 
 func (a *App) openMoveTabWindowPickerFor(g *editorGroup, t groupTab) {
 	if len(a.moveTabWindowItems(g, t)) == 0 {
-		a.toastMsg("No compatible workbench window; use Move Editor to New Window.")
+		a.toastMsg(locales.ToastNoCompatibleWorkbenchWindow())
 		return
 	}
 	a.moveTabGroupID = g.ID
@@ -351,7 +350,7 @@ func (a *App) openMoveTabWindowPickerFor(g *editorGroup, t groupTab) {
 func (a *App) chooseMoveTabWindow(slot string) {
 	dst := a.Orchestrator().appForSlot(slot)
 	if dst == nil || dst == a {
-		a.toastMsg("The target window is closed.")
+		a.toastMsg(locales.ToastTargetWindowClosed())
 		return
 	}
 	g := findEditorGroup(a.layout, a.moveTabGroupID)

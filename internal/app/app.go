@@ -19,6 +19,7 @@ import (
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
 	"vsgo/internal/gitsvc"
+	"vsgo/internal/locales"
 	"vsgo/internal/lsp"
 	"vsgo/internal/transport"
 	"vsgo/internal/workspace"
@@ -728,7 +729,7 @@ func (a *App) consumeCrashNotice() {
 		if err := os.Rename(p, p+".seen"); err == nil {
 			openPath = p + ".seen"
 		}
-		a.toastWithAction("vsgo crashed last run; crash log: "+p, "Open Crash Log", func() { a.openExternalAbs(openPath) })
+		a.toastWithAction(locales.ToastCrashedLastRun(p), locales.ToastOpenCrashLog(), func() { a.openExternalAbs(openPath) })
 	})
 }
 

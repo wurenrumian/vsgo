@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"vsgo/internal/locales"
 	"vsgo/internal/settings"
 	"vsgo/internal/transport"
 )
@@ -114,7 +115,7 @@ func (a *App) markRemoteConnected(cfg transport.SSHConfig, label string, t trans
 // every open document (including unsaved edits) in place. Saves then
 func (a *App) remoteDisconnect() {
 	if a.remoteHost.Peek() == "" {
-		a.toastMsg("No remote SSH session to disconnect.")
+		a.toastMsg(locales.ToastNoRemoteSessionDisconnect())
 		return
 	}
 	if a.proj != nil && a.proj.T != nil {
@@ -132,7 +133,7 @@ func (a *App) remoteDisconnect() {
 	if a.gitState != nil && a.gitState.loading != nil {
 		a.gitState.loading.Set(false)
 	}
-	a.toastMsg("Disconnected from " + a.remoteHost.Peek())
+	a.toastMsg(locales.ToastDisconnectedFrom(a.remoteHost.Peek()))
 }
 
 // hasDirtyDocs reports whether any open buffer has unsaved edits.
@@ -166,11 +167,11 @@ func (a *App) confirmCloseRemote(message, okLabel string) bool {
 // clearRemoteProject closes the ACTIVE bundle when it is a remote
 func (a *App) clearRemoteProject() {
 	if a.remoteHost.Peek() == "" || a.proj == nil {
-		a.toastMsg("No remote SSH session to close.")
+		a.toastMsg(locales.ToastNoRemoteSessionClose())
 		return
 	}
 	if a.hasDirtyDocs() {
-		if !a.confirmCloseRemote("Close the remote project? Unsaved changes will be discarded.", "Close Remote") {
+		if !a.confirmCloseRemote(locales.DialogCloseRemoteProject(), locales.DialogCloseRemote()) {
 			return
 		}
 	}
@@ -190,7 +191,7 @@ func (a *App) clearRemoteProject() {
 			a.settings.Last = nil
 			a.saveSettings()
 		}
-		a.toastMsg("Remote project closed.")
+		a.toastMsg(locales.ToastRemoteProjectClosed())
 	}
 	b := a.activeBundle
 	if b == nil {
@@ -253,14 +254,14 @@ func (a *App) restoreRemoteDocs(docs []remoteDocSnapshot, active string) {
 				}
 				// Dirty doc deleted on the host while offline:
 				if werr := a.bufs.Transport().Write(s.Rel, []byte(s.Text)); werr != nil {
-					a.toastError(fmt.Sprintf("%s was deleted on the remote host and could not be recreated (%v); its unsaved changes could not be restored.", s.Rel, werr))
+					a.toastError(locales.ToastRemoteDocDeletedRecreateFailed(s.Rel, werr.Error()))
 					continue
 				}
 				if _, err := a.bufs.Open(s.Rel); err != nil {
-					a.toastError(fmt.Sprintf("%s was deleted on the remote host; recreated with your unsaved changes but reopening failed: %v", s.Rel, err))
+					a.toastError(locales.ToastRemoteDocDeletedReopenFailed(s.Rel, err.Error()))
 					continue
 				}
-				a.toastMsg(fmt.Sprintf("%s was deleted on the remote host while disconnected; your unsaved changes were recreated on the host.", s.Rel))
+				a.toastMsg(locales.ToastRemoteDocDeletedRecreated(s.Rel))
 			}
 		}
 		d, ok := a.bufs.Get(s.Rel)
@@ -410,14 +411,14 @@ func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []
 func (a *App) remoteFolderTarget(selected string) (string, bool) {
 	selected = strings.TrimSpace(selected)
 	if selected == "" {
-		a.toastMsg("open remote folder: no folder selected")
+		a.toastMsg(locales.ToastOpenRemoteFolderNoFolder())
 		return "", false
 	}
 	if isAbsoluteRemotePath(selected) {
 		return path.Clean(filepath.ToSlash(selected)), true
 	}
 	if a.proj == nil || a.proj.T == nil {
-		a.toastMsg("open remote folder: no remote project is open")
+		a.toastMsg(locales.ToastOpenRemoteFolderNoProject())
 		return "", false
 	}
 	rel := cleanRemoteBrowseRel(selected)
@@ -445,12 +446,12 @@ func (a *App) notePasswordPromptState() {
 // switchRemoteFolder switches this single window to another folder
 func (a *App) switchRemoteFolder(selected string) {
 	if a.remoteHost.Peek() == "" {
-		a.toastMsg("No remote SSH session to switch folders on.")
+		a.toastMsg(locales.ToastNoRemoteSessionSwitchFolders())
 		return
 	}
 	cfg, label := a.remoteCfg, a.remoteLabel
 	if cfg.Host == "" {
-		a.toastMsg("open remote folder: no saved connection profile; use the SSH panel.")
+		a.toastMsg(locales.ToastOpenRemoteFolderNoProfile())
 		a.sshOpen.Set(true)
 		return
 	}
@@ -466,25 +467,25 @@ func (a *App) switchRemoteFolder(selected string) {
 		a.prefillSSHPanel(cfg, label)
 		a.sshRoot.Set(target) // prefill already wrote cfg.Root; keep the target explicit
 		a.sshOpen.Set(true)
-		a.toastMsg("open remote folder: this session used a password that is not saved; enter it in the SSH panel to open " + target + ".")
+		a.toastMsg(locales.ToastOpenRemoteFolderPasswordNotSaved(target))
 		return
 	}
 	a.cancelAutoReconnect(a.activeBundle, true)
 	a.saveSessionSoon() // snapshot the OLD root's session early (also covers a failed dial); the discard confirm runs at landing in redialRemote (settleBeforeProjectSwitch)
 	a.redialRemote(cfg, label, nil, "", false, func(host string) string {
-		return "Opened " + target + " on " + host
-	}, "open remote folder: ")
+		return locales.ToastRemoteFolderOpened(target, host)
+	}, locales.ToastOpenRemoteFolderPrefix())
 }
 
 // remoteReconnect redials the saved passwordless profile. A session
 func (a *App) remoteReconnect() {
 	if a.remoteHost.Peek() == "" {
-		a.toastMsg("No remote SSH session to reconnect.")
+		a.toastMsg(locales.ToastNoRemoteSessionReconnect())
 		return
 	}
 	cfg, label := a.remoteCfg, a.remoteLabel
 	if cfg.Host == "" {
-		a.toastMsg("reconnect: no saved connection profile; use the SSH panel.")
+		a.toastMsg(locales.ToastReconnectNoProfile())
 		a.sshOpen.Set(true)
 		return
 	}
@@ -492,13 +493,13 @@ func (a *App) remoteReconnect() {
 		a.notePasswordPromptState()
 		a.prefillSSHPanel(cfg, label)
 		a.sshOpen.Set(true)
-		a.toastMsg("reconnect: this session used a password that is not saved; enter it in the SSH panel.")
+		a.toastMsg(locales.ToastReconnectPasswordNotSaved())
 		return
 	}
 	// Manual takeover (generation bump): an automatic chain never
 	a.cancelAutoReconnect(a.activeBundle, true)
 	a.saveSessionSoon() // snapshot tabs before openProject rebuilds the stack
 	a.redialRemote(cfg, label, nil, "", true, func(host string) string {
-		return "Reconnected to " + host
-	}, "reconnect: ")
+		return locales.ToastReconnectedTo(host)
+	}, locales.ToastReconnectPrefix())
 }

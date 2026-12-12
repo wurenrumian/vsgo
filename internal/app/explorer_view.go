@@ -9,6 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"vsgo/internal/locales"
 	"vsgo/internal/workspace"
 )
 
@@ -29,7 +30,7 @@ func (a *App) refreshExplorer() {
 func (a *App) revealInExplorer() {
 	rel := a.focusedFileRel()
 	if rel == "" || a.proj == nil {
-		a.toastMsg("No active file to reveal.")
+		a.toastMsg(locales.ToastNoActiveFileToReveal())
 		return
 	}
 	a.revealRel(rel)

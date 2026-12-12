@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"fmt"
 	"math"
 	"slices"
 	"strconv"
@@ -850,7 +849,7 @@ func (a *App) panelTextControl(row settingsRow, scope string, overridden bool) {
 		v := sig.Peek()
 		if scope == panelScopeFolder && v == "" {
 			if err := a.clearFolderPref(key); err != nil {
-				a.toastError(fmt.Sprintf("Settings: %s: %v", key, err))
+				a.toastError(locales.ToastSettingsError(key, err.Error()))
 				return
 			}
 			a.panelBump()

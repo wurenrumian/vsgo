@@ -203,7 +203,7 @@ func (a *App) panelWriteScoped(key string, raw json.RawMessage, scope string) er
 		err = a.setUserPref(key, raw)
 	}
 	if err != nil {
-		a.toastError(fmt.Sprintf("Settings: %s: %v", key, err))
+		a.toastError(locales.ToastSettingsError(key, err.Error()))
 		a.panelSyncSignals()
 		return err
 	}
@@ -226,12 +226,12 @@ func (a *App) panelReset(row settingsRow, scope string) {
 	if scope == panelScopeFolder {
 		prev = a.panelEffectiveRaw(key) // folder value while set
 		if err := a.clearFolderPref(key); err != nil {
-			a.toastError(fmt.Sprintf("Settings: %s: %v", key, err))
+			a.toastError(locales.ToastSettingsError(key, err.Error()))
 			return
 		}
 		undo = func() {
 			if err := a.setFolderPref(key, prev); err != nil {
-				a.toastError(fmt.Sprintf("Settings: %s: %v", key, err))
+				a.toastError(locales.ToastSettingsError(key, err.Error()))
 			}
 			a.panelSyncSignals()
 			a.panelBump()
@@ -239,12 +239,12 @@ func (a *App) panelReset(row settingsRow, scope string) {
 	} else {
 		prev = a.prefJSONValue(key)
 		if err := a.setUserPref(key, json.RawMessage("null")); err != nil {
-			a.toastError(fmt.Sprintf("Settings: %s: %v", key, err))
+			a.toastError(locales.ToastSettingsError(key, err.Error()))
 			return
 		}
 		undo = func() {
 			if err := a.setUserPref(key, prev); err != nil {
-				a.toastError(fmt.Sprintf("Settings: %s: %v", key, err))
+				a.toastError(locales.ToastSettingsError(key, err.Error()))
 			}
 			a.panelSyncSignals()
 			a.panelBump()
@@ -252,13 +252,13 @@ func (a *App) panelReset(row settingsRow, scope string) {
 	}
 	a.panelSyncSignals()
 	a.panelBump()
-	a.panelUndoToast(fmt.Sprintf("Reset %s (%s)", row.Title, key), undo)
+	a.panelUndoToast(locales.ToastSettingsReset(row.Title, key), undo)
 }
 
 // panelUndoToast shows an action toast (framework ToastAction
 func (a *App) panelUndoToast(msg string, undo func()) {
 	if a.viewCtx != nil {
-		a.viewCtx.ToastAction(msg, "Undo", undo)
+		a.viewCtx.ToastAction(msg, locales.ToastUndo(), undo)
 		return
 	}
 	a.toastMsg(msg)
@@ -281,11 +281,11 @@ func (a *App) cycleThemeSetting() {
 	next := nextThemeCycle(a.effectiveThemeMode())
 	if a.folderHas("themeMode") {
 		if err := a.setFolderPref("themeMode", jsonStringRaw(next)); err != nil {
-			a.toastError(fmt.Sprintf("Settings: themeMode: %v", err))
+			a.toastError(locales.ToastSettingsError("themeMode", err.Error()))
 			return
 		}
 	} else if err := a.setUserPref("themeMode", jsonStringRaw(next)); err != nil {
-		a.toastError(fmt.Sprintf("Settings: themeMode: %v", err))
+		a.toastError(locales.ToastSettingsError("themeMode", err.Error()))
 		return
 	}
 	a.panelBump()
@@ -296,7 +296,7 @@ func (a *App) toggleWordWrapSetting() {
 	if a.folderHas("editorSoftWrap") {
 		next := !a.effectiveSoftWrapOn()
 		if err := a.setFolderPref("editorSoftWrap", jsonBoolRaw(next)); err != nil {
-			a.toastError(fmt.Sprintf("Settings: editorSoftWrap: %v", err))
+			a.toastError(locales.ToastSettingsError("editorSoftWrap", err.Error()))
 			return
 		}
 	} else {
@@ -309,7 +309,7 @@ func (a *App) toggleWordWrapSetting() {
 func (a *App) setSidebarVisible(visible bool) {
 	a.noteManualSidebar()
 	if err := a.setUserPref("sidebarHidden", jsonBoolRaw(!visible)); err != nil {
-		a.toastError(fmt.Sprintf("Settings: sidebarHidden: %v", err))
+		a.toastError(locales.ToastSettingsError("sidebarHidden", err.Error()))
 	}
 }
 

@@ -432,7 +432,7 @@ func (a *App) escShortcutOccupancy() []escShortcut {
 // background goroutine; slow remote Stat/Mkdir/Write must not block the UI.
 func (a *App) openFolderSettings() {
 	if a.proj == nil || a.bufs == nil {
-		a.toastError("Open a folder first to edit its .vsgo/settings.json.")
+		a.toastError(locales.ToastOpenFolderFirstFolderSettings())
 		return
 	}
 	if a.folderSettingsInFlight {
@@ -462,7 +462,7 @@ func (a *App) openFolderSettings() {
 				return
 			}
 			if err != nil {
-				a.toastError(folderSettingsRel + ": " + err.Error())
+				a.toastError(locales.ToastPrefixError(folderSettingsRel, err.Error()))
 				return
 			}
 			if created {
@@ -507,16 +507,16 @@ func openDirCommandFor(goos, dir string) (string, []string) {
 func (a *App) openCrashLogFolder() {
 	dir := CrashLogDir()
 	if dir == "" {
-		a.toastMsg("Crash logging is disabled.")
+		a.toastMsg(locales.ToastCrashLoggingDisabled())
 		return
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		a.toastError("Open crash logs: " + err.Error())
+		a.toastError(locales.ToastOpenCrashLogsError(err.Error()))
 		return
 	}
 	name, args := openDirCommandFor(runtime.GOOS, dir)
 	if err := startRevealCmd(name, args...); err != nil {
-		a.toastError("Open crash logs: " + err.Error())
+		a.toastError(locales.ToastOpenCrashLogsError(err.Error()))
 		return
 	}
 	a.toastMsg(dir)
@@ -533,26 +533,26 @@ func (a *App) openKeybindingsFile() {
 // revealLocalConfigFile ensures the local config file exists
 func (a *App) revealLocalConfigFile(path, emptyContent string) {
 	if path == "" {
-		a.toastError("No settings file path is configured.")
+		a.toastError(locales.ToastNoSettingsFilePath())
 		return
 	}
 	if _, err := os.Stat(path); err != nil {
 		if !os.IsNotExist(err) {
-			a.toastError(path + ": " + err.Error())
+			a.toastError(locales.ToastPrefixError(path, err.Error()))
 			return
 		}
 		if merr := os.MkdirAll(filepath.Dir(path), 0o755); merr != nil {
-			a.toastError(path + ": " + merr.Error())
+			a.toastError(locales.ToastPrefixError(path, merr.Error()))
 			return
 		}
 		if werr := os.WriteFile(path, []byte(emptyContent), 0o644); werr != nil {
-			a.toastError(path + ": " + werr.Error())
+			a.toastError(locales.ToastPrefixError(path, werr.Error()))
 			return
 		}
 	}
 	name, args := revealCommandFor(runtime.GOOS, path)
 	a.toastMsg(path)
 	if err := startRevealCmd(name, args...); err != nil {
-		a.toastError("reveal " + path + ": " + err.Error())
+		a.toastError(locales.ToastRevealPathError(path, err.Error()))
 	}
 }

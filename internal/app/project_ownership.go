@@ -1,5 +1,7 @@
 package app
 
+import "vsgo/internal/locales"
+
 // ownerAppForKey returns the App currently owning projectKey, if any.
 func (a *App) ownerAppForKey(key string) *App {
 	hub := a.ensureHub()
@@ -27,7 +29,7 @@ func (a *App) focusProjectOwner(key string) bool {
 		a.orchestrator.activateSlot(a.slotForOwner(ownerApp))
 	}
 	ownerApp.activateBundleByKey(key)
-	ownerApp.toastMsg("Project already open in another window")
+	ownerApp.toastMsg(locales.ToastProjectAlreadyOpenOtherWindow())
 	return true
 }
 
@@ -54,7 +56,7 @@ func (a *App) moveBundleToNewWindow(b *projectBundle) {
 	}
 	a.flushSessionAndSettings()
 	if desc.Kind == "ssh" {
-		a.toastMsg("Moving remote project to a new window; it will reconnect.")
+		a.toastMsg(locales.ToastMovingRemoteProjectNewWindow())
 	}
 	if wasActive {
 		a.closeActiveBundle(b, nil)

@@ -4,6 +4,7 @@ import (
 	"sort"
 
 	"vsgo/internal/bg"
+	"vsgo/internal/locales"
 	"vsgo/internal/transport"
 )
 
@@ -170,7 +171,7 @@ func (a *App) lspBlocked() bool {
 	if a.activeTrusted() {
 		return false
 	}
-	a.toastWithAction("Project not trusted — trust it to use language features.", "Trust Project", func() { a.trustActiveProject() })
+	a.toastWithAction(locales.ToastProjectNotTrustedLanguage(), locales.CommandWorkbenchActionTrustProject(), func() { a.trustActiveProject() })
 	return true
 }
 
@@ -179,7 +180,7 @@ func (a *App) gitWriteBlocked() bool {
 	if a.activeTrusted() {
 		return false
 	}
-	a.toastWithAction("Project not trusted — trust it to run git write commands.", "Trust Project", func() { a.trustActiveProject() })
+	a.toastWithAction(locales.ToastProjectNotTrustedGit(), locales.CommandWorkbenchActionTrustProject(), func() { a.trustActiveProject() })
 	return true
 }
 

@@ -3021,3 +3021,1371 @@ func SettingsEnumAppiconSteelBlueCode() string {
 func (msgs Messages) SettingsEnumAppiconSteelBlueCode() string {
 	return Catalog.Format(msgs.locale, "settings_enum_appicon_steel_blue_code", nil)
 }
+
+// ToastWatchError says "watch: {error}"
+// in the language the app shows.
+func ToastWatchError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastWatchError(error) })
+}
+
+// ToastWatchError says "watch: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastWatchError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_watch_error", map[string]any{"error": error})
+}
+
+// ToastWatchPathError says "watch {path}: {error}"
+// in the language the app shows.
+func ToastWatchPathError(path string, error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastWatchPathError(path, error) })
+}
+
+// ToastWatchPathError says "watch {path}: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastWatchPathError(path string, error string) string {
+	return Catalog.Format(msgs.locale, "toast_watch_path_error", map[string]any{"path": path, "error": error})
+}
+
+// ToastProjectNotTrustedLanguage says "Project not trusted — trust it to use language features."
+// in the language the app shows.
+func ToastProjectNotTrustedLanguage() string {
+	return i18n.Say(func(l string) string { return In(l).ToastProjectNotTrustedLanguage() })
+}
+
+// ToastProjectNotTrustedLanguage says "Project not trusted — trust it to use language features."
+// in the language of msgs.
+func (msgs Messages) ToastProjectNotTrustedLanguage() string {
+	return Catalog.Format(msgs.locale, "toast_project_not_trusted_language", nil)
+}
+
+// ToastProjectNotTrustedGit says "Project not trusted — trust it to run git write commands."
+// in the language the app shows.
+func ToastProjectNotTrustedGit() string {
+	return i18n.Say(func(l string) string { return In(l).ToastProjectNotTrustedGit() })
+}
+
+// ToastProjectNotTrustedGit says "Project not trusted — trust it to run git write commands."
+// in the language of msgs.
+func (msgs Messages) ToastProjectNotTrustedGit() string {
+	return Catalog.Format(msgs.locale, "toast_project_not_trusted_git", nil)
+}
+
+// ToastSettingsError says "Settings: {key}: {error}"
+// in the language the app shows.
+func ToastSettingsError(key string, error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastSettingsError(key, error) })
+}
+
+// ToastSettingsError says "Settings: {key}: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastSettingsError(key string, error string) string {
+	return Catalog.Format(msgs.locale, "toast_settings_error", map[string]any{"key": key, "error": error})
+}
+
+// ToastSettingsReset says "Reset {name} ({key})"
+// in the language the app shows.
+func ToastSettingsReset(name string, key string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastSettingsReset(name, key) })
+}
+
+// ToastSettingsReset says "Reset {name} ({key})"
+// in the language of msgs.
+func (msgs Messages) ToastSettingsReset(name string, key string) string {
+	return Catalog.Format(msgs.locale, "toast_settings_reset", map[string]any{"name": name, "key": key})
+}
+
+// ToastUndo says "Undo"
+// in the language the app shows.
+func ToastUndo() string {
+	return i18n.Say(func(l string) string { return In(l).ToastUndo() })
+}
+
+// ToastUndo says "Undo"
+// in the language of msgs.
+func (msgs Messages) ToastUndo() string {
+	return Catalog.Format(msgs.locale, "toast_undo", nil)
+}
+
+// ToastNoActiveFileToSplit says "No active file to split."
+// in the language the app shows.
+func ToastNoActiveFileToSplit() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoActiveFileToSplit() })
+}
+
+// ToastNoActiveFileToSplit says "No active file to split."
+// in the language of msgs.
+func (msgs Messages) ToastNoActiveFileToSplit() string {
+	return Catalog.Format(msgs.locale, "toast_no_active_file_to_split", nil)
+}
+
+// ToastLastEditorGroupCannotClose says "The last editor group cannot be closed."
+// in the language the app shows.
+func ToastLastEditorGroupCannotClose() string {
+	return i18n.Say(func(l string) string { return In(l).ToastLastEditorGroupCannotClose() })
+}
+
+// ToastLastEditorGroupCannotClose says "The last editor group cannot be closed."
+// in the language of msgs.
+func (msgs Messages) ToastLastEditorGroupCannotClose() string {
+	return Catalog.Format(msgs.locale, "toast_last_editor_group_cannot_close", nil)
+}
+
+// ToastNoActiveFileToOpenToSide says "No active file to open to the side."
+// in the language the app shows.
+func ToastNoActiveFileToOpenToSide() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoActiveFileToOpenToSide() })
+}
+
+// ToastNoActiveFileToOpenToSide says "No active file to open to the side."
+// in the language of msgs.
+func (msgs Messages) ToastNoActiveFileToOpenToSide() string {
+	return Catalog.Format(msgs.locale, "toast_no_active_file_to_open_to_side", nil)
+}
+
+// ToastMarkdownPreviewOnlyMarkdown says "Markdown preview is only available for Markdown files."
+// in the language the app shows.
+func ToastMarkdownPreviewOnlyMarkdown() string {
+	return i18n.Say(func(l string) string { return In(l).ToastMarkdownPreviewOnlyMarkdown() })
+}
+
+// ToastMarkdownPreviewOnlyMarkdown says "Markdown preview is only available for Markdown files."
+// in the language of msgs.
+func (msgs Messages) ToastMarkdownPreviewOnlyMarkdown() string {
+	return Catalog.Format(msgs.locale, "toast_markdown_preview_only_markdown", nil)
+}
+
+// ToastSettingsNotSavedNewer says "Settings not saved: {file} was written by a newer version of VSGO; this build left it untouched."
+// in the language the app shows.
+func ToastSettingsNotSavedNewer(file string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastSettingsNotSavedNewer(file) })
+}
+
+// ToastSettingsNotSavedNewer says "Settings not saved: {file} was written by a newer version of VSGO; this build left it untouched."
+// in the language of msgs.
+func (msgs Messages) ToastSettingsNotSavedNewer(file string) string {
+	return Catalog.Format(msgs.locale, "toast_settings_not_saved_newer", map[string]any{"file": file})
+}
+
+// ToastNoRemoteSessionDisconnect says "No remote SSH session to disconnect."
+// in the language the app shows.
+func ToastNoRemoteSessionDisconnect() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoRemoteSessionDisconnect() })
+}
+
+// ToastNoRemoteSessionDisconnect says "No remote SSH session to disconnect."
+// in the language of msgs.
+func (msgs Messages) ToastNoRemoteSessionDisconnect() string {
+	return Catalog.Format(msgs.locale, "toast_no_remote_session_disconnect", nil)
+}
+
+// ToastDisconnectedFrom says "Disconnected from {host}"
+// in the language the app shows.
+func ToastDisconnectedFrom(host string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastDisconnectedFrom(host) })
+}
+
+// ToastDisconnectedFrom says "Disconnected from {host}"
+// in the language of msgs.
+func (msgs Messages) ToastDisconnectedFrom(host string) string {
+	return Catalog.Format(msgs.locale, "toast_disconnected_from", map[string]any{"host": host})
+}
+
+// ToastNoRemoteSessionClose says "No remote SSH session to close."
+// in the language the app shows.
+func ToastNoRemoteSessionClose() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoRemoteSessionClose() })
+}
+
+// ToastNoRemoteSessionClose says "No remote SSH session to close."
+// in the language of msgs.
+func (msgs Messages) ToastNoRemoteSessionClose() string {
+	return Catalog.Format(msgs.locale, "toast_no_remote_session_close", nil)
+}
+
+// ToastRemoteProjectClosed says "Remote project closed."
+// in the language the app shows.
+func ToastRemoteProjectClosed() string {
+	return i18n.Say(func(l string) string { return In(l).ToastRemoteProjectClosed() })
+}
+
+// ToastRemoteProjectClosed says "Remote project closed."
+// in the language of msgs.
+func (msgs Messages) ToastRemoteProjectClosed() string {
+	return Catalog.Format(msgs.locale, "toast_remote_project_closed", nil)
+}
+
+// ToastRemoteDocDeletedRecreateFailed says "{path} was deleted on the remote host and could not be recreated ({error}); its unsaved changes could not be restored."
+// in the language the app shows.
+func ToastRemoteDocDeletedRecreateFailed(path string, error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastRemoteDocDeletedRecreateFailed(path, error) })
+}
+
+// ToastRemoteDocDeletedRecreateFailed says "{path} was deleted on the remote host and could not be recreated ({error}); its unsaved changes could not be restored."
+// in the language of msgs.
+func (msgs Messages) ToastRemoteDocDeletedRecreateFailed(path string, error string) string {
+	return Catalog.Format(msgs.locale, "toast_remote_doc_deleted_recreate_failed", map[string]any{"path": path, "error": error})
+}
+
+// ToastRemoteDocDeletedReopenFailed says "{path} was deleted on the remote host; recreated with your unsaved changes but reopening failed: {error}"
+// in the language the app shows.
+func ToastRemoteDocDeletedReopenFailed(path string, error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastRemoteDocDeletedReopenFailed(path, error) })
+}
+
+// ToastRemoteDocDeletedReopenFailed says "{path} was deleted on the remote host; recreated with your unsaved changes but reopening failed: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastRemoteDocDeletedReopenFailed(path string, error string) string {
+	return Catalog.Format(msgs.locale, "toast_remote_doc_deleted_reopen_failed", map[string]any{"path": path, "error": error})
+}
+
+// ToastRemoteDocDeletedRecreated says "{path} was deleted on the remote host while disconnected; your unsaved changes were recreated on the host."
+// in the language the app shows.
+func ToastRemoteDocDeletedRecreated(path string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastRemoteDocDeletedRecreated(path) })
+}
+
+// ToastRemoteDocDeletedRecreated says "{path} was deleted on the remote host while disconnected; your unsaved changes were recreated on the host."
+// in the language of msgs.
+func (msgs Messages) ToastRemoteDocDeletedRecreated(path string) string {
+	return Catalog.Format(msgs.locale, "toast_remote_doc_deleted_recreated", map[string]any{"path": path})
+}
+
+// ToastRemoteFolderOpened says "Opened {target} on {host}"
+// in the language the app shows.
+func ToastRemoteFolderOpened(target string, host string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastRemoteFolderOpened(target, host) })
+}
+
+// ToastRemoteFolderOpened says "Opened {target} on {host}"
+// in the language of msgs.
+func (msgs Messages) ToastRemoteFolderOpened(target string, host string) string {
+	return Catalog.Format(msgs.locale, "toast_remote_folder_opened", map[string]any{"target": target, "host": host})
+}
+
+// ToastReconnectedTo says "Reconnected to {host}"
+// in the language the app shows.
+func ToastReconnectedTo(host string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastReconnectedTo(host) })
+}
+
+// ToastReconnectedTo says "Reconnected to {host}"
+// in the language of msgs.
+func (msgs Messages) ToastReconnectedTo(host string) string {
+	return Catalog.Format(msgs.locale, "toast_reconnected_to", map[string]any{"host": host})
+}
+
+// ToastOpenRemoteFolderPrefix says "open remote folder: "
+// in the language the app shows.
+func ToastOpenRemoteFolderPrefix() string {
+	return i18n.Say(func(l string) string { return In(l).ToastOpenRemoteFolderPrefix() })
+}
+
+// ToastOpenRemoteFolderPrefix says "open remote folder: "
+// in the language of msgs.
+func (msgs Messages) ToastOpenRemoteFolderPrefix() string {
+	return Catalog.Format(msgs.locale, "toast_open_remote_folder_prefix", nil)
+}
+
+// ToastReconnectPrefix says "reconnect: "
+// in the language the app shows.
+func ToastReconnectPrefix() string {
+	return i18n.Say(func(l string) string { return In(l).ToastReconnectPrefix() })
+}
+
+// ToastReconnectPrefix says "reconnect: "
+// in the language of msgs.
+func (msgs Messages) ToastReconnectPrefix() string {
+	return Catalog.Format(msgs.locale, "toast_reconnect_prefix", nil)
+}
+
+// ToastOpenRemoteFolderNoFolder says "open remote folder: no folder selected"
+// in the language the app shows.
+func ToastOpenRemoteFolderNoFolder() string {
+	return i18n.Say(func(l string) string { return In(l).ToastOpenRemoteFolderNoFolder() })
+}
+
+// ToastOpenRemoteFolderNoFolder says "open remote folder: no folder selected"
+// in the language of msgs.
+func (msgs Messages) ToastOpenRemoteFolderNoFolder() string {
+	return Catalog.Format(msgs.locale, "toast_open_remote_folder_no_folder", nil)
+}
+
+// ToastOpenRemoteFolderNoProject says "open remote folder: no remote project is open"
+// in the language the app shows.
+func ToastOpenRemoteFolderNoProject() string {
+	return i18n.Say(func(l string) string { return In(l).ToastOpenRemoteFolderNoProject() })
+}
+
+// ToastOpenRemoteFolderNoProject says "open remote folder: no remote project is open"
+// in the language of msgs.
+func (msgs Messages) ToastOpenRemoteFolderNoProject() string {
+	return Catalog.Format(msgs.locale, "toast_open_remote_folder_no_project", nil)
+}
+
+// ToastNoRemoteSessionSwitchFolders says "No remote SSH session to switch folders on."
+// in the language the app shows.
+func ToastNoRemoteSessionSwitchFolders() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoRemoteSessionSwitchFolders() })
+}
+
+// ToastNoRemoteSessionSwitchFolders says "No remote SSH session to switch folders on."
+// in the language of msgs.
+func (msgs Messages) ToastNoRemoteSessionSwitchFolders() string {
+	return Catalog.Format(msgs.locale, "toast_no_remote_session_switch_folders", nil)
+}
+
+// ToastOpenRemoteFolderNoProfile says "open remote folder: no saved connection profile; use the SSH panel."
+// in the language the app shows.
+func ToastOpenRemoteFolderNoProfile() string {
+	return i18n.Say(func(l string) string { return In(l).ToastOpenRemoteFolderNoProfile() })
+}
+
+// ToastOpenRemoteFolderNoProfile says "open remote folder: no saved connection profile; use the SSH panel."
+// in the language of msgs.
+func (msgs Messages) ToastOpenRemoteFolderNoProfile() string {
+	return Catalog.Format(msgs.locale, "toast_open_remote_folder_no_profile", nil)
+}
+
+// ToastOpenRemoteFolderPasswordNotSaved says "open remote folder: this session used a password that is not saved; enter it in the SSH panel to open {target}."
+// in the language the app shows.
+func ToastOpenRemoteFolderPasswordNotSaved(target string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastOpenRemoteFolderPasswordNotSaved(target) })
+}
+
+// ToastOpenRemoteFolderPasswordNotSaved says "open remote folder: this session used a password that is not saved; enter it in the SSH panel to open {target}."
+// in the language of msgs.
+func (msgs Messages) ToastOpenRemoteFolderPasswordNotSaved(target string) string {
+	return Catalog.Format(msgs.locale, "toast_open_remote_folder_password_not_saved", map[string]any{"target": target})
+}
+
+// ToastNoRemoteSessionReconnect says "No remote SSH session to reconnect."
+// in the language the app shows.
+func ToastNoRemoteSessionReconnect() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoRemoteSessionReconnect() })
+}
+
+// ToastNoRemoteSessionReconnect says "No remote SSH session to reconnect."
+// in the language of msgs.
+func (msgs Messages) ToastNoRemoteSessionReconnect() string {
+	return Catalog.Format(msgs.locale, "toast_no_remote_session_reconnect", nil)
+}
+
+// ToastReconnectNoProfile says "reconnect: no saved connection profile; use the SSH panel."
+// in the language the app shows.
+func ToastReconnectNoProfile() string {
+	return i18n.Say(func(l string) string { return In(l).ToastReconnectNoProfile() })
+}
+
+// ToastReconnectNoProfile says "reconnect: no saved connection profile; use the SSH panel."
+// in the language of msgs.
+func (msgs Messages) ToastReconnectNoProfile() string {
+	return Catalog.Format(msgs.locale, "toast_reconnect_no_profile", nil)
+}
+
+// ToastReconnectPasswordNotSaved says "reconnect: this session used a password that is not saved; enter it in the SSH panel."
+// in the language the app shows.
+func ToastReconnectPasswordNotSaved() string {
+	return i18n.Say(func(l string) string { return In(l).ToastReconnectPasswordNotSaved() })
+}
+
+// ToastReconnectPasswordNotSaved says "reconnect: this session used a password that is not saved; enter it in the SSH panel."
+// in the language of msgs.
+func (msgs Messages) ToastReconnectPasswordNotSaved() string {
+	return Catalog.Format(msgs.locale, "toast_reconnect_password_not_saved", nil)
+}
+
+// DialogCloseRemoteProject says "Close the remote project? Unsaved changes will be discarded."
+// in the language the app shows.
+func DialogCloseRemoteProject() string {
+	return i18n.Say(func(l string) string { return In(l).DialogCloseRemoteProject() })
+}
+
+// DialogCloseRemoteProject says "Close the remote project? Unsaved changes will be discarded."
+// in the language of msgs.
+func (msgs Messages) DialogCloseRemoteProject() string {
+	return Catalog.Format(msgs.locale, "dialog_close_remote_project", nil)
+}
+
+// DialogCloseRemote says "Close Remote"
+// in the language the app shows.
+func DialogCloseRemote() string {
+	return i18n.Say(func(l string) string { return In(l).DialogCloseRemote() })
+}
+
+// DialogCloseRemote says "Close Remote"
+// in the language of msgs.
+func (msgs Messages) DialogCloseRemote() string {
+	return Catalog.Format(msgs.locale, "dialog_close_remote", nil)
+}
+
+// DialogSaveConflictChanged says "{path} changed on disk since it was opened."
+// in the language the app shows.
+func DialogSaveConflictChanged(path string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogSaveConflictChanged(path) })
+}
+
+// DialogSaveConflictChanged says "{path} changed on disk since it was opened."
+// in the language of msgs.
+func (msgs Messages) DialogSaveConflictChanged(path string) string {
+	return Catalog.Format(msgs.locale, "dialog_save_conflict_changed", map[string]any{"path": path})
+}
+
+// DialogSaveConflictGone says "{path} no longer exists on disk."
+// in the language the app shows.
+func DialogSaveConflictGone(path string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogSaveConflictGone(path) })
+}
+
+// DialogSaveConflictGone says "{path} no longer exists on disk."
+// in the language of msgs.
+func (msgs Messages) DialogSaveConflictGone(path string) string {
+	return Catalog.Format(msgs.locale, "dialog_save_conflict_gone", map[string]any{"path": path})
+}
+
+// ToastProjectAlreadyOpenOtherWindow says "Project already open in another window"
+// in the language the app shows.
+func ToastProjectAlreadyOpenOtherWindow() string {
+	return i18n.Say(func(l string) string { return In(l).ToastProjectAlreadyOpenOtherWindow() })
+}
+
+// ToastProjectAlreadyOpenOtherWindow says "Project already open in another window"
+// in the language of msgs.
+func (msgs Messages) ToastProjectAlreadyOpenOtherWindow() string {
+	return Catalog.Format(msgs.locale, "toast_project_already_open_other_window", nil)
+}
+
+// ToastMovingRemoteProjectNewWindow says "Moving remote project to a new window; it will reconnect."
+// in the language the app shows.
+func ToastMovingRemoteProjectNewWindow() string {
+	return i18n.Say(func(l string) string { return In(l).ToastMovingRemoteProjectNewWindow() })
+}
+
+// ToastMovingRemoteProjectNewWindow says "Moving remote project to a new window; it will reconnect."
+// in the language of msgs.
+func (msgs Messages) ToastMovingRemoteProjectNewWindow() string {
+	return Catalog.Format(msgs.locale, "toast_moving_remote_project_new_window", nil)
+}
+
+// ToastPrefixError says "{prefix}: {error}"
+// in the language the app shows.
+func ToastPrefixError(prefix string, error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastPrefixError(prefix, error) })
+}
+
+// ToastPrefixError says "{prefix}: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastPrefixError(prefix string, error string) string {
+	return Catalog.Format(msgs.locale, "toast_prefix_error", map[string]any{"prefix": prefix, "error": error})
+}
+
+// ToastKeptProjectsUnsaved says "{count, plural, one {Kept # project(s) with unsaved changes.} other {Kept # project(s) with unsaved changes.}}"
+// in the language the app shows.
+func ToastKeptProjectsUnsaved(count int) string {
+	return i18n.Say(func(l string) string { return In(l).ToastKeptProjectsUnsaved(count) })
+}
+
+// ToastKeptProjectsUnsaved says "{count, plural, one {Kept # project(s) with unsaved changes.} other {Kept # project(s) with unsaved changes.}}"
+// in the language of msgs.
+func (msgs Messages) ToastKeptProjectsUnsaved(count int) string {
+	return Catalog.Format(msgs.locale, "toast_kept_projects_unsaved", map[string]any{"count": count})
+}
+
+// ToastKeptLruProject says "Kept the least recently used project with unsaved changes; too many projects are open."
+// in the language the app shows.
+func ToastKeptLruProject() string {
+	return i18n.Say(func(l string) string { return In(l).ToastKeptLruProject() })
+}
+
+// ToastKeptLruProject says "Kept the least recently used project with unsaved changes; too many projects are open."
+// in the language of msgs.
+func (msgs Messages) ToastKeptLruProject() string {
+	return Catalog.Format(msgs.locale, "toast_kept_lru_project", nil)
+}
+
+// ToastKeybindingsError says "keybindings.json: {error}"
+// in the language the app shows.
+func ToastKeybindingsError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastKeybindingsError(error) })
+}
+
+// ToastKeybindingsError says "keybindings.json: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastKeybindingsError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_keybindings_error", map[string]any{"error": error})
+}
+
+// ToastKeyCannotBeShortcut says "This key cannot be saved as a shortcut."
+// in the language the app shows.
+func ToastKeyCannotBeShortcut() string {
+	return i18n.Say(func(l string) string { return In(l).ToastKeyCannotBeShortcut() })
+}
+
+// ToastKeyCannotBeShortcut says "This key cannot be saved as a shortcut."
+// in the language of msgs.
+func (msgs Messages) ToastKeyCannotBeShortcut() string {
+	return Catalog.Format(msgs.locale, "toast_key_cannot_be_shortcut", nil)
+}
+
+// ToastNoActiveFileToPreview says "No active file to preview."
+// in the language the app shows.
+func ToastNoActiveFileToPreview() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoActiveFileToPreview() })
+}
+
+// ToastNoActiveFileToPreview says "No active file to preview."
+// in the language of msgs.
+func (msgs Messages) ToastNoActiveFileToPreview() string {
+	return Catalog.Format(msgs.locale, "toast_no_active_file_to_preview", nil)
+}
+
+// ToastNotMarkdownFile says "Not a Markdown file: {path}"
+// in the language the app shows.
+func ToastNotMarkdownFile(path string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastNotMarkdownFile(path) })
+}
+
+// ToastNotMarkdownFile says "Not a Markdown file: {path}"
+// in the language of msgs.
+func (msgs Messages) ToastNotMarkdownFile(path string) string {
+	return Catalog.Format(msgs.locale, "toast_not_markdown_file", map[string]any{"path": path})
+}
+
+// ToastLargeFileReadonlyPreview says "{path} is large; showing a read-only preview of the first 2 MiB."
+// in the language the app shows.
+func ToastLargeFileReadonlyPreview(path string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastLargeFileReadonlyPreview(path) })
+}
+
+// ToastLargeFileReadonlyPreview says "{path} is large; showing a read-only preview of the first 2 MiB."
+// in the language of msgs.
+func (msgs Messages) ToastLargeFileReadonlyPreview(path string) string {
+	return Catalog.Format(msgs.locale, "toast_large_file_readonly_preview", map[string]any{"path": path})
+}
+
+// ToastLargeFileSlowOpen says "{path} is large ({size} MiB) and may open slowly."
+// in the language the app shows.
+func ToastLargeFileSlowOpen(path string, size string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastLargeFileSlowOpen(path, size) })
+}
+
+// ToastLargeFileSlowOpen says "{path} is large ({size} MiB) and may open slowly."
+// in the language of msgs.
+func (msgs Messages) ToastLargeFileSlowOpen(path string, size string) string {
+	return Catalog.Format(msgs.locale, "toast_large_file_slow_open", map[string]any{"path": path, "size": size})
+}
+
+// ToastSaveChangesBeforePreview says "Save changes before making this tab a preview."
+// in the language the app shows.
+func ToastSaveChangesBeforePreview() string {
+	return i18n.Say(func(l string) string { return In(l).ToastSaveChangesBeforePreview() })
+}
+
+// ToastSaveChangesBeforePreview says "Save changes before making this tab a preview."
+// in the language of msgs.
+func (msgs Messages) ToastSaveChangesBeforePreview() string {
+	return Catalog.Format(msgs.locale, "toast_save_changes_before_preview", nil)
+}
+
+// ToastDefinitionError says "definition: {error}"
+// in the language the app shows.
+func ToastDefinitionError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastDefinitionError(error) })
+}
+
+// ToastDefinitionError says "definition: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastDefinitionError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_definition_error", map[string]any{"error": error})
+}
+
+// ToastNoDefinition says "no definition"
+// in the language the app shows.
+func ToastNoDefinition() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoDefinition() })
+}
+
+// ToastNoDefinition says "no definition"
+// in the language of msgs.
+func (msgs Messages) ToastNoDefinition() string {
+	return Catalog.Format(msgs.locale, "toast_no_definition", nil)
+}
+
+// ToastNoTypeDefinition says "no type definition"
+// in the language the app shows.
+func ToastNoTypeDefinition() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoTypeDefinition() })
+}
+
+// ToastNoTypeDefinition says "no type definition"
+// in the language of msgs.
+func (msgs Messages) ToastNoTypeDefinition() string {
+	return Catalog.Format(msgs.locale, "toast_no_type_definition", nil)
+}
+
+// ToastTypeDefinitionsUnsupported says "This server does not support type definitions"
+// in the language the app shows.
+func ToastTypeDefinitionsUnsupported() string {
+	return i18n.Say(func(l string) string { return In(l).ToastTypeDefinitionsUnsupported() })
+}
+
+// ToastTypeDefinitionsUnsupported says "This server does not support type definitions"
+// in the language of msgs.
+func (msgs Messages) ToastTypeDefinitionsUnsupported() string {
+	return Catalog.Format(msgs.locale, "toast_type_definitions_unsupported", nil)
+}
+
+// ToastTypeDefinitionError says "type definition: {error}"
+// in the language the app shows.
+func ToastTypeDefinitionError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastTypeDefinitionError(error) })
+}
+
+// ToastTypeDefinitionError says "type definition: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastTypeDefinitionError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_type_definition_error", map[string]any{"error": error})
+}
+
+// ToastNoImplementation says "no implementation"
+// in the language the app shows.
+func ToastNoImplementation() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoImplementation() })
+}
+
+// ToastNoImplementation says "no implementation"
+// in the language of msgs.
+func (msgs Messages) ToastNoImplementation() string {
+	return Catalog.Format(msgs.locale, "toast_no_implementation", nil)
+}
+
+// ToastImplementationsUnsupported says "This server does not support implementations"
+// in the language the app shows.
+func ToastImplementationsUnsupported() string {
+	return i18n.Say(func(l string) string { return In(l).ToastImplementationsUnsupported() })
+}
+
+// ToastImplementationsUnsupported says "This server does not support implementations"
+// in the language of msgs.
+func (msgs Messages) ToastImplementationsUnsupported() string {
+	return Catalog.Format(msgs.locale, "toast_implementations_unsupported", nil)
+}
+
+// ToastImplementationError says "implementation: {error}"
+// in the language the app shows.
+func ToastImplementationError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastImplementationError(error) })
+}
+
+// ToastImplementationError says "implementation: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastImplementationError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_implementation_error", map[string]any{"error": error})
+}
+
+// ToastNoSourceDefinition says "no source definition"
+// in the language the app shows.
+func ToastNoSourceDefinition() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoSourceDefinition() })
+}
+
+// ToastNoSourceDefinition says "no source definition"
+// in the language of msgs.
+func (msgs Messages) ToastNoSourceDefinition() string {
+	return Catalog.Format(msgs.locale, "toast_no_source_definition", nil)
+}
+
+// ToastSourceDefinitionsUnsupported says "This server does not support source definitions"
+// in the language the app shows.
+func ToastSourceDefinitionsUnsupported() string {
+	return i18n.Say(func(l string) string { return In(l).ToastSourceDefinitionsUnsupported() })
+}
+
+// ToastSourceDefinitionsUnsupported says "This server does not support source definitions"
+// in the language of msgs.
+func (msgs Messages) ToastSourceDefinitionsUnsupported() string {
+	return Catalog.Format(msgs.locale, "toast_source_definitions_unsupported", nil)
+}
+
+// ToastSourceDefinitionError says "source definition: {error}"
+// in the language the app shows.
+func ToastSourceDefinitionError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastSourceDefinitionError(error) })
+}
+
+// ToastSourceDefinitionError says "source definition: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastSourceDefinitionError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_source_definition_error", map[string]any{"error": error})
+}
+
+// ToastDefinitionOutsideProject says "definition is outside the project: {uri}"
+// in the language the app shows.
+func ToastDefinitionOutsideProject(uri string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastDefinitionOutsideProject(uri) })
+}
+
+// ToastDefinitionOutsideProject says "definition is outside the project: {uri}"
+// in the language of msgs.
+func (msgs Messages) ToastDefinitionOutsideProject(uri string) string {
+	return Catalog.Format(msgs.locale, "toast_definition_outside_project", map[string]any{"uri": uri})
+}
+
+// ToastReferencesError says "references: {error}"
+// in the language the app shows.
+func ToastReferencesError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastReferencesError(error) })
+}
+
+// ToastReferencesError says "references: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastReferencesError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_references_error", map[string]any{"error": error})
+}
+
+// ToastNoReferences says "no references"
+// in the language the app shows.
+func ToastNoReferences() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoReferences() })
+}
+
+// ToastNoReferences says "no references"
+// in the language of msgs.
+func (msgs Messages) ToastNoReferences() string {
+	return Catalog.Format(msgs.locale, "toast_no_references", nil)
+}
+
+// ToastExternalFileReadonly says "This file is outside the project and read-only"
+// in the language the app shows.
+func ToastExternalFileReadonly() string {
+	return i18n.Say(func(l string) string { return In(l).ToastExternalFileReadonly() })
+}
+
+// ToastExternalFileReadonly says "This file is outside the project and read-only"
+// in the language of msgs.
+func (msgs Messages) ToastExternalFileReadonly() string {
+	return Catalog.Format(msgs.locale, "toast_external_file_readonly", nil)
+}
+
+// ToastBinaryReadonlyPreview says "binary file, read-only preview"
+// in the language the app shows.
+func ToastBinaryReadonlyPreview() string {
+	return i18n.Say(func(l string) string { return In(l).ToastBinaryReadonlyPreview() })
+}
+
+// ToastBinaryReadonlyPreview says "binary file, read-only preview"
+// in the language of msgs.
+func (msgs Messages) ToastBinaryReadonlyPreview() string {
+	return Catalog.Format(msgs.locale, "toast_binary_readonly_preview", nil)
+}
+
+// ToastTruncatedReadonly says "truncated preview is read-only"
+// in the language the app shows.
+func ToastTruncatedReadonly() string {
+	return i18n.Say(func(l string) string { return In(l).ToastTruncatedReadonly() })
+}
+
+// ToastTruncatedReadonly says "truncated preview is read-only"
+// in the language of msgs.
+func (msgs Messages) ToastTruncatedReadonly() string {
+	return Catalog.Format(msgs.locale, "toast_truncated_readonly", nil)
+}
+
+// ToastSaveError says "save: {error}"
+// in the language the app shows.
+func ToastSaveError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastSaveError(error) })
+}
+
+// ToastSaveError says "save: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastSaveError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_save_error", map[string]any{"error": error})
+}
+
+// ToastSaveStepFailed says "Save: {step} failed, saved without it: {error}"
+// in the language the app shows.
+func ToastSaveStepFailed(step string, error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastSaveStepFailed(step, error) })
+}
+
+// ToastSaveStepFailed says "Save: {step} failed, saved without it: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastSaveStepFailed(step string, error string) string {
+	return Catalog.Format(msgs.locale, "toast_save_step_failed", map[string]any{"step": step, "error": error})
+}
+
+// ToastSaveBundleError says "save ({name}): {error}"
+// in the language the app shows.
+func ToastSaveBundleError(name string, error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastSaveBundleError(name, error) })
+}
+
+// ToastSaveBundleError says "save ({name}): {error}"
+// in the language of msgs.
+func (msgs Messages) ToastSaveBundleError(name string, error string) string {
+	return Catalog.Format(msgs.locale, "toast_save_bundle_error", map[string]any{"name": name, "error": error})
+}
+
+// ToastOnlyFileTabsMoveEditorWindow says "Only file tabs can move to an editor window."
+// in the language the app shows.
+func ToastOnlyFileTabsMoveEditorWindow() string {
+	return i18n.Say(func(l string) string { return In(l).ToastOnlyFileTabsMoveEditorWindow() })
+}
+
+// ToastOnlyFileTabsMoveEditorWindow says "Only file tabs can move to an editor window."
+// in the language of msgs.
+func (msgs Messages) ToastOnlyFileTabsMoveEditorWindow() string {
+	return Catalog.Format(msgs.locale, "toast_only_file_tabs_move_editor_window", nil)
+}
+
+// ToastOnlyProjectFileTabsMoveEditorWindow says "Only project file tabs can move to an editor window."
+// in the language the app shows.
+func ToastOnlyProjectFileTabsMoveEditorWindow() string {
+	return i18n.Say(func(l string) string { return In(l).ToastOnlyProjectFileTabsMoveEditorWindow() })
+}
+
+// ToastOnlyProjectFileTabsMoveEditorWindow says "Only project file tabs can move to an editor window."
+// in the language of msgs.
+func (msgs Messages) ToastOnlyProjectFileTabsMoveEditorWindow() string {
+	return Catalog.Format(msgs.locale, "toast_only_project_file_tabs_move_editor_window", nil)
+}
+
+// ToastTabFileNoLongerOpen says "The tab's file is no longer open."
+// in the language the app shows.
+func ToastTabFileNoLongerOpen() string {
+	return i18n.Say(func(l string) string { return In(l).ToastTabFileNoLongerOpen() })
+}
+
+// ToastTabFileNoLongerOpen says "The tab's file is no longer open."
+// in the language of msgs.
+func (msgs Messages) ToastTabFileNoLongerOpen() string {
+	return Catalog.Format(msgs.locale, "toast_tab_file_no_longer_open", nil)
+}
+
+// ToastOnlyTextFileTabsMoveEditorWindow says "Only text file tabs can move to an editor window."
+// in the language the app shows.
+func ToastOnlyTextFileTabsMoveEditorWindow() string {
+	return i18n.Say(func(l string) string { return In(l).ToastOnlyTextFileTabsMoveEditorWindow() })
+}
+
+// ToastOnlyTextFileTabsMoveEditorWindow says "Only text file tabs can move to an editor window."
+// in the language of msgs.
+func (msgs Messages) ToastOnlyTextFileTabsMoveEditorWindow() string {
+	return Catalog.Format(msgs.locale, "toast_only_text_file_tabs_move_editor_window", nil)
+}
+
+// ToastCouldNotMoveTabEditorWindow says "Could not move the tab to an editor window."
+// in the language the app shows.
+func ToastCouldNotMoveTabEditorWindow() string {
+	return i18n.Say(func(l string) string { return In(l).ToastCouldNotMoveTabEditorWindow() })
+}
+
+// ToastCouldNotMoveTabEditorWindow says "Could not move the tab to an editor window."
+// in the language of msgs.
+func (msgs Messages) ToastCouldNotMoveTabEditorWindow() string {
+	return Catalog.Format(msgs.locale, "toast_could_not_move_tab_editor_window", nil)
+}
+
+// ToastMovedToEditorWindow says "Moved {path} to an editor window."
+// in the language the app shows.
+func ToastMovedToEditorWindow(path string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastMovedToEditorWindow(path) })
+}
+
+// ToastMovedToEditorWindow says "Moved {path} to an editor window."
+// in the language of msgs.
+func (msgs Messages) ToastMovedToEditorWindow(path string) string {
+	return Catalog.Format(msgs.locale, "toast_moved_to_editor_window", map[string]any{"path": path})
+}
+
+// ToastNoActiveTabToMove says "No active tab to move."
+// in the language the app shows.
+func ToastNoActiveTabToMove() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoActiveTabToMove() })
+}
+
+// ToastNoActiveTabToMove says "No active tab to move."
+// in the language of msgs.
+func (msgs Messages) ToastNoActiveTabToMove() string {
+	return Catalog.Format(msgs.locale, "toast_no_active_tab_to_move", nil)
+}
+
+// ToastSkippedOutsideFolder says "Skipped {names}: outside the opened folder."
+// in the language the app shows.
+func ToastSkippedOutsideFolder(names string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastSkippedOutsideFolder(names) })
+}
+
+// ToastSkippedOutsideFolder says "Skipped {names}: outside the opened folder."
+// in the language of msgs.
+func (msgs Messages) ToastSkippedOutsideFolder(names string) string {
+	return Catalog.Format(msgs.locale, "toast_skipped_outside_folder", map[string]any{"names": names})
+}
+
+// ToastFileOutsideEditorWindowFolder says "{path} is outside the editor window's folder; open it from a workspace window or close the editor window first."
+// in the language the app shows.
+func ToastFileOutsideEditorWindowFolder(path string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastFileOutsideEditorWindowFolder(path) })
+}
+
+// ToastFileOutsideEditorWindowFolder says "{path} is outside the editor window's folder; open it from a workspace window or close the editor window first."
+// in the language of msgs.
+func (msgs Messages) ToastFileOutsideEditorWindowFolder(path string) string {
+	return Catalog.Format(msgs.locale, "toast_file_outside_editor_window_folder", map[string]any{"path": path})
+}
+
+// ToastNoLaunchFilesOpened says "No launch files could be opened."
+// in the language the app shows.
+func ToastNoLaunchFilesOpened() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoLaunchFilesOpened() })
+}
+
+// ToastNoLaunchFilesOpened says "No launch files could be opened."
+// in the language of msgs.
+func (msgs Messages) ToastNoLaunchFilesOpened() string {
+	return Catalog.Format(msgs.locale, "toast_no_launch_files_opened", nil)
+}
+
+// ToastEditorGroupNotOpen says "Editor group {index} is not open."
+// in the language the app shows.
+func ToastEditorGroupNotOpen(index string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastEditorGroupNotOpen(index) })
+}
+
+// ToastEditorGroupNotOpen says "Editor group {index} is not open."
+// in the language of msgs.
+func (msgs Messages) ToastEditorGroupNotOpen(index string) string {
+	return Catalog.Format(msgs.locale, "toast_editor_group_not_open", map[string]any{"index": index})
+}
+
+// ToastEditorGroupsLimited says "Editor groups are limited to {count}."
+// in the language the app shows.
+func ToastEditorGroupsLimited(count string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastEditorGroupsLimited(count) })
+}
+
+// ToastEditorGroupsLimited says "Editor groups are limited to {count}."
+// in the language of msgs.
+func (msgs Messages) ToastEditorGroupsLimited(count string) string {
+	return Catalog.Format(msgs.locale, "toast_editor_groups_limited", map[string]any{"count": count})
+}
+
+// ToastReopenCanceledSaveFailed says "Reopen canceled: the file could not be saved."
+// in the language the app shows.
+func ToastReopenCanceledSaveFailed() string {
+	return i18n.Say(func(l string) string { return In(l).ToastReopenCanceledSaveFailed() })
+}
+
+// ToastReopenCanceledSaveFailed says "Reopen canceled: the file could not be saved."
+// in the language of msgs.
+func (msgs Messages) ToastReopenCanceledSaveFailed() string {
+	return Catalog.Format(msgs.locale, "toast_reopen_canceled_save_failed", nil)
+}
+
+// ToastReopenCanceled says "Reopen canceled."
+// in the language the app shows.
+func ToastReopenCanceled() string {
+	return i18n.Say(func(l string) string { return In(l).ToastReopenCanceled() })
+}
+
+// ToastReopenCanceled says "Reopen canceled."
+// in the language of msgs.
+func (msgs Messages) ToastReopenCanceled() string {
+	return Catalog.Format(msgs.locale, "toast_reopen_canceled", nil)
+}
+
+// ToastOnlyFileTabsReopenedAnotherWindow says "Only file tabs can be reopened in another window."
+// in the language the app shows.
+func ToastOnlyFileTabsReopenedAnotherWindow() string {
+	return i18n.Say(func(l string) string { return In(l).ToastOnlyFileTabsReopenedAnotherWindow() })
+}
+
+// ToastOnlyFileTabsReopenedAnotherWindow says "Only file tabs can be reopened in another window."
+// in the language of msgs.
+func (msgs Messages) ToastOnlyFileTabsReopenedAnotherWindow() string {
+	return Catalog.Format(msgs.locale, "toast_only_file_tabs_reopened_another_window", nil)
+}
+
+// ToastOnlyProjectFileTabsReopenedAnotherWindow says "Only project file tabs can be reopened in another window."
+// in the language the app shows.
+func ToastOnlyProjectFileTabsReopenedAnotherWindow() string {
+	return i18n.Say(func(l string) string { return In(l).ToastOnlyProjectFileTabsReopenedAnotherWindow() })
+}
+
+// ToastOnlyProjectFileTabsReopenedAnotherWindow says "Only project file tabs can be reopened in another window."
+// in the language of msgs.
+func (msgs Messages) ToastOnlyProjectFileTabsReopenedAnotherWindow() string {
+	return Catalog.Format(msgs.locale, "toast_only_project_file_tabs_reopened_another_window", nil)
+}
+
+// ToastReopenNeedsTargetWindow says "Reopen Tab in Window needs a target workbench window."
+// in the language the app shows.
+func ToastReopenNeedsTargetWindow() string {
+	return i18n.Say(func(l string) string { return In(l).ToastReopenNeedsTargetWindow() })
+}
+
+// ToastReopenNeedsTargetWindow says "Reopen Tab in Window needs a target workbench window."
+// in the language of msgs.
+func (msgs Messages) ToastReopenNeedsTargetWindow() string {
+	return Catalog.Format(msgs.locale, "toast_reopen_needs_target_window", nil)
+}
+
+// ToastNoProjectOpenWindow says "No project is open in this window."
+// in the language the app shows.
+func ToastNoProjectOpenWindow() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoProjectOpenWindow() })
+}
+
+// ToastNoProjectOpenWindow says "No project is open in this window."
+// in the language of msgs.
+func (msgs Messages) ToastNoProjectOpenWindow() string {
+	return Catalog.Format(msgs.locale, "toast_no_project_open_window", nil)
+}
+
+// ToastProjectNameAlreadyOpenOtherWindow says "Project {name} is already open in another window."
+// in the language the app shows.
+func ToastProjectNameAlreadyOpenOtherWindow(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastProjectNameAlreadyOpenOtherWindow(name) })
+}
+
+// ToastProjectNameAlreadyOpenOtherWindow says "Project {name} is already open in another window."
+// in the language of msgs.
+func (msgs Messages) ToastProjectNameAlreadyOpenOtherWindow(name string) string {
+	return Catalog.Format(msgs.locale, "toast_project_name_already_open_other_window", map[string]any{"name": name})
+}
+
+// ToastRemoteNotConnectedTargetWindow says "The remote project is not connected in the target window yet."
+// in the language the app shows.
+func ToastRemoteNotConnectedTargetWindow() string {
+	return i18n.Say(func(l string) string { return In(l).ToastRemoteNotConnectedTargetWindow() })
+}
+
+// ToastRemoteNotConnectedTargetWindow says "The remote project is not connected in the target window yet."
+// in the language of msgs.
+func (msgs Messages) ToastRemoteNotConnectedTargetWindow() string {
+	return Catalog.Format(msgs.locale, "toast_remote_not_connected_target_window", nil)
+}
+
+// ToastRemoteTabsOnlyConnectedWindow says "Remote tabs can only be reopened in a window that already has the project connected."
+// in the language the app shows.
+func ToastRemoteTabsOnlyConnectedWindow() string {
+	return i18n.Say(func(l string) string { return In(l).ToastRemoteTabsOnlyConnectedWindow() })
+}
+
+// ToastRemoteTabsOnlyConnectedWindow says "Remote tabs can only be reopened in a window that already has the project connected."
+// in the language of msgs.
+func (msgs Messages) ToastRemoteTabsOnlyConnectedWindow() string {
+	return Catalog.Format(msgs.locale, "toast_remote_tabs_only_connected_window", nil)
+}
+
+// ToastReopenFailedProjectStays says "Reopen failed: project {name} stays in this window while it has other tabs open (single-window ownership)."
+// in the language the app shows.
+func ToastReopenFailedProjectStays(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastReopenFailedProjectStays(name) })
+}
+
+// ToastReopenFailedProjectStays says "Reopen failed: project {name} stays in this window while it has other tabs open (single-window ownership)."
+// in the language of msgs.
+func (msgs Messages) ToastReopenFailedProjectStays(name string) string {
+	return Catalog.Format(msgs.locale, "toast_reopen_failed_project_stays", map[string]any{"name": name})
+}
+
+// ToastNoActiveTabToReopen says "No active tab to reopen."
+// in the language the app shows.
+func ToastNoActiveTabToReopen() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoActiveTabToReopen() })
+}
+
+// ToastNoActiveTabToReopen says "No active tab to reopen."
+// in the language of msgs.
+func (msgs Messages) ToastNoActiveTabToReopen() string {
+	return Catalog.Format(msgs.locale, "toast_no_active_tab_to_reopen", nil)
+}
+
+// ToastNoCompatibleWorkbenchWindow says "No compatible workbench window; use Move Editor to New Window."
+// in the language the app shows.
+func ToastNoCompatibleWorkbenchWindow() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoCompatibleWorkbenchWindow() })
+}
+
+// ToastNoCompatibleWorkbenchWindow says "No compatible workbench window; use Move Editor to New Window."
+// in the language of msgs.
+func (msgs Messages) ToastNoCompatibleWorkbenchWindow() string {
+	return Catalog.Format(msgs.locale, "toast_no_compatible_workbench_window", nil)
+}
+
+// ToastTargetWindowClosed says "The target window is closed."
+// in the language the app shows.
+func ToastTargetWindowClosed() string {
+	return i18n.Say(func(l string) string { return In(l).ToastTargetWindowClosed() })
+}
+
+// ToastTargetWindowClosed says "The target window is closed."
+// in the language of msgs.
+func (msgs Messages) ToastTargetWindowClosed() string {
+	return Catalog.Format(msgs.locale, "toast_target_window_closed", nil)
+}
+
+// ToastCouldNotOpenInTargetWindow says "Could not open {path} in the target window."
+// in the language the app shows.
+func ToastCouldNotOpenInTargetWindow(path string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastCouldNotOpenInTargetWindow(path) })
+}
+
+// ToastCouldNotOpenInTargetWindow says "Could not open {path} in the target window."
+// in the language of msgs.
+func (msgs Messages) ToastCouldNotOpenInTargetWindow(path string) string {
+	return Catalog.Format(msgs.locale, "toast_could_not_open_in_target_window", map[string]any{"path": path})
+}
+
+// ToastCouldNotOpenProjectInTargetWindow says "Could not open project {name} in the target window."
+// in the language the app shows.
+func ToastCouldNotOpenProjectInTargetWindow(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastCouldNotOpenProjectInTargetWindow(name) })
+}
+
+// ToastCouldNotOpenProjectInTargetWindow says "Could not open project {name} in the target window."
+// in the language of msgs.
+func (msgs Messages) ToastCouldNotOpenProjectInTargetWindow(name string) string {
+	return Catalog.Format(msgs.locale, "toast_could_not_open_project_in_target_window", map[string]any{"name": name})
+}
+
+// ToastCouldNotOpenPath says "Could not open {path}."
+// in the language the app shows.
+func ToastCouldNotOpenPath(path string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastCouldNotOpenPath(path) })
+}
+
+// ToastCouldNotOpenPath says "Could not open {path}."
+// in the language of msgs.
+func (msgs Messages) ToastCouldNotOpenPath(path string) string {
+	return Catalog.Format(msgs.locale, "toast_could_not_open_path", map[string]any{"path": path})
+}
+
+// ToastReopenedInWindow says "Reopened {path} in {window}."
+// in the language the app shows.
+func ToastReopenedInWindow(path string, window string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastReopenedInWindow(path, window) })
+}
+
+// ToastReopenedInWindow says "Reopened {path} in {window}."
+// in the language of msgs.
+func (msgs Messages) ToastReopenedInWindow(path string, window string) string {
+	return Catalog.Format(msgs.locale, "toast_reopened_in_window", map[string]any{"path": path, "window": window})
+}
+
+// ToastOpenFolderFirstFolderSettings says "Open a folder first to edit its .vsgo/settings.json."
+// in the language the app shows.
+func ToastOpenFolderFirstFolderSettings() string {
+	return i18n.Say(func(l string) string { return In(l).ToastOpenFolderFirstFolderSettings() })
+}
+
+// ToastOpenFolderFirstFolderSettings says "Open a folder first to edit its .vsgo/settings.json."
+// in the language of msgs.
+func (msgs Messages) ToastOpenFolderFirstFolderSettings() string {
+	return Catalog.Format(msgs.locale, "toast_open_folder_first_folder_settings", nil)
+}
+
+// ToastOpenCrashLogsError says "Open crash logs: {error}"
+// in the language the app shows.
+func ToastOpenCrashLogsError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastOpenCrashLogsError(error) })
+}
+
+// ToastOpenCrashLogsError says "Open crash logs: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastOpenCrashLogsError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_open_crash_logs_error", map[string]any{"error": error})
+}
+
+// ToastCrashLoggingDisabled says "Crash logging is disabled."
+// in the language the app shows.
+func ToastCrashLoggingDisabled() string {
+	return i18n.Say(func(l string) string { return In(l).ToastCrashLoggingDisabled() })
+}
+
+// ToastCrashLoggingDisabled says "Crash logging is disabled."
+// in the language of msgs.
+func (msgs Messages) ToastCrashLoggingDisabled() string {
+	return Catalog.Format(msgs.locale, "toast_crash_logging_disabled", nil)
+}
+
+// ToastNoSettingsFilePath says "No settings file path is configured."
+// in the language the app shows.
+func ToastNoSettingsFilePath() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoSettingsFilePath() })
+}
+
+// ToastNoSettingsFilePath says "No settings file path is configured."
+// in the language of msgs.
+func (msgs Messages) ToastNoSettingsFilePath() string {
+	return Catalog.Format(msgs.locale, "toast_no_settings_file_path", nil)
+}
+
+// ToastRevealPathError says "reveal {path}: {error}"
+// in the language the app shows.
+func ToastRevealPathError(path string, error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastRevealPathError(path, error) })
+}
+
+// ToastRevealPathError says "reveal {path}: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastRevealPathError(path string, error string) string {
+	return Catalog.Format(msgs.locale, "toast_reveal_path_error", map[string]any{"path": path, "error": error})
+}
+
+// ToastCrashedLastRun says "vsgo crashed last run; crash log: {path}"
+// in the language the app shows.
+func ToastCrashedLastRun(path string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastCrashedLastRun(path) })
+}
+
+// ToastCrashedLastRun says "vsgo crashed last run; crash log: {path}"
+// in the language of msgs.
+func (msgs Messages) ToastCrashedLastRun(path string) string {
+	return Catalog.Format(msgs.locale, "toast_crashed_last_run", map[string]any{"path": path})
+}
+
+// ToastOpenCrashLog says "Open Crash Log"
+// in the language the app shows.
+func ToastOpenCrashLog() string {
+	return i18n.Say(func(l string) string { return In(l).ToastOpenCrashLog() })
+}
+
+// ToastOpenCrashLog says "Open Crash Log"
+// in the language of msgs.
+func (msgs Messages) ToastOpenCrashLog() string {
+	return Catalog.Format(msgs.locale, "toast_open_crash_log", nil)
+}
+
+// ToastMoveOneItemAtTime says "Move one item at a time."
+// in the language the app shows.
+func ToastMoveOneItemAtTime() string {
+	return i18n.Say(func(l string) string { return In(l).ToastMoveOneItemAtTime() })
+}
+
+// ToastMoveOneItemAtTime says "Move one item at a time."
+// in the language of msgs.
+func (msgs Messages) ToastMoveOneItemAtTime() string {
+	return Catalog.Format(msgs.locale, "toast_move_one_item_at_time", nil)
+}
+
+// ToastDropTargetsMustBeFolders says "Drop targets must be folders."
+// in the language the app shows.
+func ToastDropTargetsMustBeFolders() string {
+	return i18n.Say(func(l string) string { return In(l).ToastDropTargetsMustBeFolders() })
+}
+
+// ToastDropTargetsMustBeFolders says "Drop targets must be folders."
+// in the language of msgs.
+func (msgs Messages) ToastDropTargetsMustBeFolders() string {
+	return Catalog.Format(msgs.locale, "toast_drop_targets_must_be_folders", nil)
+}
+
+// ToastNoProjectOpen says "No project is open."
+// in the language the app shows.
+func ToastNoProjectOpen() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoProjectOpen() })
+}
+
+// ToastNoProjectOpen says "No project is open."
+// in the language of msgs.
+func (msgs Messages) ToastNoProjectOpen() string {
+	return Catalog.Format(msgs.locale, "toast_no_project_open", nil)
+}
+
+// ToastCannotMoveProjectRoot says "Cannot move the project root."
+// in the language the app shows.
+func ToastCannotMoveProjectRoot() string {
+	return i18n.Say(func(l string) string { return In(l).ToastCannotMoveProjectRoot() })
+}
+
+// ToastCannotMoveProjectRoot says "Cannot move the project root."
+// in the language of msgs.
+func (msgs Messages) ToastCannotMoveProjectRoot() string {
+	return Catalog.Format(msgs.locale, "toast_cannot_move_project_root", nil)
+}
+
+// ToastProjectNotTrusted says "Project not trusted."
+// in the language the app shows.
+func ToastProjectNotTrusted() string {
+	return i18n.Say(func(l string) string { return In(l).ToastProjectNotTrusted() })
+}
+
+// ToastProjectNotTrusted says "Project not trusted."
+// in the language of msgs.
+func (msgs Messages) ToastProjectNotTrusted() string {
+	return Catalog.Format(msgs.locale, "toast_project_not_trusted", nil)
+}
+
+// ToastCannotDropOntoItself says "Cannot drop an item onto itself."
+// in the language the app shows.
+func ToastCannotDropOntoItself() string {
+	return i18n.Say(func(l string) string { return In(l).ToastCannotDropOntoItself() })
+}
+
+// ToastCannotDropOntoItself says "Cannot drop an item onto itself."
+// in the language of msgs.
+func (msgs Messages) ToastCannotDropOntoItself() string {
+	return Catalog.Format(msgs.locale, "toast_cannot_drop_onto_itself", nil)
+}
+
+// ToastCannotMoveIntoOwnSubfolder says "Cannot move a folder into its own subfolder."
+// in the language the app shows.
+func ToastCannotMoveIntoOwnSubfolder() string {
+	return i18n.Say(func(l string) string { return In(l).ToastCannotMoveIntoOwnSubfolder() })
+}
+
+// ToastCannotMoveIntoOwnSubfolder says "Cannot move a folder into its own subfolder."
+// in the language of msgs.
+func (msgs Messages) ToastCannotMoveIntoOwnSubfolder() string {
+	return Catalog.Format(msgs.locale, "toast_cannot_move_into_own_subfolder", nil)
+}
+
+// ToastFolderNotLoadedYet says "That folder is not loaded yet."
+// in the language the app shows.
+func ToastFolderNotLoadedYet() string {
+	return i18n.Say(func(l string) string { return In(l).ToastFolderNotLoadedYet() })
+}
+
+// ToastFolderNotLoadedYet says "That folder is not loaded yet."
+// in the language of msgs.
+func (msgs Messages) ToastFolderNotLoadedYet() string {
+	return Catalog.Format(msgs.locale, "toast_folder_not_loaded_yet", nil)
+}
+
+// ToastNameAlreadyExistsInFolder says "{name} already exists in that folder."
+// in the language the app shows.
+func ToastNameAlreadyExistsInFolder(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastNameAlreadyExistsInFolder(name) })
+}
+
+// ToastNameAlreadyExistsInFolder says "{name} already exists in that folder."
+// in the language of msgs.
+func (msgs Messages) ToastNameAlreadyExistsInFolder(name string) string {
+	return Catalog.Format(msgs.locale, "toast_name_already_exists_in_folder", map[string]any{"name": name})
+}
+
+// ToastNoActiveFileToReveal says "No active file to reveal."
+// in the language the app shows.
+func ToastNoActiveFileToReveal() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoActiveFileToReveal() })
+}
+
+// ToastNoActiveFileToReveal says "No active file to reveal."
+// in the language of msgs.
+func (msgs Messages) ToastNoActiveFileToReveal() string {
+	return Catalog.Format(msgs.locale, "toast_no_active_file_to_reveal", nil)
+}
+
+// ToastTabAlreadyInWindow says "This tab is already in this window."
+// in the language the app shows.
+func ToastTabAlreadyInWindow() string {
+	return i18n.Say(func(l string) string { return In(l).ToastTabAlreadyInWindow() })
+}
+
+// ToastTabAlreadyInWindow says "This tab is already in this window."
+// in the language of msgs.
+func (msgs Messages) ToastTabAlreadyInWindow() string {
+	return Catalog.Format(msgs.locale, "toast_tab_already_in_window", nil)
+}

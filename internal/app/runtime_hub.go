@@ -16,6 +16,7 @@ import (
 	"github.com/fsnotify/fsnotify"
 
 	"vsgo/internal/bg"
+	"vsgo/internal/locales"
 	isettings "vsgo/internal/settings"
 )
 
@@ -389,7 +390,7 @@ func (h *runtimeHub) publishAll(src *App) {
 	h.mu.Unlock()
 
 	if refusedFuture {
-		msg := "Settings not saved: " + h.file + " was written by a newer version of VSGO; this build left it untouched."
+		msg := locales.ToastSettingsNotSavedNewer(h.file)
 		src.postRun(func() { src.toastMsg(msg) })
 		return
 	}

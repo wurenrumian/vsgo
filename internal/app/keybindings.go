@@ -11,6 +11,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/locales"
 )
 
 // keybindingFileEntry is one VS Code keybindings.json row. Args is
@@ -288,7 +290,7 @@ func (a *App) validCommandIDs() map[string]bool {
 func (a *App) reloadKeybindings() {
 	m, err := loadKeybindingModel(keybindingsPath(), a.validCommandIDs())
 	if err != nil {
-		a.toastMsg("keybindings.json: " + err.Error())
+		a.toastMsg(locales.ToastKeybindingsError(err.Error()))
 		return
 	}
 	var entries []resolvedKeybinding

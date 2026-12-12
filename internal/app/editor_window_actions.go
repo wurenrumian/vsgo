@@ -2,10 +2,11 @@ package app
 
 import (
 	"errors"
-	"fmt"
 	"github.com/egoist/mygo/ui/editor"
 	"slices"
+	"strconv"
 	"vsgo/internal/buffers"
+	"vsgo/internal/locales"
 )
 
 // openEditorWindow opens (or focuses) the editor window tab for rel with a
@@ -120,7 +121,7 @@ func (a *App) openDocForEditorWindow(rel string) *buffers.Doc {
 			if perr == nil {
 				d = pd
 				if pd.Truncated {
-					a.toastMsg(fmt.Sprintf("%s is large; showing a read-only preview of the first 2 MiB.", rel))
+					a.toastMsg(locales.ToastLargeFileReadonlyPreview(rel))
 				}
 			}
 		}
@@ -135,7 +136,7 @@ func (a *App) openDocForEditorWindow(rel string) *buffers.Doc {
 			a.warnedLarge = map[string]bool{}
 		}
 		a.warnedLarge[d.Rel] = true
-		a.toastMsg(fmt.Sprintf("%s is large (%d MiB) and may open slowly.", rel, d.DiskSize>>20))
+		a.toastMsg(locales.ToastLargeFileSlowOpen(rel, strconv.Itoa(int(d.DiskSize>>20))))
 	}
 	if !d.IsImage {
 		if a.lspm != nil && !d.IsBinary && !d.External() && !d.Truncated {
@@ -170,11 +171,11 @@ func (a *App) detachTabToEditorWindow(g *editorGroup, t groupTab) bool {
 		return false
 	}
 	if t.Kind != tabFile {
-		a.toastMsg("Only file tabs can move to an editor window.")
+		a.toastMsg(locales.ToastOnlyFileTabsMoveEditorWindow())
 		return false
 	}
 	if buffers.IsExternalKey(t.Rel) || buffers.IsUntitledKey(t.Rel) {
-		a.toastMsg("Only project file tabs can move to an editor window.")
+		a.toastMsg(locales.ToastOnlyProjectFileTabsMoveEditorWindow())
 		return false
 	}
 	if a.bufs == nil {
@@ -182,11 +183,11 @@ func (a *App) detachTabToEditorWindow(g *editorGroup, t groupTab) bool {
 	}
 	d, ok := a.bufs.Get(t.Rel)
 	if !ok || d.State == nil || d.Buffer == nil {
-		a.toastMsg("The tab's file is no longer open.")
+		a.toastMsg(locales.ToastTabFileNoLongerOpen())
 		return false
 	}
 	if d.IsImage || d.IsBinary {
-		a.toastMsg("Only text file tabs can move to an editor window.")
+		a.toastMsg(locales.ToastOnlyTextFileTabsMoveEditorWindow())
 		return false
 	}
 	if ew := a.editorWindowFor(t.Rel); ew != nil {
@@ -227,7 +228,7 @@ func (a *App) detachTabToEditorWindow(g *editorGroup, t groupTab) bool {
 	}
 	if st == nil {
 		rollback(nil)
-		a.toastMsg("Could not move the tab to an editor window.")
+		a.toastMsg(locales.ToastCouldNotMoveTabEditorWindow())
 		return false
 	}
 	if snap.Cursor.Line > 0 || snap.Cursor.Col > 0 {
@@ -244,7 +245,7 @@ func (a *App) detachTabToEditorWindow(g *editorGroup, t groupTab) bool {
 	ew := a.getOrCreateEditorWindow()
 	if ew == nil {
 		rollback(st)
-		a.toastMsg("Could not move the tab to an editor window.")
+		a.toastMsg(locales.ToastCouldNotMoveTabEditorWindow())
 		return false
 	}
 	ew.addTab(&editorWindowTab{
@@ -256,7 +257,7 @@ func (a *App) detachTabToEditorWindow(g *editorGroup, t groupTab) bool {
 	if !a.pruneEmptyGroups() {
 		a.groupTabsChanged()
 	}
-	a.toastMsg(fmt.Sprintf("Moved %s to an editor window.", a.docNameForTab(t.Rel)))
+	a.toastMsg(locales.ToastMovedToEditorWindow(a.docNameForTab(t.Rel)))
 	return true
 }
 
@@ -303,12 +304,12 @@ func (a *App) undoDetachRelease(g *editorGroup, t groupTab, d *buffers.Doc, prev
 func (a *App) moveActiveTabToEditorWindow() {
 	g := a.focusedGroupPeek()
 	if g == nil {
-		a.toastMsg("No active tab to move.")
+		a.toastMsg(locales.ToastNoActiveTabToMove())
 		return
 	}
 	t, ok := g.activeTab()
 	if !ok {
-		a.toastMsg("No active tab to move.")
+		a.toastMsg(locales.ToastNoActiveTabToMove())
 		return
 	}
 	a.detachTabToEditorWindow(g, t)

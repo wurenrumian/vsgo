@@ -7,6 +7,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"vsgo/internal/locales"
 	"vsgo/internal/transport"
 	"vsgo/internal/workspace"
 )
@@ -90,7 +91,7 @@ func (a *App) moveTreeDrag(ev ui.PointerEvent) {
 		if d.MultiAtPress > 1 || (a.treeMulti != nil && a.treeMulti.PeekLen() > 1) {
 			d.Refused = true
 			d.Consumed = true
-			a.toastMsg("Move one item at a time.")
+			a.toastMsg(locales.ToastMoveOneItemAtTime())
 			a.bumpTreeDrag()
 			return
 		}
@@ -144,7 +145,7 @@ func (a *App) retargetTreeDrag(d *treeDragState, pos ui.Point) {
 	case !inTree:
 		d.TargetDir, d.TargetOK, d.TargetReason = "", false, ""
 	case isFile:
-		d.TargetDir, d.TargetOK, d.TargetReason = "", false, "Drop targets must be folders."
+		d.TargetDir, d.TargetOK, d.TargetReason = "", false, locales.ToastDropTargetsMustBeFolders()
 	default:
 		d.TargetDir = dirRel
 		if d.checkedDir != dirRel {
@@ -182,31 +183,31 @@ func (a *App) treeDropAt(pos ui.Point) (dirRel, nodeRel string, inTree, isFile b
 // reason with ok=false is a silent no-op (already in that folder).
 func (a *App) validateTreeMove(src workspace.Node, dirRel string) (string, bool) {
 	if a.proj == nil || a.proj.T == nil {
-		return "No project is open.", false
+		return locales.ToastNoProjectOpen(), false
 	}
 	if src.Rel == "" || src.Rel == "." {
-		return "Cannot move the project root.", false
+		return locales.ToastCannotMoveProjectRoot(), false
 	}
 	if !a.activeTrusted() {
-		return "Project not trusted.", false
+		return locales.ToastProjectNotTrusted(), false
 	}
 	if dirRel == path.Dir(src.Rel) {
 		return "", false
 	}
 	if dirRel == src.Rel {
-		return "Cannot drop an item onto itself.", false
+		return locales.ToastCannotDropOntoItself(), false
 	}
 	if src.IsDir && strings.HasPrefix(dirRel, src.Rel+"/") {
-		return "Cannot move a folder into its own subfolder.", false
+		return locales.ToastCannotMoveIntoOwnSubfolder(), false
 	}
 	remote := a.remoteHost != nil && a.remoteHost.Peek() != ""
 	if remote && !a.proj.Cached(dirRel) {
-		return "That folder is not loaded yet.", false
+		return locales.ToastFolderNotLoadedYet(), false
 	}
 	if dirRel != "." {
 		tn, ok := a.proj.Find(dirRel)
 		if !ok || !tn.IsDir {
-			return "Drop targets must be folders.", false
+			return locales.ToastDropTargetsMustBeFolders(), false
 		}
 	}
 	if _, isLocal := a.proj.T.(*transport.Local); isLocal {
@@ -215,7 +216,7 @@ func (a *App) validateTreeMove(src workspace.Node, dirRel string) (string, bool)
 			return err.Error(), false
 		}
 		if _, err := a.proj.T.Stat(newRel); err == nil {
-			return path.Base(src.Rel) + " already exists in that folder.", false
+			return locales.ToastNameAlreadyExistsInFolder(path.Base(src.Rel)), false
 		}
 	}
 	return "", true

@@ -7,6 +7,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/locales"
 )
 
 // settings panel's chrome (scrim click-outside closes, global Esc
@@ -284,11 +286,11 @@ func (a *App) kbCommitEditorRecording(row editorKbRow, sig *ui.Signal[ui.KeyShor
 	parts := editorRecordingParts(fresh, chordPart{Mods: v.Mods, Key: v.Key})
 	chord := renderChord(parts)
 	if chord == "" {
-		a.toastError("This key cannot be saved as a shortcut.")
+		a.toastError(locales.ToastKeyCannotBeShortcut())
 		return
 	}
 	if err := a.setUserKeybinding(row.ID, chord); err != nil {
-		a.toastError("keybindings.json: " + err.Error())
+		a.toastError(locales.ToastKeybindingsError(err.Error()))
 		return
 	}
 	a.requestKeybindingsReload()
@@ -379,11 +381,11 @@ func (a *App) kbCommitRecording(cmdID string, sig *ui.Signal[ui.KeyShortcut]) {
 	sig.Set(ui.KeyShortcut{})
 	chord := formatChordForFile(v.Mods, v.Key)
 	if chord == "" {
-		a.toastError("This key cannot be saved as a shortcut.")
+		a.toastError(locales.ToastKeyCannotBeShortcut())
 		return
 	}
 	if err := a.setUserKeybinding(cmdID, chord); err != nil {
-		a.toastError("keybindings.json: " + err.Error())
+		a.toastError(locales.ToastKeybindingsError(err.Error()))
 		return
 	}
 	a.requestKeybindingsReload()
@@ -391,7 +393,7 @@ func (a *App) kbCommitRecording(cmdID string, sig *ui.Signal[ui.KeyShortcut]) {
 
 func (a *App) kbResetRow(cmdID string) {
 	if err := a.resetUserKeybinding(cmdID); err != nil {
-		a.toastError("keybindings.json: " + err.Error())
+		a.toastError(locales.ToastKeybindingsError(err.Error()))
 		return
 	}
 	a.requestKeybindingsReload()

@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -15,6 +14,7 @@ import (
 
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
+	"vsgo/internal/locales"
 	"vsgo/internal/lsp"
 	"vsgo/internal/transport"
 	"vsgo/internal/workspace"
@@ -47,7 +47,7 @@ type localWatcher struct {
 func (a *App) startLocalWatcher(ctx context.Context, lt *transport.Local, proj *workspace.Project, bufs *buffers.Manager, bundle *projectBundle) *localWatcher {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
-		a.toastRateLimited("watch: " + err.Error())
+		a.toastRateLimited(locales.ToastWatchError(err.Error()))
 		return nil
 	}
 	lw := &localWatcher{
@@ -88,7 +88,7 @@ func (lw *localWatcher) addWatch(rel string) {
 		lw.failed[rel] = true
 		lw.mu.Unlock()
 		lw.app.postRun(func() {
-			lw.app.toastRateLimited(fmt.Sprintf("watch %s: %v", rel, err))
+			lw.app.toastRateLimited(locales.ToastWatchPathError(rel, err.Error()))
 		})
 		return
 	}
@@ -339,7 +339,7 @@ func (lw *localWatcher) loop(ctx context.Context) {
 			}
 			if err != nil {
 				msg := err.Error()
-				lw.app.postRun(func() { lw.app.toastRateLimited("watch: " + msg) })
+				lw.app.postRun(func() { lw.app.toastRateLimited(locales.ToastWatchError(msg)) })
 			}
 		case <-timerC:
 			lw.flush(ctx, dirs, files)

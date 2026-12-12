@@ -4,6 +4,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/locales"
 )
 
 // Classic VS Code chrome colors (Dark Modern / Light Modern of the
@@ -246,11 +248,11 @@ func (a *App) toggleTheme() {
 	next := nextThemeMode(a.effectiveThemeMode(), a.effectiveDark())
 	if a.folderHas("themeMode") {
 		if err := a.setFolderPref("themeMode", jsonStringRaw(next)); err != nil {
-			a.toastError("Settings: themeMode: " + err.Error())
+			a.toastError(locales.ToastSettingsError("themeMode", err.Error()))
 			return
 		}
 	} else if err := a.setUserPref("themeMode", jsonStringRaw(next)); err != nil {
-		a.toastError("Settings: themeMode: " + err.Error())
+		a.toastError(locales.ToastSettingsError("themeMode", err.Error()))
 		return
 	}
 	a.panelBump()

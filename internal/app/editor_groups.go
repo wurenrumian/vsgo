@@ -1,14 +1,15 @@
 package app
 
 import (
-	"fmt"
 	"path"
 	"slices"
+	"strconv"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/buffers"
+	"vsgo/internal/locales"
 )
 
 // resetLayout starts a fresh single-group layout (project open/reset).
@@ -109,7 +110,7 @@ func (a *App) focusGroupIndex(index int) {
 		return
 	}
 	if index >= 0 {
-		a.toastMsg(fmt.Sprintf("Editor group %d is not open.", index+1))
+		a.toastMsg(locales.ToastEditorGroupNotOpen(strconv.Itoa(index + 1)))
 	}
 }
 
@@ -659,5 +660,5 @@ func (a *App) focusedFileRel() string {
 }
 
 func (a *App) toastGroupLimit() {
-	a.toastMsg(fmt.Sprintf("Editor groups are limited to %d.", maxEditorGroups))
+	a.toastMsg(locales.ToastEditorGroupsLimited(strconv.Itoa(maxEditorGroups)))
 }

@@ -3,7 +3,7 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -13,6 +13,7 @@ import (
 
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
+	"vsgo/internal/locales"
 	"vsgo/internal/lsp"
 )
 
@@ -324,11 +325,11 @@ func (a *App) toggleWordWrap() {
 func (a *App) toggleMarkdownPreview() {
 	d := a.activeDoc()
 	if d == nil {
-		a.toastMsg("No active file to preview.")
+		a.toastMsg(locales.ToastNoActiveFileToPreview())
 		return
 	}
 	if !isMarkdownPath(d.Rel) {
-		a.toastMsg("Not a Markdown file: " + d.Rel)
+		a.toastMsg(locales.ToastNotMarkdownFile(d.Rel))
 		return
 	}
 	a.setMarkdownPreview(!a.mdPreview.Peek())
@@ -360,7 +361,7 @@ func (a *App) openRelMode(rel string, pos *editor.Pos, pushJump, quiet bool) *bu
 			if perr == nil {
 				d = pd
 				if pd.Truncated {
-					a.toastMsg(fmt.Sprintf("%s is large; showing a read-only preview of the first 2 MiB.", rel))
+					a.toastMsg(locales.ToastLargeFileReadonlyPreview(rel))
 				}
 			} else if perr != nil {
 				if !quiet {
@@ -383,7 +384,7 @@ func (a *App) openRelMode(rel string, pos *editor.Pos, pushJump, quiet bool) *bu
 			a.warnedLarge = map[string]bool{}
 		}
 		a.warnedLarge[d.Rel] = true
-		a.toastMsg(fmt.Sprintf("%s is large (%d MiB) and may open slowly.", rel, d.DiskSize>>20))
+		a.toastMsg(locales.ToastLargeFileSlowOpen(rel, strconv.Itoa(int(d.DiskSize>>20))))
 	}
 	if pushJump {
 		a.pushCurrent()
@@ -457,7 +458,7 @@ func (a *App) toggleTabPreview(rel string) {
 		return
 	}
 	if d.Buffer.Modified() {
-		a.toastMsg("Save changes before making this tab a preview.")
+		a.toastMsg(locales.ToastSaveChangesBeforePreview())
 		return
 	}
 	if a.previewRel != "" && a.previewRel != rel {
@@ -543,12 +544,12 @@ func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
 			if err != nil {
 				a.recordLSPError("definition", diagStart, err)
 				if !lspCancelErr(err) {
-					a.toastMsg("definition: " + err.Error())
+					a.toastMsg(locales.ToastDefinitionError(err.Error()))
 				}
 				return
 			}
 			if len(locs) == 0 {
-				a.toastMsg("no definition")
+				a.toastMsg(locales.ToastNoDefinition())
 				return
 			}
 			if len(locs) > 1 {
@@ -594,14 +595,15 @@ func (a *App) gotoNavigation(d *buffers.Doc, offset int, kind navigationKind) {
 	if len(lsp.SpecsForLanguage(d.LanguageID())) == 0 {
 		return
 	}
-	var emptyMsg, unsupportedMsg, errPrefix, diagKind string
+	var emptyMsg, unsupportedMsg, diagKind string
+	var errFmt func(string) string
 	switch kind {
 	case navTypeDefinition:
-		emptyMsg, unsupportedMsg, errPrefix, diagKind = "no type definition", "This server does not support type definitions", "type definition: ", "type-definition"
+		emptyMsg, unsupportedMsg, diagKind, errFmt = locales.ToastNoTypeDefinition(), locales.ToastTypeDefinitionsUnsupported(), "type-definition", locales.ToastTypeDefinitionError
 	case navImplementation:
-		emptyMsg, unsupportedMsg, errPrefix, diagKind = "no implementation", "This server does not support implementations", "implementation: ", "implementation"
+		emptyMsg, unsupportedMsg, diagKind, errFmt = locales.ToastNoImplementation(), locales.ToastImplementationsUnsupported(), "implementation", locales.ToastImplementationError
 	case navSourceDefinition:
-		emptyMsg, unsupportedMsg, errPrefix, diagKind = "no source definition", "This server does not support source definitions", "source definition: ", "source-definition"
+		emptyMsg, unsupportedMsg, diagKind, errFmt = locales.ToastNoSourceDefinition(), locales.ToastSourceDefinitionsUnsupported(), "source-definition", locales.ToastSourceDefinitionError
 	}
 	uri := d.URI()
 	bundle := a.activeBundle
@@ -635,7 +637,7 @@ func (a *App) gotoNavigation(d *buffers.Doc, offset int, kind navigationKind) {
 					a.toastRateLimitedMsg(unsupportedMsg)
 					return
 				}
-				a.toastMsg(errPrefix + err.Error())
+				a.toastMsg(errFmt(err.Error()))
 				return
 			}
 			if len(locs) == 0 {
@@ -702,7 +704,7 @@ func (a *App) jumpToLocationMode(loc lsp.Location, pin bool) {
 		}
 		return
 	}
-	a.toastMsg("definition is outside the project: " + loc.URI)
+	a.toastMsg(locales.ToastDefinitionOutsideProject(loc.URI))
 }
 
 // gotoLocation lands d's caret on loc, converting its UTF-16 column
@@ -787,12 +789,12 @@ func (a *App) findReferences(d *buffers.Doc, offset int) {
 			if err != nil {
 				a.recordLSPError("references", diagStart, err)
 				if !lspCancelErr(err) {
-					a.toastMsg("references: " + err.Error())
+					a.toastMsg(locales.ToastReferencesError(err.Error()))
 				}
 				return
 			}
 			if len(locs) == 0 {
-				a.toastMsg("no references")
+				a.toastMsg(locales.ToastNoReferences())
 				return
 			}
 			if len(locs) == 1 {
@@ -852,7 +854,7 @@ func (a *App) saveDoc(d *buffers.Doc) bool {
 // the Overwrite resolution and the Save-As-to-same-name landing
 func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 	if d.External() {
-		a.toastMsg("This file is outside the project and read-only")
+		a.toastMsg(locales.ToastExternalFileReadonly())
 		return false
 	}
 	if d.Untitled() {
@@ -860,18 +862,18 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 		return false
 	}
 	if d.IsImage || d.IsBinary {
-		a.toastMsg("binary file, read-only preview")
+		a.toastMsg(locales.ToastBinaryReadonlyPreview())
 		return false
 	}
 	if d.Truncated {
-		a.toastMsg("truncated preview is read-only")
+		a.toastMsg(locales.ToastTruncatedReadonly())
 		return false
 	}
 	if !force && a.bufs != nil && d.Buffer.Modified() {
 		if kind := a.bufs.CheckSaveConflict(d); kind != buffers.SaveOK {
-			msg := d.DisplayPath() + " changed on disk since it was opened."
+			msg := locales.DialogSaveConflictChanged(d.DisplayPath())
 			if kind == buffers.SaveGone {
-				msg = d.DisplayPath() + " no longer exists on disk."
+				msg = locales.DialogSaveConflictGone(d.DisplayPath())
 			}
 			switch a.askSaveConflict(msg) {
 			case saveConflictOverwrite:
@@ -885,7 +887,7 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 					return true
 				}
 				if err := a.bufs.Reload(d); err != nil {
-					a.toastError("save: " + err.Error())
+					a.toastError(locales.ToastSaveError(err.Error()))
 					return false
 				}
 				a.rootsVersion.Update(func(v int) int { return v + 1 })
@@ -932,7 +934,7 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 			a.postRun(func() {
 				delete(a.saveChainInFlight, d)
 				if stepErr != nil {
-					a.toastRateLimited("Save: " + stepName + " failed, saved without it: " + stepErr.Error())
+					a.toastRateLimited(locales.ToastSaveStepFailed(stepName, stepErr.Error()))
 				}
 				owner := a.bufs
 				if bundle != nil && !a.bundleIsActive(bundle) {
@@ -948,9 +950,9 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 				// The chain ran async (seconds): disk may have
 				if !force && a.bundleIsActive(bundle) && d.Buffer.Modified() {
 					if kind := owner.CheckSaveConflict(d); kind != buffers.SaveOK {
-						msg := d.DisplayPath() + " changed on disk since it was opened."
+						msg := locales.DialogSaveConflictChanged(d.DisplayPath())
 						if kind == buffers.SaveGone {
-							msg = d.DisplayPath() + " no longer exists on disk."
+							msg = locales.DialogSaveConflictGone(d.DisplayPath())
 						}
 						switch a.askSaveConflict(msg) {
 						case saveConflictOverwrite:
@@ -961,7 +963,7 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 								return
 							}
 							if err := owner.Reload(d); err != nil {
-								a.toastError("save: " + err.Error())
+								a.toastError(locales.ToastSaveError(err.Error()))
 								return
 							}
 							a.rootsVersion.Update(func(v int) int { return v + 1 })
@@ -1049,7 +1051,7 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 // buffer, tell the server, refresh symbols/git/search. Must run
 func (a *App) saveDocPlain(d *buffers.Doc) bool {
 	if err := a.bufs.Save(d); err != nil {
-		a.toastError("save: " + err.Error())
+		a.toastError(locales.ToastSaveError(err.Error()))
 		return false
 	}
 	if a.lspm != nil {
@@ -1078,7 +1080,7 @@ func (a *App) saveDocBundlePlain(b *projectBundle, d *buffers.Doc) {
 		if name == "" {
 			name = b.key
 		}
-		a.toastError("save (" + name + "): " + err.Error())
+		a.toastError(locales.ToastSaveBundleError(name, err.Error()))
 		return
 	}
 	if b.lspm != nil {

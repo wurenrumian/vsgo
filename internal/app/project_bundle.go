@@ -10,6 +10,7 @@ import (
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
 	"vsgo/internal/gitsvc"
+	"vsgo/internal/locales"
 	"vsgo/internal/lsp"
 	"vsgo/internal/settings"
 	"vsgo/internal/transport"
@@ -360,7 +361,7 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 				a.serverText.Set(spec + " running")
 			} else if err != nil {
 				a.serverText.Set(spec + " failed")
-				a.toastRateLimited(spec + ": " + err.Error())
+				a.toastRateLimited(locales.ToastPrefixError(spec, err.Error()))
 			}
 		})
 	}
