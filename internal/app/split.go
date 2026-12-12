@@ -228,6 +228,15 @@ func (a *App) openSearchPreview(rel string, pos *editor.Pos) *buffers.Doc {
 	if a.layout == nil || a.focusedGroupID == nil {
 		return a.openPreviewRel(rel, pos)
 	}
+	focused := a.focusedGroupPeek()
+	if focused == nil {
+		return a.openPreviewRel(rel, pos)
+	}
+	// Already visible in the focused group: activate it there instead
+	// of duplicating the preview.
+	if _, ok := focused.fileTab(rel); ok {
+		return a.openPreviewRel(rel, pos)
+	}
 	if a.searchPreviewGroupID != 0 {
 		if g := findEditorGroup(a.layout, a.searchPreviewGroupID); g != nil {
 			a.focusGroup(g)
@@ -237,13 +246,14 @@ func (a *App) openSearchPreview(rel string, pos *editor.Pos) *buffers.Doc {
 		}
 		a.searchPreviewGroupID = 0
 	}
+	// Nothing to keep visible in an empty group: use it.
+	if _, ok := focused.activeTab(); !ok {
+		return a.openPreviewRel(rel, pos)
+	}
 	if a.groupCount() >= maxEditorGroups {
 		return a.openPreviewRel(rel, pos)
 	}
-	target := a.focusedGroupPeek()
-	if target == nil {
-		return a.openPreviewRel(rel, pos)
-	}
+	target := focused
 	fresh := a.newGroup()
 	root, ok := insertGroup(a.layout, target.ID, fresh, splitAxisRow, false)
 	if !ok {
@@ -295,8 +305,8 @@ func (a *App) restoreSearchPreviewGroup(rel string, pos *editor.Pos, d *buffers.
 	a.bumpLayoutVersion()
 	if tab, ok := anchor.fileTab(rel); ok {
 		a.openTabInGroup(fresh, tab)
-		a.focusGroup(fresh)
 		a.closeTabInGroup(anchor, tab.ID)
+		a.focusGroup(fresh)
 	} else {
 		a.focusGroup(fresh)
 		a.openPreviewRel(rel, pos)

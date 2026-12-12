@@ -131,6 +131,7 @@ func TestSearchPreviewFallsBackAtGroupLimit(t *testing.T) {
 
 func TestSearchPreviewRebuildsAfterGroupClose(t *testing.T) {
 	a, _ := openTreeApp(t)
+	a.openRel("src/top.go", nil, false)
 	pos := editor.Pos{Line: 0, Col: 0}
 	a.openSearchPreview("src/sub/deep.go", &pos)
 	g := findEditorGroup(a.layout, a.searchPreviewGroupID)

@@ -260,7 +260,7 @@ func (a *App) View() {
 				return
 			}
 			pos := editor.Pos{Line: row.Line - 1, Col: 0}
-			a.openPreviewRel(row.Rel, &pos)
+			a.openSearchPreview(row.Rel, &pos)
 			return
 		}
 	})
