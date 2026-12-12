@@ -312,6 +312,12 @@ func (a *App) titleBar(c *ui.Context) {
 			}, func() {
 				a.titleTrustButton()
 			})
+			titleBarButton(iconSidebar, func() string {
+				if a.sidebarVisible.Get() {
+					return "Hide Side Bar"
+				}
+				return "Show Side Bar"
+			}, "Toggle Primary Side Bar ("+a.commandKeyText("workbench.action.toggleSidebarVisibility")+")", func() { a.toggleSidebarManual() })
 			ui.Show(func() bool { return titleActionsVisible(int(size.Get().Width)) }, func() {
 				ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
 					titleBarButton(iconWindow, func() string { return "New Window" }, "New Window ("+a.commandKeyText("workbench.action.newWindow")+")", func() { a.openNewWindow() })

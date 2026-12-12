@@ -609,6 +609,23 @@ func (a *App) noteManualSidebar() {
 	a.sidebarAutoHidden = false
 }
 
+// activateActivityFromBar applies classic activity-bar semantics:
+// showing via setSidebarVisible keeps persistence and clears the
+// narrow auto-hide mark; re-clicking the active view hides the bar
+// but keeps the activity for the next show.
+func (a *App) activateActivityFromBar(id string) {
+	if !a.sidebarVisible.Peek() {
+		a.setSidebarVisible(true)
+		a.setActivity(id)
+		return
+	}
+	if a.activity.Peek() == id {
+		a.setSidebarVisible(false)
+		return
+	}
+	a.setActivity(id)
+}
+
 // gitsvcEmpty builds the initial (no project) git status.
 func gitsvcEmpty() *gitsvc.Status {
 	return &gitsvc.Status{Files: map[string]gitsvc.FileStatus{}, NotRepo: true}

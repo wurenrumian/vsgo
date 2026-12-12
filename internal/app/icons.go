@@ -69,4 +69,8 @@ var (
 	iconWindow = iconSVG(
 		`<rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" ` + inkRound + `/>` +
 			`<path d="M3.5 9h17" fill="none" ` + inkRound + `/>`)
+	iconSidebar = iconSVG(
+		`<rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" ` + inkRound + `/>` +
+			`<path d="M9.5 4.5v15" fill="none" ` + inkRound + `/>` +
+			`<path d="M6 9h1.5M6 12.5h1.5" fill="none" ` + inkRound + `/>`)
 )

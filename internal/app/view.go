@@ -365,7 +365,7 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 		})
 	})
 	el.Checked(active)
-	el.Label(label).Tooltip(label).OnClick(func() { a.setActivity(id) })
+	el.Label(label).Tooltip(label).OnClick(func() { a.activateActivityFromBar(id) })
 }
 
 func (a *App) mainArea() {
