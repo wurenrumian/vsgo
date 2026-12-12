@@ -251,6 +251,109 @@ func TestClassifyLaunchPaths(t *testing.T) {
 	}
 }
 
+func TestClassifyLaunchPathsLineSuffix(t *testing.T) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	j := func(parts ...string) string {
+		return filepath.Join(append([]string{cwd}, parts...)...)
+	}
+	proj := j("proj")
+	fileA := j("proj", "a.go")
+	colonFile := j("proj", "a:1")
+	dirs := map[string]bool{cwd: true, proj: true}
+	files := map[string]bool{fileA: true, colonFile: true}
+	statFn := func(p string) (bool, bool) {
+		if dirs[p] {
+			return true, true
+		}
+		return false, files[p]
+	}
+	tests := []struct {
+		name string
+		lf   launchFlags
+		want launchTarget
+	}{
+		{
+			name: "line only",
+			lf:   launchFlags{Paths: []string{"proj/a.go:42"}},
+			want: launchTarget{Files: []string{fileA}, FileOnly: true, Positions: map[string]launchPos{fileA: {Line: 42, Col: 1}}},
+		},
+		{
+			name: "line and col",
+			lf:   launchFlags{Paths: []string{"proj/a.go:42:7"}},
+			want: launchTarget{Files: []string{fileA}, FileOnly: true, Positions: map[string]launchPos{fileA: {Line: 42, Col: 7}}},
+		},
+		{
+			name: "line 1 col 1",
+			lf:   launchFlags{Paths: []string{"proj/a.go:1:1"}},
+			want: launchTarget{Files: []string{fileA}, FileOnly: true, Positions: map[string]launchPos{fileA: {Line: 1, Col: 1}}},
+		},
+		{
+			name: "project dir plus suffixed file stays project launch",
+			lf:   launchFlags{Paths: []string{"proj", "proj/a.go:3"}},
+			want: launchTarget{ProjectDir: proj, Files: []string{fileA}, Positions: map[string]launchPos{fileA: {Line: 3, Col: 1}}},
+		},
+		{
+			name: "zero line not split",
+			lf:   launchFlags{Paths: []string{"proj/a.go:0"}},
+			want: launchTarget{Ignored: []string{"proj/a.go:0"}},
+		},
+		{
+			name: "zero col not split",
+			lf:   launchFlags{Paths: []string{"proj/a.go:42:0"}},
+			want: launchTarget{Ignored: []string{"proj/a.go:42:0"}},
+		},
+		{
+			name: "dir suffix not split",
+			lf:   launchFlags{Paths: []string{"proj:12"}},
+			want: launchTarget{Ignored: []string{"proj:12"}},
+		},
+		{
+			name: "existing colon file wins verbatim",
+			lf:   launchFlags{Paths: []string{"proj/a:1"}},
+			want: launchTarget{Files: []string{colonFile}, FileOnly: true},
+		},
+		{
+			name: "col on existing colon file",
+			lf:   launchFlags{Paths: []string{"proj/a:1:5"}},
+			want: launchTarget{Files: []string{colonFile}, FileOnly: true, Positions: map[string]launchPos{colonFile: {Line: 1, Col: 5}}},
+		},
+		{
+			name: "non-numeric suffix ignored",
+			lf:   launchFlags{Paths: []string{"proj/a.go:abc"}},
+			want: launchTarget{Ignored: []string{"proj/a.go:abc"}},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := classifyLaunchPaths(tc.lf, cwd, statFn)
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("classifyLaunchPaths(%+v) = %+v, want %+v", tc.lf, got, tc.want)
+			}
+		})
+	}
+}
+
+// Real-fs absolute paths (Windows drive included): a suffixed file
+// resolves through statPath exactly like a plain file.
+func TestClassifyLaunchPathsLineSuffixAbs(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "a.go")
+	if err := os.WriteFile(file, []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := classifyLaunchPaths(launchFlags{Paths: []string{file + ":12:3"}}, dir, statPath)
+	want := launchTarget{Files: []string{file}, FileOnly: true, Positions: map[string]launchPos{file: {Line: 12, Col: 3}}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v, want %+v", got, want)
+	}
+	if pos := editorPositions(got)[file]; pos.Line != 11 || pos.Col != 2 {
+		t.Fatalf("editorPositions = %v, want 0-based {11 2}", pos)
+	}
+}
+
 var errAny = errors.New("any error")
 
 var crashNameRE = regexp.MustCompile(`^crash-\d{8}-\d{6}\.log$`)

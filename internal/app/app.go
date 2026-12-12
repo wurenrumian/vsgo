@@ -96,6 +96,10 @@ type App struct {
 	renameOwner *editorWindow
 
 	pendingFiles []string
+	// pendingFilePos maps absolute launch file paths to 0-based
+	// landings from file:line[:col] launches, consumed by
+	// openLaunchFiles (or the external-open branch) once.
+	pendingFilePos map[string]editor.Pos
 
 	pendingCrashLog string
 

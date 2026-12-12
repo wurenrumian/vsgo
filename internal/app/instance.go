@@ -5,6 +5,8 @@ import (
 	"runtime"
 	"strings"
 
+	"github.com/egoist/mygo/ui/editor"
+
 	"vsgo/internal/transport"
 )
 
@@ -14,25 +16,66 @@ import (
 // an owned folder/file focuses its owner window; an unowned file
 // with no containing project opens read-only in the active window.
 func (a *App) OpenLaunchPaths(projectDir string, files []string) {
-	a.openLaunchRouted(projectDir, files, false)
+	a.OpenLaunchPathsAt(projectDir, files, nil)
+}
+
+// OpenLaunchPathsAt is OpenLaunchPaths plus 0-based landings keyed
+// by absolute file path (from file:line[:col] launches).
+func (a *App) OpenLaunchPathsAt(projectDir string, files []string, pos map[string]editor.Pos) {
+	a.openLaunchRouted(projectDir, files, false, pos)
 }
 
 // OpenLaunchPathsNewWindow is OpenLaunchPaths forced into a new window.
 func (a *App) OpenLaunchPathsNewWindow(projectDir string, files []string) {
-	a.openLaunchRouted(projectDir, files, true)
+	a.OpenLaunchPathsNewWindowAt(projectDir, files, nil)
 }
 
-func (a *App) openLaunchRouted(projectDir string, files []string, newWindow bool) {
+// OpenLaunchPathsNewWindowAt is OpenLaunchPathsNewWindow plus
+// landings keyed by absolute file path.
+func (a *App) OpenLaunchPathsNewWindowAt(projectDir string, files []string, pos map[string]editor.Pos) {
+	a.openLaunchRouted(projectDir, files, true, pos)
+}
+
+// seedPendingFilePos merges launch landings into the pending queue
+// openLaunchFiles consumes.
+func (a *App) seedPendingFilePos(pos map[string]editor.Pos) {
+	if len(pos) == 0 {
+		return
+	}
+	if a.pendingFilePos == nil {
+		a.pendingFilePos = map[string]editor.Pos{}
+	}
+	for f, p := range pos {
+		a.pendingFilePos[f] = p
+	}
+}
+
+// takePendingFilePos consumes the landing for abs; the zero landing
+// (1:1) needs no goto and yields nil.
+func (a *App) takePendingFilePos(abs string) *editor.Pos {
+	p, ok := a.pendingFilePos[abs]
+	if !ok {
+		return nil
+	}
+	delete(a.pendingFilePos, abs)
+	if p.Line == 0 && p.Col == 0 {
+		return nil
+	}
+	return &p
+}
+
+func (a *App) openLaunchRouted(projectDir string, files []string, newWindow bool, pos map[string]editor.Pos) {
 	// -n always mints a second window once this process has a live
 	// window; a fresh first launch (no orchestrator entries yet) opens
 	// normally because it is already the new window.
 	if newWindow && a.orchestrator != nil && a.orchestrator.len() > 0 {
 		na := a.Orchestrator().openWindow(a).app
-		na.OpenLaunchPaths(projectDir, files)
+		na.OpenLaunchPathsAt(projectDir, files, pos)
 		return
 	}
 	fresh := a.proj == nil && !a.restoredLast
 	if fresh {
+		a.seedPendingFilePos(pos)
 		a.openLaunchPathsLocal(projectDir, files)
 		return
 	}
@@ -42,6 +85,7 @@ func (a *App) openLaunchRouted(projectDir string, files []string, newWindow bool
 		if owner := target.ownerAppForKey(key); owner != nil && owner != target {
 			target.Orchestrator().activateSlot(owner.slotID())
 			owner.activateBundleByKey(key)
+			owner.seedPendingFilePos(pos)
 			owner.openLaunchFiles(files)
 			return
 		}
@@ -53,6 +97,7 @@ func (a *App) openLaunchRouted(projectDir string, files []string, newWindow bool
 			if owner != target {
 				target.Orchestrator().activateSlot(owner.slotID())
 				owner.activateBundleByKey(owner.bundleKeyForAbsFile(f))
+				owner.seedPendingFilePos(pos)
 				owner.openLaunchFiles(files)
 				return
 			}
@@ -60,11 +105,21 @@ func (a *App) openLaunchRouted(projectDir string, files []string, newWindow bool
 		}
 	}
 	if projectDir == "" && len(files) > 0 && !contained && target.proj != nil {
+		target.seedPendingFilePos(pos)
 		for _, f := range files {
-			target.openExternalAbs(f)
+			d := target.openExternalAbs(f)
+			if d != nil {
+				if p := target.takePendingFilePos(f); p != nil {
+					target.markPendingGoto(d.Rel, *p, target.focusedGroupPeek())
+					if st := target.focusedEditorStateFor(d); st != nil {
+						st.GoTo(*p)
+					}
+				}
+			}
 		}
 		return
 	}
+	target.seedPendingFilePos(pos)
 	target.openLaunchPathsLocal(projectDir, files)
 }
 
@@ -171,6 +226,6 @@ func (a *App) openLaunchFiles(files []string) {
 		if !ok || rel == "" || rel == "." {
 			continue
 		}
-		a.openRel(rel, nil, false)
+		a.openRel(rel, a.takePendingFilePos(f), false)
 	}
 }

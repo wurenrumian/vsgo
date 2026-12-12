@@ -7,6 +7,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/transport"
 )
@@ -169,6 +170,12 @@ func (a *App) findEditorOnlyWindow() *App {
 // window was asked for, an existing editor-only window when there is
 // one, else a fresh editor-only window.
 func (a *App) OpenFileOnlyLaunch(files []string, newWindow bool) {
+	a.OpenFileOnlyLaunchAt(files, newWindow, nil)
+}
+
+// OpenFileOnlyLaunchAt is OpenFileOnlyLaunch plus 0-based landings
+// keyed by absolute file path.
+func (a *App) OpenFileOnlyLaunchAt(files []string, newWindow bool, pos map[string]editor.Pos) {
 	files = normalizeLaunchFiles(files)
 	if len(files) == 0 {
 		return
@@ -190,6 +197,7 @@ func (a *App) OpenFileOnlyLaunch(files []string, newWindow bool) {
 				target.Orchestrator().activateSlot(owner.slotID())
 			}
 			owner.activateBundleByKey(owner.bundleKeyForAbsFile(f))
+			owner.seedPendingFilePos(pos)
 			if owner.proj != nil && owner.proj.T != nil {
 				_, skipped := splitRelativizable(owner.proj.T, files)
 				owner.openLaunchFiles(files)
@@ -216,6 +224,7 @@ func (a *App) OpenFileOnlyLaunch(files []string, newWindow bool) {
 			if eo != target {
 				target.Orchestrator().activateSlot(eo.slotID())
 			}
+			eo.seedPendingFilePos(pos)
 			if eo.proj != nil {
 				eo.openLaunchFiles(opened)
 			} else {
@@ -242,6 +251,7 @@ func (a *App) OpenFileOnlyLaunch(files []string, newWindow bool) {
 		target.setEditorOnly(true)
 		target.pendingEditorRoot = true
 		target.queuePendingRoot(lt, trustIntentExplicitLocal)
+		target.seedPendingFilePos(pos)
 		target.pendingFiles = append(target.pendingFiles, opened...)
 		if target.viewCtx != nil {
 			// View already mounted: consume the pending queue the
@@ -258,6 +268,8 @@ func (a *App) OpenFileOnlyLaunch(files []string, newWindow bool) {
 		target.toastSkippedLaunchFiles(skipped)
 		return
 	}
-	target.Orchestrator().openEditorOnlyWindow(target, lt, opened)
+	if e := target.Orchestrator().openEditorOnlyWindow(target, lt, opened); e != nil && e.app != nil {
+		e.app.seedPendingFilePos(pos)
+	}
 	target.toastSkippedLaunchFiles(skipped)
 }

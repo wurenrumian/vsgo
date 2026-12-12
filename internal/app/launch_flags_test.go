@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/buffers"
 )
@@ -106,5 +107,70 @@ func TestLaunchRoutingFileExternalReadonly(t *testing.T) {
 	}
 	if a.bundleByKey(localSessionKey(extDir)) != nil {
 		t.Fatal("unowned file's folder was claimed as a project instead of external open")
+	}
+}
+
+func writeLaunchLines(t *testing.T, dir, name string) string {
+	t.Helper()
+	p := filepath.Join(dir, name)
+	content := "l0\nl1\nl2\nl3\nl4\nl5\n"
+	if err := os.WriteFile(p, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func launchCursorPos(t *testing.T, a *App) editor.Pos {
+	t.Helper()
+	if st := a.activeEditorState(); st != nil {
+		return st.CursorPos()
+	}
+	d, ok := a.bufs.Get(a.activeRel.Peek())
+	if !ok || d.State == nil {
+		t.Fatalf("no editor state for activeRel %q", a.activeRel.Peek())
+	}
+	return d.State.CursorPos()
+}
+
+func TestOpenLaunchPathsAtLandsCursor(t *testing.T) {
+	tempSettingsFile(t)
+	dir := t.TempDir()
+	file := writeLaunchLines(t, dir, "README.md")
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.OpenLaunchPathsAt(dir, []string{file}, map[string]editor.Pos{file: {Line: 4, Col: 2}})
+	tt := ui.NewTester(a.View, 1100, 750)
+	tt.Advance(200 * time.Millisecond)
+	if got := a.activeRel.Peek(); got != "README.md" {
+		t.Fatalf("activeRel = %q, want README.md", got)
+	}
+	if got := launchCursorPos(t, a); got != (editor.Pos{Line: 4, Col: 2}) {
+		t.Fatalf("cursor = %v, want {4 2}", got)
+	}
+	if len(a.pendingFilePos) != 0 {
+		t.Fatalf("pendingFilePos not consumed: %v", a.pendingFilePos)
+	}
+}
+
+func TestOpenFileOnlyLaunchAtLandsCursor(t *testing.T) {
+	tempSettingsFile(t)
+	dir := t.TempDir()
+	file := writeLaunchLines(t, dir, "note.txt")
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.OpenFileOnlyLaunchAt([]string{file}, false, map[string]editor.Pos{file: {Line: 2, Col: 1}})
+	if !a.isEditorOnly() {
+		t.Fatal("fresh file-only launch did not set editorOnly")
+	}
+	tt := ui.NewTester(a.View, 1100, 750)
+	tt.Advance(200 * time.Millisecond)
+	if got := a.activeRel.Peek(); got != "note.txt" {
+		t.Fatalf("activeRel = %q, want note.txt", got)
+	}
+	if got := launchCursorPos(t, a); got != (editor.Pos{Line: 2, Col: 1}) {
+		t.Fatalf("cursor = %v, want {2 1}", got)
+	}
+	if len(a.pendingFilePos) != 0 {
+		t.Fatalf("pendingFilePos not consumed: %v", a.pendingFilePos)
 	}
 }

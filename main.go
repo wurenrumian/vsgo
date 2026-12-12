@@ -10,11 +10,13 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/app"
 	"vsgo/internal/bg"
@@ -33,9 +35,10 @@ const launchUsage = `usage: vsgo [-project dir] [-theme system|dark|light] [-ver
   -n, -new-window
                  open in a new window (second launch; first launch
                  just opens normally)
-  path...        files/dirs to open; a second launch forwards them to
-                 the running instance (first dir wins; extra dirs ignored;
-                 an owned project focuses its window)
+  path...        files/dirs to open; a file may add :line[:col]
+                 (1-based) to land the cursor there; a second launch
+                 forwards them to the running instance (first dir wins;
+                 extra dirs ignored; an owned project focuses its window)
 `
 
 // launchFlags: flags merged over VSGO_PROJECT/VSGO_THEME (flag wins).
@@ -77,6 +80,12 @@ func parseLaunchFlags(args []string, getenv func(string) string) (launchFlags, e
 	return out, nil
 }
 
+// launchPos is a 1-based file:line[:col] landing parsed by
+// splitLineSuffix.
+type launchPos struct {
+	Line, Col int
+}
+
 // launchTarget: project dir + files to open; Ignored = dropped paths verbatim.
 // FileOnly is true for a pure file launch (no explicit -project/VSGO_PROJECT
 // and no directory path): it opens an editor-only window, never a project.
@@ -86,6 +95,9 @@ type launchTarget struct {
 	Ignored    []string
 	NewWindow  bool
 	FileOnly   bool
+	// Positions maps a cleaned absolute file path to its requested
+	// :line[:col] landing; nil when no path carried a suffix.
+	Positions map[string]launchPos
 }
 
 // classifyLaunchPaths (pure apart from statFn): explicit -project/VSGO_PROJECT
@@ -105,6 +117,14 @@ func classifyLaunchPaths(lf launchFlags, cwd string, statFn func(path string) (i
 	}
 	for _, p := range lf.Paths {
 		a := abs(p)
+		if base, pos, ok := splitLineSuffix(a, statFn); ok {
+			out.Files = append(out.Files, base)
+			if out.Positions == nil {
+				out.Positions = map[string]launchPos{}
+			}
+			out.Positions[base] = pos
+			continue
+		}
 		isDir, ok := statFn(a)
 		if !ok {
 			out.Ignored = append(out.Ignored, p)
@@ -124,6 +144,59 @@ func classifyLaunchPaths(lf launchFlags, cwd string, statFn func(path string) (i
 	return out
 }
 
+// stripNumSuffix removes one trailing ":<digits>" group (value >= 1)
+// from s; the volume (drive) colon never counts.
+func stripNumSuffix(s string) (base string, num int, ok bool) {
+	i := strings.LastIndex(s, ":")
+	if i <= len(filepath.VolumeName(s)) {
+		return "", 0, false
+	}
+	for _, r := range s[i+1:] {
+		if r < '0' || r > '9' {
+			return "", 0, false
+		}
+	}
+	n, err := strconv.Atoi(s[i+1:])
+	if err != nil || n < 1 {
+		return "", 0, false
+	}
+	return s[:i], n, true
+}
+
+func isFilePath(p string, statFn func(string) (bool, bool)) bool {
+	isDir, ok := statFn(p)
+	return ok && !isDir
+}
+
+// splitLineSuffix peels a file:line[:col] suffix off an absolute path
+// when the peeled base is an existing file. An existing whole path
+// (file or dir, e.g. a colon-bearing name) is never split; a dir base
+// never splits either. With two numeric groups the rightmost-peel
+// interpretations win in order: col on a colon-named file, then
+// line:col, then line alone.
+func splitLineSuffix(abs string, statFn func(string) (isDir, ok bool)) (string, launchPos, bool) {
+	if _, ok := statFn(abs); ok {
+		return abs, launchPos{}, false
+	}
+	b1, last, ok := stripNumSuffix(abs)
+	if !ok {
+		return abs, launchPos{}, false
+	}
+	if b2, line, ok2 := stripNumSuffix(b1); ok2 {
+		if isFilePath(b1, statFn) {
+			return b1, launchPos{Line: 1, Col: last}, true
+		}
+		if isFilePath(b2, statFn) {
+			return b2, launchPos{Line: line, Col: last}, true
+		}
+		return abs, launchPos{}, false
+	}
+	if isFilePath(b1, statFn) {
+		return b1, launchPos{Line: last, Col: 1}, true
+	}
+	return abs, launchPos{}, false
+}
+
 func statPath(p string) (isDir, ok bool) {
 	fi, err := os.Stat(p)
 	if err != nil {
@@ -138,6 +211,19 @@ func classifySelf(lf launchFlags) launchTarget {
 		cwd = "."
 	}
 	return classifyLaunchPaths(lf, cwd, statPath)
+}
+
+// editorPositions converts 1-based launch landings to 0-based
+// editor.Pos; nil when the target carries no suffix positions.
+func editorPositions(t launchTarget) map[string]editor.Pos {
+	if len(t.Positions) == 0 {
+		return nil
+	}
+	out := make(map[string]editor.Pos, len(t.Positions))
+	for f, p := range t.Positions {
+		out[f] = editor.Pos{Line: p.Line - 1, Col: p.Col - 1}
+	}
+	return out
 }
 
 func focusFirstWindow() {
@@ -249,9 +335,17 @@ func main() {
 		log.Printf("vsgo: ignoring launch paths %q", target.Ignored)
 	}
 	if target.FileOnly {
-		a.OpenFileOnlyLaunch(target.Files, target.NewWindow)
+		if pos := editorPositions(target); pos != nil {
+			a.OpenFileOnlyLaunchAt(target.Files, target.NewWindow, pos)
+		} else {
+			a.OpenFileOnlyLaunch(target.Files, target.NewWindow)
+		}
 	} else if target.ProjectDir != "" || len(target.Files) > 0 {
-		a.OpenLaunchPaths(target.ProjectDir, target.Files)
+		if pos := editorPositions(target); pos != nil {
+			a.OpenLaunchPathsAt(target.ProjectDir, target.Files, pos)
+		} else {
+			a.OpenLaunchPaths(target.ProjectDir, target.Files)
+		}
 	}
 	mygo.App.WhenReady(func() {
 		winTitle, stateKey := "vsgo", "main"
@@ -292,10 +386,21 @@ func main() {
 				log.Printf("vsgo: ignoring forwarded launch paths %q", t.Ignored)
 			}
 			if t.FileOnly {
-				a.OpenFileOnlyLaunch(t.Files, t.NewWindow)
+				if pos := editorPositions(t); pos != nil {
+					a.OpenFileOnlyLaunchAt(t.Files, t.NewWindow, pos)
+				} else {
+					a.OpenFileOnlyLaunch(t.Files, t.NewWindow)
+				}
 			} else if t.ProjectDir != "" || len(t.Files) > 0 || t.NewWindow {
+				pos := editorPositions(t)
 				if t.NewWindow {
-					a.OpenLaunchPathsNewWindow(t.ProjectDir, t.Files)
+					if pos != nil {
+						a.OpenLaunchPathsNewWindowAt(t.ProjectDir, t.Files, pos)
+					} else {
+						a.OpenLaunchPathsNewWindow(t.ProjectDir, t.Files)
+					}
+				} else if pos != nil {
+					a.OpenLaunchPathsAt(t.ProjectDir, t.Files, pos)
 				} else {
 					a.OpenLaunchPaths(t.ProjectDir, t.Files)
 				}
