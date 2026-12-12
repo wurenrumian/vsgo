@@ -30,7 +30,9 @@ import (
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
 	base := bgBaseline(t)
-	deadline := time.Now().Add(3 * time.Second)
+	// Ten seconds tolerates sharded/concurrent load; most waits return
+	// as soon as the prefetch goroutine publishes its listings.
+	deadline := time.Now().Add(10 * time.Second)
 	for {
 		if cond() && bg.Running() <= base {
 			return

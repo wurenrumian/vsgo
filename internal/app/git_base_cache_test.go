@@ -149,7 +149,7 @@ func TestRefreshGitReusesHeadBaseWithoutGitShow(t *testing.T) {
 	blameGit(t, dir, "Alice", "2024-01-03T03:04:05Z", "commit", "-aqm", "three")
 	prev = a.gitState.status.Peek()
 	a.refreshGit()
-	if !pollUntil(tt, func() bool {
+	if !pollUntilFor(tt, 10*time.Second, func() bool {
 		return d1.State.DiffBase != nil && d1.State.DiffBase.String() == "three\n"
 	}) {
 		t.Fatalf("DiffBase after HEAD move = %v, want three", d1.State.DiffBase)

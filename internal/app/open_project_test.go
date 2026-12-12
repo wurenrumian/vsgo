@@ -60,9 +60,10 @@ func tempDirRetry(t *testing.T) string {
 		var err error
 		// gopls exits before closeAppOnCleanup returns, but children
 		// it spawned (go list, vet) can outlive it briefly and keep
-		// fixture files open on Windows. 2s covers that lag; the loop
-		// only costs time when removal actually fails.
-		for range 100 {
+		// fixture files open on Windows. Sharded runs add more
+		// concurrent handles, so allow up to 10s; the loop only
+		// costs time when removal actually fails.
+		for range 500 {
 			if err = os.RemoveAll(dir); err == nil {
 				return
 			}

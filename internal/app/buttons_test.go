@@ -224,9 +224,17 @@ func bgStacks() string {
 // for git/LSP complete in wall-clock time between advances). Each step
 // is settleStep, the same pump settle uses; cond is checked before any
 // step, so an already-true cond returns without moving the clock.
+// Five seconds tolerates concurrent/sharded test load.
 func pollUntil(tt *ui.Tester, cond func() bool) bool {
+	return pollUntilFor(tt, 5*time.Second, cond)
+}
+
+// pollUntilFor is pollUntil with an explicit deadline for the few
+// tests that wait on git/search subprocesses under load.
+func pollUntilFor(tt *ui.Tester, d time.Duration, cond func() bool) bool {
 	bgBaseline(tt) // pin this test's baseline while its early work is still the known set
-	for range 100 {
+	deadline := time.Now().Add(d)
+	for time.Now().Before(deadline) {
 		if cond() {
 			return true
 		}

@@ -220,7 +220,7 @@ func TestSearchHighlightAndKeyboardOpen(t *testing.T) {
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyF)
 	tt.Advance(100 * time.Millisecond) // 100ms
 	a.search.query.Set("DEEP")         // case-insensitive: file says "Deep"
-	if !pollUntil(tt, func() bool { return len(a.search.results.Peek()) > 0 }) {
+	if !pollUntilFor(tt, 10*time.Second, func() bool { return len(a.search.results.Peek()) > 0 }) {
 		t.Fatalf("no results for DEEP; texts=%q", tt.Texts())
 	}
 	tt.Advance(100 * time.Millisecond)

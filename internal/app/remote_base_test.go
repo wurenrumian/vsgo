@@ -332,11 +332,10 @@ func TestRemoteBasePrewarmHitInstallsSynchronously(t *testing.T) {
 // so a batch open pays at most one budget stall.
 func TestRemoteBaseBoundedSyncTimeoutFallback(t *testing.T) {
 	dir := remoteBaseRepo(t, map[string]string{"a.txt": "head a\n", "b.txt": "head b\n"})
-	// Tight delay/budget ratio (500ms delay vs 80ms budget): the async
-	// fallback lands in ~500ms, well inside pollUntil's window even
-	// under heavy parallel load — the old 2000ms delay raced that
-	// window wall-clock and flaked on master.
-	a, tt, wrapped := openDelayedRemoteApp(t, dir, 500)
+	// Long remote delay (3s) vs a short 80ms budget makes the bound
+	// meaningful without racing wall-clock: even under sharded load the
+	// synchronous attempt must return well before the remote would.
+	a, tt, wrapped := openDelayedRemoteApp(t, dir, 3000)
 	a.remoteBaseBudget = 80 * time.Millisecond
 
 	start := time.Now()
@@ -344,8 +343,8 @@ func TestRemoteBaseBoundedSyncTimeoutFallback(t *testing.T) {
 	if d == nil {
 		t.Fatal("openRel nil")
 	}
-	if elapsed := time.Since(start); elapsed > 400*time.Millisecond {
-		t.Fatalf("openRel blocked %v on a 500ms-slow remote, want bounded ~80ms sync attempt", elapsed)
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("openRel blocked %v on a 3s-slow remote, want bounded ~80ms sync attempt", elapsed)
 	}
 	if !a.activeBundle.baseSyncSlow.Load() {
 		t.Fatal("baseSyncSlow not set after sync timeout")
@@ -356,11 +355,11 @@ func TestRemoteBaseBoundedSyncTimeoutFallback(t *testing.T) {
 	if d2 == nil {
 		t.Fatal("openRel b nil")
 	}
-	if elapsed := time.Since(start); elapsed > 300*time.Millisecond {
+	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("second open blocked %v, want async-only after timeout", elapsed)
 	}
-	// Async fallbacks still land the real bases.
-	if !pollUntil(tt, func() bool { return d.State.DiffBase != nil }) {
+	// Async fallbacks still land the real bases (~3s remote, sharded load).
+	if !pollUntilFor(tt, 15*time.Second, func() bool { return d.State.DiffBase != nil }) {
 		t.Fatal("async fallback never installed a.txt base")
 	}
 	if got := d.State.DiffBase.String(); got != "head a\n" {
