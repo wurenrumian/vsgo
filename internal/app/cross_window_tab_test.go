@@ -66,8 +66,8 @@ func TestCrossWindowMoveTabLastDocTransfers(t *testing.T) {
 	wantBody := d.Buffer.String()
 
 	dst, dt := secondWindow(t, a)
-	if !a.moveTabToWindow(dst, g, fileGroupTab("big.txt")) {
-		t.Fatal("moveTabToWindow(last doc -> blank window) = false")
+	if !a.reopenTabInWindow(dst, g, fileGroupTab("big.txt")) {
+		t.Fatal("reopenTabInWindow(last doc -> blank window) = false")
 	}
 	tt.Advance(100 * time.Millisecond)
 	dt.Advance(200 * time.Millisecond)
@@ -125,7 +125,7 @@ func TestCrossWindowMoveTabBlockedWithOtherTabs(t *testing.T) {
 	key := a.activeBundle.key
 	dst, _ := secondWindow(t, a)
 
-	if a.moveTabToWindow(dst, a.focusedGroupPeek(), fileGroupTab("big.txt")) {
+	if a.reopenTabInWindow(dst, a.focusedGroupPeek(), fileGroupTab("big.txt")) {
 		t.Fatal("move with sibling tabs open = true, want ownership refusal")
 	}
 	tt.Advance(100 * time.Millisecond)
@@ -148,7 +148,7 @@ func TestCrossWindowMoveTabTargetClosed(t *testing.T) {
 	dst, _ := secondWindow(t, a)
 	a.Orchestrator().closeWindow(secondEntryID(t, a, dst))
 
-	if a.moveTabToWindow(dst, a.focusedGroupPeek(), fileGroupTab("big.txt")) {
+	if a.reopenTabInWindow(dst, a.focusedGroupPeek(), fileGroupTab("big.txt")) {
 		t.Fatal("move to a closed window = true")
 	}
 	if _, ok := a.bufs.Get("big.txt"); !ok {
@@ -165,7 +165,7 @@ func TestCrossWindowMoveTabDirtyCancelDiscardSave(t *testing.T) {
 	dst, dt := secondWindow(t, a)
 
 	a.closeDialog = func(*buffers.Doc) closeChoice { return closeCancel }
-	if a.moveTabToWindow(dst, a.focusedGroupPeek(), fileGroupTab("big.txt")) {
+	if a.reopenTabInWindow(dst, a.focusedGroupPeek(), fileGroupTab("big.txt")) {
 		t.Fatal("dirty move with cancel = true")
 	}
 	if _, ok := a.bufs.Get("big.txt"); !ok {
@@ -176,7 +176,7 @@ func TestCrossWindowMoveTabDirtyCancelDiscardSave(t *testing.T) {
 	}
 
 	a.closeDialog = func(*buffers.Doc) closeChoice { return closeDiscard }
-	if !a.moveTabToWindow(dst, a.focusedGroupPeek(), fileGroupTab("big.txt")) {
+	if !a.reopenTabInWindow(dst, a.focusedGroupPeek(), fileGroupTab("big.txt")) {
 		t.Fatal("dirty move with discard = false")
 	}
 	dt.Advance(200 * time.Millisecond)
@@ -198,7 +198,7 @@ func TestCrossWindowMoveTabDirtySave(t *testing.T) {
 	dst, dt := secondWindow(t, a)
 	a.closeDialog = func(*buffers.Doc) closeChoice { return closeSave }
 
-	if !a.moveTabToWindow(dst, a.focusedGroupPeek(), fileGroupTab("big.txt")) {
+	if !a.reopenTabInWindow(dst, a.focusedGroupPeek(), fileGroupTab("big.txt")) {
 		t.Fatal("dirty move with save = false")
 	}
 	dt.Advance(200 * time.Millisecond)
@@ -222,7 +222,7 @@ func TestCrossWindowMoveTabRemoteDegrades(t *testing.T) {
 	a.activeBundle.desc.Kind = "ssh"
 	dst, _ := secondWindow(t, a)
 
-	if a.moveTabToWindow(dst, a.focusedGroupPeek(), fileGroupTab("big.txt")) {
+	if a.reopenTabInWindow(dst, a.focusedGroupPeek(), fileGroupTab("big.txt")) {
 		t.Fatal("remote relinquish move = true, want degradation refusal")
 	}
 	if _, ok := a.bufs.Get("big.txt"); !ok {
@@ -232,7 +232,7 @@ func TestCrossWindowMoveTabRemoteDegrades(t *testing.T) {
 		t.Fatal("target opened the remote project")
 	}
 	tt.Advance(80 * time.Millisecond)
-	if !tt.HasText("Remote tabs can only move") {
+	if !tt.HasText("Remote tabs can only be reopened") {
 		t.Fatalf("remote degradation toast missing; texts=%q", tt.Texts())
 	}
 	a.Orchestrator().closeWindow(secondEntryID(t, a, dst))
@@ -272,7 +272,7 @@ func TestCrossWindowMoveTabToOwningWindow(t *testing.T) {
 		t.Fatal("precondition: source tab missing")
 	}
 
-	if !a.moveTabToWindow(dst, a.focusedGroupPeek(), fileGroupTab("big.txt")) {
+	if !a.reopenTabInWindow(dst, a.focusedGroupPeek(), fileGroupTab("big.txt")) {
 		t.Fatal("move to owning window = false")
 	}
 	dt.Advance(150 * time.Millisecond)
@@ -301,12 +301,12 @@ func TestCrossWindowMoveTabCommandPicker(t *testing.T) {
 	if a.pickerOpen.Peek() {
 		t.Fatal("picker opened with no other window")
 	}
-	if !tt.HasText("No other window is open.") {
-		t.Fatalf("no-window toast missing; texts=%q", tt.Texts())
+	if !tt.HasText("No compatible workbench window; use Move Editor to New Window.") {
+		t.Fatalf("no-compatible-window toast missing; texts=%q", tt.Texts())
 	}
 
 	dst, _ := secondWindow(t, a)
-	items := a.moveTabWindowItems()
+	items := a.moveTabWindowItems(a.focusedGroupPeek(), fileGroupTab("big.txt"))
 	if len(items) != 1 || items[0].WinSlot != dst.slotID() {
 		t.Fatalf("window items = %+v, want [%s]", items, dst.slotID())
 	}
@@ -318,7 +318,7 @@ func TestCrossWindowMoveTabCommandPicker(t *testing.T) {
 	}
 	a.chooseMoveTabWindow(dst.slotID())
 	if _, ok := dst.bufs.Get("big.txt"); !ok {
-		t.Fatalf("picker move did not land in target: %v", dst.bufs.Docs())
+		t.Fatalf("picker reopen did not land in target: %v", dst.bufs.Docs())
 	}
 	a.Orchestrator().closeWindow(secondEntryID(t, a, dst))
 }
@@ -383,5 +383,102 @@ func TestTabDragOutToEditorWindow(t *testing.T) {
 	a.closeEditorWindow(opened, true)
 	if _, ok := g.fileTab("big.txt"); !ok {
 		t.Fatal("closing the editor window did not return the tab")
+	}
+}
+
+func TestCrossWindowReopenPickerFiltersIncompatible(t *testing.T) {
+	a, tt, _ := openCrossWindowApp(t)
+	a.openRel("big.txt", nil, false)
+	a.openRel("small.txt", nil, false)
+	tt.Advance(150 * time.Millisecond)
+	dst, _ := secondWindow(t, a)
+	g := a.focusedGroupPeek()
+	if items := a.moveTabWindowItems(g, fileGroupTab("big.txt")); len(items) != 0 {
+		t.Fatalf("items for non-owning target with sibling tabs = %+v, want none", items)
+	}
+	a.openMoveTabWindowPickerFor(g, fileGroupTab("big.txt"))
+	tt.Advance(80 * time.Millisecond)
+	if a.pickerOpen.Peek() {
+		t.Fatal("picker opened with no compatible window")
+	}
+	if !tt.HasText("No compatible workbench window; use Move Editor to New Window.") {
+		t.Fatalf("no-compatible toast missing; texts=%q", tt.Texts())
+	}
+	a.Orchestrator().closeWindow(secondEntryID(t, a, dst))
+}
+
+func TestCrossWindowReopenPickerListsLastDoc(t *testing.T) {
+	a, tt, _ := openCrossWindowApp(t)
+	a.openRel("big.txt", nil, false)
+	tt.Advance(150 * time.Millisecond)
+	dst, _ := secondWindow(t, a)
+	g := a.focusedGroupPeek()
+	if a.reopenTabInWindow(nil, g, fileGroupTab("big.txt")) {
+		t.Fatal("reopen with nil target = true, want guard refusal")
+	}
+	items := a.moveTabWindowItems(g, fileGroupTab("big.txt"))
+	if len(items) != 1 || items[0].WinSlot != dst.slotID() {
+		t.Fatalf("items for last doc = %+v, want [%s]", items, dst.slotID())
+	}
+	a.Orchestrator().closeWindow(secondEntryID(t, a, dst))
+}
+
+func TestCrossWindowReopenPickerListsOwningWindow(t *testing.T) {
+	tempSettingsFile(t)
+	dir := writeCrossWindowFixture(t)
+	a := New()
+	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1200, 800)
+	tt.Advance(150 * time.Millisecond)
+	dst, dt := secondWindow(t, a)
+	dst.openProjectLocal(dir)
+	dt.Advance(150 * time.Millisecond)
+	if dst.activeBundle == nil {
+		t.Fatal("precondition: target did not claim the project")
+	}
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := a.buildBundle(lt, descForTransport(lt))
+	if !a.activateBundle(b) {
+		t.Fatal("precondition: source bundle did not activate")
+	}
+	a.openRel("big.txt", nil, false)
+	a.openRel("small.txt", nil, false)
+	tt.Advance(150 * time.Millisecond)
+	items := a.moveTabWindowItems(a.focusedGroupPeek(), fileGroupTab("big.txt"))
+	if len(items) != 1 || items[0].WinSlot != dst.slotID() {
+		t.Fatalf("items for owning target = %+v, want [%s]", items, dst.slotID())
+	}
+	a.Orchestrator().closeWindow(secondEntryID(t, a, dst))
+}
+
+func TestTabDragOutFailedDetachCreatesNoWorkbenchWindow(t *testing.T) {
+	a, tt, _ := openCrossWindowApp(t)
+	d := a.openRel("big.txt", nil, false)
+	if d == nil {
+		t.Fatal("precondition: big.txt did not open")
+	}
+	tt.Advance(150 * time.Millisecond)
+	key := a.activeBundle.key
+	o := a.Orchestrator()
+	o.ensureRegistered(a)
+	before := o.len()
+	g := a.focusedGroupPeek()
+	d.IsBinary = true
+	a.dropTabOutsideWindow(&tabDragState{Tab: fileGroupTab("big.txt"), From: g.ID}, ui.Point{X: -80, Y: -60})
+	tt.Advance(150 * time.Millisecond)
+	if o.len() != before {
+		t.Fatalf("workbench window count = %d, want %d (no snapshot fallback)", o.len(), before)
+	}
+	if a.editorWindowFor("big.txt") != nil {
+		t.Fatal("editor window created for a rejected detach")
+	}
+	if _, ok := g.fileTab("big.txt"); !ok {
+		t.Fatal("tab vanished after failed drag-out")
+	}
+	if a.bundleByKey(key) == nil {
+		t.Fatal("source lost the project after failed drag-out")
 	}
 }

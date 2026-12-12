@@ -514,7 +514,15 @@ func newApp(hub *runtimeHub) *App {
 		case "addproject":
 			return filterPickItems(addProjectPickItems(), query)
 		case "moveTab":
-			return filterPickItems(a.moveTabWindowItems(), query)
+			g := findEditorGroup(a.layout, a.moveTabGroupID)
+			if g == nil {
+				return nil
+			}
+			t, ok := g.findTab(a.moveTabID)
+			if !ok {
+				return nil
+			}
+			return filterPickItems(a.moveTabWindowItems(g, t), query)
 		case "symbols":
 			return filterPickItems(a.symItems, query)
 		case "line":

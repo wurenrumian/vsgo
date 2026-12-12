@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"path/filepath"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -11,7 +10,7 @@ import (
 	"vsgo/internal/transport"
 )
 
-// Cross-window tab move (snapshot reopen): the live buffers/LSP/SSH/
+// Cross-window tab reopen (snapshot): the live buffers/LSP/SSH/
 // editor.State never cross Apps. The source settles and closes its tab;
 // the target reopens the same rel from disk and replays cursor/scroll.
 
@@ -102,10 +101,15 @@ func bundleIsSSH(b *projectBundle) bool {
 
 // planCrossWindowMove decides how target can host t's project; a
 // non-empty fail message aborts before anything is settled or closed.
-// Single-window ownership (D-15): target hosts the project only when it
-// already owns the bundle, or when the moved tab is the source bundle's
-// last doc and the whole bundle transfers (snapshot reopen in target).
+// target must be an existing workbench window (never nil): creating a
+// new workbench window is not a reopen path. Single-window ownership
+// (D-15): target hosts the project only when it already owns the
+// bundle, or when the reopened tab is the source bundle's last doc and
+// the whole bundle transfers (snapshot reopen in target).
 func (a *App) planCrossWindowMove(g *editorGroup, t groupTab, target *App) (tabMoveMode, string) {
+	if target == nil {
+		return 0, "Reopen Tab in Window needs a target workbench window."
+	}
 	b := a.activeBundle
 	if b == nil || b.destroyed {
 		return 0, "No project is open in this window."
@@ -115,31 +119,29 @@ func (a *App) planCrossWindowMove(g *editorGroup, t groupTab, target *App) (tabM
 		key = a.projectKey
 	}
 	hub := a.ensureHub()
-	if target != nil {
-		if dst := target.bundleByKey(key); dst != nil {
-			if owner, owned := hub.projectOwnerSlot(key); owned && owner != target.slotID() {
-				return 0, fmt.Sprintf("Project %s is already open in another window.", bundleDisplayName(b))
-			}
-			if bundleIsSSH(dst) && !dst.built {
-				return 0, "The remote project is not connected in the target window yet."
-			}
-			return tabMoveExisting, ""
-		}
-		if owner, owned := hub.projectOwnerSlot(key); owned && owner != a.slotID() {
+	if dst := target.bundleByKey(key); dst != nil {
+		if owner, owned := hub.projectOwnerSlot(key); owned && owner != target.slotID() {
 			return 0, fmt.Sprintf("Project %s is already open in another window.", bundleDisplayName(b))
 		}
+		if bundleIsSSH(dst) && !dst.built {
+			return 0, "The remote project is not connected in the target window yet."
+		}
+		return tabMoveExisting, ""
+	}
+	if owner, owned := hub.projectOwnerSlot(key); owned && owner != a.slotID() {
+		return 0, fmt.Sprintf("Project %s is already open in another window.", bundleDisplayName(b))
 	}
 	// Relinquish path: the source bundle transfers wholesale.
 	if bundleIsSSH(b) {
-		return 0, "Remote tabs can only move to a window that already has the project connected."
+		return 0, "Remote tabs can only be reopened in a window that already has the project connected."
 	}
 	if !a.tabIsLastProjectDoc(t) {
-		return 0, fmt.Sprintf("Project %s stays in this window while it has other tabs open (single-window ownership).", bundleDisplayName(b))
+		return 0, fmt.Sprintf("Reopen failed: project %s stays in this window while it has other tabs open (single-window ownership).", bundleDisplayName(b))
 	}
 	return tabMoveTransfer, ""
 }
 
-// settleTabForMove runs the unsaved-changes confirm for a moved tab:
+// settleTabForReopen runs the unsaved-changes confirm for a reopened tab:
 // save, discard, or abort.
 func (a *App) settleTabForMove(d *buffers.Doc) bool {
 	if d == nil || !d.Buffer.Modified() {
@@ -148,23 +150,23 @@ func (a *App) settleTabForMove(d *buffers.Doc) bool {
 	switch confirmClose(a, d) {
 	case closeSave:
 		if !a.saveDoc(d) {
-			a.toastMsg("Tab move canceled: the file could not be saved.")
+			a.toastMsg("Reopen canceled: the file could not be saved.")
 			return false
 		}
 		if _, open := a.bufs.Get(d.Rel); !open || d.Buffer.Modified() {
-			a.toastMsg("Tab move canceled: the file could not be saved.")
+			a.toastMsg("Reopen canceled: the file could not be saved.")
 			return false
 		}
 		return true
 	case closeDiscard:
 		return true
 	default:
-		a.toastMsg("Tab move canceled.")
+		a.toastMsg("Reopen canceled.")
 		return false
 	}
 }
 
-// detachTabForMove drops t's source view after the move settled, with
+// detachTabForMove drops t's source view after the reopen settled, with
 // no second confirm. A last view closes the buffer without prompting.
 func (a *App) detachTabForMove(g *editorGroup, t groupTab) {
 	if a.relTabCount(t.Rel) <= 1 {
@@ -178,9 +180,11 @@ func (a *App) detachTabForMove(g *editorGroup, t groupTab) {
 	}
 }
 
-// moveTabToWindow moves tab t of group g to target (nil = a new
-// window) by snapshot reopen. It reports whether the tab landed.
-func (a *App) moveTabToWindow(target *App, g *editorGroup, t groupTab) bool {
+// reopenTabInWindow reopens tab t of group g in target by snapshot.
+// target must be an existing workbench window; new windows come from
+// New Window (workbench) or Move Editor to New Window (editor window).
+// It reports whether the tab landed.
+func (a *App) reopenTabInWindow(target *App, g *editorGroup, t groupTab) bool {
 	if g == nil {
 		return false
 	}
@@ -188,18 +192,22 @@ func (a *App) moveTabToWindow(target *App, g *editorGroup, t groupTab) bool {
 		return false
 	}
 	if t.Kind != tabFile {
-		a.toastMsg("Only file tabs can move to another window.")
+		a.toastMsg("Only file tabs can be reopened in another window.")
 		return false
 	}
 	if buffers.IsExternalKey(t.Rel) || buffers.IsUntitledKey(t.Rel) {
-		a.toastMsg("Only project file tabs can move to another window.")
+		a.toastMsg("Only project file tabs can be reopened in another window.")
+		return false
+	}
+	if target == nil {
+		a.toastMsg("Reopen Tab in Window needs a target workbench window.")
 		return false
 	}
 	if target == a {
 		a.toastMsg("This tab is already in this window.")
 		return false
 	}
-	if target != nil && a.orchestrator != nil && a.orchestrator.entryForApp(target) == nil {
+	if a.orchestrator != nil && a.orchestrator.entryForApp(target) == nil {
 		a.toastMsg("The target window is closed.")
 		return false
 	}
@@ -236,63 +244,33 @@ func (a *App) moveTabToWindow(target *App, g *editorGroup, t groupTab) bool {
 		target.applyTabViewSnapshot(t.Rel, snap)
 		a.detachTabForMove(g, t)
 	case tabMoveTransfer:
-		var pending transport.Transport
-		if target == nil {
-			if root == "" {
-				a.toastMsg("Could not resolve the project root for the new window.")
-				return false
-			}
-			lt, err := transport.NewLocal(root)
-			if err != nil {
-				a.toastMsg("Could not open the project in a new window: " + err.Error())
-				return false
-			}
-			pending = lt
-		}
 		a.detachTabForMove(g, t)
 		a.flushSessionAndSettings()
 		a.closeBundle(bundle)
 		a.flushSessionAndSettings()
-		if target == nil {
-			target = a.Orchestrator().openWindow(a).app
-			// Let the new window's first View open the project/file on its
-			// own UI thread; touching them here races its background work.
-			target.pendingRoot = pending
-			target.pendingRootIntent = trustIntentExplicitLocal
-			target.pendingFiles = []string{filepath.Join(root, filepath.FromSlash(t.Rel))}
-			target.pendingGoto[t.Rel] = pendingJumpPos{Pos: snap.Cursor}
-			target.pendingScroll[t.Rel] = snap.Scroll
-		} else {
-			if root != "" {
-				target.openProjectLocal(root)
-			}
-			if target.bundleByKey(bundle.key) == nil {
-				a.toastMsg(fmt.Sprintf("Could not open project %s in the target window.", bundleDisplayName(bundle)))
-				return false
-			}
-			pos := snap.Cursor
-			td := target.openRel(t.Rel, &pos, false)
-			if td == nil {
-				target.toastMsg(fmt.Sprintf("Could not open %s.", t.Rel))
-				return false
-			}
-			target.applyTabViewSnapshot(t.Rel, snap)
+		if root != "" {
+			target.openProjectLocal(root)
 		}
+		if target.bundleByKey(bundle.key) == nil {
+			a.toastMsg(fmt.Sprintf("Could not open project %s in the target window.", bundleDisplayName(bundle)))
+			return false
+		}
+		pos := snap.Cursor
+		td := target.openRel(t.Rel, &pos, false)
+		if td == nil {
+			target.toastMsg(fmt.Sprintf("Could not open %s.", t.Rel))
+			return false
+		}
+		target.applyTabViewSnapshot(t.Rel, snap)
 	}
 	if a.orchestrator != nil {
 		a.orchestrator.activateSlot(target.slotID())
 	}
-	a.toastMsg(fmt.Sprintf("Moved %s to %s.", name, moveWindowTitle(target)))
+	a.toastMsg(fmt.Sprintf("Reopened %s in %s.", name, moveWindowTitle(target)))
 	return true
 }
 
-// moveTabToNewWindow is the drag-out drop: a fresh window, then the
-// transfer path (planned before any window is created).
-func (a *App) moveTabToNewWindow(g *editorGroup, t groupTab) bool {
-	return a.moveTabToWindow(nil, g, t)
-}
-
-// --- window picker (Move Tab to Window… command / tab menu) ---
+// --- window picker (Reopen Tab in Window… command / tab menu) ---
 
 func moveWindowTitle(app *App) string {
 	return "Window " + app.slotID()
@@ -313,12 +291,20 @@ func moveWindowSub(app *App) string {
 	return "No project open"
 }
 
-// moveTabWindowItems lists every other registered window.
-func (a *App) moveTabWindowItems() []pickItem {
+// moveTabWindowItems lists only windows compatible with reopening
+// (g, t): planCrossWindowMove must succeed. Editor-only windows are
+// satellites, not workbench entries, so they never appear here.
+func (a *App) moveTabWindowItems(g *editorGroup, t groupTab) []pickItem {
+	if g == nil {
+		return nil
+	}
 	o := a.Orchestrator()
 	var items []pickItem
 	for _, e := range o.entriesSnapshot() {
 		if e.app == a {
+			continue
+		}
+		if _, fail := a.planCrossWindowMove(g, t, e.app); fail != "" {
 			continue
 		}
 		title := moveWindowTitle(e.app)
@@ -337,20 +323,20 @@ func (a *App) moveTabWindowItems() []pickItem {
 func (a *App) openMoveTabWindowPicker() {
 	g := a.focusedGroupPeek()
 	if g == nil {
-		a.toastMsg("No active tab to move.")
+		a.toastMsg("No active tab to reopen.")
 		return
 	}
 	t, ok := g.activeTab()
 	if !ok {
-		a.toastMsg("No active tab to move.")
+		a.toastMsg("No active tab to reopen.")
 		return
 	}
 	a.openMoveTabWindowPickerFor(g, t)
 }
 
 func (a *App) openMoveTabWindowPickerFor(g *editorGroup, t groupTab) {
-	if len(a.moveTabWindowItems()) == 0 {
-		a.toastMsg("No other window is open.")
+	if len(a.moveTabWindowItems(g, t)) == 0 {
+		a.toastMsg("No compatible workbench window; use Move Editor to New Window.")
 		return
 	}
 	a.moveTabGroupID = g.ID
@@ -376,7 +362,7 @@ func (a *App) chooseMoveTabWindow(slot string) {
 	if !ok {
 		return
 	}
-	a.moveTabToWindow(dst, g, t)
+	a.reopenTabInWindow(dst, g, t)
 }
 
 // --- drag-out hit testing (pure geometry, screen coordinates) ---
@@ -441,9 +427,9 @@ func (a *App) toScreenPoint(p ui.Point) (int, int) {
 }
 
 // dropTabOutsideWindow resolves a tab released outside this window:
-// over another window it moves there (snapshot reopen); anywhere else
-// a file tab live-detaches into an editor window, falling back to the
-// snapshot move when detach does not apply.
+// over another workbench window it reopens there (snapshot); anywhere
+// else a file tab live-detaches into an editor window. A failed detach
+// keeps its toast; there is no snapshot fallback to a new workbench.
 func (a *App) dropTabOutsideWindow(d *tabDragState, pos ui.Point) {
 	if d == nil {
 		return
@@ -455,15 +441,12 @@ func (a *App) dropTabOutsideWindow(d *tabDragState, pos ui.Point) {
 	sx, sy := a.toScreenPoint(pos)
 	if slot := crossWindowAt(sx, sy, a.otherWindowRects()); slot != "" {
 		if dst := a.Orchestrator().appForSlot(slot); dst != nil {
-			a.moveTabToWindow(dst, g, d.Tab)
+			a.reopenTabInWindow(dst, g, d.Tab)
 			return
 		}
 		return
 	}
-	if a.detachTabToEditorWindow(g, d.Tab) {
-		return
-	}
-	a.moveTabToNewWindow(g, d.Tab)
+	a.detachTabToEditorWindow(g, d.Tab)
 }
 
 // pointOutsideWindow reports whether a window-local point left the

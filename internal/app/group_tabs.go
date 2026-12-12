@@ -201,7 +201,7 @@ func (a *App) groupTabMenu(m *ui.Menu, g *editorGroup, t groupTab, doc *buffers.
 			m.Item("Move to Right Group").OnClick(func() { move(1, false) })
 		}
 		m.Item("Move Editor to New Window").OnClick(func() { a.detachTabToEditorWindow(g, t) })
-		m.Item("Move to Window…").OnClick(func() { a.openMoveTabWindowPickerFor(g, t) })
+		m.Item("Reopen Tab in Window…").OnClick(func() { a.openMoveTabWindowPickerFor(g, t) })
 		m.Separator()
 	}
 	if t.Kind == tabFile && doc != nil {

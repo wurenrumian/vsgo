@@ -195,7 +195,7 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.moveActiveTabDirection(-1) }},
 		{ID: "workbench.action.moveEditorToRightGroup", Title: "Move Editor to Right Group", Category: "Editor",
 			Run: func() { a.moveActiveTabDirection(1) }},
-		{ID: "workbench.action.moveTabToWindow", Title: "Move Tab to Window…", Category: "Editor",
+		{ID: "workbench.action.moveTabToWindow", Title: "Reopen Tab in Window…", Category: "Editor",
 			Run: func() { a.openMoveTabWindowPicker() }},
 		{ID: "workbench.action.moveEditorToNewWindow", Title: "Move Editor to New Window", Category: "Editor",
 			Run: func() { a.moveActiveTabToEditorWindow() }},
