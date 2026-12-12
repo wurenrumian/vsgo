@@ -481,3 +481,34 @@ func TestEditorWindowOpenStandaloneFontPrefs(t *testing.T) {
 	}
 	a.closeEditorWindow(ew, false)
 }
+
+func TestEditorWindowToastRoutesToFocusedWindow(t *testing.T) {
+	a, tt, _ := openCrossWindowApp(t)
+	a.openRel("big.txt", nil, false)
+	tt.Advance(150 * time.Millisecond)
+	g := a.focusedGroupPeek()
+	if !a.detachTabToEditorWindow(g, fileGroupTab("big.txt")) {
+		t.Fatal("detach = false")
+	}
+	ew := a.editorWindowFor("big.txt")
+	if ew == nil {
+		t.Fatal("no editor window")
+	}
+	ttEW := mountEditorWindowTester(t, a, ew)
+	var mainToasts, ewToasts []string
+	a.toast = func(msg string) { mainToasts = append(mainToasts, msg) }
+	ew.toast = func(msg string) { ewToasts = append(ewToasts, msg) }
+
+	a.activeEditorWindow = ew
+	a.toastMsg("gopls starting")
+	if len(ewToasts) != 1 || len(mainToasts) != 0 {
+		t.Fatalf("focused editor window routing: ew=%v main=%v", ewToasts, mainToasts)
+	}
+
+	a.activeEditorWindow = nil
+	a.toastMsg("main notice")
+	if len(ewToasts) != 1 || len(mainToasts) != 1 {
+		t.Fatalf("host routing after blur: ew=%v main=%v", ewToasts, mainToasts)
+	}
+	_ = ttEW
+}

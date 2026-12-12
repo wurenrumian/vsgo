@@ -30,6 +30,8 @@ type editorWindow struct {
 	cleaned     bool
 	focused     bool
 	ctx         *ui.Context
+	toast       func(string)
+	toastAction func(string, string, func())
 }
 
 func (a *App) editorWindowFor(rel string) *editorWindow {
@@ -125,6 +127,12 @@ func (a *App) openEditorWindowState(rel string, returnGroup, returnIndex int, st
 	if ew.win != nil {
 		// No OnClose veto: closing the window returns the tab to the host.
 		ew.win.OnClosed(func() { a.closeEditorWindow(ew, true) })
+		ew.win.OnFocus(func() { a.activeEditorWindow = ew })
+		ew.win.OnBlur(func() {
+			if a.activeEditorWindow == ew {
+				a.activeEditorWindow = nil
+			}
+		})
 	}
 	return ew
 }
@@ -285,6 +293,9 @@ func (a *App) closeEditorWindow(ew *editorWindow, returnTab bool) {
 	}
 	ew.cleaned = true
 	a = ew.owner
+	if a != nil && a.activeEditorWindow == ew {
+		a.activeEditorWindow = nil
+	}
 	if a != nil && a.orchestrator != nil {
 		o := &a.orchestrator.editorWindows
 		for i, x := range *o {
@@ -306,6 +317,9 @@ func (a *App) closeEditorWindow(ew *editorWindow, returnTab bool) {
 	if ew.win != nil {
 		ew.win.Close()
 	}
+	ew.ctx = nil
+	ew.toast = nil
+	ew.toastAction = nil
 }
 
 // insertEditorWindowTab puts ew's tab back at its return slot (falling
@@ -406,6 +420,8 @@ func (a *App) editorWindowView(ew *editorWindow) {
 	a = ew.owner
 	c := ui.Current()
 	ew.ctx = c
+	ew.toast = c.Toast
+	ew.toastAction = c.ToastAction
 	c.SetMenuPresentation(ui.PopoverMenus)
 	a.applyTheme(c)
 	if a.themeMode != nil {
@@ -425,8 +441,12 @@ func (a *App) editorWindowView(ew *editorWindow) {
 		}
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyW, func() { a.closeEditorWindow(ew, true) })
+	bar := c.TitleBar()
 	ui.Column().Style(fill, s.Background(colFrameBG)).Children(func() {
-		ui.Row().Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 8), s.Gap(8), s.Align(s.Center), s.Background(colFrameBG)).Children(func() {
+		ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
+			b := bar.Get()
+			return s.Of(s.Width(s.Fill), s.Height(32), s.Padding(0, max(b.Right, 8), 0, 8))
+		}), s.Gap(8), s.Align(s.Center), s.Background(colFrameBG)).Children(func() {
 			if doc != nil && doc.State != nil {
 				ui.Show(func() bool {
 					_ = doc.State.Version()

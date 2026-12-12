@@ -57,12 +57,18 @@ func (a *App) notify(n notice) {
 	if n.recordErr {
 		a.recordError(n.msg)
 	}
-	if n.actionLabel != "" && n.action != nil && a.toastAction != nil {
-		a.toastAction(n.msg, n.actionLabel, n.action)
+	toast, toastAction := a.toast, a.toastAction
+	if ew := a.activeEditorWindow; ew != nil && ew.toast != nil {
+		// A focused satellite window owns its notices: LSP startup and
+		// save messages must not pop over the host workbench.
+		toast, toastAction = ew.toast, ew.toastAction
+	}
+	if n.actionLabel != "" && n.action != nil && toastAction != nil {
+		toastAction(n.msg, n.actionLabel, n.action)
 		return
 	}
-	if a.toast != nil {
-		a.toast(n.msg)
+	if toast != nil {
+		toast(n.msg)
 	}
 }
 

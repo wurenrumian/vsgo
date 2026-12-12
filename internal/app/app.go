@@ -87,6 +87,9 @@ type App struct {
 	editorOnly          *ui.Signal[bool]
 	pendingEditorRoot   bool
 	pendingSkippedFiles []string
+	// activeEditorWindow is the satellite editor window with native
+	// focus; user-facing notices route to its toast sink, not the host.
+	activeEditorWindow *editorWindow
 
 	pendingFiles []string
 
