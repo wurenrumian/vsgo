@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/transport"
 	"vsgo/internal/workspace"
 )
@@ -326,7 +327,11 @@ func TestRemoteTrashSingleDeleteUnavailableDeclineAndConfirm(t *testing.T) {
 func TestRemoteTrashBatchFailureSummary(t *testing.T) {
 	a, tt := newBundleTesterApp(t, 1200)
 	dir := bundleProjDir(t, "alpha", map[string]string{"a.txt": "a\n", "b.txt": "b\n", "c.txt": "c\n"})
+	base := bg.Running()
 	openBundleDir(t, a, dir)
+	if !pollUntil(tt, func() bool { return bg.Running() <= base }) {
+		t.Fatalf("background prefetch still running before transport swap: %d > %d", bg.Running(), base)
+	}
 
 	f := newFakeTrashTransport(a.proj.T)
 	f.tools["gio"] = true
