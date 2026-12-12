@@ -487,6 +487,40 @@ func TestRenameFailureRestoresLocalWatches(t *testing.T) {
 	})
 }
 
+// A deleted directory is unwatched before Remove (Windows needs the
+// handle gone). If recycling fails and the user declines the permanent
+// delete, the directory stays, so its watch must come back.
+func TestDeleteRecycleFailureDeclineRestoresWatches(t *testing.T) {
+	a, tt, dir := openBatch20App(t, map[string]string{"gone/keep.txt": "keep\n"})
+	a.treeOpen.Add("gone")
+	a.syncWatches()
+	waitFor(t, "gone watched", func() bool {
+		return a.watcher != nil && a.watcher.watchedRel("gone")
+	})
+
+	origRecycle := recycleBin
+	t.Cleanup(func() { recycleBin = origRecycle })
+	origConfirm := confirmPermanentDelete
+	t.Cleanup(func() { confirmPermanentDelete = origConfirm })
+	origDialog := a.confirmDialog
+	t.Cleanup(func() { a.confirmDialog = origDialog })
+	recycleBin = func(context.Context, string, bool) error { return errors.New("boom") }
+	confirmPermanentDelete = func(*App, string) bool { return false }
+	a.confirmDialog = func(string, string) bool { return true }
+
+	a.deleteNode(mustTreeNode(t, a, "gone"))
+	waitFor(t, "declined delete restored watch", func() bool {
+		tt.Advance(50 * time.Millisecond)
+		return a.watcher.watchedRel("gone")
+	})
+	if _, err := os.Stat(filepath.Join(dir, "gone", "keep.txt")); err != nil {
+		t.Fatalf("declined delete must keep the directory: %v", err)
+	}
+	if !a.treeOpen.Has("gone") {
+		t.Fatal("declined delete changed treeOpen")
+	}
+}
+
 func TestRenameFailureRestoresRemoteWatches(t *testing.T) {
 	var rt *renameFailTransport
 	a, tt, dir := setupSaveConflictApp(t, func(dir string) transport.Transport {

@@ -658,13 +658,18 @@ func (a *App) deleteNode(n workspace.Node) {
 			}
 		}
 	}
+	lw := a.watcher
 	if bundle != nil && bundle.watcher != nil {
-		bundle.watcher.unwatchSubtree(n.Rel)
-	} else if a.watcher != nil {
-		a.watcher.unwatchSubtree(n.Rel)
+		lw = bundle.watcher
 	}
+	var watchSnap subtreeWatchSnapshot
+	if lw != nil {
+		watchSnap = lw.snapshotSubtree(n.Rel)
+		lw.unwatchSubtree(n.Rel)
+	}
+	restoreWatches := func() { lw.restoreSubtree(watchSnap) }
 	ctx := deleteLifecycleCtx(bundle, a.gitCtx())
-	bg.Go(func() { a.performDeleteCaptured(ctx, t, bundle, n.Rel, n.IsDir, isLocal, canRecycle) })
+	bg.Go(func() { a.performDeleteCaptured(ctx, t, bundle, n.Rel, n.IsDir, isLocal, canRecycle, restoreWatches) })
 }
 
 // performDelete is the direct-call seam (tests drive the
@@ -675,20 +680,38 @@ func (a *App) performDelete(rel string, isDir, isLocal bool) {
 	if a.proj != nil {
 		t = a.proj.T
 	}
+	var lw *localWatcher
+	var watchSnap subtreeWatchSnapshot
 	if isDir && a.watcher != nil {
-		a.watcher.unwatchSubtree(rel)
+		lw = a.watcher
+		watchSnap = lw.snapshotSubtree(rel)
+		lw.unwatchSubtree(rel)
+	}
+	var restoreWatches func()
+	if lw != nil {
+		restoreWatches = func() { lw.restoreSubtree(watchSnap) }
 	}
 	ctx := deleteLifecycleCtx(a.activeBundle, a.gitCtx())
-	a.performDeleteCaptured(ctx, t, a.activeBundle, rel, isDir, isLocal, isLocal)
+	a.performDeleteCaptured(ctx, t, a.activeBundle, rel, isDir, isLocal, isLocal, restoreWatches)
 }
 
 // performDeleteCaptured runs against the captured project; a project
 // switch must not let its tree/git refresh touch the new project.
-func (a *App) performDeleteCaptured(ctx context.Context, t transport.Transport, bundle *projectBundle, rel string, isDir, isLocal, canRecycle bool) {
+// restore brings back the watches removed for the attempt when the
+// delete is abandoned or fails; a successful delete leaves them off.
+func (a *App) performDeleteCaptured(ctx context.Context, t transport.Transport, bundle *projectBundle, rel string, isDir, isLocal, canRecycle bool, restore func()) {
 	if ctx == nil {
 		ctx = deleteLifecycleCtx(bundle, a.gitCtx())
 	}
+	abandon := func() {
+		if restore != nil {
+			restore()
+		}
+	}
 	done := func(err error) {
+		if err != nil {
+			abandon()
+		}
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
 				return
@@ -725,26 +748,32 @@ func (a *App) performDeleteCaptured(ctx context.Context, t transport.Transport, 
 		return
 	}
 	if ctx.Err() != nil {
+		abandon()
 		return
 	}
 	a.postRun(func() {
 		if !a.bundleIsActive(bundle) || (bundle != nil && bundle.destroyed) || ctx.Err() != nil {
+			abandon()
 			return
 		}
 		a.toastMsg(fmt.Sprintf("Could not move %s to the Recycle Bin: %v", rel, rerr))
 		if !confirmPermanentDelete(a, fmt.Sprintf("Could not move %s to the Recycle Bin.\nDelete it permanently?", rel)) {
+			abandon()
 			return
 		}
 		if !a.bundleIsActive(bundle) || (bundle != nil && bundle.destroyed) || ctx.Err() != nil {
+			abandon()
 			return
 		}
 		bg.Go(func() {
 			if ctx.Err() != nil {
+				abandon()
 				return
 			}
 			rmCtx, rmCancel := context.WithTimeout(ctx, 30*time.Second)
 			defer rmCancel()
 			if rmCtx.Err() != nil {
+				abandon()
 				return
 			}
 			done(t.Remove(rel))
