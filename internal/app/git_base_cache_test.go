@@ -64,9 +64,13 @@ func TestRefreshGitCachesLocalBaseByHead(t *testing.T) {
 	}
 
 	// A commit moves HEAD: the rev change invalidates the cache and
-	// the refresh refetches the new base. Stop the watcher and drain
-	// background git first: a concurrent git status would hold
-	// index.lock against the commit on slow CI runners.
+	// the refresh refetches the new base. Stop the debounced refresh and
+	// watcher, then drain background git: a pending refresh or watcher
+	// status would hold index.lock against the commit on slow CI runners.
+	if a.gitState.timer != nil {
+		a.gitState.timer.Stop()
+		a.gitState.timer = nil
+	}
 	a.closeWatcher()
 	settle(t, tt)
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("head two\n"), 0o644); err != nil {
