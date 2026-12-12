@@ -66,6 +66,36 @@ go test ./internal/app -run '^TestPickerSingleClickFirstRowFloats$' -count=1
 - `git_base_cache` 相关：`index.lock` 竞争；等待重试。
 - `TestCommitRowReclick`：状态刷新竞争，已有条件 skip 兜底。
 
+## Frame budgets
+
+位置：`internal/app/frame_budget_test.go`，函数以 `TestFrameBudget` 开头。
+定向运行：`go test ./internal/app -run 'TestFrameBudget' -count=1`。
+
+预算只用 `ui.Tester.Stats()` 的确定性计数（`Made`/`Bindings`/`Painted`/
+`Reused`/`Moved` 等增量），不用墙钟时间：CI 抖动下墙钟断言必 flake，
+计数则与字体/DPI/机器无关。每个用例在常量注释里写基线 commit 与实测
+增量，`Made` 是主要门禁（节点重建 = 保留式 UI 被破坏）；同时断言
+`Bindings > 0` 之类的正向证据，防止动作根本没发生。失败时输出
+before/after 全量计数。
+
+覆盖：空闲 5 帧（Made 0）、编辑器输入一字（Made ≤ 50 且 Bindings > 0）、
+Explorer 悬停/图标按压（Made 0；文件行按压预览挂载 Made ≤ 50）、
+Picker 200 条纯数据 fixture 连打 5 键（每键 ≤ 50、总量 < 开 picker 的
+2 倍）、resize 往返（Made 0）、`diagCount` 状态栏更新（Made 0）、
+交互后 `tt.Untracked()` 为空。
+
+更新预算的规则：
+
+- 先复现并读数：`go test ./internal/app -run 'TestFrameBudget<Name>' -count=1 -v`，
+  日志里有该动作的 delta。用例顶部注释同步改成新基线 commit + 实测值。
+- 预算只能随真实优化下调，或随有意的行为变化上调（例如新增必须挂载的
+  节点），上调时在提交信息里说明原因与新实测值。
+- 不得为了过测试把预算放宽到失去意义（例如把 Made 0 放宽到整树量级）；
+  超预算先按“每帧重建”定位是哪棵子树在重建，修产品或修用例的动作范围，
+  再谈预算。
+- `benchmark`（`bench_test.go`）测墙钟吞吐，与门禁互补：数量变了先看
+  benchmark 的输入规模常量，不要混改两处口径。
+
 ## CI
 
 - Linux：`go test -race . ./internal/...`
