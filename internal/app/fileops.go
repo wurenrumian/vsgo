@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -699,6 +700,10 @@ func deleteConfirmMessage(rel string, canRecycle bool) string {
 	return fmt.Sprintf("Delete %s permanently? This cannot be undone.", rel)
 }
 
+func deleteConfirmMessageRemote(rel string) string {
+	return fmt.Sprintf("Move %s to the trash?", rel)
+}
+
 // confirmPermanentDelete is asked only after a recycle failure; the
 // file stays put until the user confirms here.
 var confirmPermanentDelete = func(a *App, message string) bool {
@@ -739,7 +744,11 @@ func (a *App) deleteNodeSingle(n workspace.Node) {
 	bundle := a.activeBundle
 	_, isLocal := t.(*transport.Local)
 	canRecycle := supportsRecycleBin(isLocal)
-	if !confirmAction(a, deleteConfirmMessage(n.Rel, canRecycle), "Delete") {
+	confirmMsg := deleteConfirmMessage(n.Rel, canRecycle)
+	if !canRecycle && !isLocal {
+		confirmMsg = deleteConfirmMessageRemote(n.Rel)
+	}
+	if !confirmAction(a, confirmMsg, "Delete") {
 		return
 	}
 	if a.bufs != nil {
@@ -803,6 +812,8 @@ func uncoveredTreeNodes(nodes []workspace.Node) []workspace.Node {
 // removeForDelete is the batch counterpart of performDeleteCaptured's
 // core: recycle when supported, else permanent remove. There is no
 // per-item fallback prompt; batch failures surface in one summary.
+// A remote transport tries its trash first and falls back to a
+// permanent remove only when no trash tool exists there.
 func removeForDelete(ctx context.Context, t transport.Transport, rel string, isDir, canRecycle bool) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -814,7 +825,16 @@ func removeForDelete(ctx context.Context, t transport.Transport, rel string, isD
 		return err
 	}
 	if !canRecycle {
-		return t.Remove(rel)
+		if _, isLocal := t.(*transport.Local); isLocal {
+			return t.Remove(rel)
+		}
+		rctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		err := remoteTrash(rctx, t, rel, isDir)
+		cancel()
+		if errors.Is(err, errRemoteTrashUnavailable) {
+			return t.Remove(rel)
+		}
+		return err
 	}
 	rctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	err := recycleBin(rctx, t.RelToAbs(rel), isDir)
@@ -1003,9 +1023,67 @@ func (a *App) performDeleteCaptured(ctx context.Context, t transport.Transport, 
 		done(fmt.Errorf("no project transport"))
 		return
 	}
+	// askPermanentDelete toasts (when toast != "") on the UI thread,
+	// then asks; the file stays put until the user confirms a
+	// permanent remove.
+	askPermanentDelete := func(message, toast string) {
+		a.postRun(func() {
+			if !a.bundleIsActive(bundle) || (bundle != nil && bundle.destroyed) || ctx.Err() != nil {
+				abandon()
+				return
+			}
+			if toast != "" {
+				a.toastMsg(toast)
+			}
+			if !confirmPermanentDelete(a, message) {
+				abandon()
+				return
+			}
+			if !a.bundleIsActive(bundle) || (bundle != nil && bundle.destroyed) || ctx.Err() != nil {
+				abandon()
+				return
+			}
+			bg.Go(func() {
+				if ctx.Err() != nil {
+					abandon()
+					return
+				}
+				rmCtx, rmCancel := context.WithTimeout(ctx, 30*time.Second)
+				defer rmCancel()
+				if rmCtx.Err() != nil {
+					abandon()
+					return
+				}
+				done(t.Remove(rel))
+			})
+		})
+	}
 	if !canRecycle {
 		if err := ctx.Err(); err != nil {
 			done(err)
+			return
+		}
+		// Remote projects trash first; a *Local transport is never
+		// remote, whatever isLocal claims.
+		if _, isLocalT := t.(*transport.Local); !isLocal && !isLocalT {
+			rctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			terr := remoteTrash(rctx, t, rel, isDir)
+			cancel()
+			if terr == nil {
+				done(nil)
+				return
+			}
+			if ctx.Err() != nil {
+				abandon()
+				return
+			}
+			if errors.Is(terr, errRemoteTrashUnavailable) {
+				askPermanentDelete(fmt.Sprintf("Remote trash is unavailable.\nDelete %s permanently?", rel), "")
+				return
+			}
+			askPermanentDelete(
+				fmt.Sprintf("Could not move %s to the trash.\nDelete it permanently?", rel),
+				fmt.Sprintf("Could not move %s to the trash: %v", rel, terr))
 			return
 		}
 		done(t.Remove(rel))
@@ -1026,34 +1104,9 @@ func (a *App) performDeleteCaptured(ctx context.Context, t transport.Transport, 
 		abandon()
 		return
 	}
-	a.postRun(func() {
-		if !a.bundleIsActive(bundle) || (bundle != nil && bundle.destroyed) || ctx.Err() != nil {
-			abandon()
-			return
-		}
-		a.toastMsg(fmt.Sprintf("Could not move %s to the Recycle Bin: %v", rel, rerr))
-		if !confirmPermanentDelete(a, fmt.Sprintf("Could not move %s to the Recycle Bin.\nDelete it permanently?", rel)) {
-			abandon()
-			return
-		}
-		if !a.bundleIsActive(bundle) || (bundle != nil && bundle.destroyed) || ctx.Err() != nil {
-			abandon()
-			return
-		}
-		bg.Go(func() {
-			if ctx.Err() != nil {
-				abandon()
-				return
-			}
-			rmCtx, rmCancel := context.WithTimeout(ctx, 30*time.Second)
-			defer rmCancel()
-			if rmCtx.Err() != nil {
-				abandon()
-				return
-			}
-			done(t.Remove(rel))
-		})
-	})
+	askPermanentDelete(
+		fmt.Sprintf("Could not move %s to the Recycle Bin.\nDelete it permanently?", rel),
+		fmt.Sprintf("Could not move %s to the Recycle Bin: %v", rel, rerr))
 }
 
 // recycleBin moves abs (a local absolute path) to the Windows Recycle Bin.

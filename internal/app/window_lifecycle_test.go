@@ -359,7 +359,13 @@ func TestDeleteRecycleFailureKeepsFileUntilConfirmed(t *testing.T) {
 	}
 }
 
-func TestDeleteRemoteAlwaysPermanent(t *testing.T) {
+func TestDeleteRemoteTrashConfirmMessage(t *testing.T) {
+	if msg := deleteConfirmMessageRemote("sub/x.txt"); msg != "Move sub/x.txt to the trash?" {
+		t.Fatalf("remote confirm = %q, want Move-to-trash wording", msg)
+	}
+	if msg := deleteConfirmMessageRemote("sub/x.txt"); strings.Contains(msg, "permanently") {
+		t.Fatalf("remote confirm = %q, must not promise permanent delete", msg)
+	}
 	if msg := deleteConfirmMessage("sub/x.txt", false); !strings.Contains(msg, "permanently") || strings.Contains(msg, "Recycle Bin") {
 		t.Fatalf("non-recycle confirm = %q, want permanent wording without Recycle Bin", msg)
 	}
@@ -368,23 +374,6 @@ func TestDeleteRemoteAlwaysPermanent(t *testing.T) {
 	}
 	if supportsRecycleBinOn(false, "windows") {
 		t.Fatal("remote transport must not support the Recycle Bin")
-	}
-
-	a, tt := newBundleTesterApp(t, 1200)
-	dir := bundleProjDir(t, "alpha", map[string]string{"gone.txt": "x\n"})
-	openBundleDir(t, a, dir)
-	orig := recycleBin
-	t.Cleanup(func() { recycleBin = orig })
-	calls := 0
-	recycleBin = func(context.Context, string, bool) error { calls++; return nil }
-
-	a.performDeleteCaptured(context.Background(), a.proj.T, a.activeBundle, "gone.txt", false, false, false, nil)
-	tt.Advance(100 * time.Millisecond)
-	if calls != 0 {
-		t.Fatalf("recycleBin attempted %d times for permanent delete, want 0", calls)
-	}
-	if _, err := os.Stat(filepath.Join(dir, "gone.txt")); !os.IsNotExist(err) {
-		t.Fatalf("permanent delete stat err = %v, want gone", err)
 	}
 }
 
