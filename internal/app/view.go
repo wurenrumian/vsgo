@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/buffers"
+	"vsgo/internal/locales"
 )
 
 var (
@@ -645,7 +646,7 @@ func confirmAction(a *App, message, okLabel string) bool {
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Type:               mygo.MessageWarning,
 		Message:            message,
-		Buttons:            []string{"Cancel", okLabel},
+		Buttons:            []string{locales.DialogCancel(), okLabel},
 		DestructiveButtons: []int{1},
 	})
 	return err == nil && res.Button == 1
@@ -666,8 +667,8 @@ func confirmClose(a *App, d *buffers.Doc) closeChoice {
 	}
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Type:               mygo.MessageWarning,
-		Message:            d.DisplayPath() + " has unsaved changes.",
-		Buttons:            []string{"Cancel", "Save", "Don't Save"},
+		Message:            locales.DialogUnsavedChanges(d.DisplayPath()),
+		Buttons:            []string{locales.DialogCancel(), locales.DialogSave(), locales.DialogDontSave()},
 		DefaultButton:      int(closeCancel),
 		CancelButton:       int(closeCancel),
 		DestructiveButtons: []int{int(closeDiscard)},
@@ -699,7 +700,7 @@ func (a *App) askSaveConflict(message string) int {
 	res, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Type:               mygo.MessageWarning,
 		Message:            message,
-		Buttons:            []string{"Cancel", "Overwrite", "Reload", "Save As"},
+		Buttons:            []string{locales.DialogCancel(), locales.DialogOverwrite(), locales.DialogReload(), locales.DialogSaveAs()},
 		DefaultButton:      saveConflictCancel,
 		CancelButton:       saveConflictCancel,
 		DestructiveButtons: []int{saveConflictOverwrite},
@@ -787,5 +788,5 @@ func (a *App) confirmQuit() bool {
 // confirmDiscardDoc is the two-way discard confirm for the quit
 // path; it stays on the confirmDialog seam, unlike confirmClose.
 func (a *App) confirmDiscardDoc(d *buffers.Doc) bool {
-	return confirmAction(a, d.DisplayPath()+" has unsaved changes.", "Close without saving")
+	return confirmAction(a, locales.DialogUnsavedChanges(d.DisplayPath()), "Close without saving")
 }

@@ -630,7 +630,68 @@ func (a *App) panelThemeControl(row settingsRow, scope string, overridden bool) 
 	})
 }
 
-// panelEnumControl is ui.Select for generic enums.
+// settingsEnumLabel is the localized display label for an enum's raw
+// value; unknown keys/values fall back to the raw value string.
+func settingsEnumLabel(key, value string) string {
+	switch key {
+	case "locale":
+		switch value {
+		case "":
+			return locales.SettingsEnumFollowSystem()
+		case "en":
+			return locales.SettingsEnumEnglish()
+		case "zh-Hans":
+			return locales.SettingsEnumZhHans()
+		}
+	case "uiDensity":
+		switch value {
+		case "":
+			return locales.SettingsEnumFollowSystem()
+		case "comfortable":
+			return locales.SettingsEnumComfortable()
+		case "compact":
+			return locales.SettingsEnumCompact()
+		}
+	case "autoSave":
+		switch value {
+		case "off":
+			return locales.SettingsEnumOff()
+		case "afterDelay":
+			return locales.SettingsEnumAfterDelay()
+		case "onFocusChange":
+			return locales.SettingsEnumOnFocusChange()
+		}
+	case "appIcon":
+		switch value {
+		case "a1":
+			return locales.SettingsEnumAppiconA1()
+		case "a2":
+			return locales.SettingsEnumAppiconA2()
+		case "a3":
+			return locales.SettingsEnumAppiconA3()
+		case "a4":
+			return locales.SettingsEnumAppiconA4()
+		case "a5":
+			return locales.SettingsEnumAppiconA5()
+		case "b1":
+			return locales.SettingsEnumAppiconB1()
+		case "b2":
+			return locales.SettingsEnumAppiconB2()
+		case "b3":
+			return locales.SettingsEnumAppiconB3()
+		case "b4":
+			return locales.SettingsEnumAppiconB4()
+		case "b5":
+			return locales.SettingsEnumAppiconB5()
+		case "steel-blue-code":
+			return locales.SettingsEnumAppiconSteelBlueCode()
+		}
+	}
+	return value
+}
+
+// panelEnumControl shows localized enum labels over raw values via
+// ui.SelectBase, styled after ui.Select.
 func (a *App) panelEnumControl(row settingsRow, scope string, overridden bool) {
 	key := row.Key()
 	st := a.panelState()
@@ -646,12 +707,34 @@ func (a *App) panelEnumControl(row settingsRow, scope string, overridden bool) {
 		}
 		_ = a.panelWriteScoped(key, jsonStringRaw(v), scope)
 	})
-	sel := ui.Select(sig, slices.Clone(row.Field.Options)).
-		Label(row.Title + " select")
+	sel := ui.SelectBase(sig)
+	trigger := sel.Trigger.Label(row.Title + " select")
 	if overridden {
-		sel.Disabled(true).Tooltip(locales.SettingsOverriddenTooltip())
+		trigger = trigger.Disabled(true).Tooltip(locales.SettingsOverriddenTooltip())
 	}
-	sel.Style(s.Width(180), s.Height(28))
+	trigger.Style(styleBoxButton, s.Width(180), s.Height(28), s.Justify(s.SpaceBetween))
+	trigger.Children(func() {
+		ui.Text(func() string { return settingsEnumLabel(key, sig.Get()) }).Style(s.SingleLine(true))
+		ui.Icon(iconChevronDown).Style(s.Width(14), s.Height(14), s.TextColor(colChromeMuted))
+	})
+	sel.Popup(func(panel ui.Element) {
+		panel.Style(s.Background(colOverlayBG), s.Radius(radiusControl), s.Padding(4), s.Cursor(s.CursorDefault),
+			s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}))
+		for _, opt := range row.Field.Options {
+			label := settingsEnumLabel(key, opt)
+			sel.Item(opt).Label(label).Style(s.Padding(0, 8), s.Height(28), s.Radius(radiusControl),
+				s.Cursor(s.CursorPointer), s.FontSize(13), s.TextColor(colChromeText),
+				s.Focused(s.Background(colChromeHover)), s.Checked(s.FontWeight(s.Semibold))).Children(func() {
+				ui.Text(func() string {
+					if sig.Get() == opt {
+						return "✓"
+					}
+					return ""
+				}).Style(s.Width(12), s.NoShrink(true))
+				ui.Text(label)
+			})
+		}
+	})
 }
 
 // panelNumberDefault is the framework default a 0-sentinel displays

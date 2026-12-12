@@ -1989,3 +1989,1023 @@ func SettingsFontFamilyDefault() string {
 func (msgs Messages) SettingsFontFamilyDefault() string {
 	return Catalog.Format(msgs.locale, "settings_font_family_default", nil)
 }
+
+// StatusLnCol says "Ln {line}, Col {col}"
+// in the language the app shows.
+func StatusLnCol(line string, col string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusLnCol(line, col) })
+}
+
+// StatusLnCol says "Ln {line}, Col {col}"
+// in the language of msgs.
+func (msgs Messages) StatusLnCol(line string, col string) string {
+	return Catalog.Format(msgs.locale, "status_ln_col", map[string]any{"line": line, "col": col})
+}
+
+// StatusSelected says "({count} selected)"
+// in the language the app shows.
+func StatusSelected(count string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusSelected(count) })
+}
+
+// StatusSelected says "({count} selected)"
+// in the language of msgs.
+func (msgs Messages) StatusSelected(count string) string {
+	return Catalog.Format(msgs.locale, "status_selected", map[string]any{"count": count})
+}
+
+// StatusIndentSpaces says "Spaces"
+// in the language the app shows.
+func StatusIndentSpaces() string {
+	return i18n.Say(func(l string) string { return In(l).StatusIndentSpaces() })
+}
+
+// StatusIndentSpaces says "Spaces"
+// in the language of msgs.
+func (msgs Messages) StatusIndentSpaces() string {
+	return Catalog.Format(msgs.locale, "status_indent_spaces", nil)
+}
+
+// StatusIndentTabs says "Tabs"
+// in the language the app shows.
+func StatusIndentTabs() string {
+	return i18n.Say(func(l string) string { return In(l).StatusIndentTabs() })
+}
+
+// StatusIndentTabs says "Tabs"
+// in the language of msgs.
+func (msgs Messages) StatusIndentTabs() string {
+	return Catalog.Format(msgs.locale, "status_indent_tabs", nil)
+}
+
+// StatusIndent says "{kind}: {size}"
+// in the language the app shows.
+func StatusIndent(kind string, size string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusIndent(kind, size) })
+}
+
+// StatusIndent says "{kind}: {size}"
+// in the language of msgs.
+func (msgs Messages) StatusIndent(kind string, size string) string {
+	return Catalog.Format(msgs.locale, "status_indent", map[string]any{"kind": kind, "size": size})
+}
+
+// StatusIndentTooltip says "Indentation ({label}). Applies to the open file."
+// in the language the app shows.
+func StatusIndentTooltip(label string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusIndentTooltip(label) })
+}
+
+// StatusIndentTooltip says "Indentation ({label}). Applies to the open file."
+// in the language of msgs.
+func (msgs Messages) StatusIndentTooltip(label string) string {
+	return Catalog.Format(msgs.locale, "status_indent_tooltip", map[string]any{"label": label})
+}
+
+// StatusIndentUsingSpaces says "Indent Using Spaces"
+// in the language the app shows.
+func StatusIndentUsingSpaces() string {
+	return i18n.Say(func(l string) string { return In(l).StatusIndentUsingSpaces() })
+}
+
+// StatusIndentUsingSpaces says "Indent Using Spaces"
+// in the language of msgs.
+func (msgs Messages) StatusIndentUsingSpaces() string {
+	return Catalog.Format(msgs.locale, "status_indent_using_spaces", nil)
+}
+
+// StatusIndentUsingTabs says "Indent Using Tabs"
+// in the language the app shows.
+func StatusIndentUsingTabs() string {
+	return i18n.Say(func(l string) string { return In(l).StatusIndentUsingTabs() })
+}
+
+// StatusIndentUsingTabs says "Indent Using Tabs"
+// in the language of msgs.
+func (msgs Messages) StatusIndentUsingTabs() string {
+	return Catalog.Format(msgs.locale, "status_indent_using_tabs", nil)
+}
+
+// StatusTabSize says "Tab Size: {size}"
+// in the language the app shows.
+func StatusTabSize(size string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusTabSize(size) })
+}
+
+// StatusTabSize says "Tab Size: {size}"
+// in the language of msgs.
+func (msgs Messages) StatusTabSize(size string) string {
+	return Catalog.Format(msgs.locale, "status_tab_size", map[string]any{"size": size})
+}
+
+// StatusLoadingGit says "Loading git…"
+// in the language the app shows.
+func StatusLoadingGit() string {
+	return i18n.Say(func(l string) string { return In(l).StatusLoadingGit() })
+}
+
+// StatusLoadingGit says "Loading git…"
+// in the language of msgs.
+func (msgs Messages) StatusLoadingGit() string {
+	return Catalog.Format(msgs.locale, "status_loading_git", nil)
+}
+
+// StatusNoGit says "no git"
+// in the language the app shows.
+func StatusNoGit() string {
+	return i18n.Say(func(l string) string { return In(l).StatusNoGit() })
+}
+
+// StatusNoGit says "no git"
+// in the language of msgs.
+func (msgs Messages) StatusNoGit() string {
+	return Catalog.Format(msgs.locale, "status_no_git", nil)
+}
+
+// StatusChanged says "· {count} changed"
+// in the language the app shows.
+func StatusChanged(count string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusChanged(count) })
+}
+
+// StatusChanged says "· {count} changed"
+// in the language of msgs.
+func (msgs Messages) StatusChanged(count string) string {
+	return Catalog.Format(msgs.locale, "status_changed", map[string]any{"count": count})
+}
+
+// StatusProblemsCount says "✗ {count}"
+// in the language the app shows.
+func StatusProblemsCount(count string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusProblemsCount(count) })
+}
+
+// StatusProblemsCount says "✗ {count}"
+// in the language of msgs.
+func (msgs Messages) StatusProblemsCount(count string) string {
+	return Catalog.Format(msgs.locale, "status_problems_count", map[string]any{"count": count})
+}
+
+// StatusProblemsOk says "✓ 0"
+// in the language the app shows.
+func StatusProblemsOk() string {
+	return i18n.Say(func(l string) string { return In(l).StatusProblemsOk() })
+}
+
+// StatusProblemsOk says "✓ 0"
+// in the language of msgs.
+func (msgs Messages) StatusProblemsOk() string {
+	return Catalog.Format(msgs.locale, "status_problems_ok", nil)
+}
+
+// StatusProblemsTooltip says "Problems ({shortcut})"
+// in the language the app shows.
+func StatusProblemsTooltip(shortcut string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusProblemsTooltip(shortcut) })
+}
+
+// StatusProblemsTooltip says "Problems ({shortcut})"
+// in the language of msgs.
+func (msgs Messages) StatusProblemsTooltip(shortcut string) string {
+	return Catalog.Format(msgs.locale, "status_problems_tooltip", map[string]any{"shortcut": shortcut})
+}
+
+// StatusErrors says "Errors ({count})"
+// in the language the app shows.
+func StatusErrors(count string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusErrors(count) })
+}
+
+// StatusErrors says "Errors ({count})"
+// in the language of msgs.
+func (msgs Messages) StatusErrors(count string) string {
+	return Catalog.Format(msgs.locale, "status_errors", map[string]any{"count": count})
+}
+
+// StatusRecordedErrors says "{count, plural, one {# recorded error. Click to show the Errors panel.} other {# recorded errors. Click to show the E…"
+// in the language the app shows.
+func StatusRecordedErrors(count int) string {
+	return i18n.Say(func(l string) string { return In(l).StatusRecordedErrors(count) })
+}
+
+// StatusRecordedErrors says "{count, plural, one {# recorded error. Click to show the Errors panel.} other {# recorded errors. Click to show the E…"
+// in the language of msgs.
+func (msgs Messages) StatusRecordedErrors(count int) string {
+	return Catalog.Format(msgs.locale, "status_recorded_errors", map[string]any{"count": count})
+}
+
+// StatusSourceControl says "Source Control ({shortcut})"
+// in the language the app shows.
+func StatusSourceControl(shortcut string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusSourceControl(shortcut) })
+}
+
+// StatusSourceControl says "Source Control ({shortcut})"
+// in the language of msgs.
+func (msgs Messages) StatusSourceControl(shortcut string) string {
+	return Catalog.Format(msgs.locale, "status_source_control", map[string]any{"shortcut": shortcut})
+}
+
+// StatusResetZoom says "Reset Zoom ({shortcut})"
+// in the language the app shows.
+func StatusResetZoom(shortcut string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusResetZoom(shortcut) })
+}
+
+// StatusResetZoom says "Reset Zoom ({shortcut})"
+// in the language of msgs.
+func (msgs Messages) StatusResetZoom(shortcut string) string {
+	return Catalog.Format(msgs.locale, "status_reset_zoom", map[string]any{"shortcut": shortcut})
+}
+
+// StatusGoToLineColumn says "Go to Line/Column"
+// in the language the app shows.
+func StatusGoToLineColumn() string {
+	return i18n.Say(func(l string) string { return In(l).StatusGoToLineColumn() })
+}
+
+// StatusGoToLineColumn says "Go to Line/Column"
+// in the language of msgs.
+func (msgs Messages) StatusGoToLineColumn() string {
+	return Catalog.Format(msgs.locale, "status_go_to_line_column", nil)
+}
+
+// StatusChangeEol says "Change End of Line Sequence"
+// in the language the app shows.
+func StatusChangeEol() string {
+	return i18n.Say(func(l string) string { return In(l).StatusChangeEol() })
+}
+
+// StatusChangeEol says "Change End of Line Sequence"
+// in the language of msgs.
+func (msgs Messages) StatusChangeEol() string {
+	return Catalog.Format(msgs.locale, "status_change_eol", nil)
+}
+
+// StatusChangeLanguageMode says "Change Language Mode"
+// in the language the app shows.
+func StatusChangeLanguageMode() string {
+	return i18n.Say(func(l string) string { return In(l).StatusChangeLanguageMode() })
+}
+
+// StatusChangeLanguageMode says "Change Language Mode"
+// in the language of msgs.
+func (msgs Messages) StatusChangeLanguageMode() string {
+	return Catalog.Format(msgs.locale, "status_change_language_mode", nil)
+}
+
+// StatusNoActiveFile says "No active file"
+// in the language the app shows.
+func StatusNoActiveFile() string {
+	return i18n.Say(func(l string) string { return In(l).StatusNoActiveFile() })
+}
+
+// StatusNoActiveFile says "No active file"
+// in the language of msgs.
+func (msgs Messages) StatusNoActiveFile() string {
+	return Catalog.Format(msgs.locale, "status_no_active_file", nil)
+}
+
+// StatusLspRunning says "{server} running"
+// in the language the app shows.
+func StatusLspRunning(server string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusLspRunning(server) })
+}
+
+// StatusLspRunning says "{server} running"
+// in the language of msgs.
+func (msgs Messages) StatusLspRunning(server string) string {
+	return Catalog.Format(msgs.locale, "status_lsp_running", map[string]any{"server": server})
+}
+
+// StatusLspStarting says "{server} starting…"
+// in the language the app shows.
+func StatusLspStarting(server string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusLspStarting(server) })
+}
+
+// StatusLspStarting says "{server} starting…"
+// in the language of msgs.
+func (msgs Messages) StatusLspStarting(server string) string {
+	return Catalog.Format(msgs.locale, "status_lsp_starting", map[string]any{"server": server})
+}
+
+// StatusLspFailed says "{server} failed"
+// in the language the app shows.
+func StatusLspFailed(server string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusLspFailed(server) })
+}
+
+// StatusLspFailed says "{server} failed"
+// in the language of msgs.
+func (msgs Messages) StatusLspFailed(server string) string {
+	return Catalog.Format(msgs.locale, "status_lsp_failed", map[string]any{"server": server})
+}
+
+// StatusLspTooltipProblems says "{text}. Click to show the Problems panel."
+// in the language the app shows.
+func StatusLspTooltipProblems(text string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusLspTooltipProblems(text) })
+}
+
+// StatusLspTooltipProblems says "{text}. Click to show the Problems panel."
+// in the language of msgs.
+func (msgs Messages) StatusLspTooltipProblems(text string) string {
+	return Catalog.Format(msgs.locale, "status_lsp_tooltip_problems", map[string]any{"text": text})
+}
+
+// StatusLspTooltipErrors says "{text}. Click to show the Errors panel."
+// in the language the app shows.
+func StatusLspTooltipErrors(text string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusLspTooltipErrors(text) })
+}
+
+// StatusLspTooltipErrors says "{text}. Click to show the Errors panel."
+// in the language of msgs.
+func (msgs Messages) StatusLspTooltipErrors(text string) string {
+	return Catalog.Format(msgs.locale, "status_lsp_tooltip_errors", map[string]any{"text": text})
+}
+
+// StatusLspTooltipStarting says "{text} Preparing language features."
+// in the language the app shows.
+func StatusLspTooltipStarting(text string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusLspTooltipStarting(text) })
+}
+
+// StatusLspTooltipStarting says "{text} Preparing language features."
+// in the language of msgs.
+func (msgs Messages) StatusLspTooltipStarting(text string) string {
+	return Catalog.Format(msgs.locale, "status_lsp_tooltip_starting", map[string]any{"text": text})
+}
+
+// StatusRemote says "SSH {host}"
+// in the language the app shows.
+func StatusRemote(host string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusRemote(host) })
+}
+
+// StatusRemote says "SSH {host}"
+// in the language of msgs.
+func (msgs Messages) StatusRemote(host string) string {
+	return Catalog.Format(msgs.locale, "status_remote", map[string]any{"host": host})
+}
+
+// StatusRemoteConnecting says "SSH {host} (connecting…)"
+// in the language the app shows.
+func StatusRemoteConnecting(host string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusRemoteConnecting(host) })
+}
+
+// StatusRemoteConnecting says "SSH {host} (connecting…)"
+// in the language of msgs.
+func (msgs Messages) StatusRemoteConnecting(host string) string {
+	return Catalog.Format(msgs.locale, "status_remote_connecting", map[string]any{"host": host})
+}
+
+// StatusRemotePreparing says "(preparing…)"
+// in the language the app shows.
+func StatusRemotePreparing() string {
+	return i18n.Say(func(l string) string { return In(l).StatusRemotePreparing() })
+}
+
+// StatusRemotePreparing says "(preparing…)"
+// in the language of msgs.
+func (msgs Messages) StatusRemotePreparing() string {
+	return Catalog.Format(msgs.locale, "status_remote_preparing", nil)
+}
+
+// StatusRemoteState says "({state})"
+// in the language the app shows.
+func StatusRemoteState(state string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusRemoteState(state) })
+}
+
+// StatusRemoteState says "({state})"
+// in the language of msgs.
+func (msgs Messages) StatusRemoteState(state string) string {
+	return Catalog.Format(msgs.locale, "status_remote_state", map[string]any{"state": state})
+}
+
+// StatusRemoteTooltipConnecting says "Connecting to SSH remote {host}… Click to open the SSH panel."
+// in the language the app shows.
+func StatusRemoteTooltipConnecting(host string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusRemoteTooltipConnecting(host) })
+}
+
+// StatusRemoteTooltipConnecting says "Connecting to SSH remote {host}… Click to open the SSH panel."
+// in the language of msgs.
+func (msgs Messages) StatusRemoteTooltipConnecting(host string) string {
+	return Catalog.Format(msgs.locale, "status_remote_tooltip_connecting", map[string]any{"host": host})
+}
+
+// StatusRemoteTooltipPreparing says "SSH remote workspace is preparing (loading files/git). Click to open the SSH panel."
+// in the language the app shows.
+func StatusRemoteTooltipPreparing() string {
+	return i18n.Say(func(l string) string { return In(l).StatusRemoteTooltipPreparing() })
+}
+
+// StatusRemoteTooltipPreparing says "SSH remote workspace is preparing (loading files/git). Click to open the SSH panel."
+// in the language of msgs.
+func (msgs Messages) StatusRemoteTooltipPreparing() string {
+	return Catalog.Format(msgs.locale, "status_remote_tooltip_preparing", nil)
+}
+
+// StatusRemoteTooltipSession says "SSH remote session: {state}. Click to open the SSH panel."
+// in the language the app shows.
+func StatusRemoteTooltipSession(state string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusRemoteTooltipSession(state) })
+}
+
+// StatusRemoteTooltipSession says "SSH remote session: {state}. Click to open the SSH panel."
+// in the language of msgs.
+func (msgs Messages) StatusRemoteTooltipSession(state string) string {
+	return Catalog.Format(msgs.locale, "status_remote_tooltip_session", map[string]any{"state": state})
+}
+
+// PickerPlaceholderCommands says "> Type a command"
+// in the language the app shows.
+func PickerPlaceholderCommands() string {
+	return i18n.Say(func(l string) string { return In(l).PickerPlaceholderCommands() })
+}
+
+// PickerPlaceholderCommands says "> Type a command"
+// in the language of msgs.
+func (msgs Messages) PickerPlaceholderCommands() string {
+	return Catalog.Format(msgs.locale, "picker_placeholder_commands", nil)
+}
+
+// PickerPlaceholderRecent says "Type a project path or host"
+// in the language the app shows.
+func PickerPlaceholderRecent() string {
+	return i18n.Say(func(l string) string { return In(l).PickerPlaceholderRecent() })
+}
+
+// PickerPlaceholderRecent says "Type a project path or host"
+// in the language of msgs.
+func (msgs Messages) PickerPlaceholderRecent() string {
+	return Catalog.Format(msgs.locale, "picker_placeholder_recent", nil)
+}
+
+// PickerPlaceholderAddproject says "Open a local folder or connect SSH"
+// in the language the app shows.
+func PickerPlaceholderAddproject() string {
+	return i18n.Say(func(l string) string { return In(l).PickerPlaceholderAddproject() })
+}
+
+// PickerPlaceholderAddproject says "Open a local folder or connect SSH"
+// in the language of msgs.
+func (msgs Messages) PickerPlaceholderAddproject() string {
+	return Catalog.Format(msgs.locale, "picker_placeholder_addproject", nil)
+}
+
+// PickerPlaceholderMoveTab says "Select a window"
+// in the language the app shows.
+func PickerPlaceholderMoveTab() string {
+	return i18n.Say(func(l string) string { return In(l).PickerPlaceholderMoveTab() })
+}
+
+// PickerPlaceholderMoveTab says "Select a window"
+// in the language of msgs.
+func (msgs Messages) PickerPlaceholderMoveTab() string {
+	return Catalog.Format(msgs.locale, "picker_placeholder_move_tab", nil)
+}
+
+// PickerPlaceholderLocations says "Filter results"
+// in the language the app shows.
+func PickerPlaceholderLocations() string {
+	return i18n.Say(func(l string) string { return In(l).PickerPlaceholderLocations() })
+}
+
+// PickerPlaceholderLocations says "Filter results"
+// in the language of msgs.
+func (msgs Messages) PickerPlaceholderLocations() string {
+	return Catalog.Format(msgs.locale, "picker_placeholder_locations", nil)
+}
+
+// PickerPlaceholderSymbols says "@ Type a symbol name"
+// in the language the app shows.
+func PickerPlaceholderSymbols() string {
+	return i18n.Say(func(l string) string { return In(l).PickerPlaceholderSymbols() })
+}
+
+// PickerPlaceholderSymbols says "@ Type a symbol name"
+// in the language of msgs.
+func (msgs Messages) PickerPlaceholderSymbols() string {
+	return Catalog.Format(msgs.locale, "picker_placeholder_symbols", nil)
+}
+
+// PickerPlaceholderLine says ": Type a line number"
+// in the language the app shows.
+func PickerPlaceholderLine() string {
+	return i18n.Say(func(l string) string { return In(l).PickerPlaceholderLine() })
+}
+
+// PickerPlaceholderLine says ": Type a line number"
+// in the language of msgs.
+func (msgs Messages) PickerPlaceholderLine() string {
+	return Catalog.Format(msgs.locale, "picker_placeholder_line", nil)
+}
+
+// PickerPlaceholderFiles says "Search files by name"
+// in the language the app shows.
+func PickerPlaceholderFiles() string {
+	return i18n.Say(func(l string) string { return In(l).PickerPlaceholderFiles() })
+}
+
+// PickerPlaceholderFiles says "Search files by name"
+// in the language of msgs.
+func (msgs Messages) PickerPlaceholderFiles() string {
+	return Catalog.Format(msgs.locale, "picker_placeholder_files", nil)
+}
+
+// PickerResults says "{count} results"
+// in the language the app shows.
+func PickerResults(count string) string {
+	return i18n.Say(func(l string) string { return In(l).PickerResults(count) })
+}
+
+// PickerResults says "{count} results"
+// in the language of msgs.
+func (msgs Messages) PickerResults(count string) string {
+	return Catalog.Format(msgs.locale, "picker_results", map[string]any{"count": count})
+}
+
+// PickerLoading says "Loading…"
+// in the language the app shows.
+func PickerLoading() string {
+	return i18n.Say(func(l string) string { return In(l).PickerLoading() })
+}
+
+// PickerLoading says "Loading…"
+// in the language of msgs.
+func (msgs Messages) PickerLoading() string {
+	return Catalog.Format(msgs.locale, "picker_loading", nil)
+}
+
+// PickerLoadingSymbols says "Loading symbols…"
+// in the language the app shows.
+func PickerLoadingSymbols() string {
+	return i18n.Say(func(l string) string { return In(l).PickerLoadingSymbols() })
+}
+
+// PickerLoadingSymbols says "Loading symbols…"
+// in the language of msgs.
+func (msgs Messages) PickerLoadingSymbols() string {
+	return Catalog.Format(msgs.locale, "picker_loading_symbols", nil)
+}
+
+// PickerEmptyCommands says "No matching commands"
+// in the language the app shows.
+func PickerEmptyCommands() string {
+	return i18n.Say(func(l string) string { return In(l).PickerEmptyCommands() })
+}
+
+// PickerEmptyCommands says "No matching commands"
+// in the language of msgs.
+func (msgs Messages) PickerEmptyCommands() string {
+	return Catalog.Format(msgs.locale, "picker_empty_commands", nil)
+}
+
+// PickerEmptyRecent says "No recent projects"
+// in the language the app shows.
+func PickerEmptyRecent() string {
+	return i18n.Say(func(l string) string { return In(l).PickerEmptyRecent() })
+}
+
+// PickerEmptyRecent says "No recent projects"
+// in the language of msgs.
+func (msgs Messages) PickerEmptyRecent() string {
+	return Catalog.Format(msgs.locale, "picker_empty_recent", nil)
+}
+
+// PickerEmptyAddproject says "No matching choices"
+// in the language the app shows.
+func PickerEmptyAddproject() string {
+	return i18n.Say(func(l string) string { return In(l).PickerEmptyAddproject() })
+}
+
+// PickerEmptyAddproject says "No matching choices"
+// in the language of msgs.
+func (msgs Messages) PickerEmptyAddproject() string {
+	return Catalog.Format(msgs.locale, "picker_empty_addproject", nil)
+}
+
+// PickerEmptyMoveTab says "No other window"
+// in the language the app shows.
+func PickerEmptyMoveTab() string {
+	return i18n.Say(func(l string) string { return In(l).PickerEmptyMoveTab() })
+}
+
+// PickerEmptyMoveTab says "No other window"
+// in the language of msgs.
+func (msgs Messages) PickerEmptyMoveTab() string {
+	return Catalog.Format(msgs.locale, "picker_empty_move_tab", nil)
+}
+
+// PickerEmptyLocations says "No matching results"
+// in the language the app shows.
+func PickerEmptyLocations() string {
+	return i18n.Say(func(l string) string { return In(l).PickerEmptyLocations() })
+}
+
+// PickerEmptyLocations says "No matching results"
+// in the language of msgs.
+func (msgs Messages) PickerEmptyLocations() string {
+	return Catalog.Format(msgs.locale, "picker_empty_locations", nil)
+}
+
+// PickerEmptySymbols says "No symbols in the active file"
+// in the language the app shows.
+func PickerEmptySymbols() string {
+	return i18n.Say(func(l string) string { return In(l).PickerEmptySymbols() })
+}
+
+// PickerEmptySymbols says "No symbols in the active file"
+// in the language of msgs.
+func (msgs Messages) PickerEmptySymbols() string {
+	return Catalog.Format(msgs.locale, "picker_empty_symbols", nil)
+}
+
+// PickerEmptyLine says "Type a line number"
+// in the language the app shows.
+func PickerEmptyLine() string {
+	return i18n.Say(func(l string) string { return In(l).PickerEmptyLine() })
+}
+
+// PickerEmptyLine says "Type a line number"
+// in the language of msgs.
+func (msgs Messages) PickerEmptyLine() string {
+	return Catalog.Format(msgs.locale, "picker_empty_line", nil)
+}
+
+// PickerEmptyFiles says "No matching files"
+// in the language the app shows.
+func PickerEmptyFiles() string {
+	return i18n.Say(func(l string) string { return In(l).PickerEmptyFiles() })
+}
+
+// PickerEmptyFiles says "No matching files"
+// in the language of msgs.
+func (msgs Messages) PickerEmptyFiles() string {
+	return Catalog.Format(msgs.locale, "picker_empty_files", nil)
+}
+
+// PickerGoToLine says "Go to line {line}"
+// in the language the app shows.
+func PickerGoToLine(line string) string {
+	return i18n.Say(func(l string) string { return In(l).PickerGoToLine(line) })
+}
+
+// PickerGoToLine says "Go to line {line}"
+// in the language of msgs.
+func (msgs Messages) PickerGoToLine(line string) string {
+	return Catalog.Format(msgs.locale, "picker_go_to_line", map[string]any{"line": line})
+}
+
+// PickerLn says "Ln {line}"
+// in the language the app shows.
+func PickerLn(line string) string {
+	return i18n.Say(func(l string) string { return In(l).PickerLn(line) })
+}
+
+// PickerLn says "Ln {line}"
+// in the language of msgs.
+func (msgs Messages) PickerLn(line string) string {
+	return Catalog.Format(msgs.locale, "picker_ln", map[string]any{"line": line})
+}
+
+// PickerAddprojectLocal says "Open Local Folder…"
+// in the language the app shows.
+func PickerAddprojectLocal() string {
+	return i18n.Say(func(l string) string { return In(l).PickerAddprojectLocal() })
+}
+
+// PickerAddprojectLocal says "Open Local Folder…"
+// in the language of msgs.
+func (msgs Messages) PickerAddprojectLocal() string {
+	return Catalog.Format(msgs.locale, "picker_addproject_local", nil)
+}
+
+// PickerAddprojectSsh says "Connect SSH…"
+// in the language the app shows.
+func PickerAddprojectSsh() string {
+	return i18n.Say(func(l string) string { return In(l).PickerAddprojectSsh() })
+}
+
+// PickerAddprojectSsh says "Connect SSH…"
+// in the language of msgs.
+func (msgs Messages) PickerAddprojectSsh() string {
+	return Catalog.Format(msgs.locale, "picker_addproject_ssh", nil)
+}
+
+// DialogCancel says "Cancel"
+// in the language the app shows.
+func DialogCancel() string {
+	return i18n.Say(func(l string) string { return In(l).DialogCancel() })
+}
+
+// DialogCancel says "Cancel"
+// in the language of msgs.
+func (msgs Messages) DialogCancel() string {
+	return Catalog.Format(msgs.locale, "dialog_cancel", nil)
+}
+
+// DialogSave says "Save"
+// in the language the app shows.
+func DialogSave() string {
+	return i18n.Say(func(l string) string { return In(l).DialogSave() })
+}
+
+// DialogSave says "Save"
+// in the language of msgs.
+func (msgs Messages) DialogSave() string {
+	return Catalog.Format(msgs.locale, "dialog_save", nil)
+}
+
+// DialogDontSave says "Don't Save"
+// in the language the app shows.
+func DialogDontSave() string {
+	return i18n.Say(func(l string) string { return In(l).DialogDontSave() })
+}
+
+// DialogDontSave says "Don't Save"
+// in the language of msgs.
+func (msgs Messages) DialogDontSave() string {
+	return Catalog.Format(msgs.locale, "dialog_dont_save", nil)
+}
+
+// DialogOverwrite says "Overwrite"
+// in the language the app shows.
+func DialogOverwrite() string {
+	return i18n.Say(func(l string) string { return In(l).DialogOverwrite() })
+}
+
+// DialogOverwrite says "Overwrite"
+// in the language of msgs.
+func (msgs Messages) DialogOverwrite() string {
+	return Catalog.Format(msgs.locale, "dialog_overwrite", nil)
+}
+
+// DialogReload says "Reload"
+// in the language the app shows.
+func DialogReload() string {
+	return i18n.Say(func(l string) string { return In(l).DialogReload() })
+}
+
+// DialogReload says "Reload"
+// in the language of msgs.
+func (msgs Messages) DialogReload() string {
+	return Catalog.Format(msgs.locale, "dialog_reload", nil)
+}
+
+// DialogSaveAs says "Save As"
+// in the language the app shows.
+func DialogSaveAs() string {
+	return i18n.Say(func(l string) string { return In(l).DialogSaveAs() })
+}
+
+// DialogSaveAs says "Save As"
+// in the language of msgs.
+func (msgs Messages) DialogSaveAs() string {
+	return Catalog.Format(msgs.locale, "dialog_save_as", nil)
+}
+
+// DialogUnsavedChanges says "{path} has unsaved changes."
+// in the language the app shows.
+func DialogUnsavedChanges(path string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogUnsavedChanges(path) })
+}
+
+// DialogUnsavedChanges says "{path} has unsaved changes."
+// in the language of msgs.
+func (msgs Messages) DialogUnsavedChanges(path string) string {
+	return Catalog.Format(msgs.locale, "dialog_unsaved_changes", map[string]any{"path": path})
+}
+
+// SettingsEnumFollowSystem says "Follow System"
+// in the language the app shows.
+func SettingsEnumFollowSystem() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumFollowSystem() })
+}
+
+// SettingsEnumFollowSystem says "Follow System"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumFollowSystem() string {
+	return Catalog.Format(msgs.locale, "settings_enum_follow_system", nil)
+}
+
+// SettingsEnumEnglish says "English"
+// in the language the app shows.
+func SettingsEnumEnglish() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumEnglish() })
+}
+
+// SettingsEnumEnglish says "English"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumEnglish() string {
+	return Catalog.Format(msgs.locale, "settings_enum_english", nil)
+}
+
+// SettingsEnumZhHans says "简体中文"
+// in the language the app shows.
+func SettingsEnumZhHans() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumZhHans() })
+}
+
+// SettingsEnumZhHans says "简体中文"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumZhHans() string {
+	return Catalog.Format(msgs.locale, "settings_enum_zh_hans", nil)
+}
+
+// SettingsEnumComfortable says "Comfortable"
+// in the language the app shows.
+func SettingsEnumComfortable() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumComfortable() })
+}
+
+// SettingsEnumComfortable says "Comfortable"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumComfortable() string {
+	return Catalog.Format(msgs.locale, "settings_enum_comfortable", nil)
+}
+
+// SettingsEnumCompact says "Compact"
+// in the language the app shows.
+func SettingsEnumCompact() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumCompact() })
+}
+
+// SettingsEnumCompact says "Compact"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumCompact() string {
+	return Catalog.Format(msgs.locale, "settings_enum_compact", nil)
+}
+
+// SettingsEnumOff says "Off"
+// in the language the app shows.
+func SettingsEnumOff() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumOff() })
+}
+
+// SettingsEnumOff says "Off"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumOff() string {
+	return Catalog.Format(msgs.locale, "settings_enum_off", nil)
+}
+
+// SettingsEnumAfterDelay says "After Delay"
+// in the language the app shows.
+func SettingsEnumAfterDelay() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumAfterDelay() })
+}
+
+// SettingsEnumAfterDelay says "After Delay"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumAfterDelay() string {
+	return Catalog.Format(msgs.locale, "settings_enum_after_delay", nil)
+}
+
+// SettingsEnumOnFocusChange says "On Focus Change"
+// in the language the app shows.
+func SettingsEnumOnFocusChange() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumOnFocusChange() })
+}
+
+// SettingsEnumOnFocusChange says "On Focus Change"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumOnFocusChange() string {
+	return Catalog.Format(msgs.locale, "settings_enum_on_focus_change", nil)
+}
+
+// SettingsEnumAppiconA1 says "A1"
+// in the language the app shows.
+func SettingsEnumAppiconA1() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconA1() })
+}
+
+// SettingsEnumAppiconA1 says "A1"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumAppiconA1() string {
+	return Catalog.Format(msgs.locale, "settings_enum_appicon_a1", nil)
+}
+
+// SettingsEnumAppiconA2 says "A2"
+// in the language the app shows.
+func SettingsEnumAppiconA2() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconA2() })
+}
+
+// SettingsEnumAppiconA2 says "A2"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumAppiconA2() string {
+	return Catalog.Format(msgs.locale, "settings_enum_appicon_a2", nil)
+}
+
+// SettingsEnumAppiconA3 says "A3"
+// in the language the app shows.
+func SettingsEnumAppiconA3() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconA3() })
+}
+
+// SettingsEnumAppiconA3 says "A3"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumAppiconA3() string {
+	return Catalog.Format(msgs.locale, "settings_enum_appicon_a3", nil)
+}
+
+// SettingsEnumAppiconA4 says "A4"
+// in the language the app shows.
+func SettingsEnumAppiconA4() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconA4() })
+}
+
+// SettingsEnumAppiconA4 says "A4"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumAppiconA4() string {
+	return Catalog.Format(msgs.locale, "settings_enum_appicon_a4", nil)
+}
+
+// SettingsEnumAppiconA5 says "A5"
+// in the language the app shows.
+func SettingsEnumAppiconA5() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconA5() })
+}
+
+// SettingsEnumAppiconA5 says "A5"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumAppiconA5() string {
+	return Catalog.Format(msgs.locale, "settings_enum_appicon_a5", nil)
+}
+
+// SettingsEnumAppiconB1 says "B1"
+// in the language the app shows.
+func SettingsEnumAppiconB1() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconB1() })
+}
+
+// SettingsEnumAppiconB1 says "B1"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumAppiconB1() string {
+	return Catalog.Format(msgs.locale, "settings_enum_appicon_b1", nil)
+}
+
+// SettingsEnumAppiconB2 says "B2"
+// in the language the app shows.
+func SettingsEnumAppiconB2() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconB2() })
+}
+
+// SettingsEnumAppiconB2 says "B2"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumAppiconB2() string {
+	return Catalog.Format(msgs.locale, "settings_enum_appicon_b2", nil)
+}
+
+// SettingsEnumAppiconB3 says "B3"
+// in the language the app shows.
+func SettingsEnumAppiconB3() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconB3() })
+}
+
+// SettingsEnumAppiconB3 says "B3"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumAppiconB3() string {
+	return Catalog.Format(msgs.locale, "settings_enum_appicon_b3", nil)
+}
+
+// SettingsEnumAppiconB4 says "B4"
+// in the language the app shows.
+func SettingsEnumAppiconB4() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconB4() })
+}
+
+// SettingsEnumAppiconB4 says "B4"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumAppiconB4() string {
+	return Catalog.Format(msgs.locale, "settings_enum_appicon_b4", nil)
+}
+
+// SettingsEnumAppiconB5 says "B5"
+// in the language the app shows.
+func SettingsEnumAppiconB5() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconB5() })
+}
+
+// SettingsEnumAppiconB5 says "B5"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumAppiconB5() string {
+	return Catalog.Format(msgs.locale, "settings_enum_appicon_b5", nil)
+}
+
+// SettingsEnumAppiconSteelBlueCode says "Steel Blue Code"
+// in the language the app shows.
+func SettingsEnumAppiconSteelBlueCode() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconSteelBlueCode() })
+}
+
+// SettingsEnumAppiconSteelBlueCode says "Steel Blue Code"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumAppiconSteelBlueCode() string {
+	return Catalog.Format(msgs.locale, "settings_enum_appicon_steel_blue_code", nil)
+}

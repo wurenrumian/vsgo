@@ -2,7 +2,7 @@ package app
 
 import (
 	"fmt"
-	"strings"
+	"strconv"
 	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/buffers"
+	"vsgo/internal/locales"
 	"vsgo/internal/lsp"
 )
 
@@ -48,9 +49,9 @@ func lnColTextState(d *buffers.Doc, st *editor.State) string {
 		return ""
 	}
 	p := st.CursorPos()
-	text := fmt.Sprintf("Ln %d, Col %d", p.Line+1, p.Col+1)
+	text := locales.StatusLnCol(strconv.Itoa(p.Line+1), strconv.Itoa(p.Col+1))
 	if n := selectionRuneCountState(d, st); n > 0 {
-		text += fmt.Sprintf(" (%d selected)", n)
+		text += " " + locales.StatusSelected(strconv.Itoa(n))
 	}
 	return text
 }
@@ -64,14 +65,14 @@ func indentLabelState(d *buffers.Doc, st *editor.State) string {
 	if st == nil {
 		st = docState(d)
 	}
-	kind, size := "Spaces", 4
+	kind, size := locales.StatusIndentSpaces(), 4
 	if d != nil && st != nil {
 		size = stateTabSize(d, st)
 		if st.Indent == editor.IndentTabs {
-			kind = "Tabs"
+			kind = locales.StatusIndentTabs()
 		}
 	}
-	return fmt.Sprintf("%s: %d", kind, size)
+	return locales.StatusIndent(kind, strconv.Itoa(size))
 }
 
 // applyDocIndent sets d's indent style and/or tab size; IndentAuto and
@@ -113,23 +114,23 @@ func stateTabSize(d *buffers.Doc, st *editor.State) int {
 }
 
 // lspStatus reports the active document's language-server state
-func (a *App) lspStatus() (text string, failed, ok bool) {
+func (a *App) lspStatus() (text string, failed, starting, ok bool) {
 	d := a.activeDocPeek()
 	if d == nil {
-		return "", false, false
+		return "", false, false, false
 	}
 	states := a.lspStates.Get()
 	for _, spec := range lsp.SpecsForLanguage(d.LanguageID()) {
 		switch states[spec.Name] {
 		case "running":
-			return spec.Name + " running", false, true
+			return locales.StatusLspRunning(spec.Name), false, false, true
 		case "starting":
-			return spec.Name + " starting…", false, true
+			return locales.StatusLspStarting(spec.Name), false, true, true
 		case "failed":
-			return spec.Name + " failed", true, true
+			return locales.StatusLspFailed(spec.Name), true, false, true
 		}
 	}
-	return "", false, false
+	return "", false, false, false
 }
 
 // statusBar is the bottom bar as a floating card matching the
@@ -145,9 +146,9 @@ func (a *App) statusBar() {
 				st := a.gitState.status.Get()
 				if st == nil || st.NotRepo {
 					if a.hasProject.Get() && a.gitState.loading != nil && a.gitState.loading.Get() {
-						return "Loading git…"
+						return locales.StatusLoadingGit()
 					}
-					return "no git"
+					return locales.StatusNoGit()
 				}
 				text := st.Branch
 				if st.Ahead > 0 {
@@ -158,7 +159,7 @@ func (a *App) statusBar() {
 				}
 				n := gitChangeCount(st)
 				if n > 0 {
-					text += fmt.Sprintf(" · %d changed", n)
+					text += " " + locales.StatusChanged(strconv.Itoa(n))
 				}
 				return text
 			}
@@ -173,13 +174,13 @@ func (a *App) statusBar() {
 					})
 				}).
 				Label(branchText).
-				Tooltip(fmt.Sprintf("Source Control (%s)", a.commandKeyText("workbench.view.scm"))).
+				Tooltip(locales.StatusSourceControl(a.commandKeyText("workbench.view.scm"))).
 				OnClick(func() { a.setActivity("git") })
 			ui.Button(func() string {
 				if n := a.diagCount.Get(); n > 0 {
-					return fmt.Sprintf("✗ %d", n)
+					return locales.StatusProblemsCount(strconv.Itoa(n))
 				}
-				return "✓ 0"
+				return locales.StatusProblemsOk()
 			}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(12), s.TextColor(func() s.Color {
@@ -187,16 +188,16 @@ func (a *App) statusBar() {
 						return colError
 					}
 					return colChromeMuted
-				})).Tooltip(fmt.Sprintf("Problems (%s)", a.commandKeyText("workbench.action.toggleProblemsPanel"))).
+				})).Tooltip(locales.StatusProblemsTooltip(a.commandKeyText("workbench.action.toggleProblemsPanel"))).
 				OnClick(func() { a.toggleProblems() })
 			ui.Show(func() bool { return len(a.errorEntries.Get()) > 0 }, func() {
 				ui.Button(func() string {
-					return fmt.Sprintf("Errors (%d)", len(a.errorEntries.Get()))
+					return locales.StatusErrors(strconv.Itoa(len(a.errorEntries.Get())))
 				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 					s.FontSize(12), s.TextColor(colError)).
 					Tooltip(func() string {
-						return fmt.Sprintf("%d recorded errors. Click to show the Errors panel.", len(a.errorEntries.Get()))
+						return locales.StatusRecordedErrors(len(a.errorEntries.Get()))
 					}).
 					OnClick(func() { a.toggleErrors() })
 			})
@@ -212,7 +213,7 @@ func (a *App) statusBar() {
 					Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 						s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 						s.FontSize(12), s.TextColor(colChromeText)).
-					Tooltip(fmt.Sprintf("Reset Zoom (%s)", a.commandKeyText("workbench.action.zoomReset"))).
+					Tooltip(locales.StatusResetZoom(a.commandKeyText("workbench.action.zoomReset"))).
 					OnClick(func() { a.resetZoom() })
 			})
 			ui.Show(func() bool { return a.activeDocPeek() != nil && a.activeEditorState() != nil }, func() {
@@ -221,7 +222,7 @@ func (a *App) statusBar() {
 				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 					s.FontSize(12), s.TextColor(colChromeText)).
-					Tooltip("Go to Line/Column").
+					Tooltip(locales.StatusGoToLineColumn()).
 					OnClick(func() { a.openLinePicker() })
 			})
 			ui.Show(func() bool { return a.activeDocPeek() != nil && a.activeEditorState() != nil }, func() {
@@ -238,7 +239,7 @@ func (a *App) statusBar() {
 						if d == nil {
 							return ""
 						}
-						return fmt.Sprintf("Indentation (%s). Applies to the open file.", indentLabelState(d, a.activeEditorState()))
+						return locales.StatusIndentTooltip(indentLabelState(d, a.activeEditorState()))
 					}).
 					Menu(func(m *ui.Menu) {
 						d := a.activeDocPeek()
@@ -257,13 +258,13 @@ func (a *App) statusBar() {
 								a.notifyTabs()
 							}
 						}
-						m.Item("Indent Using Spaces").Checked(st.Indent == editor.IndentSpaces).
+						m.Item(locales.StatusIndentUsingSpaces()).Checked(st.Indent == editor.IndentSpaces).
 							OnClick(apply(editor.IndentSpaces, 0))
-						m.Item("Indent Using Tabs").Checked(st.Indent == editor.IndentTabs).
+						m.Item(locales.StatusIndentUsingTabs()).Checked(st.Indent == editor.IndentTabs).
 							OnClick(apply(editor.IndentTabs, 0))
 						m.Separator()
 						for _, n := range []int{2, 4, 8} {
-							m.Item(fmt.Sprintf("Tab Size: %d", n)).Checked(stateTabSize(d, st) == n).
+							m.Item(locales.StatusTabSize(strconv.Itoa(n))).Checked(stateTabSize(d, st) == n).
 								OnClick(apply(editor.IndentAuto, n))
 						}
 					})
@@ -288,7 +289,7 @@ func (a *App) statusBar() {
 				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 					s.FontSize(12), s.TextColor(colChromeText)).
-					Tooltip("Change End of Line Sequence").
+					Tooltip(locales.StatusChangeEol()).
 					OnClick(func() { a.toggleActiveEOL() })
 			})
 			ui.Button(func() string {
@@ -303,32 +304,32 @@ func (a *App) statusBar() {
 			}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(12), s.TextColor(colChromeText)).
-				Tooltip("Change Language Mode").
+				Tooltip(locales.StatusChangeLanguageMode()).
 				OnClick(func() { a.changeLanguageMode() })
-			ui.Show(func() bool { _, _, ok := a.lspStatus(); return ok }, func() {
+			ui.Show(func() bool { _, _, _, ok := a.lspStatus(); return ok }, func() {
 				ui.Button(func() string {
-					text, _, _ := a.lspStatus()
+					text, _, _, _ := a.lspStatus()
 					return text
 				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 					s.FontSize(12), s.TextColor(func() s.Color {
-						if _, failed, _ := a.lspStatus(); failed {
+						if _, failed, _, _ := a.lspStatus(); failed {
 							return colError
 						}
 						return colChromeText
 					})).
 					Tooltip(func() string {
-						text, failed, _ := a.lspStatus()
+						text, failed, starting, _ := a.lspStatus()
 						if failed {
-							return text + ". Click to show the Errors panel."
+							return locales.StatusLspTooltipErrors(text)
 						}
-						if strings.HasSuffix(text, " starting…") {
-							return text + " Preparing language features."
+						if starting {
+							return locales.StatusLspTooltipStarting(text)
 						}
-						return text + ". Click to show the Problems panel."
+						return locales.StatusLspTooltipProblems(text)
 					}).
 					OnClick(func() {
-						if _, failed, _ := a.lspStatus(); failed {
+						if _, failed, _, _ := a.lspStatus(); failed {
 							a.toggleErrors()
 						} else {
 							a.toggleProblems()
@@ -343,7 +344,7 @@ func (a *App) statusBar() {
 func (a *App) changeLanguageMode() {
 	d := a.activeDocPeek()
 	if d == nil {
-		a.toastMsg("No active file")
+		a.toastMsg(locales.StatusNoActiveFile())
 		return
 	}
 	a.openLanguagePicker(d.Rel)
@@ -403,14 +404,14 @@ func (a *App) remoteChip() {
 	ui.Button(func() string {
 		if a.remoteDialTarget != nil {
 			if target := a.remoteDialTarget.Get(); target != "" {
-				return "SSH " + target + " (connecting…)"
+				return locales.StatusRemoteConnecting(target)
 			}
 		}
-		text := "SSH " + a.remoteHost.Get()
+		text := locales.StatusRemote(a.remoteHost.Get())
 		if st := a.remoteState.Get(); st != "" && st != remoteStateConnected {
-			text += " (" + st + ")"
+			text += " " + locales.StatusRemoteState(st)
 		} else if a.remoteHost.Get() != "" && remoteWorkspaceBusy() {
-			text += " (preparing…)"
+			text += " " + locales.StatusRemotePreparing()
 		}
 		return text
 	}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
@@ -419,7 +420,7 @@ func (a *App) remoteChip() {
 		Tooltip(func() string {
 			if a.remoteDialTarget != nil {
 				if target := a.remoteDialTarget.Get(); target != "" {
-					return "Connecting to SSH remote " + target + "… Click to open the SSH panel."
+					return locales.StatusRemoteTooltipConnecting(target)
 				}
 			}
 			st := a.remoteState.Get()
@@ -427,9 +428,9 @@ func (a *App) remoteChip() {
 				return ""
 			}
 			if st == remoteStateConnected && remoteWorkspaceBusy() {
-				return "SSH remote workspace is preparing (loading files/git). Click to open the SSH panel."
+				return locales.StatusRemoteTooltipPreparing()
 			}
-			return "SSH remote session: " + st + ". Click to open the SSH panel."
+			return locales.StatusRemoteTooltipSession(st)
 		}).
 		OnClick(func() { a.sshOpen.Set(true) })
 }

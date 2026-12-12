@@ -18,6 +18,7 @@ import (
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
 	"vsgo/internal/gitsvc"
+	"vsgo/internal/locales"
 	"vsgo/internal/lsp"
 )
 
@@ -77,7 +78,7 @@ func (a *App) linePickItems(query string) []pickItem {
 	n = max(1, min(n, total))
 	return []pickItem{{
 		ID:    fmt.Sprintf("line:%d", n),
-		Title: fmt.Sprintf("Go to line %d", n),
+		Title: locales.PickerGoToLine(strconv.Itoa(n)),
 		Sub:   d.Rel,
 		Rel:   d.Rel,
 		Line:  n,
@@ -160,7 +161,7 @@ func (a *App) loadSymbols() {
 					items = append(items, pickItem{
 						ID:    fmt.Sprintf("sym-%s-%d-%d", sy.Name, sy.Line, sy.Character),
 						Title: strings.Repeat("  ", sy.Depth) + sy.Name,
-						Sub:   fmt.Sprintf("Ln %d", sy.Line+1),
+						Sub:   locales.PickerLn(strconv.Itoa(sy.Line + 1)),
 						Rel:   rel,
 						Loc:   &loc,
 					})
@@ -366,8 +367,8 @@ func (a *App) openRecentPicker() {
 // addProjectPickItems is the title-bar [+] picker's fixed two rows
 func addProjectPickItems() []pickItem {
 	return []pickItem{
-		{ID: "addproject-local", Title: "Open Local Folder…"},
-		{ID: "addproject-ssh", Title: "Connect SSH…"},
+		{ID: "addproject-local", Title: locales.PickerAddprojectLocal()},
+		{ID: "addproject-ssh", Title: locales.PickerAddprojectSsh()},
 	}
 }
 
@@ -725,21 +726,21 @@ func (a *App) pickerPanel() {
 			searchField.Placeholder(func() string {
 				switch a.pickerEffectiveMode() {
 				case "commands":
-					return "> Type a command"
+					return locales.PickerPlaceholderCommands()
 				case "recent":
-					return "Type a project path or host"
+					return locales.PickerPlaceholderRecent()
 				case "addproject":
-					return "Open a local folder or connect SSH"
+					return locales.PickerPlaceholderAddproject()
 				case "moveTab":
-					return "Select a window"
+					return locales.PickerPlaceholderMoveTab()
 				case "locations":
-					return "Filter results"
+					return locales.PickerPlaceholderLocations()
 				case "symbols":
-					return "@ Type a symbol name"
+					return locales.PickerPlaceholderSymbols()
 				case "line":
-					return ": Type a line number"
+					return locales.PickerPlaceholderLine()
 				default:
-					return "Search files by name"
+					return locales.PickerPlaceholderFiles()
 				}
 			})
 			search := searchField.Style(s.Width(s.Fill), s.Height(28), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
@@ -779,7 +780,7 @@ func (a *App) pickerPanel() {
 				return false
 			})
 			ui.Text(func() string {
-				return fmt.Sprintf("%d results", len(a.pickerItems.Get()))
+				return locales.PickerResults(strconv.Itoa(len(a.pickerItems.Get())))
 			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.Padding(0, 4))
 			list := ui.List(a.pickerItems,
 				func(it pickItem) string { return it.ID },
@@ -826,27 +827,27 @@ func (a *App) pickerPanel() {
 				ui.Text(func() string {
 					if a.pickerShowLoading() {
 						if a.pickerEffectiveMode() == "symbols" {
-							return "Loading symbols…"
+							return locales.PickerLoadingSymbols()
 						}
-						return "Loading…"
+						return locales.PickerLoading()
 					}
 					switch a.pickerEffectiveMode() {
 					case "commands":
-						return "No matching commands"
+						return locales.PickerEmptyCommands()
 					case "recent":
-						return "No recent projects"
+						return locales.PickerEmptyRecent()
 					case "addproject":
-						return "No matching choices"
+						return locales.PickerEmptyAddproject()
 					case "moveTab":
-						return "No other window"
+						return locales.PickerEmptyMoveTab()
 					case "locations":
-						return "No matching results"
+						return locales.PickerEmptyLocations()
 					case "symbols":
-						return "No symbols in the active file"
+						return locales.PickerEmptySymbols()
 					case "line":
-						return "Type a line number"
+						return locales.PickerEmptyLine()
 					default:
-						return "No matching files"
+						return locales.PickerEmptyFiles()
 					}
 				}).Style(mutedText, s.Padding(0, 10, 0, 4))
 			})
