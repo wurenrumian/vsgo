@@ -232,6 +232,8 @@ func (a *App) groupTabTooltip(t groupTab, doc *buffers.Doc, isPreview bool) stri
 		return "Diff: " + t.Rel
 	case tabCommitDiff:
 		return "Commit diff: " + shortHash(t.Commit) + " " + t.Rel
+	case tabConflictDiff:
+		return "3-way conflict: " + t.Rel
 	case tabMDPreview:
 		return t.Rel + " (preview)"
 	default:

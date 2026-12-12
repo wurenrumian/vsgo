@@ -25,6 +25,7 @@ const (
 	tabDiff
 	tabCommitDiff
 	tabMDPreview
+	tabConflictDiff
 )
 
 func (k groupTabKind) snapshotKind() string {
@@ -35,6 +36,8 @@ func (k groupTabKind) snapshotKind() string {
 		return "commitDiff"
 	case tabMDPreview:
 		return "mdPreview"
+	case tabConflictDiff:
+		return "conflictDiff"
 	default:
 		return "file"
 	}
@@ -48,13 +51,15 @@ func groupTabKindFromSnapshot(kind string) groupTabKind {
 		return tabCommitDiff
 	case "mdPreview":
 		return tabMDPreview
+	case "conflictDiff":
+		return tabConflictDiff
 	default:
 		return tabFile
 	}
 }
 
 // groupTab is one editor-group tab. IDs are stable and unique within a
-// group: file:<rel>, diff:<rel>, commit:<hash>:<rel>, md:<rel>.
+// group: file:<rel>, diff:<rel>, commit:<hash>:<rel>, md:<rel>, conflict:<rel>.
 type groupTab struct {
 	ID     string
 	Kind   groupTabKind
@@ -78,6 +83,10 @@ func markdownPreviewGroupTab(rel string) groupTab {
 	return groupTab{ID: "md:" + rel, Kind: tabMDPreview, Rel: rel}
 }
 
+func conflictGroupTab(rel string) groupTab {
+	return groupTab{ID: "conflict:" + rel, Kind: tabConflictDiff, Rel: rel}
+}
+
 // editorGroup is one leaf of the split tree: its tabs, active tab and
 // per-tab DiffStates. Ver bumps on any tab/active change in this group.
 type editorGroup struct {
@@ -87,10 +96,11 @@ type editorGroup struct {
 	Preview *ui.Signal[string] // active Markdown preview rel (legacy mirror)
 	// States holds this group's secondary editor states, keyed by rel.
 	// The group in primaryGroup shows the doc's own State instead.
-	States  map[string]*editor.State
-	Diffs   map[string]*editor.DiffState
-	Loading map[string]bool
-	DiffGen map[string]int
+	States    map[string]*editor.State
+	Diffs     map[string]*editor.DiffState
+	Conflicts map[string]*conflictViewState
+	Loading   map[string]bool
+	DiffGen   map[string]int
 	// shownRel is the file currently mounted in this group; a re-render
 	// for the same doc must not steal focus from a sidebar.
 	shownRel string
@@ -107,14 +117,15 @@ func newEditorGroup(id int, active, preview *ui.Signal[string]) *editorGroup {
 		preview = ui.NewSignal("")
 	}
 	return &editorGroup{
-		ID:      id,
-		Active:  active,
-		Preview: preview,
-		Diffs:   map[string]*editor.DiffState{},
-		States:  map[string]*editor.State{},
-		Loading: map[string]bool{},
-		DiffGen: map[string]int{},
-		Ver:     ui.NewSignal(0),
+		ID:        id,
+		Active:    active,
+		Preview:   preview,
+		Diffs:     map[string]*editor.DiffState{},
+		Conflicts: map[string]*conflictViewState{},
+		States:    map[string]*editor.State{},
+		Loading:   map[string]bool{},
+		DiffGen:   map[string]int{},
+		Ver:       ui.NewSignal(0),
 	}
 }
 
@@ -191,6 +202,7 @@ func (g *editorGroup) removeTab(id string) bool {
 	t := g.Tabs[i]
 	g.Tabs = append(g.Tabs[:i:i], g.Tabs[i+1:]...)
 	delete(g.Diffs, t.ID)
+	delete(g.Conflicts, t.ID)
 	delete(g.Loading, t.ID)
 	if t.Kind == tabMDPreview && g.Preview.Peek() == t.Rel {
 		g.Preview.Set("")
@@ -431,6 +443,8 @@ func tabIDFromSnapshot(ts settings.TabSnapshot) string {
 		return commitDiffGroupTab(ts.Commit, ts.Rel).ID
 	case tabMDPreview:
 		return markdownPreviewGroupTab(ts.Rel).ID
+	case tabConflictDiff:
+		return conflictGroupTab(ts.Rel).ID
 	default:
 		return fileGroupTab(ts.Rel).ID
 	}
@@ -444,6 +458,8 @@ func tabFromSnapshot(ts settings.TabSnapshot) groupTab {
 		return commitDiffGroupTab(ts.Commit, ts.Rel)
 	case tabMDPreview:
 		return markdownPreviewGroupTab(ts.Rel)
+	case tabConflictDiff:
+		return conflictGroupTab(ts.Rel)
 	default:
 		return fileGroupTab(ts.Rel)
 	}
@@ -465,6 +481,8 @@ func tabDisplayName(t groupTab, name func(string) string) string {
 		return n + " (commit)"
 	case tabMDPreview:
 		return n + " (Preview)"
+	case tabConflictDiff:
+		return n + " (conflict)"
 	default:
 		return n
 	}
@@ -486,6 +504,8 @@ func parseGroupTabID(id string) (groupTab, bool) {
 		return diffGroupTab(strings.TrimPrefix(id, "diff:")), true
 	case strings.HasPrefix(id, "md:"):
 		return markdownPreviewGroupTab(strings.TrimPrefix(id, "md:")), true
+	case strings.HasPrefix(id, "conflict:"):
+		return conflictGroupTab(strings.TrimPrefix(id, "conflict:")), true
 	case strings.HasPrefix(id, "commit:"):
 		rest := strings.TrimPrefix(id, "commit:")
 		if i := strings.Index(rest, ":"); i > 0 {

@@ -118,6 +118,8 @@ func (a *App) groupContent(g *editorGroup) {
 		})
 	case tabDiff, tabCommitDiff:
 		a.groupDiffView(g, t)
+	case tabConflictDiff:
+		a.groupConflictView(g, t)
 	default:
 		if doc == nil {
 			a.groupEmptyPlaceholder(g)

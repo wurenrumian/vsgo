@@ -296,6 +296,11 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 			// Height(22) matches RowHeight below: without it the
 			row := ui.Row().Style(s.Width(s.Fill), s.Height(22), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.Tooltip(rel)
+			if group == "conflicts" {
+				row.ContextMenu(func(m *ui.Menu) {
+					m.Item("Show 3-Way Conflict").OnClick(func() { a.openConflictDiff(rel) })
+				})
+			}
 			row.Children(func() {
 				ui.Text(func() string {
 					letter, _ := statusBadge(a.fileStatus(rel), staged)

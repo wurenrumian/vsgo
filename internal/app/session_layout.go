@@ -295,17 +295,21 @@ func (a *App) restoreGroupViews(g *editorGroup, gs *settings.GroupSnapshot) {
 	}
 }
 
-// restoreGroupDiffs starts async loads for persisted diff tabs.
+// restoreGroupDiffs starts async loads for persisted diff and
+// conflict tabs.
 func (a *App) restoreGroupDiffs() {
 	walkGroups(a.layout, func(g *editorGroup) {
 		for _, t := range g.Tabs {
-			if t.Kind != tabDiff && t.Kind != tabCommitDiff {
-				continue
+			switch t.Kind {
+			case tabDiff, tabCommitDiff:
+				if g.Diffs[t.ID] == nil {
+					a.ensureGroupDiff(g, t)
+				}
+			case tabConflictDiff:
+				if g.Conflicts[t.ID] == nil {
+					a.ensureConflictView(g, t)
+				}
 			}
-			if g.Diffs[t.ID] != nil {
-				continue
-			}
-			a.ensureGroupDiff(g, t)
 		}
 	})
 }

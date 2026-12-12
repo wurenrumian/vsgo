@@ -28,6 +28,11 @@ func (a *App) fileContextMenu(m *ui.Menu, n workspace.Node) {
 	if !n.IsDir {
 		m.Item("Open").OnClick(func() { a.openRel(n.Rel, nil, false) })
 		m.Item("Open to the Side").OnClick(func() { a.openFileToSide(n.Rel) })
+		if a.gitState != nil && a.gitState.status != nil {
+			if st := a.gitState.status.Peek(); st != nil && st.Files[n.Rel].Conflict {
+				m.Item("Show 3-Way Conflict").OnClick(func() { a.openConflictDiff(n.Rel) })
+			}
+		}
 		m.Item("Copy Path").OnClick(func() { a.copyText(a.proj.T.RelToAbs(n.Rel)) })
 		m.Item("Copy Relative Path").OnClick(func() { a.copyText(n.Rel) })
 		m.Item("Reveal in Explorer").OnClick(func() { a.revealRel(n.Rel) })
@@ -440,6 +445,8 @@ func (a *App) rekeyRelReferences(oldRoot, newRoot string) {
 			switch t.Kind {
 			case tabDiff:
 				ntTab = diffGroupTab(nt)
+			case tabConflictDiff:
+				ntTab = conflictGroupTab(nt)
 			case tabMDPreview:
 				ntTab = markdownPreviewGroupTab(nt)
 			default:
@@ -450,6 +457,13 @@ func (a *App) rekeyRelReferences(oldRoot, newRoot string) {
 			if ds, ok := g.Diffs[t.ID]; ok {
 				delete(g.Diffs, t.ID)
 				g.Diffs[ntTab.ID] = ds
+			}
+			if cv, ok := g.Conflicts[t.ID]; ok {
+				delete(g.Conflicts, t.ID)
+				if g.Conflicts == nil {
+					g.Conflicts = map[string]*conflictViewState{}
+				}
+				g.Conflicts[ntTab.ID] = cv
 			}
 			if v, ok := g.Loading[t.ID]; ok {
 				delete(g.Loading, t.ID)

@@ -430,6 +430,12 @@ func (a *App) moveTabBetweenGroups(from, to *editorGroup, id string) bool {
 		}
 		to.Diffs[id] = from.Diffs[id]
 	}
+	if t.Kind == tabConflictDiff && from.Conflicts[id] != nil && to.Conflicts[id] == nil {
+		if to.Conflicts == nil {
+			to.Conflicts = map[string]*conflictViewState{}
+		}
+		to.Conflicts[id] = from.Conflicts[id]
+	}
 	if !moveTab(from, to, id) {
 		return false
 	}
