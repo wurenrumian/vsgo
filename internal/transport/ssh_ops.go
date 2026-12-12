@@ -224,8 +224,11 @@ func (s *SSH) Run(ctx context.Context, dirRel, name string, args ...string) ([]b
 	if s.closed.Load() {
 		return nil, errClosed
 	}
-	if resolved := s.resolve(name); resolved != "" {
+	if resolved := s.resolveContext(ctx, name); resolved != "" {
 		name = resolved
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return nil, ctx.Err()
 	}
 	sess, stop, err := s.newSession(ctx, dirRel)
 	if err != nil {
@@ -250,8 +253,11 @@ func (s *SSH) Launch(ctx context.Context, dirRel, name string, args ...string) (
 	if s.closed.Load() {
 		return nil, nil, nil, errClosed
 	}
-	if resolved := s.resolve(name); resolved != "" {
+	if resolved := s.resolveContext(ctx, name); resolved != "" {
 		name = resolved
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return nil, nil, nil, ctx.Err()
 	}
 	sess, stop, err := s.newSession(ctx, dirRel)
 	if err != nil {
@@ -288,6 +294,18 @@ func (s *SSH) LookPath(name string) bool { return s.resolve(name) != "" }
 // resolve finds a command: PATH first, then install locations a
 // non-login SSH session's PATH misses (e.g. ~/go/bin).
 func (s *SSH) resolve(name string) string {
+	return s.resolveContext(context.Background(), name)
+}
+
+// resolveContext is resolve bounded by ctx (plus a 5s probe budget);
+// cancellation/timeout is transient and never cached.
+func (s *SSH) resolveContext(ctx context.Context, name string) string {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return ""
+	}
 	if strings.Contains(name, "/") {
 		return name
 	}
@@ -301,8 +319,7 @@ func (s *SSH) resolve(name string) string {
 		return cached
 	}
 	resolved := ""
-	// One 5s context bounds the whole probe sequence.
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	// ranClean (exit nonzero) is cacheable absence; transport/timeout
 	// failures are transient and must never cache "".
@@ -310,7 +327,7 @@ func (s *SSH) resolve(name string) string {
 		var exitErr *ssh.ExitError
 		return errors.As(err, &exitErr)
 	}
-	out, err := s.runRaw(ctx, ".", "command", "-v", name)
+	out, err := s.runRaw(pctx, ".", "command", "-v", name)
 	found := false
 	if err == nil && len(bytes.TrimSpace(out)) > 0 {
 		resolved = name // on PATH; let the shell find it
@@ -324,13 +341,16 @@ func (s *SSH) resolve(name string) string {
 		}
 		cacheable := err == nil || ranClean(err)
 		for _, cand := range candidates {
-			_, cerr := s.runRaw(ctx, ".", "test", "-x", cand)
+			if pctx.Err() != nil {
+				return "" // cancelled/timed out: transient, do not cache
+			}
+			_, cerr := s.runRaw(pctx, ".", "test", "-x", cand)
 			if cerr == nil {
 				resolved = cand
 				found = true
 				break
 			}
-			if !ranClean(cerr) {
+			if !ranClean(cerr) || pctx.Err() != nil {
 				cacheable = false
 				break
 			}

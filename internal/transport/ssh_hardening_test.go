@@ -42,8 +42,10 @@ const (
 )
 
 type s2Server struct {
-	cfg      *ssh.ServerConfig
-	execMode atomic.Int32 // s2ExecMode
+	cfg       *ssh.ServerConfig
+	execMode  atomic.Int32 // s2ExecMode
+	execCount atomic.Int32
+	execHook  func(ch ssh.Channel, cmd string) bool
 
 	mu     sync.Mutex
 	latest net.Conn
@@ -78,6 +80,7 @@ func (s *s2Server) handleSession(ch ssh.Channel, reqs <-chan *ssh.Request) {
 			}
 			req.Reply(false, nil)
 		case "exec":
+			s.execCount.Add(1)
 			if s2ExecMode(s.execMode.Load()) == s2ExecReject {
 				req.Reply(false, nil)
 				continue
@@ -88,6 +91,10 @@ func (s *s2Server) handleSession(ch ssh.Channel, reqs <-chan *ssh.Request) {
 				continue
 			}
 			req.Reply(true, nil)
+			if s.execHook != nil && s.execHook(ch, payload.Command) {
+				ch.Close()
+				return
+			}
 			if s2ExecMode(s.execMode.Load()) == s2ExecFound && strings.Contains(payload.Command, "command -v") {
 				fmt.Fprint(ch, "/usr/bin/foundcmd\n")
 				sendS2Exit(ch, 0)
