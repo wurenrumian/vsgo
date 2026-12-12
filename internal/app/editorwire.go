@@ -125,7 +125,13 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 	st.Bindings = a.editorBindings()
 	blameBundle := a.activeBundle
 	st.OnInput = func(ev editor.InputEvent) bool {
-		a.noteEditorInputFocus(d, st)
+		// Engagement focuses the group; pointer travel does not. Moving
+		// the mouse over another pane must not restyle it (or move the
+		// caret) before the user clicks or types there.
+		switch ev.Kind {
+		case editor.InputPointerDown, editor.InputKeyDown, editor.InputText, editor.InputCommand:
+			a.noteEditorInputFocus(d, st)
+		}
 		switch ev.Kind {
 		case editor.InputKeyDown, editor.InputText, editor.InputCommand:
 			a.noteAutoSaveInput(d)
