@@ -9,6 +9,7 @@ import (
 	"path"
 	"runtime"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
+	"vsgo/internal/locales"
 	"vsgo/internal/transport"
 	"vsgo/internal/workspace"
 )
@@ -62,7 +64,7 @@ func (a *App) fileContextMenu(m *ui.Menu, n workspace.Node) {
 
 func (a *App) copyText(text string) {
 	ui.Current().Clipboard().SetText(text)
-	a.toastMsg("Copied")
+	a.toastMsg(locales.ToastFileCopied())
 }
 
 // invalidateTree drops cached listings and re-renders the tree.
@@ -129,7 +131,7 @@ func (a *App) promptNewFile(dir string) {
 			bg.Go(func() {
 				msg, ok := "", true
 				if _, err := t.Stat(rel); err == nil {
-					msg, ok = rel+" already exists", false
+					msg, ok = locales.ToastFileAlreadyExists(rel), false
 				} else if p := path.Dir(rel); p != "." {
 					if err := t.MkdirAll(p); err != nil {
 						msg, ok = err.Error(), false
@@ -158,7 +160,7 @@ func (a *App) promptNewFile(dir string) {
 			return
 		}
 		if _, err := t.Stat(rel); err == nil {
-			a.toastMsg(rel + " already exists")
+			a.toastMsg(locales.ToastFileAlreadyExists(rel))
 			return
 		}
 		if p := path.Dir(rel); p != "." {
@@ -326,15 +328,15 @@ func (a *App) applyTreeRenameTo(n workspace.Node, newRel string) {
 				continue
 			}
 			if d.Buffer != nil && d.Buffer.Modified() {
-				a.toastMsg("Save the file before renaming it.")
+				a.toastMsg(locales.ToastFileSaveBeforeRename())
 				return
 			}
 			if buffers.IsImagePath(mapped) != d.IsImage || buffers.IsBinaryPath(mapped) != d.IsBinary {
-				a.toastMsg("Cannot rename between text and preview files.")
+				a.toastMsg(locales.ToastFileCannotRenameType())
 				return
 			}
 			if _, taken := a.bufs.Get(mapped); taken {
-				a.toastMsg(mapped + " is already open.")
+				a.toastMsg(locales.ToastFileAlreadyOpen(mapped))
 				return
 			}
 			affected = append(affected, d)
@@ -372,7 +374,7 @@ func (a *App) applyTreeRenameTo(n workspace.Node, newRel string) {
 				if trackable && a.lspm != nil {
 					a.lspm.Track(d) // restore tracking at the old URI
 				}
-				a.toastMsg("rename: " + rerr.Error())
+				a.toastMsg(locales.ToastRenameError(rerr.Error()))
 				continue
 			}
 			if trackable && a.lspm != nil {
@@ -439,7 +441,7 @@ func (a *App) applyTreeRenameTo(n workspace.Node, newRel string) {
 				}
 				if rerr != nil {
 					restoreWatches()
-					a.toastMsg("rename: " + rerr.Error())
+					a.toastMsg(locales.ToastRenameError(rerr.Error()))
 					return
 				}
 				applyRename()
@@ -449,7 +451,7 @@ func (a *App) applyTreeRenameTo(n workspace.Node, newRel string) {
 	}
 	if err := t.Rename(n.Rel, newRel); err != nil {
 		restoreWatches()
-		a.toastMsg("rename: " + err.Error())
+		a.toastMsg(locales.ToastRenameError(err.Error()))
 		return
 	}
 	applyRename()
@@ -479,7 +481,7 @@ func (a *App) moveNodeToDir(n workspace.Node, dirRel string) bool {
 					return
 				}
 				if serr == nil {
-					a.toastMsg(path.Base(newRel) + " already exists in that folder.")
+					a.toastMsg(locales.ToastFileAlreadyExistsInFolder(path.Base(newRel)))
 					return
 				}
 				a.applyTreeRenameTo(n, newRel)
@@ -695,19 +697,19 @@ func supportsRecycleBin(isLocal bool) bool {
 
 func deleteConfirmMessage(rel string, canRecycle bool) string {
 	if canRecycle {
-		return fmt.Sprintf("Move %s to the Recycle Bin?", rel)
+		return locales.DialogMoveToRecycleBin(rel)
 	}
-	return fmt.Sprintf("Delete %s permanently? This cannot be undone.", rel)
+	return locales.DialogDeletePermanentlyConfirm(rel)
 }
 
 func deleteConfirmMessageRemote(rel string) string {
-	return fmt.Sprintf("Move %s to the trash?", rel)
+	return locales.DialogMoveToTrash(rel)
 }
 
 // confirmPermanentDelete is asked only after a recycle failure; the
 // file stays put until the user confirms here.
 var confirmPermanentDelete = func(a *App, message string) bool {
-	return confirmAction(a, message, "Delete Permanently")
+	return confirmAction(a, message, locales.DialogDeletePermanently())
 }
 
 func (a *App) deleteLifecycleCtx(bundle *projectBundle, fallback context.Context) context.Context {
@@ -735,7 +737,7 @@ func (a *App) deleteNodeSingle(n workspace.Node) {
 	if a.bufs != nil {
 		for _, d := range a.bufs.Docs() {
 			if (d.Rel == n.Rel || strings.HasPrefix(d.Rel, n.Rel+"/")) && d.Buffer.Modified() {
-				a.toastMsg("Save or close the file first.")
+				a.toastMsg(locales.ToastFileSaveOrCloseFirst())
 				return
 			}
 		}
@@ -748,7 +750,7 @@ func (a *App) deleteNodeSingle(n workspace.Node) {
 	if !canRecycle && !isLocal {
 		confirmMsg = deleteConfirmMessageRemote(n.Rel)
 	}
-	if !confirmAction(a, confirmMsg, "Delete") {
+	if !confirmAction(a, confirmMsg, locales.DialogDelete()) {
 		return
 	}
 	if a.bufs != nil {
@@ -864,7 +866,7 @@ func (a *App) deleteNodes(nodes []workspace.Node) {
 			}
 			for _, n := range nodes {
 				if relAtOrUnder(d.Rel, n.Rel) {
-					a.toastMsg("Save or close the file first.")
+					a.toastMsg(locales.ToastFileSaveOrCloseFirst())
 					return
 				}
 			}
@@ -874,14 +876,14 @@ func (a *App) deleteNodes(nodes []workspace.Node) {
 	bundle := a.activeBundle
 	_, isLocal := t.(*transport.Local)
 	canRecycle := supportsRecycleBin(isLocal)
-	msg := fmt.Sprintf("Delete %d selected items?", len(nodes))
+	msg := locales.DialogDeleteSelectedItems(strconv.Itoa(len(nodes)))
 	for _, n := range nodes {
 		if n.IsDir {
-			msg += " Folders are deleted with their contents."
+			msg += locales.DialogDeleteFoldersContents()
 			break
 		}
 	}
-	if !confirmAction(a, msg, "Delete") {
+	if !confirmAction(a, msg, locales.DialogDelete()) {
 		return
 	}
 	if a.bufs != nil {
@@ -961,7 +963,7 @@ func (a *App) deleteNodes(nodes []workspace.Node) {
 			a.invalidateTree()
 			a.refreshGitSoon()
 			if len(failed) > 0 {
-				a.toastMsg(fmt.Sprintf("Deleted %d of %d items. Failed: %s", len(gone), len(nodes), strings.Join(failed, ", ")))
+				a.toastMsg(locales.ToastDeletedItemsResult(strconv.Itoa(len(gone)), strconv.Itoa(len(nodes)), strings.Join(failed, ", ")))
 			}
 		})
 	})
@@ -1012,7 +1014,7 @@ func (a *App) performDeleteCaptured(ctx context.Context, t transport.Transport, 
 				return
 			}
 			if err != nil {
-				a.toastMsg("delete: " + err.Error())
+				a.toastMsg(locales.ToastDeleteError(err.Error()))
 				return
 			}
 			a.invalidateTree()
@@ -1078,12 +1080,12 @@ func (a *App) performDeleteCaptured(ctx context.Context, t transport.Transport, 
 				return
 			}
 			if errors.Is(terr, errRemoteTrashUnavailable) {
-				askPermanentDelete(fmt.Sprintf("Remote trash is unavailable.\nDelete %s permanently?", rel), "")
+				askPermanentDelete(locales.DialogRemoteTrashUnavailable(rel), "")
 				return
 			}
 			askPermanentDelete(
-				fmt.Sprintf("Could not move %s to the trash.\nDelete it permanently?", rel),
-				fmt.Sprintf("Could not move %s to the trash: %v", rel, terr))
+				locales.DialogCouldNotMoveToTrashConfirm(rel),
+				locales.ToastCouldNotMoveToTrash(rel, terr.Error()))
 			return
 		}
 		done(t.Remove(rel))
@@ -1105,8 +1107,8 @@ func (a *App) performDeleteCaptured(ctx context.Context, t transport.Transport, 
 		return
 	}
 	askPermanentDelete(
-		fmt.Sprintf("Could not move %s to the Recycle Bin.\nDelete it permanently?", rel),
-		fmt.Sprintf("Could not move %s to the Recycle Bin: %v", rel, rerr))
+		locales.DialogCouldNotMoveToRecycleBinConfirm(rel),
+		locales.ToastCouldNotMoveToRecycleBin(rel, rerr.Error()))
 }
 
 // recycleBin moves abs (a local absolute path) to the Windows Recycle Bin.
@@ -1209,13 +1211,13 @@ func (a *App) saveAsFor(d *buffers.Doc) {
 		}
 		rel, inside := a.proj.T.URIToRel(a.proj.T.AbsURI(chosen))
 		if !inside {
-			a.toastMsg("Save As target must be inside the project")
+			a.toastMsg(locales.ToastFileSaveAsInsideProject())
 			return
 		}
 		a.saveAsToDoc(d, rel)
 		return
 	}
-	a.openPrompt("Save As", initialRel, func(s string) {
+	a.openPrompt(locales.DialogSaveAs(), initialRel, func(s string) {
 		if s != "" {
 			a.saveAsToDoc(d, s)
 		}
@@ -1247,7 +1249,7 @@ func (a *App) saveAsToDoc(d *buffers.Doc, target string) {
 	}
 	target, err := transport.CleanRel(strings.ReplaceAll(strings.TrimSpace(target), "\\", "/"))
 	if err != nil || target == "." {
-		a.toastMsg("Save As target must be inside the project")
+		a.toastMsg(locales.ToastFileSaveAsInsideProject())
 		return
 	}
 	if target == d.Rel {
@@ -1256,7 +1258,7 @@ func (a *App) saveAsToDoc(d *buffers.Doc, target string) {
 		return
 	}
 	if _, err := a.proj.T.Stat(target); err == nil {
-		if !a.confirmCloseRemote(fmt.Sprintf("Overwrite %s?", target), "Overwrite") {
+		if !a.confirmCloseRemote(locales.DialogOverwriteConfirm(target), locales.DialogOverwrite()) {
 			return
 		}
 	}

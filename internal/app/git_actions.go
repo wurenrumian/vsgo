@@ -3,11 +3,11 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 	"vsgo/internal/bg"
 	"vsgo/internal/gitsvc"
+	"vsgo/internal/locales"
 	"vsgo/internal/transport"
 
 	"github.com/egoist/mygo/ui"
@@ -20,7 +20,7 @@ func (a *App) gitStageRel(rel string, stage bool) {
 		return
 	}
 	if rel == "" || a.git == nil {
-		a.toastMsg("Select a file in Source Control first.")
+		a.toastMsg(locales.ToastGitSelectFileFirst())
 		return
 	}
 	git := a.git
@@ -38,7 +38,7 @@ func (a *App) gitStageRel(rel string, stage bool) {
 				return
 			}
 			if err != nil {
-				a.toastError("git: " + err.Error())
+				a.toastError(locales.ToastGitError(err.Error()))
 				return
 			}
 			a.refreshGitSoon()
@@ -53,13 +53,13 @@ func (a *App) gitDiscardRel(rel string) {
 		return
 	}
 	if rel == "" || a.git == nil {
-		a.toastMsg("Select a file in Source Control first.")
+		a.toastMsg(locales.ToastGitSelectFileFirst())
 		return
 	}
 	st := a.gitState.status.Peek()
 	fs, ok := st.Files[rel]
 	if ok && fs.Untracked {
-		if !confirmAction(a, fmt.Sprintf("Delete untracked file %s?", rel), "Delete") {
+		if !confirmAction(a, locales.DialogDeleteUntrackedFile(rel), locales.DialogDelete()) {
 			return
 		}
 		t := a.proj.T
@@ -71,7 +71,7 @@ func (a *App) gitDiscardRel(rel string) {
 					return
 				}
 				if err != nil {
-					a.toastError("delete: " + err.Error())
+					a.toastError(locales.ToastDeleteError(err.Error()))
 					return
 				}
 				a.gitState.sel.Set("")
@@ -80,7 +80,7 @@ func (a *App) gitDiscardRel(rel string) {
 		})
 		return
 	}
-	if !confirmAction(a, fmt.Sprintf("Discard changes to %s?", rel), "Discard") {
+	if !confirmAction(a, locales.DialogDiscardChanges(rel), locales.DialogDiscard()) {
 		return
 	}
 	git := a.git
@@ -93,7 +93,7 @@ func (a *App) gitDiscardRel(rel string) {
 				return
 			}
 			if err != nil {
-				a.toastError("git: " + err.Error())
+				a.toastError(locales.ToastGitError(err.Error()))
 				return
 			}
 			a.refreshGitSoon()
@@ -108,7 +108,7 @@ func (a *App) gitCommitMessage() {
 	}
 	msg := strings.TrimSpace(a.gitState.msg.Peek())
 	if msg == "" {
-		a.toastMsg("Enter a commit message first.")
+		a.toastMsg(locales.ToastGitEnterCommitMessage())
 		return
 	}
 	if a.git == nil {
@@ -130,7 +130,7 @@ func (a *App) gitCommitMessage() {
 				return
 			}
 			if err != nil {
-				a.toastError("commit: " + err.Error())
+				a.toastError(locales.ToastGitCommitError(err.Error()))
 				return
 			}
 			if amend {
@@ -138,13 +138,13 @@ func (a *App) gitCommitMessage() {
 				a.gitState.msg.Set("")
 				a.refreshGit()
 				a.refreshCommits()
-				a.toastMsg("Amended last commit")
+				a.toastMsg(locales.ToastGitAmended())
 				return
 			}
 			a.gitState.msg.Set("")
 			a.refreshGit()
 			a.refreshCommits()
-			a.toastMsg("Committed")
+			a.toastMsg(locales.ToastGitCommitted())
 		})
 	})
 }
@@ -158,13 +158,13 @@ func (a *App) gitUndoLastCommit() {
 	if a.git == nil || a.gitState.busy.Peek() != "" {
 		return
 	}
-	if !confirmAction(a, "Undo the last commit? Its changes stay staged.", "Undo Commit") {
+	if !confirmAction(a, locales.DialogUndoLastCommit(), locales.DialogUndoCommit()) {
 		return
 	}
 	a.gitOp("Undoing commit", func(ctx context.Context, svc *gitsvc.Service) error {
 		return svc.UndoLastCommit(ctx)
 	}, func() {
-		a.toastMsg("Last commit undone; changes stay staged")
+		a.toastMsg(locales.ToastGitLastCommitUndone())
 	})
 }
 
@@ -172,11 +172,11 @@ func (a *App) gitUndoLastCommit() {
 func gitErrorText(err error) string {
 	switch {
 	case errors.Is(err, gitsvc.ErrNoRemote):
-		return "git: no remote configured"
+		return locales.ToastGitNoRemote()
 	case errors.Is(err, gitsvc.ErrNoUpstream):
-		return "git: the current branch has no upstream"
+		return locales.ToastGitNoUpstream()
 	}
-	return "git: " + err.Error()
+	return locales.ToastGitError(err.Error())
 }
 
 // gitOpName maps a busy label to the diag operation name.
@@ -292,7 +292,7 @@ func (a *App) gitUpdateAllSubmodules() {
 
 // gitAddWorktree prompts for a path and adds a worktree there.
 func (a *App) gitAddWorktree() {
-	a.openPrompt("Add Worktree Path", "", func(p string) {
+	a.openPrompt(locales.DialogAddWorktreePath(), "", func(p string) {
 		p = strings.TrimSpace(p)
 		if p == "" {
 			return
@@ -309,7 +309,7 @@ func (a *App) gitRemoveWorktree(wt gitsvc.Worktree) {
 	if wt.Main || wt.Path == "" {
 		return
 	}
-	if !confirmAction(a, fmt.Sprintf("Remove worktree %s?", wt.Path), "Remove Worktree") {
+	if !confirmAction(a, locales.DialogRemoveWorktreeConfirm(wt.Path), locales.DialogRemoveWorktree()) {
 		return
 	}
 	a.gitOp("Removing worktree", func(ctx context.Context, git *gitsvc.Service) error {
@@ -326,7 +326,7 @@ func (a *App) gitCheckout(branch string) {
 	}, func() {
 		a.gitState.branchPanel.Set(false)
 		a.invalidateTree()
-		a.toastMsg("Switched to " + branch)
+		a.toastMsg(locales.ToastGitSwitchedTo(branch))
 	})
 }
 
@@ -432,7 +432,7 @@ func (a *App) gitStashPick(act func(gitsvc.StashEntry)) {
 				return
 			}
 			if len(entries) == 0 {
-				a.toastMsg("No stashes")
+				a.toastMsg(locales.ToastGitNoStashes())
 				return
 			}
 			a.openStashPicker(entries, act)
@@ -466,7 +466,7 @@ func (a *App) loadBranches() {
 				return
 			}
 			if err != nil {
-				a.toastError("branches: " + err.Error())
+				a.toastError(locales.ToastGitBranchesError(err.Error()))
 				a.gitState.branchPanel.Set(false)
 				return
 			}

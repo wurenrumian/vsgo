@@ -8,6 +8,7 @@ import (
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
 	"vsgo/internal/gitsvc"
+	"vsgo/internal/locales"
 	"vsgo/internal/transport"
 
 	s "github.com/egoist/mygo/style"
@@ -86,9 +87,9 @@ func (a *App) ensureGroupDiff(g *editorGroup, t groupTab) {
 					return // a restored DiffState won the race
 				}
 				if errors.Is(err, gitsvc.ErrBinaryFile) {
-					a.toastMsg("Binary file - diff not supported: " + t.Rel)
+					a.toastMsg(locales.ToastGitBinaryDiff(t.Rel))
 				} else {
-					a.toastMsg("diff: " + err.Error())
+					a.toastMsg(locales.ToastGitDiffError(err.Error()))
 				}
 				g.removeTab(t.ID)
 				a.groupTabsChanged()
@@ -258,7 +259,7 @@ func (a *App) showCommitStat(hash string) {
 				return
 			}
 			if err != nil {
-				a.toastError("git show: " + err.Error())
+				a.toastError(locales.ToastGitShowError(err.Error()))
 				return
 			}
 			a.gitState.commitStat.Set(text)
@@ -278,7 +279,7 @@ func (a *App) showCommitStat(hash string) {
 func (a *App) blameCurrentFile() {
 	d := a.activeDoc()
 	if d == nil {
-		a.toastMsg("Git: Blame: no active file")
+		a.toastMsg(locales.ToastGitBlameNoActiveFile())
 		return
 	}
 	a.blameFile(d.Rel)
@@ -434,7 +435,7 @@ func (a *App) gitHunkOp(op func(context.Context, *gitsvc.Service, string) error)
 	}
 	rel := a.gitState.sel.Peek()
 	if rel == "" || a.git == nil {
-		a.toastMsg("Select a file in Source Control first.")
+		a.toastMsg(locales.ToastGitSelectFileFirst())
 		return
 	}
 	git := a.git
@@ -447,7 +448,7 @@ func (a *App) gitHunkOp(op func(context.Context, *gitsvc.Service, string) error)
 				return
 			}
 			if err != nil {
-				a.toastMsg("git: " + err.Error())
+				a.toastMsg(locales.ToastGitError(err.Error()))
 				return
 			}
 			a.refreshGitSoon()

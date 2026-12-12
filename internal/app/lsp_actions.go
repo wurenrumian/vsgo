@@ -9,6 +9,7 @@ import (
 	"unicode"
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
+	"vsgo/internal/locales"
 	"vsgo/internal/lsp"
 
 	"github.com/egoist/mygo/ui/editor"
@@ -86,15 +87,15 @@ func (a *App) FormatActive() {
 				return
 			}
 			if d.Buffer.Version() != wantVer {
-				a.toastMsg("Document changed while formatting; skipped.")
+				a.toastMsg(locales.ToastLspFormatChangedSkipped())
 				return
 			}
 			if err != nil {
-				a.toastError("format: " + err.Error())
+				a.toastError(locales.ToastLspFormatError(err.Error()))
 				return
 			}
 			if len(edits) == 0 {
-				a.toastMsg("no formatting changes")
+				a.toastMsg(locales.ToastLspNoFormattingChanges())
 				return
 			}
 			a.applyEdits(edits)
@@ -134,12 +135,12 @@ func firstActionEdits(actions []lsp.CodeAction) []lsp.Edit {
 // OrganizeImportsActive runs editor.action.organizeImports on the
 // active document.
 func (a *App) OrganizeImportsActive() {
-	a.codeActionActive("source.organizeImports", "Organize Imports")
+	a.codeActionActive("source.organizeImports", locales.CommandEditorActionOrganizeImports())
 }
 
 // FixAllActive runs editor.action.fixAll on the active document.
 func (a *App) FixAllActive() {
-	a.codeActionActive("source.fixAll", "Fix All")
+	a.codeActionActive("source.fixAll", locales.CommandEditorActionFixAll())
 }
 
 // codeActionActive requests the given code-action kind for the
@@ -166,7 +167,7 @@ func (a *App) codeActionActive(kind, title string) {
 			err := stepCtx.Err()
 			a.postRun(func() {
 				if a.bundleIsActive(bundle) && err != nil {
-					a.toastError(title + ": " + err.Error())
+					a.toastError(locales.ToastLspActionError(title, err.Error()))
 				}
 			})
 			return
@@ -177,7 +178,7 @@ func (a *App) codeActionActive(kind, title string) {
 				return
 			}
 			if err != nil {
-				a.toastError(title + ": " + err.Error())
+				a.toastError(locales.ToastLspActionError(title, err.Error()))
 				return
 			}
 			if d.Buffer.Version() != ver {
@@ -185,7 +186,7 @@ func (a *App) codeActionActive(kind, title string) {
 			}
 			edits := firstActionEdits(actions)
 			if len(edits) == 0 {
-				a.toastMsg(title + ": no action available")
+				a.toastMsg(locales.ToastLspNoAction(title))
 				return
 			}
 			a.applyEdits(edits)
@@ -301,11 +302,11 @@ func (a *App) ApplyRenamePanel() {
 				return
 			}
 			if doc.Buffer.Version() != wantVer {
-				a.toastMsg("Document changed while renaming; skipped.")
+				a.toastMsg(locales.ToastLspRenameChangedSkipped())
 				return
 			}
 			if err != nil {
-				a.toastError("rename: " + err.Error())
+				a.toastError(locales.ToastRenameError(err.Error()))
 				return
 			}
 			a.applyEdits(edits)
@@ -329,11 +330,11 @@ func (a *App) OpenOutline() {
 				return
 			}
 			if err != nil {
-				a.toastError("outline: " + err.Error())
+				a.toastError(locales.ToastLspOutlineError(err.Error()))
 				return
 			}
 			if len(syms) == 0 {
-				a.toastMsg("no symbols in this file")
+				a.toastMsg(locales.ToastLspNoSymbols())
 				return
 			}
 			items := make([]pickItem, 0, len(syms))

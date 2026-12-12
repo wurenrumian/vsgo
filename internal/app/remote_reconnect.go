@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"vsgo/internal/bg"
+	"vsgo/internal/locales"
 )
 
 // Automatic reconnect after a DETECTED connection loss.
@@ -43,7 +44,7 @@ func (a *App) noteRemoteConnectionLost(b *projectBundle) {
 			b.autoLost = true
 		}
 	}
-	a.toastRateLimited("SSH connection lost; use Reconnect in the banner.")
+	a.toastRateLimited(locales.ToastRemoteConnectionLost())
 	a.startAutoReconnect(b)
 }
 
@@ -114,7 +115,7 @@ func (a *App) runAutoReconnectAttempt(b *projectBundle, gen, attempt int) {
 	a.saveSessionSoon()
 	live := func() bool { return a.autoReconnectChainLive(b, gen) }
 	a.redialRemoteVariant(cfg, label, nil, "", true, func(host string) string {
-		return "Reconnected to " + host
+		return locales.ToastRemoteReconnected(host)
 	}, "", live, func(err error) {
 		if !live() {
 			return
@@ -125,7 +126,7 @@ func (a *App) runAutoReconnectAttempt(b *projectBundle, gen, attempt int) {
 			return
 		}
 		b.reconnectRunning = false
-		a.toastRateLimited("SSH automatic reconnect failed; use Reconnect in the banner.")
+		a.toastRateLimited(locales.ToastRemoteAutoReconnectFailed())
 	})
 }
 

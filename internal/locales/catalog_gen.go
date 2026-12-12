@@ -4389,3 +4389,1095 @@ func ToastTabAlreadyInWindow() string {
 func (msgs Messages) ToastTabAlreadyInWindow() string {
 	return Catalog.Format(msgs.locale, "toast_tab_already_in_window", nil)
 }
+
+// ToastGitSelectFileFirst says "Select a file in Source Control first."
+// in the language the app shows.
+func ToastGitSelectFileFirst() string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitSelectFileFirst() })
+}
+
+// ToastGitSelectFileFirst says "Select a file in Source Control first."
+// in the language of msgs.
+func (msgs Messages) ToastGitSelectFileFirst() string {
+	return Catalog.Format(msgs.locale, "toast_git_select_file_first", nil)
+}
+
+// ToastGitError says "git: {error}"
+// in the language the app shows.
+func ToastGitError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitError(error) })
+}
+
+// ToastGitError says "git: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastGitError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_git_error", map[string]any{"error": error})
+}
+
+// ToastGitNoRemote says "git: no remote configured"
+// in the language the app shows.
+func ToastGitNoRemote() string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitNoRemote() })
+}
+
+// ToastGitNoRemote says "git: no remote configured"
+// in the language of msgs.
+func (msgs Messages) ToastGitNoRemote() string {
+	return Catalog.Format(msgs.locale, "toast_git_no_remote", nil)
+}
+
+// ToastGitNoUpstream says "git: the current branch has no upstream"
+// in the language the app shows.
+func ToastGitNoUpstream() string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitNoUpstream() })
+}
+
+// ToastGitNoUpstream says "git: the current branch has no upstream"
+// in the language of msgs.
+func (msgs Messages) ToastGitNoUpstream() string {
+	return Catalog.Format(msgs.locale, "toast_git_no_upstream", nil)
+}
+
+// ToastDeleteError says "delete: {error}"
+// in the language the app shows.
+func ToastDeleteError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastDeleteError(error) })
+}
+
+// ToastDeleteError says "delete: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastDeleteError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_delete_error", map[string]any{"error": error})
+}
+
+// ToastGitEnterCommitMessage says "Enter a commit message first."
+// in the language the app shows.
+func ToastGitEnterCommitMessage() string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitEnterCommitMessage() })
+}
+
+// ToastGitEnterCommitMessage says "Enter a commit message first."
+// in the language of msgs.
+func (msgs Messages) ToastGitEnterCommitMessage() string {
+	return Catalog.Format(msgs.locale, "toast_git_enter_commit_message", nil)
+}
+
+// ToastGitCommitError says "commit: {error}"
+// in the language the app shows.
+func ToastGitCommitError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitCommitError(error) })
+}
+
+// ToastGitCommitError says "commit: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastGitCommitError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_git_commit_error", map[string]any{"error": error})
+}
+
+// ToastGitAmended says "Amended last commit"
+// in the language the app shows.
+func ToastGitAmended() string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitAmended() })
+}
+
+// ToastGitAmended says "Amended last commit"
+// in the language of msgs.
+func (msgs Messages) ToastGitAmended() string {
+	return Catalog.Format(msgs.locale, "toast_git_amended", nil)
+}
+
+// ToastGitCommitted says "Committed"
+// in the language the app shows.
+func ToastGitCommitted() string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitCommitted() })
+}
+
+// ToastGitCommitted says "Committed"
+// in the language of msgs.
+func (msgs Messages) ToastGitCommitted() string {
+	return Catalog.Format(msgs.locale, "toast_git_committed", nil)
+}
+
+// ToastGitLastCommitUndone says "Last commit undone; changes stay staged"
+// in the language the app shows.
+func ToastGitLastCommitUndone() string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitLastCommitUndone() })
+}
+
+// ToastGitLastCommitUndone says "Last commit undone; changes stay staged"
+// in the language of msgs.
+func (msgs Messages) ToastGitLastCommitUndone() string {
+	return Catalog.Format(msgs.locale, "toast_git_last_commit_undone", nil)
+}
+
+// ToastGitSwitchedTo says "Switched to {branch}"
+// in the language the app shows.
+func ToastGitSwitchedTo(branch string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitSwitchedTo(branch) })
+}
+
+// ToastGitSwitchedTo says "Switched to {branch}"
+// in the language of msgs.
+func (msgs Messages) ToastGitSwitchedTo(branch string) string {
+	return Catalog.Format(msgs.locale, "toast_git_switched_to", map[string]any{"branch": branch})
+}
+
+// ToastGitNoStashes says "No stashes"
+// in the language the app shows.
+func ToastGitNoStashes() string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitNoStashes() })
+}
+
+// ToastGitNoStashes says "No stashes"
+// in the language of msgs.
+func (msgs Messages) ToastGitNoStashes() string {
+	return Catalog.Format(msgs.locale, "toast_git_no_stashes", nil)
+}
+
+// ToastGitBranchesError says "branches: {error}"
+// in the language the app shows.
+func ToastGitBranchesError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitBranchesError(error) })
+}
+
+// ToastGitBranchesError says "branches: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastGitBranchesError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_git_branches_error", map[string]any{"error": error})
+}
+
+// ToastGitBinaryDiff says "Binary file - diff not supported: {rel}"
+// in the language the app shows.
+func ToastGitBinaryDiff(rel string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitBinaryDiff(rel) })
+}
+
+// ToastGitBinaryDiff says "Binary file - diff not supported: {rel}"
+// in the language of msgs.
+func (msgs Messages) ToastGitBinaryDiff(rel string) string {
+	return Catalog.Format(msgs.locale, "toast_git_binary_diff", map[string]any{"rel": rel})
+}
+
+// ToastGitDiffError says "diff: {error}"
+// in the language the app shows.
+func ToastGitDiffError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitDiffError(error) })
+}
+
+// ToastGitDiffError says "diff: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastGitDiffError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_git_diff_error", map[string]any{"error": error})
+}
+
+// ToastGitShowError says "git show: {error}"
+// in the language the app shows.
+func ToastGitShowError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitShowError(error) })
+}
+
+// ToastGitShowError says "git show: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastGitShowError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_git_show_error", map[string]any{"error": error})
+}
+
+// ToastGitBlameNoActiveFile says "Git: Blame: no active file"
+// in the language the app shows.
+func ToastGitBlameNoActiveFile() string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitBlameNoActiveFile() })
+}
+
+// ToastGitBlameNoActiveFile says "Git: Blame: no active file"
+// in the language of msgs.
+func (msgs Messages) ToastGitBlameNoActiveFile() string {
+	return Catalog.Format(msgs.locale, "toast_git_blame_no_active_file", nil)
+}
+
+// ToastGitBinaryConflict says "Binary file - 3-way conflict not supported: {rel}"
+// in the language the app shows.
+func ToastGitBinaryConflict(rel string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitBinaryConflict(rel) })
+}
+
+// ToastGitBinaryConflict says "Binary file - 3-way conflict not supported: {rel}"
+// in the language of msgs.
+func (msgs Messages) ToastGitBinaryConflict(rel string) string {
+	return Catalog.Format(msgs.locale, "toast_git_binary_conflict", map[string]any{"rel": rel})
+}
+
+// ToastGitThreeWayConflictError says "3-way conflict: {error}"
+// in the language the app shows.
+func ToastGitThreeWayConflictError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitThreeWayConflictError(error) })
+}
+
+// ToastGitThreeWayConflictError says "3-way conflict: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastGitThreeWayConflictError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_git_three_way_conflict_error", map[string]any{"error": error})
+}
+
+// ToastGitConflictError says "conflict: {error}"
+// in the language the app shows.
+func ToastGitConflictError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitConflictError(error) })
+}
+
+// ToastGitConflictError says "conflict: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastGitConflictError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_git_conflict_error", map[string]any{"error": error})
+}
+
+// ToastGitNoConflictStages says "No 3-way conflict stages for {rel}"
+// in the language the app shows.
+func ToastGitNoConflictStages(rel string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitNoConflictStages(rel) })
+}
+
+// ToastGitNoConflictStages says "No 3-way conflict stages for {rel}"
+// in the language of msgs.
+func (msgs Messages) ToastGitNoConflictStages(rel string) string {
+	return Catalog.Format(msgs.locale, "toast_git_no_conflict_stages", map[string]any{"rel": rel})
+}
+
+// ToastGitRemoteBranchNoLocal says "Remote branch {branch} has no local branch; create one first."
+// in the language the app shows.
+func ToastGitRemoteBranchNoLocal(branch string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitRemoteBranchNoLocal(branch) })
+}
+
+// ToastGitRemoteBranchNoLocal says "Remote branch {branch} has no local branch; create one first."
+// in the language of msgs.
+func (msgs Messages) ToastGitRemoteBranchNoLocal(branch string) string {
+	return Catalog.Format(msgs.locale, "toast_git_remote_branch_no_local", map[string]any{"branch": branch})
+}
+
+// DialogDeleteUntrackedFile says "Delete untracked file {rel}?"
+// in the language the app shows.
+func DialogDeleteUntrackedFile(rel string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogDeleteUntrackedFile(rel) })
+}
+
+// DialogDeleteUntrackedFile says "Delete untracked file {rel}?"
+// in the language of msgs.
+func (msgs Messages) DialogDeleteUntrackedFile(rel string) string {
+	return Catalog.Format(msgs.locale, "dialog_delete_untracked_file", map[string]any{"rel": rel})
+}
+
+// DialogDelete says "Delete"
+// in the language the app shows.
+func DialogDelete() string {
+	return i18n.Say(func(l string) string { return In(l).DialogDelete() })
+}
+
+// DialogDelete says "Delete"
+// in the language of msgs.
+func (msgs Messages) DialogDelete() string {
+	return Catalog.Format(msgs.locale, "dialog_delete", nil)
+}
+
+// DialogDiscardChanges says "Discard changes to {rel}?"
+// in the language the app shows.
+func DialogDiscardChanges(rel string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogDiscardChanges(rel) })
+}
+
+// DialogDiscardChanges says "Discard changes to {rel}?"
+// in the language of msgs.
+func (msgs Messages) DialogDiscardChanges(rel string) string {
+	return Catalog.Format(msgs.locale, "dialog_discard_changes", map[string]any{"rel": rel})
+}
+
+// DialogDiscard says "Discard"
+// in the language the app shows.
+func DialogDiscard() string {
+	return i18n.Say(func(l string) string { return In(l).DialogDiscard() })
+}
+
+// DialogDiscard says "Discard"
+// in the language of msgs.
+func (msgs Messages) DialogDiscard() string {
+	return Catalog.Format(msgs.locale, "dialog_discard", nil)
+}
+
+// DialogUndoLastCommit says "Undo the last commit? Its changes stay staged."
+// in the language the app shows.
+func DialogUndoLastCommit() string {
+	return i18n.Say(func(l string) string { return In(l).DialogUndoLastCommit() })
+}
+
+// DialogUndoLastCommit says "Undo the last commit? Its changes stay staged."
+// in the language of msgs.
+func (msgs Messages) DialogUndoLastCommit() string {
+	return Catalog.Format(msgs.locale, "dialog_undo_last_commit", nil)
+}
+
+// DialogUndoCommit says "Undo Commit"
+// in the language the app shows.
+func DialogUndoCommit() string {
+	return i18n.Say(func(l string) string { return In(l).DialogUndoCommit() })
+}
+
+// DialogUndoCommit says "Undo Commit"
+// in the language of msgs.
+func (msgs Messages) DialogUndoCommit() string {
+	return Catalog.Format(msgs.locale, "dialog_undo_commit", nil)
+}
+
+// DialogRemoveWorktreeConfirm says "Remove worktree {path}?"
+// in the language the app shows.
+func DialogRemoveWorktreeConfirm(path string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogRemoveWorktreeConfirm(path) })
+}
+
+// DialogRemoveWorktreeConfirm says "Remove worktree {path}?"
+// in the language of msgs.
+func (msgs Messages) DialogRemoveWorktreeConfirm(path string) string {
+	return Catalog.Format(msgs.locale, "dialog_remove_worktree_confirm", map[string]any{"path": path})
+}
+
+// DialogRemoveWorktree says "Remove Worktree"
+// in the language the app shows.
+func DialogRemoveWorktree() string {
+	return i18n.Say(func(l string) string { return In(l).DialogRemoveWorktree() })
+}
+
+// DialogRemoveWorktree says "Remove Worktree"
+// in the language of msgs.
+func (msgs Messages) DialogRemoveWorktree() string {
+	return Catalog.Format(msgs.locale, "dialog_remove_worktree", nil)
+}
+
+// DialogDeletePermanently says "Delete Permanently"
+// in the language the app shows.
+func DialogDeletePermanently() string {
+	return i18n.Say(func(l string) string { return In(l).DialogDeletePermanently() })
+}
+
+// DialogDeletePermanently says "Delete Permanently"
+// in the language of msgs.
+func (msgs Messages) DialogDeletePermanently() string {
+	return Catalog.Format(msgs.locale, "dialog_delete_permanently", nil)
+}
+
+// DialogMoveToRecycleBin says "Move {rel} to the Recycle Bin?"
+// in the language the app shows.
+func DialogMoveToRecycleBin(rel string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogMoveToRecycleBin(rel) })
+}
+
+// DialogMoveToRecycleBin says "Move {rel} to the Recycle Bin?"
+// in the language of msgs.
+func (msgs Messages) DialogMoveToRecycleBin(rel string) string {
+	return Catalog.Format(msgs.locale, "dialog_move_to_recycle_bin", map[string]any{"rel": rel})
+}
+
+// DialogDeletePermanentlyConfirm says "Delete {rel} permanently? This cannot be undone."
+// in the language the app shows.
+func DialogDeletePermanentlyConfirm(rel string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogDeletePermanentlyConfirm(rel) })
+}
+
+// DialogDeletePermanentlyConfirm says "Delete {rel} permanently? This cannot be undone."
+// in the language of msgs.
+func (msgs Messages) DialogDeletePermanentlyConfirm(rel string) string {
+	return Catalog.Format(msgs.locale, "dialog_delete_permanently_confirm", map[string]any{"rel": rel})
+}
+
+// DialogMoveToTrash says "Move {rel} to the trash?"
+// in the language the app shows.
+func DialogMoveToTrash(rel string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogMoveToTrash(rel) })
+}
+
+// DialogMoveToTrash says "Move {rel} to the trash?"
+// in the language of msgs.
+func (msgs Messages) DialogMoveToTrash(rel string) string {
+	return Catalog.Format(msgs.locale, "dialog_move_to_trash", map[string]any{"rel": rel})
+}
+
+// DialogDeleteSelectedItems says "Delete {count} selected items?"
+// in the language the app shows.
+func DialogDeleteSelectedItems(count string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogDeleteSelectedItems(count) })
+}
+
+// DialogDeleteSelectedItems says "Delete {count} selected items?"
+// in the language of msgs.
+func (msgs Messages) DialogDeleteSelectedItems(count string) string {
+	return Catalog.Format(msgs.locale, "dialog_delete_selected_items", map[string]any{"count": count})
+}
+
+// DialogDeleteFoldersContents says " Folders are deleted with their contents."
+// in the language the app shows.
+func DialogDeleteFoldersContents() string {
+	return i18n.Say(func(l string) string { return In(l).DialogDeleteFoldersContents() })
+}
+
+// DialogDeleteFoldersContents says " Folders are deleted with their contents."
+// in the language of msgs.
+func (msgs Messages) DialogDeleteFoldersContents() string {
+	return Catalog.Format(msgs.locale, "dialog_delete_folders_contents", nil)
+}
+
+// DialogRemoteTrashUnavailable says "Remote trash is unavailable.\nDelete {rel} permanently?"
+// in the language the app shows.
+func DialogRemoteTrashUnavailable(rel string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogRemoteTrashUnavailable(rel) })
+}
+
+// DialogRemoteTrashUnavailable says "Remote trash is unavailable.\nDelete {rel} permanently?"
+// in the language of msgs.
+func (msgs Messages) DialogRemoteTrashUnavailable(rel string) string {
+	return Catalog.Format(msgs.locale, "dialog_remote_trash_unavailable", map[string]any{"rel": rel})
+}
+
+// DialogCouldNotMoveToTrashConfirm says "Could not move {rel} to the trash.\nDelete it permanently?"
+// in the language the app shows.
+func DialogCouldNotMoveToTrashConfirm(rel string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogCouldNotMoveToTrashConfirm(rel) })
+}
+
+// DialogCouldNotMoveToTrashConfirm says "Could not move {rel} to the trash.\nDelete it permanently?"
+// in the language of msgs.
+func (msgs Messages) DialogCouldNotMoveToTrashConfirm(rel string) string {
+	return Catalog.Format(msgs.locale, "dialog_could_not_move_to_trash_confirm", map[string]any{"rel": rel})
+}
+
+// DialogCouldNotMoveToRecycleBinConfirm says "Could not move {rel} to the Recycle Bin.\nDelete it permanently?"
+// in the language the app shows.
+func DialogCouldNotMoveToRecycleBinConfirm(rel string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogCouldNotMoveToRecycleBinConfirm(rel) })
+}
+
+// DialogCouldNotMoveToRecycleBinConfirm says "Could not move {rel} to the Recycle Bin.\nDelete it permanently?"
+// in the language of msgs.
+func (msgs Messages) DialogCouldNotMoveToRecycleBinConfirm(rel string) string {
+	return Catalog.Format(msgs.locale, "dialog_could_not_move_to_recycle_bin_confirm", map[string]any{"rel": rel})
+}
+
+// ToastCouldNotMoveToTrash says "Could not move {rel} to the trash: {error}"
+// in the language the app shows.
+func ToastCouldNotMoveToTrash(rel string, error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastCouldNotMoveToTrash(rel, error) })
+}
+
+// ToastCouldNotMoveToTrash says "Could not move {rel} to the trash: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastCouldNotMoveToTrash(rel string, error string) string {
+	return Catalog.Format(msgs.locale, "toast_could_not_move_to_trash", map[string]any{"rel": rel, "error": error})
+}
+
+// ToastCouldNotMoveToRecycleBin says "Could not move {rel} to the Recycle Bin: {error}"
+// in the language the app shows.
+func ToastCouldNotMoveToRecycleBin(rel string, error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastCouldNotMoveToRecycleBin(rel, error) })
+}
+
+// ToastCouldNotMoveToRecycleBin says "Could not move {rel} to the Recycle Bin: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastCouldNotMoveToRecycleBin(rel string, error string) string {
+	return Catalog.Format(msgs.locale, "toast_could_not_move_to_recycle_bin", map[string]any{"rel": rel, "error": error})
+}
+
+// ToastDeletedItemsResult says "Deleted {gone} of {total} items. Failed: {failed}"
+// in the language the app shows.
+func ToastDeletedItemsResult(gone string, total string, failed string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastDeletedItemsResult(gone, total, failed) })
+}
+
+// ToastDeletedItemsResult says "Deleted {gone} of {total} items. Failed: {failed}"
+// in the language of msgs.
+func (msgs Messages) ToastDeletedItemsResult(gone string, total string, failed string) string {
+	return Catalog.Format(msgs.locale, "toast_deleted_items_result", map[string]any{"gone": gone, "total": total, "failed": failed})
+}
+
+// DialogOverwriteConfirm says "Overwrite {rel}?"
+// in the language the app shows.
+func DialogOverwriteConfirm(rel string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogOverwriteConfirm(rel) })
+}
+
+// DialogOverwriteConfirm says "Overwrite {rel}?"
+// in the language of msgs.
+func (msgs Messages) DialogOverwriteConfirm(rel string) string {
+	return Catalog.Format(msgs.locale, "dialog_overwrite_confirm", map[string]any{"rel": rel})
+}
+
+// DialogAddWorktreePath says "Add Worktree Path"
+// in the language the app shows.
+func DialogAddWorktreePath() string {
+	return i18n.Say(func(l string) string { return In(l).DialogAddWorktreePath() })
+}
+
+// DialogAddWorktreePath says "Add Worktree Path"
+// in the language of msgs.
+func (msgs Messages) DialogAddWorktreePath() string {
+	return Catalog.Format(msgs.locale, "dialog_add_worktree_path", nil)
+}
+
+// ToastSearchError says "search: {detail}"
+// in the language the app shows.
+func ToastSearchError(detail string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastSearchError(detail) })
+}
+
+// ToastSearchError says "search: {detail}"
+// in the language of msgs.
+func (msgs Messages) ToastSearchError(detail string) string {
+	return Catalog.Format(msgs.locale, "toast_search_error", map[string]any{"detail": detail})
+}
+
+// ToastSearchRgNotFound says "ripgrep (rg) not found on this machine; install rg to use Search"
+// in the language the app shows.
+func ToastSearchRgNotFound() string {
+	return i18n.Say(func(l string) string { return In(l).ToastSearchRgNotFound() })
+}
+
+// ToastSearchRgNotFound says "ripgrep (rg) not found on this machine; install rg to use Search"
+// in the language of msgs.
+func (msgs Messages) ToastSearchRgNotFound() string {
+	return Catalog.Format(msgs.locale, "toast_search_rg_not_found", nil)
+}
+
+// ToastSearchReplaced says "Replaced {total} {files, plural, one {match in 1 file} other {matches in # files}}"
+// in the language the app shows.
+func ToastSearchReplaced(total string, files int) string {
+	return i18n.Say(func(l string) string { return In(l).ToastSearchReplaced(total, files) })
+}
+
+// ToastSearchReplaced says "Replaced {total} {files, plural, one {match in 1 file} other {matches in # files}}"
+// in the language of msgs.
+func (msgs Messages) ToastSearchReplaced(total string, files int) string {
+	return Catalog.Format(msgs.locale, "toast_search_replaced", map[string]any{"total": total, "files": files})
+}
+
+// ToastSearchNoMatchesReplaced says "no matches replaced"
+// in the language the app shows.
+func ToastSearchNoMatchesReplaced() string {
+	return i18n.Say(func(l string) string { return In(l).ToastSearchNoMatchesReplaced() })
+}
+
+// ToastSearchNoMatchesReplaced says "no matches replaced"
+// in the language of msgs.
+func (msgs Messages) ToastSearchNoMatchesReplaced() string {
+	return Catalog.Format(msgs.locale, "toast_search_no_matches_replaced", nil)
+}
+
+// ToastSearchSkipped says "skipped {count}"
+// in the language the app shows.
+func ToastSearchSkipped(count string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastSearchSkipped(count) })
+}
+
+// ToastSearchSkipped says "skipped {count}"
+// in the language of msgs.
+func (msgs Messages) ToastSearchSkipped(count string) string {
+	return Catalog.Format(msgs.locale, "toast_search_skipped", map[string]any{"count": count})
+}
+
+// ToastSearchFailed says "failed {count}"
+// in the language the app shows.
+func ToastSearchFailed(count string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastSearchFailed(count) })
+}
+
+// ToastSearchFailed says "failed {count}"
+// in the language of msgs.
+func (msgs Messages) ToastSearchFailed(count string) string {
+	return Catalog.Format(msgs.locale, "toast_search_failed", map[string]any{"count": count})
+}
+
+// ToastSearchCancelledAfterFiles says "cancelled after {count} files"
+// in the language the app shows.
+func ToastSearchCancelledAfterFiles(count string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastSearchCancelledAfterFiles(count) })
+}
+
+// ToastSearchCancelledAfterFiles says "cancelled after {count} files"
+// in the language of msgs.
+func (msgs Messages) ToastSearchCancelledAfterFiles(count string) string {
+	return Catalog.Format(msgs.locale, "toast_search_cancelled_after_files", map[string]any{"count": count})
+}
+
+// ToastReplaceInvalidRegex says "replace: invalid regex: {error}"
+// in the language the app shows.
+func ToastReplaceInvalidRegex(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastReplaceInvalidRegex(error) })
+}
+
+// ToastReplaceInvalidRegex says "replace: invalid regex: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastReplaceInvalidRegex(error string) string {
+	return Catalog.Format(msgs.locale, "toast_replace_invalid_regex", map[string]any{"error": error})
+}
+
+// ToastSearchNothingToReplace says "nothing to replace (matches changed?)"
+// in the language the app shows.
+func ToastSearchNothingToReplace() string {
+	return i18n.Say(func(l string) string { return In(l).ToastSearchNothingToReplace() })
+}
+
+// ToastSearchNothingToReplace says "nothing to replace (matches changed?)"
+// in the language of msgs.
+func (msgs Messages) ToastSearchNothingToReplace() string {
+	return Catalog.Format(msgs.locale, "toast_search_nothing_to_replace", nil)
+}
+
+// DialogReplaceAllConfirm says "Replace {count} matches in {files} files with {replacement}?"
+// in the language the app shows.
+func DialogReplaceAllConfirm(count string, files string, replacement string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogReplaceAllConfirm(count, files, replacement) })
+}
+
+// DialogReplaceAllConfirm says "Replace {count} matches in {files} files with {replacement}?"
+// in the language of msgs.
+func (msgs Messages) DialogReplaceAllConfirm(count string, files string, replacement string) string {
+	return Catalog.Format(msgs.locale, "dialog_replace_all_confirm", map[string]any{"count": count, "files": files, "replacement": replacement})
+}
+
+// DialogReplaceOneConfirm says "Replace {count} matches in {rel} with {replacement}?"
+// in the language the app shows.
+func DialogReplaceOneConfirm(count string, rel string, replacement string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogReplaceOneConfirm(count, rel, replacement) })
+}
+
+// DialogReplaceOneConfirm says "Replace {count} matches in {rel} with {replacement}?"
+// in the language of msgs.
+func (msgs Messages) DialogReplaceOneConfirm(count string, rel string, replacement string) string {
+	return Catalog.Format(msgs.locale, "dialog_replace_one_confirm", map[string]any{"count": count, "rel": rel, "replacement": replacement})
+}
+
+// DialogReplaceRegexHint says "Regex mode: RE2 syntax (search uses rg's PCRE); $1/{bracedName} expand in the replacement. Matching is per line."
+// in the language the app shows.
+func DialogReplaceRegexHint(bracedName string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogReplaceRegexHint(bracedName) })
+}
+
+// DialogReplaceRegexHint says "Regex mode: RE2 syntax (search uses rg's PCRE); $1/{bracedName} expand in the replacement. Matching is per line."
+// in the language of msgs.
+func (msgs Messages) DialogReplaceRegexHint(bracedName string) string {
+	return Catalog.Format(msgs.locale, "dialog_replace_regex_hint", map[string]any{"bracedName": bracedName})
+}
+
+// DialogReplaceClosedFiles says "{count, plural, one {1 closed file will be written to disk directly.} other {# closed files will be written to disk d…"
+// in the language the app shows.
+func DialogReplaceClosedFiles(count int) string {
+	return i18n.Say(func(l string) string { return In(l).DialogReplaceClosedFiles(count) })
+}
+
+// DialogReplaceClosedFiles says "{count, plural, one {1 closed file will be written to disk directly.} other {# closed files will be written to disk d…"
+// in the language of msgs.
+func (msgs Messages) DialogReplaceClosedFiles(count int) string {
+	return Catalog.Format(msgs.locale, "dialog_replace_closed_files", map[string]any{"count": count})
+}
+
+// DialogReplaceClosedThisFile says "This closed file will be written to disk directly."
+// in the language the app shows.
+func DialogReplaceClosedThisFile() string {
+	return i18n.Say(func(l string) string { return In(l).DialogReplaceClosedThisFile() })
+}
+
+// DialogReplaceClosedThisFile says "This closed file will be written to disk directly."
+// in the language of msgs.
+func (msgs Messages) DialogReplaceClosedThisFile() string {
+	return Catalog.Format(msgs.locale, "dialog_replace_closed_this_file", nil)
+}
+
+// DialogReplaceAll says "Replace All"
+// in the language the app shows.
+func DialogReplaceAll() string {
+	return i18n.Say(func(l string) string { return In(l).DialogReplaceAll() })
+}
+
+// DialogReplaceAll says "Replace All"
+// in the language of msgs.
+func (msgs Messages) DialogReplaceAll() string {
+	return Catalog.Format(msgs.locale, "dialog_replace_all", nil)
+}
+
+// DialogReplace says "Replace"
+// in the language the app shows.
+func DialogReplace() string {
+	return i18n.Say(func(l string) string { return In(l).DialogReplace() })
+}
+
+// DialogReplace says "Replace"
+// in the language of msgs.
+func (msgs Messages) DialogReplace() string {
+	return Catalog.Format(msgs.locale, "dialog_replace", nil)
+}
+
+// ToastLspFormatChangedSkipped says "Document changed while formatting; skipped."
+// in the language the app shows.
+func ToastLspFormatChangedSkipped() string {
+	return i18n.Say(func(l string) string { return In(l).ToastLspFormatChangedSkipped() })
+}
+
+// ToastLspFormatChangedSkipped says "Document changed while formatting; skipped."
+// in the language of msgs.
+func (msgs Messages) ToastLspFormatChangedSkipped() string {
+	return Catalog.Format(msgs.locale, "toast_lsp_format_changed_skipped", nil)
+}
+
+// ToastLspFormatError says "format: {error}"
+// in the language the app shows.
+func ToastLspFormatError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastLspFormatError(error) })
+}
+
+// ToastLspFormatError says "format: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastLspFormatError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_lsp_format_error", map[string]any{"error": error})
+}
+
+// ToastLspNoFormattingChanges says "no formatting changes"
+// in the language the app shows.
+func ToastLspNoFormattingChanges() string {
+	return i18n.Say(func(l string) string { return In(l).ToastLspNoFormattingChanges() })
+}
+
+// ToastLspNoFormattingChanges says "no formatting changes"
+// in the language of msgs.
+func (msgs Messages) ToastLspNoFormattingChanges() string {
+	return Catalog.Format(msgs.locale, "toast_lsp_no_formatting_changes", nil)
+}
+
+// ToastLspActionError says "{title}: {error}"
+// in the language the app shows.
+func ToastLspActionError(title string, error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastLspActionError(title, error) })
+}
+
+// ToastLspActionError says "{title}: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastLspActionError(title string, error string) string {
+	return Catalog.Format(msgs.locale, "toast_lsp_action_error", map[string]any{"title": title, "error": error})
+}
+
+// ToastLspNoAction says "{title}: no action available"
+// in the language the app shows.
+func ToastLspNoAction(title string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastLspNoAction(title) })
+}
+
+// ToastLspNoAction says "{title}: no action available"
+// in the language of msgs.
+func (msgs Messages) ToastLspNoAction(title string) string {
+	return Catalog.Format(msgs.locale, "toast_lsp_no_action", map[string]any{"title": title})
+}
+
+// ToastLspRenameChangedSkipped says "Document changed while renaming; skipped."
+// in the language the app shows.
+func ToastLspRenameChangedSkipped() string {
+	return i18n.Say(func(l string) string { return In(l).ToastLspRenameChangedSkipped() })
+}
+
+// ToastLspRenameChangedSkipped says "Document changed while renaming; skipped."
+// in the language of msgs.
+func (msgs Messages) ToastLspRenameChangedSkipped() string {
+	return Catalog.Format(msgs.locale, "toast_lsp_rename_changed_skipped", nil)
+}
+
+// ToastRenameError says "rename: {error}"
+// in the language the app shows.
+func ToastRenameError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastRenameError(error) })
+}
+
+// ToastRenameError says "rename: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastRenameError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_rename_error", map[string]any{"error": error})
+}
+
+// ToastLspOutlineError says "outline: {error}"
+// in the language the app shows.
+func ToastLspOutlineError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastLspOutlineError(error) })
+}
+
+// ToastLspOutlineError says "outline: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastLspOutlineError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_lsp_outline_error", map[string]any{"error": error})
+}
+
+// ToastLspNoSymbols says "no symbols in this file"
+// in the language the app shows.
+func ToastLspNoSymbols() string {
+	return i18n.Say(func(l string) string { return In(l).ToastLspNoSymbols() })
+}
+
+// ToastLspNoSymbols says "no symbols in this file"
+// in the language of msgs.
+func (msgs Messages) ToastLspNoSymbols() string {
+	return Catalog.Format(msgs.locale, "toast_lsp_no_symbols", nil)
+}
+
+// ToastSshHostRequired says "ssh: host is required"
+// in the language the app shows.
+func ToastSshHostRequired() string {
+	return i18n.Say(func(l string) string { return In(l).ToastSshHostRequired() })
+}
+
+// ToastSshHostRequired says "ssh: host is required"
+// in the language of msgs.
+func (msgs Messages) ToastSshHostRequired() string {
+	return Catalog.Format(msgs.locale, "toast_ssh_host_required", nil)
+}
+
+// ToastSshInvalidPort says "ssh: invalid port {port}"
+// in the language the app shows.
+func ToastSshInvalidPort(port string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastSshInvalidPort(port) })
+}
+
+// ToastSshInvalidPort says "ssh: invalid port {port}"
+// in the language of msgs.
+func (msgs Messages) ToastSshInvalidPort(port string) string {
+	return Catalog.Format(msgs.locale, "toast_ssh_invalid_port", map[string]any{"port": port})
+}
+
+// ToastSshConnectionCancelled says "ssh: connection cancelled"
+// in the language the app shows.
+func ToastSshConnectionCancelled() string {
+	return i18n.Say(func(l string) string { return In(l).ToastSshConnectionCancelled() })
+}
+
+// ToastSshConnectionCancelled says "ssh: connection cancelled"
+// in the language of msgs.
+func (msgs Messages) ToastSshConnectionCancelled() string {
+	return Catalog.Format(msgs.locale, "toast_ssh_connection_cancelled", nil)
+}
+
+// ToastSshCannotLocateKnownHosts says "ssh: cannot locate known_hosts"
+// in the language the app shows.
+func ToastSshCannotLocateKnownHosts() string {
+	return i18n.Say(func(l string) string { return In(l).ToastSshCannotLocateKnownHosts() })
+}
+
+// ToastSshCannotLocateKnownHosts says "ssh: cannot locate known_hosts"
+// in the language of msgs.
+func (msgs Messages) ToastSshCannotLocateKnownHosts() string {
+	return Catalog.Format(msgs.locale, "toast_ssh_cannot_locate_known_hosts", nil)
+}
+
+// ToastRemoteNotConnectedReconnecting says "Remote session is not connected; reconnecting first — open the folder browser again once reconnected."
+// in the language the app shows.
+func ToastRemoteNotConnectedReconnecting() string {
+	return i18n.Say(func(l string) string { return In(l).ToastRemoteNotConnectedReconnecting() })
+}
+
+// ToastRemoteNotConnectedReconnecting says "Remote session is not connected; reconnecting first — open the folder browser again once reconnected."
+// in the language of msgs.
+func (msgs Messages) ToastRemoteNotConnectedReconnecting() string {
+	return Catalog.Format(msgs.locale, "toast_remote_not_connected_reconnecting", nil)
+}
+
+// ToastRemoteOpenNoProject says "open remote folder: no remote project is open"
+// in the language the app shows.
+func ToastRemoteOpenNoProject() string {
+	return i18n.Say(func(l string) string { return In(l).ToastRemoteOpenNoProject() })
+}
+
+// ToastRemoteOpenNoProject says "open remote folder: no remote project is open"
+// in the language of msgs.
+func (msgs Messages) ToastRemoteOpenNoProject() string {
+	return Catalog.Format(msgs.locale, "toast_remote_open_no_project", nil)
+}
+
+// ToastRemoteConnectionLost says "SSH connection lost; use Reconnect in the banner."
+// in the language the app shows.
+func ToastRemoteConnectionLost() string {
+	return i18n.Say(func(l string) string { return In(l).ToastRemoteConnectionLost() })
+}
+
+// ToastRemoteConnectionLost says "SSH connection lost; use Reconnect in the banner."
+// in the language of msgs.
+func (msgs Messages) ToastRemoteConnectionLost() string {
+	return Catalog.Format(msgs.locale, "toast_remote_connection_lost", nil)
+}
+
+// ToastRemoteAutoReconnectFailed says "SSH automatic reconnect failed; use Reconnect in the banner."
+// in the language the app shows.
+func ToastRemoteAutoReconnectFailed() string {
+	return i18n.Say(func(l string) string { return In(l).ToastRemoteAutoReconnectFailed() })
+}
+
+// ToastRemoteAutoReconnectFailed says "SSH automatic reconnect failed; use Reconnect in the banner."
+// in the language of msgs.
+func (msgs Messages) ToastRemoteAutoReconnectFailed() string {
+	return Catalog.Format(msgs.locale, "toast_remote_auto_reconnect_failed", nil)
+}
+
+// ToastRemoteReconnected says "Reconnected to {host}"
+// in the language the app shows.
+func ToastRemoteReconnected(host string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastRemoteReconnected(host) })
+}
+
+// ToastRemoteReconnected says "Reconnected to {host}"
+// in the language of msgs.
+func (msgs Messages) ToastRemoteReconnected(host string) string {
+	return Catalog.Format(msgs.locale, "toast_remote_reconnected", map[string]any{"host": host})
+}
+
+// ToastFileCopied says "Copied"
+// in the language the app shows.
+func ToastFileCopied() string {
+	return i18n.Say(func(l string) string { return In(l).ToastFileCopied() })
+}
+
+// ToastFileCopied says "Copied"
+// in the language of msgs.
+func (msgs Messages) ToastFileCopied() string {
+	return Catalog.Format(msgs.locale, "toast_file_copied", nil)
+}
+
+// ToastFileAlreadyExists says "{rel} already exists"
+// in the language the app shows.
+func ToastFileAlreadyExists(rel string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastFileAlreadyExists(rel) })
+}
+
+// ToastFileAlreadyExists says "{rel} already exists"
+// in the language of msgs.
+func (msgs Messages) ToastFileAlreadyExists(rel string) string {
+	return Catalog.Format(msgs.locale, "toast_file_already_exists", map[string]any{"rel": rel})
+}
+
+// ToastFileSaveBeforeRename says "Save the file before renaming it."
+// in the language the app shows.
+func ToastFileSaveBeforeRename() string {
+	return i18n.Say(func(l string) string { return In(l).ToastFileSaveBeforeRename() })
+}
+
+// ToastFileSaveBeforeRename says "Save the file before renaming it."
+// in the language of msgs.
+func (msgs Messages) ToastFileSaveBeforeRename() string {
+	return Catalog.Format(msgs.locale, "toast_file_save_before_rename", nil)
+}
+
+// ToastFileCannotRenameType says "Cannot rename between text and preview files."
+// in the language the app shows.
+func ToastFileCannotRenameType() string {
+	return i18n.Say(func(l string) string { return In(l).ToastFileCannotRenameType() })
+}
+
+// ToastFileCannotRenameType says "Cannot rename between text and preview files."
+// in the language of msgs.
+func (msgs Messages) ToastFileCannotRenameType() string {
+	return Catalog.Format(msgs.locale, "toast_file_cannot_rename_type", nil)
+}
+
+// ToastFileAlreadyOpen says "{rel} is already open."
+// in the language the app shows.
+func ToastFileAlreadyOpen(rel string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastFileAlreadyOpen(rel) })
+}
+
+// ToastFileAlreadyOpen says "{rel} is already open."
+// in the language of msgs.
+func (msgs Messages) ToastFileAlreadyOpen(rel string) string {
+	return Catalog.Format(msgs.locale, "toast_file_already_open", map[string]any{"rel": rel})
+}
+
+// ToastFileAlreadyExistsInFolder says "{name} already exists in that folder."
+// in the language the app shows.
+func ToastFileAlreadyExistsInFolder(name string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastFileAlreadyExistsInFolder(name) })
+}
+
+// ToastFileAlreadyExistsInFolder says "{name} already exists in that folder."
+// in the language of msgs.
+func (msgs Messages) ToastFileAlreadyExistsInFolder(name string) string {
+	return Catalog.Format(msgs.locale, "toast_file_already_exists_in_folder", map[string]any{"name": name})
+}
+
+// ToastFileSaveOrCloseFirst says "Save or close the file first."
+// in the language the app shows.
+func ToastFileSaveOrCloseFirst() string {
+	return i18n.Say(func(l string) string { return In(l).ToastFileSaveOrCloseFirst() })
+}
+
+// ToastFileSaveOrCloseFirst says "Save or close the file first."
+// in the language of msgs.
+func (msgs Messages) ToastFileSaveOrCloseFirst() string {
+	return Catalog.Format(msgs.locale, "toast_file_save_or_close_first", nil)
+}
+
+// ToastFileSaveAsInsideProject says "Save As target must be inside the project"
+// in the language the app shows.
+func ToastFileSaveAsInsideProject() string {
+	return i18n.Say(func(l string) string { return In(l).ToastFileSaveAsInsideProject() })
+}
+
+// ToastFileSaveAsInsideProject says "Save As target must be inside the project"
+// in the language of msgs.
+func (msgs Messages) ToastFileSaveAsInsideProject() string {
+	return Catalog.Format(msgs.locale, "toast_file_save_as_inside_project", nil)
+}
+
+// ToastErrorsNoneToExport says "No errors to export."
+// in the language the app shows.
+func ToastErrorsNoneToExport() string {
+	return i18n.Say(func(l string) string { return In(l).ToastErrorsNoneToExport() })
+}
+
+// ToastErrorsNoneToExport says "No errors to export."
+// in the language of msgs.
+func (msgs Messages) ToastErrorsNoneToExport() string {
+	return Catalog.Format(msgs.locale, "toast_errors_none_to_export", nil)
+}
+
+// ToastErrorsExportError says "Export errors: {error}"
+// in the language the app shows.
+func ToastErrorsExportError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastErrorsExportError(error) })
+}
+
+// ToastErrorsExportError says "Export errors: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastErrorsExportError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_errors_export_error", map[string]any{"error": error})
+}
+
+// ToastErrorsExportedTo says "Exported errors to {path}"
+// in the language the app shows.
+func ToastErrorsExportedTo(path string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastErrorsExportedTo(path) })
+}
+
+// ToastErrorsExportedTo says "Exported errors to {path}"
+// in the language of msgs.
+func (msgs Messages) ToastErrorsExportedTo(path string) string {
+	return Catalog.Format(msgs.locale, "toast_errors_exported_to", map[string]any{"path": path})
+}
+
+// ToastErrorsCopied says "Copied error to clipboard"
+// in the language the app shows.
+func ToastErrorsCopied() string {
+	return i18n.Say(func(l string) string { return In(l).ToastErrorsCopied() })
+}
+
+// ToastErrorsCopied says "Copied error to clipboard"
+// in the language of msgs.
+func (msgs Messages) ToastErrorsCopied() string {
+	return Catalog.Format(msgs.locale, "toast_errors_copied", nil)
+}
+
+// ToastErrorsCopiedAll says "Copied all errors to clipboard"
+// in the language the app shows.
+func ToastErrorsCopiedAll() string {
+	return i18n.Say(func(l string) string { return In(l).ToastErrorsCopiedAll() })
+}
+
+// ToastErrorsCopiedAll says "Copied all errors to clipboard"
+// in the language of msgs.
+func (msgs Messages) ToastErrorsCopiedAll() string {
+	return Catalog.Format(msgs.locale, "toast_errors_copied_all", nil)
+}

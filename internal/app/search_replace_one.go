@@ -11,6 +11,7 @@ import (
 
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
+	"vsgo/internal/locales"
 )
 
 // searchHitReplaceButton is the per-match Replace affordance.
@@ -136,7 +137,7 @@ func (a *App) ReplaceSearchHit(id string) {
 	opts.Query = q
 	re, expand, err := compileReplaceForOptions(opts)
 	if err != nil {
-		a.toastError("replace: invalid regex: " + err.Error())
+		a.toastError(locales.ToastReplaceInvalidRegex(err.Error()))
 		return
 	}
 	if d, ok := a.bufs.Get(hit.Rel); ok {

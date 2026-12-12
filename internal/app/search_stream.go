@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"vsgo/internal/locales"
 )
 
 // searchStreamInterval throttles partial local-search publishes to
@@ -205,7 +206,7 @@ func (a *App) finishStreamingSearchError(gen int, bundle *projectBundle, cancell
 	a.search.running.Set(false)
 	a.search.ran.Set(true)
 	if detail := searchErrorDetail(err); detail != "" {
-		a.toastRateLimitedMsg("search: " + detail)
+		a.toastRateLimitedMsg(locales.ToastSearchError(detail))
 		if len(dirty) == 0 {
 			a.search.results.Set(nil)
 			a.search.capped.Set(false)

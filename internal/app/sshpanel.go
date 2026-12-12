@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo"
 
 	"vsgo/internal/bg"
+	"vsgo/internal/locales"
 	"vsgo/internal/transport"
 )
 
@@ -129,7 +130,7 @@ func (a *App) browseIdentityFile() {
 func (a *App) buildSSHFormConfig() (cfg transport.SSHConfig, typedHost string, ok bool) {
 	host := strings.TrimSpace(a.sshHost.Peek())
 	if host == "" {
-		a.toastMsg("ssh: host is required")
+		a.toastMsg(locales.ToastSshHostRequired())
 		return transport.SSHConfig{}, "", false
 	}
 	res, found := a.resolveSSHHostAlias(host)
@@ -152,7 +153,7 @@ func (a *App) buildSSHFormConfig() (cfg transport.SSHConfig, typedHost string, o
 	if p := strings.TrimSpace(a.sshPort.Peek()); p != "" {
 		n, err := strconv.Atoi(p)
 		if err != nil || n < 1 || n > 65535 {
-			a.toastMsg("ssh: invalid port " + p)
+			a.toastMsg(locales.ToastSshInvalidPort(p))
 			return transport.SSHConfig{}, "", false
 		}
 		port = n
@@ -283,7 +284,7 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 					a.serverText.Set("")
 					a.clearTrustPrompt()
 					a.sshOpen.Set(true)
-					a.toastMsg("ssh: connection cancelled")
+					a.toastMsg(locales.ToastSshConnectionCancelled())
 					return
 				}
 				if prevState == remoteStateConnected {
@@ -351,7 +352,7 @@ func (a *App) trustSSHHostKey(replace bool) {
 	originalHost := a.sshPendingHost
 	path, err := a.knownHostsFileFor(cfg)
 	if err != nil || path == "" {
-		a.toastMsg("ssh: cannot locate known_hosts")
+		a.toastMsg(locales.ToastSshCannotLocateKnownHosts())
 		return
 	}
 	if replace {

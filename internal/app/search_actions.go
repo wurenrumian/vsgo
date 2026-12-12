@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
+	"vsgo/internal/locales"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -318,7 +320,7 @@ func (a *App) deliverSearch(gen int, out []byte, err error, dirty []searchHit, d
 	a.search.ran.Set(true)
 	detail := searchErrorDetail(err)
 	if detail != "" && len(out) == 0 {
-		a.toastRateLimited("search: " + detail)
+		a.toastRateLimited(locales.ToastSearchError(detail))
 		if len(dirty) == 0 {
 			a.search.results.Set(nil)
 			a.search.capped.Set(false)
@@ -358,7 +360,7 @@ func searchErrorDetail(err error) string {
 	}
 	msg := err.Error()
 	if strings.Contains(msg, "executable file not found") || strings.Contains(msg, "command not found") {
-		return "ripgrep (rg) not found on this machine; install rg to use Search"
+		return locales.ToastSearchRgNotFound()
 	}
 	if i := strings.LastIndex(msg, ":"); i >= 0 {
 		if d := strings.TrimSpace(msg[i+1:]); d != "" {
@@ -427,23 +429,19 @@ func (s *replaceAllSummary) add(r replaceFileResult) {
 func (s replaceAllSummary) toastText() string {
 	var base string
 	if s.Total > 0 {
-		if s.Files == 1 {
-			base = fmt.Sprintf("Replaced %d match in 1 file", s.Total)
-		} else {
-			base = fmt.Sprintf("Replaced %d matches in %d files", s.Total, s.Files)
-		}
+		base = locales.ToastSearchReplaced(strconv.Itoa(s.Total), s.Files)
 	} else {
-		base = "no matches replaced"
+		base = locales.ToastSearchNoMatchesReplaced()
 	}
 	var parts []string
 	if s.Skipped > 0 {
-		parts = append(parts, fmt.Sprintf("skipped %d", s.Skipped))
+		parts = append(parts, locales.ToastSearchSkipped(strconv.Itoa(s.Skipped)))
 	}
 	if s.Failed > 0 {
-		parts = append(parts, fmt.Sprintf("failed %d", s.Failed))
+		parts = append(parts, locales.ToastSearchFailed(strconv.Itoa(s.Failed)))
 	}
 	if s.Cancelled {
-		parts = append(parts, fmt.Sprintf("cancelled after %d files", len(s.Results)))
+		parts = append(parts, locales.ToastSearchCancelledAfterFiles(strconv.Itoa(len(s.Results))))
 	}
 	if len(parts) > 0 {
 		base += "; " + strings.Join(parts, ", ")
@@ -607,14 +605,14 @@ func (a *App) ReplaceAllInSearch() {
 	if opts.Regex {
 		compiled, err := compileReplaceRegex(opts)
 		if err != nil {
-			a.toastError("replace: invalid regex: " + err.Error())
+			a.toastError(locales.ToastReplaceInvalidRegex(err.Error()))
 			return
 		}
 		re = compiled
 	} else {
 		compiled, err := compileLiteralReplaceRegex(opts)
 		if err != nil {
-			a.toastError("replace: invalid regex: " + err.Error())
+			a.toastError(locales.ToastReplaceInvalidRegex(err.Error()))
 			return
 		}
 		re = compiled
@@ -626,18 +624,14 @@ func (a *App) ReplaceAllInSearch() {
 			rels = append(rels, h.Rel)
 		}
 	}
-	msg := fmt.Sprintf("Replace %d matches in %d files with %q?", len(hits), len(rels), with)
+	msg := locales.DialogReplaceAllConfirm(strconv.Itoa(len(hits)), strconv.Itoa(len(rels)), fmt.Sprintf("%q", with))
 	if opts.Regex {
-		msg += "\nRegex mode: RE2 syntax (search uses rg's PCRE); $1/${name} expand in the replacement. Matching is per line."
+		msg += "\n" + locales.DialogReplaceRegexHint("${name}")
 	}
 	if closed := countClosed(a, rels); closed > 0 {
-		if closed == 1 {
-			msg += "\n1 closed file will be written to disk directly."
-		} else {
-			msg += fmt.Sprintf("\n%d closed files will be written to disk directly.", closed)
-		}
+		msg += "\n" + locales.DialogReplaceClosedFiles(closed)
 	}
-	if !confirmAction(a, msg, "Replace All") {
+	if !confirmAction(a, msg, locales.DialogReplaceAll()) {
 		return
 	}
 	if a.search.replaceCancel != nil {
@@ -738,18 +732,18 @@ func (a *App) ReplaceInFile(rel string) {
 		re, err = compileLiteralReplaceRegex(opts)
 	}
 	if err != nil {
-		a.toastError("replace: invalid regex: " + err.Error())
+		a.toastError(locales.ToastReplaceInvalidRegex(err.Error()))
 		return
 	}
-	msg := fmt.Sprintf("Replace %d matches in %q with %q?", hits, rel, with)
+	msg := locales.DialogReplaceOneConfirm(strconv.Itoa(hits), fmt.Sprintf("%q", rel), fmt.Sprintf("%q", with))
 	if expand {
-		msg += "\nRegex mode: RE2 syntax (search uses rg's PCRE); $1/${name} expand in the replacement. Matching is per line."
+		msg += "\n" + locales.DialogReplaceRegexHint("${name}")
 	}
 	_, isOpen := a.bufs.Get(rel)
 	if !isOpen {
-		msg += "\nThis closed file will be written to disk directly."
+		msg += "\n" + locales.DialogReplaceClosedThisFile()
 	}
-	if !confirmAction(a, msg, "Replace") {
+	if !confirmAction(a, msg, locales.DialogReplace()) {
 		return
 	}
 	if d, ok := a.bufs.Get(rel); ok {
@@ -823,14 +817,10 @@ func countClosed(a *App, rels []string) int {
 
 func (a *App) toldReplaced(n, files int) {
 	if n == 0 {
-		a.toastMsg("nothing to replace (matches changed?)")
+		a.toastMsg(locales.ToastSearchNothingToReplace())
 		return
 	}
-	if files == 1 {
-		a.toastMsg(fmt.Sprintf("Replaced %d match in 1 file", n))
-	} else {
-		a.toastMsg(fmt.Sprintf("Replaced %d matches in %d files", n, files))
-	}
+	a.toastMsg(locales.ToastSearchReplaced(strconv.Itoa(n), files))
 }
 
 // replaceInBuffer replaces all literal matches of re

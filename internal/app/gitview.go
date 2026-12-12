@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vsgo/internal/gitsvc"
+	"vsgo/internal/locales"
 )
 
 // gitView is the classic VS Code Source Control panel: branch row with
@@ -578,7 +579,7 @@ func (a *App) selectBranch(b gitsvc.Branch) {
 			return
 		}
 	}
-	a.toastMsg("Remote branch " + b.Name + " has no local branch; create one first.")
+	a.toastMsg(locales.ToastGitRemoteBranchNoLocal(b.Name))
 }
 
 // listHeight sizes a list to its rows up to cap (22px rows, +2 breathing

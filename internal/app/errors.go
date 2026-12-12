@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"vsgo/internal/locales"
 )
 
 // errorEntry is one recorded failure. seq keeps list keys stable even
@@ -148,7 +149,7 @@ func (a *App) exportErrors() {
 		entries = a.errorEntries.Peek()
 	}
 	if len(entries) == 0 {
-		a.toastMsg("No errors to export.")
+		a.toastMsg(locales.ToastErrorsNoneToExport())
 		return
 	}
 	name := "vsgo-errors-" + time.Now().Format("20060102-150405") + ".txt"
@@ -161,15 +162,15 @@ func (a *App) exportErrors() {
 		return
 	}
 	if err := os.WriteFile(path, []byte(formatErrorEntries(entries)), 0o644); err != nil {
-		a.toastError("Export errors: " + err.Error())
+		a.toastError(locales.ToastErrorsExportError(err.Error()))
 		return
 	}
-	a.toastMsg("Exported errors to " + path)
+	a.toastMsg(locales.ToastErrorsExportedTo(path))
 }
 
 func (a *App) copyErrorEntry(e errorEntry) {
 	ui.Current().Clipboard().SetText(formatErrorEntry(e))
-	a.toastMsg("Copied error to clipboard")
+	a.toastMsg(locales.ToastErrorsCopied())
 }
 
 func (a *App) copyAllErrors() {
@@ -179,7 +180,7 @@ func (a *App) copyAllErrors() {
 		lines[i] = formatErrorEntry(e)
 	}
 	ui.Current().Clipboard().SetText(strings.Join(lines, "\n"))
-	a.toastMsg("Copied all errors to clipboard")
+	a.toastMsg(locales.ToastErrorsCopiedAll())
 }
 
 // errorsPanel is the VS Code-style bottom panel: header with a Clear

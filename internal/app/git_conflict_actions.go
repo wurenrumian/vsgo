@@ -5,6 +5,7 @@ import (
 
 	"vsgo/internal/bg"
 	"vsgo/internal/gitsvc"
+	"vsgo/internal/locales"
 
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -60,18 +61,18 @@ func (a *App) ensureConflictView(g *editorGroup, t groupTab) {
 			if err != nil {
 				switch {
 				case errors.Is(err, gitsvc.ErrBinaryFile):
-					a.toastMsg("Binary file - 3-way conflict not supported: " + t.Rel)
+					a.toastMsg(locales.ToastGitBinaryConflict(t.Rel))
 				case errors.Is(err, gitsvc.ErrConflictTooLarge):
-					a.toastMsg("3-way conflict: " + err.Error())
+					a.toastMsg(locales.ToastGitThreeWayConflictError(err.Error()))
 				default:
-					a.toastMsg("conflict: " + err.Error())
+					a.toastMsg(locales.ToastGitConflictError(err.Error()))
 				}
 				g.removeTab(t.ID)
 				a.groupTabsChanged()
 				return
 			}
 			if !stages.Any() {
-				a.toastMsg("No 3-way conflict stages for " + t.Rel)
+				a.toastMsg(locales.ToastGitNoConflictStages(t.Rel))
 				g.removeTab(t.ID)
 				a.groupTabsChanged()
 				return

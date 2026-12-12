@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vsgo/internal/bg"
+	"vsgo/internal/locales"
 	"vsgo/internal/transport"
 )
 
@@ -52,12 +53,12 @@ func (a *App) showRemoteFolderBrowser() {
 		return
 	}
 	if a.remoteState.Peek() != remoteStateConnected {
-		a.toastMsg("Remote session is not connected; reconnecting first — open the folder browser again once reconnected.")
+		a.toastMsg(locales.ToastRemoteNotConnectedReconnecting())
 		a.remoteReconnect()
 		return
 	}
 	if a.proj == nil || a.proj.T == nil {
-		a.toastMsg("open remote folder: no remote project is open")
+		a.toastMsg(locales.ToastRemoteOpenNoProject())
 		return
 	}
 	a.remoteBrowse.gen++
