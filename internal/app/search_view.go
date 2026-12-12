@@ -125,7 +125,7 @@ func (a *App) searchView() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			rep := ui.TextInput(a.search.replace)
 			rep.Placeholder("Replace…")
-			rep.Label("Replace")
+			rep.Label("Replace…")
 			rep.Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 			rep.OnSubmit(func() { a.ReplaceAllInSearch() })
 			ui.Button("Replace All").Style(styleBoxButton, s.Height(26), s.NoShrink(true)).Tooltip("Replace all matches; regex mode uses RE2 syntax and expands $1/${name}").OnClick(func() { a.ReplaceAllInSearch() })

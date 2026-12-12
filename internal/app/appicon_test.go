@@ -209,7 +209,7 @@ func TestAppIconPanelPersistsAndApplies(t *testing.T) {
 		t.Fatalf("open icon select: %v", err)
 	}
 	tt.Advance(150 * time.Millisecond)
-	if err := tt.Click("b2"); err != nil {
+	if err := tt.Click("B2"); err != nil {
 		t.Fatalf("choose b2: %v; texts=%q", err, tt.Texts())
 	}
 	tt.Advance(150 * time.Millisecond)
