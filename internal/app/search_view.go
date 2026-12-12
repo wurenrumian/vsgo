@@ -15,27 +15,31 @@ import (
 
 // searchState is the Search view's state: query/options
 type searchState struct {
-	query     *ui.Signal[string]
-	results   *ui.Signal[[]searchHit]
-	sel       *ui.Signal[string]
-	ran       *ui.Signal[bool]
-	running   *ui.Signal[bool]
-	matchCase *ui.Signal[bool]
-	word      *ui.Signal[bool]
-	regex     *ui.Signal[bool]
-	replace   *ui.Signal[string]
-	gen       int
-	include   *ui.Signal[string]
-	exclude   *ui.Signal[string]
-	capped    *ui.Signal[bool]
-	timer     *bg.Timer
-	focus     bool // plain: consume on next searchView build
-	inputEl   ui.Element
-	listEl    ui.Element
-	collapsed map[string]bool
-	cancel    context.CancelFunc
-	foldVer   *ui.Signal[int]
-	rowsMemo  *ui.Memo[[]searchRow]
+	query           *ui.Signal[string]
+	results         *ui.Signal[[]searchHit]
+	sel             *ui.Signal[string]
+	ran             *ui.Signal[bool]
+	running         *ui.Signal[bool]
+	matchCase       *ui.Signal[bool]
+	word            *ui.Signal[bool]
+	regex           *ui.Signal[bool]
+	replace         *ui.Signal[string]
+	gen             int
+	include         *ui.Signal[string]
+	exclude         *ui.Signal[string]
+	capped          *ui.Signal[bool]
+	timer           *bg.Timer
+	focus           bool // plain: consume on next searchView build
+	inputEl         ui.Element
+	listEl          ui.Element
+	collapsed       map[string]bool
+	cancel          context.CancelFunc
+	replaceRunning  *ui.Signal[bool]
+	replaceProgress *ui.Signal[int]
+	replaceCancel   context.CancelFunc
+	replaceGen      int
+	foldVer         *ui.Signal[int]
+	rowsMemo        *ui.Memo[[]searchRow]
 }
 
 // searchView is the VS Code Search panel: query box + result list.
@@ -48,6 +52,9 @@ func (a *App) searchView() {
 		q.OnKey(func(k ui.KeyEvent) bool {
 			switch {
 			case k.Mods != 0:
+			case k.Key == ui.KeyEscape && a.searchReplaceRunning().Peek():
+				a.CancelReplaceAll()
+				return true
 			case k.Key == ui.KeyDown:
 				a.focusSearchResults(false)
 				return true
@@ -107,6 +114,14 @@ func (a *App) searchView() {
 			rep.Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 			rep.OnSubmit(func() { a.ReplaceAllInSearch() })
 			ui.Button("Replace All").Style(styleBoxButton, s.Height(26)).Tooltip("Replace all matches; regex mode uses RE2 syntax and expands $1/${name}").OnClick(func() { a.ReplaceAllInSearch() })
+		})
+		ui.Show(func() bool { return a.searchReplaceRunning().Get() }, func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Text(func() string {
+					return fmt.Sprintf("Replacing… %d files done", a.searchReplaceProgress().Get())
+				}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+				ui.Button("Cancel").Style(styleBoxButton, s.Height(26)).Tooltip("Cancel Replace All; files already replaced stay changed").OnClick(func() { a.CancelReplaceAll() })
+			})
 		})
 		ui.Show(func() bool { return a.search.replace.Get() != "" }, func() {
 			ui.Text(func() string {
@@ -212,6 +227,10 @@ func (a *App) searchView() {
 		a.search.listEl = list.Element
 		list.OnKey(func(k ui.KeyEvent) bool {
 			if k.Key == ui.KeyEscape && k.Mods == 0 {
+				if a.searchReplaceRunning().Peek() {
+					a.CancelReplaceAll()
+					return true
+				}
 				a.focusSearchQuery()
 				return true
 			}

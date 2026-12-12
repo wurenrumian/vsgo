@@ -380,8 +380,206 @@ func (a *App) dirtySearchData(o searchOptions, m *searchMatcher) ([]string, []se
 	return rels, hits
 }
 
+// replaceFileResult is one file's outcome in Replace All.
+type replaceFileResult struct {
+	Rel      string
+	Replaced int
+	Status   string // replaced, skipped, or failed
+	Reason   string
+}
+
+// replaceAllSummary aggregates per-file Replace All results.
+type replaceAllSummary struct {
+	Results   []replaceFileResult
+	Total     int
+	Files     int
+	Skipped   int
+	Failed    int
+	Cancelled bool
+}
+
+func (s *replaceAllSummary) add(r replaceFileResult) {
+	s.Results = append(s.Results, r)
+	switch r.Status {
+	case "replaced":
+		s.Total += r.Replaced
+		s.Files++
+	case "skipped":
+		s.Skipped++
+	case "failed":
+		s.Failed++
+	}
+}
+
+func (s replaceAllSummary) toastText() string {
+	var base string
+	if s.Total > 0 {
+		if s.Files == 1 {
+			base = fmt.Sprintf("Replaced %d match in 1 file", s.Total)
+		} else {
+			base = fmt.Sprintf("Replaced %d matches in %d files", s.Total, s.Files)
+		}
+	} else {
+		base = "no matches replaced"
+	}
+	var parts []string
+	if s.Skipped > 0 {
+		parts = append(parts, fmt.Sprintf("skipped %d", s.Skipped))
+	}
+	if s.Failed > 0 {
+		parts = append(parts, fmt.Sprintf("failed %d", s.Failed))
+	}
+	if s.Cancelled {
+		parts = append(parts, fmt.Sprintf("cancelled after %d files", len(s.Results)))
+	}
+	if len(parts) > 0 {
+		base += "; " + strings.Join(parts, ", ")
+	}
+	return base
+}
+
+// detailText is the multi-line per-file report for the error center.
+func (s replaceAllSummary) detailText() string {
+	head := fmt.Sprintf("Replace All: %d replaced in %d files, skipped %d, failed %d", s.Total, s.Files, s.Skipped, s.Failed)
+	if s.Cancelled {
+		head += fmt.Sprintf(", cancelled after %d files", len(s.Results))
+	}
+	lines := []string{head}
+	for _, r := range s.Results {
+		if r.Status == "replaced" {
+			lines = append(lines, fmt.Sprintf("%s: replaced %d", r.Rel, r.Replaced))
+		} else {
+			lines = append(lines, fmt.Sprintf("%s: %s: %s", r.Rel, r.Status, r.Reason))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (a *App) reportReplaceAllSummary(s replaceAllSummary) {
+	if s.Skipped > 0 || s.Failed > 0 || s.Cancelled {
+		a.recordError(s.detailText())
+	}
+	if s.Skipped == 0 && s.Failed == 0 && !s.Cancelled {
+		a.toldReplaced(s.Total, s.Files)
+		return
+	}
+	a.toastMsg(s.toastText())
+}
+
+func (a *App) searchReplaceRunning() *ui.Signal[bool] {
+	if a.search.replaceRunning == nil {
+		a.search.replaceRunning = ui.NewSignal(false)
+	}
+	return a.search.replaceRunning
+}
+
+func (a *App) searchReplaceProgress() *ui.Signal[int] {
+	if a.search.replaceProgress == nil {
+		a.search.replaceProgress = ui.NewSignal(0)
+	}
+	return a.search.replaceProgress
+}
+
+func (a *App) setReplaceAllRunning(running bool, processed int) {
+	a.searchReplaceRunning().Set(running)
+	a.searchReplaceProgress().Set(processed)
+}
+
+// CancelReplaceAll cancels the in-flight Replace All, keeping files
+// already replaced; remaining files are left untouched.
+func (a *App) CancelReplaceAll() {
+	if a.search != nil && a.search.replaceCancel != nil {
+		a.search.replaceCancel()
+	}
+}
+
+func (a *App) replaceAllOpenDoc(d *buffers.Doc, re *regexp.Regexp, with string, expand bool) replaceFileResult {
+	rel := d.Rel
+	switch {
+	case d.Truncated:
+		return replaceFileResult{Rel: rel, Status: "skipped", Reason: "truncated preview (read-only)"}
+	case d.IsImage || d.IsBinary:
+		return replaceFileResult{Rel: rel, Status: "skipped", Reason: "binary file (read-only)"}
+	case d.External():
+		return replaceFileResult{Rel: rel, Status: "skipped", Reason: "external file (read-only)"}
+	case d.State != nil && d.State.ReadOnly:
+		return replaceFileResult{Rel: rel, Status: "skipped", Reason: "read-only"}
+	}
+	n := 0
+	if expand {
+		n = replaceRegexInBuffer(d, re, with)
+	} else {
+		n = replaceInBuffer(d, re, with)
+	}
+	if n == 0 {
+		return replaceFileResult{Rel: rel, Status: "skipped", Reason: "no matches"}
+	}
+	a.pinEditedPreview(d)
+	return replaceFileResult{Rel: rel, Replaced: n, Status: "replaced"}
+}
+
+type closedReplaceTransport interface {
+	Read(string) ([]byte, error)
+	Write(string, []byte) error
+}
+
+// runReplaceAllClosed replaces in each closed rel in order, stopping
+// at cancellation. onFile, when set, fires after each finished file
+// with the count of finished closed files.
+func runReplaceAllClosed(ctx context.Context, t closedReplaceTransport, rels []string, q, with string, re *regexp.Regexp, expand bool, onFile func(int)) replaceAllSummary {
+	var sum replaceAllSummary
+	for _, rel := range rels {
+		if ctx.Err() != nil {
+			sum.Cancelled = true
+			break
+		}
+		r, cancelled := replaceClosedForAll(ctx, t, rel, q, with, re, expand)
+		if cancelled {
+			sum.Cancelled = true
+			break
+		}
+		sum.add(r)
+		if onFile != nil {
+			onFile(len(sum.Results))
+		}
+	}
+	return sum
+}
+
+func replaceClosedForAll(ctx context.Context, t closedReplaceTransport, rel, q, with string, re *regexp.Regexp, expand bool) (replaceFileResult, bool) {
+	if ctx.Err() != nil {
+		return replaceFileResult{}, true
+	}
+	data, err := t.Read(rel)
+	if err != nil {
+		return replaceFileResult{Rel: rel, Status: "failed", Reason: "read failed: " + err.Error()}, false
+	}
+	if ctx.Err() != nil {
+		return replaceFileResult{}, true
+	}
+	if int64(len(data)) > buffers.MaxOpenSize {
+		return replaceFileResult{Rel: rel, Status: "skipped", Reason: "file too large"}, false
+	}
+	text, meta, okDec := buffers.DecodeText(data)
+	if !okDec {
+		return replaceFileResult{Rel: rel, Status: "skipped", Reason: "cannot decode file encoding"}, false
+	}
+	newText, n := replaceClosedTextMode(text, q, with, re, expand)
+	if n == 0 {
+		return replaceFileResult{Rel: rel, Status: "skipped", Reason: "no matches"}, false
+	}
+	if ctx.Err() != nil {
+		return replaceFileResult{}, true
+	}
+	if err := t.Write(rel, buffers.EncodeText(newText, meta)); err != nil {
+		return replaceFileResult{Rel: rel, Status: "failed", Reason: "write failed: " + err.Error()}, false
+	}
+	return replaceFileResult{Rel: rel, Replaced: n, Status: "replaced"}, false
+}
+
 // ReplaceAllInSearch replaces every match of the current results:
-// open documents change as one undo step (and stay dirty to save)
+// open documents change as one undo step per file (and stay dirty to
+// save); closed files are written to disk and cannot be undone.
 func (a *App) ReplaceAllInSearch() {
 	q := strings.TrimSpace(a.search.query.Peek())
 	with := a.search.replace.Peek()
@@ -391,7 +589,6 @@ func (a *App) ReplaceAllInSearch() {
 	}
 	opts := a.searchOptions()
 	opts.Query = q
-	// Compile the matcher up front in both modes: regex mode expands
 	var re *regexp.Regexp
 	expand := opts.Regex
 	if opts.Regex {
@@ -430,77 +627,72 @@ func (a *App) ReplaceAllInSearch() {
 	if !confirmAction(a, msg, "Replace All") {
 		return
 	}
-	total, files := 0, 0
+	if a.search.replaceCancel != nil {
+		a.search.replaceCancel()
+	}
+	a.search.replaceGen++
+	gen := a.search.replaceGen
+	ctx, cancel := context.WithCancel(a.gitCtx())
+	a.search.replaceCancel = cancel
+	a.setReplaceAllRunning(true, 0)
+	var summary replaceAllSummary
 	var closed []string
 	for _, rel := range rels {
+		if ctx.Err() != nil {
+			summary.Cancelled = true
+			break
+		}
 		if d, ok := a.bufs.Get(rel); ok {
-			n := 0
-			if expand {
-				n = replaceRegexInBuffer(d, re, with)
-			} else {
-				n = replaceInBuffer(d, re, with)
-			}
-			if n > 0 {
-				a.pinEditedPreview(d)
-				total += n
-				files++
-			}
+			summary.add(a.replaceAllOpenDoc(d, re, with, expand))
+			a.searchReplaceProgress().Set(len(summary.Results))
 			continue
 		}
 		closed = append(closed, rel)
 	}
-	if len(closed) == 0 {
-		a.toldReplaced(total, files)
+	if ctx.Err() != nil {
+		summary.Cancelled = true
+	}
+	finish := func() {
+		cancel()
+		if a.search.replaceGen == gen {
+			a.search.replaceCancel = nil
+			a.setReplaceAllRunning(false, len(summary.Results))
+			a.reportReplaceAllSummary(summary)
+		}
 		a.refreshGitSoon()
 		a.scheduleSearch()
+	}
+	if len(closed) == 0 || summary.Cancelled {
+		finish()
 		return
 	}
 	t := a.proj.T
 	bundle := a.activeBundle
+	openCount := len(summary.Results)
 	bg.Go(func() {
-		firstErr := ""
-		for _, rel := range closed {
-			data, err := t.Read(rel)
-			if err != nil {
-				if firstErr == "" {
-					firstErr = "replace: " + rel + ": " + err.Error()
+		defer cancel()
+		closedSum := runReplaceAllClosed(ctx, t, closed, q, with, re, expand, func(n int) {
+			a.postRun(func() {
+				if a.search.replaceGen == gen {
+					a.searchReplaceProgress().Set(openCount + n)
 				}
-				continue
-			}
-			if int64(len(data)) > buffers.MaxOpenSize {
-				if firstErr == "" {
-					firstErr = "replace: " + rel + ": file too large"
-				}
-				continue
-			}
-			text, meta, okDec := buffers.DecodeText(data)
-			if !okDec {
-				if firstErr == "" {
-					firstErr = "replace: " + rel + ": cannot decode file encoding"
-				}
-				continue
-			}
-			newText, n := replaceClosedTextMode(text, q, with, re, expand)
-			if n == 0 {
-				continue
-			}
-			if err := t.Write(rel, buffers.EncodeText(newText, meta)); err == nil {
-				total += n
-				files++
-			} else if firstErr == "" {
-				firstErr = "replace: " + rel + ": " + err.Error()
-			}
-		}
+			})
+		})
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
+				if a.search.replaceGen == gen {
+					a.search.replaceCancel = nil
+					a.setReplaceAllRunning(false, len(summary.Results)+len(closedSum.Results))
+				}
 				return
 			}
-			if firstErr != "" {
-				a.toastError(firstErr)
+			for _, r := range closedSum.Results {
+				summary.add(r)
 			}
-			a.toldReplaced(total, files)
-			a.refreshGitSoon()
-			a.scheduleSearch()
+			if closedSum.Cancelled {
+				summary.Cancelled = true
+			}
+			finish()
 		})
 	})
 }
