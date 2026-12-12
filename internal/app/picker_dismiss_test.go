@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"vsgo/internal/lsp"
 )
 
 // openFilesPickerPoll opens the files picker with Ctrl+P and waits
@@ -116,4 +118,84 @@ func pickerCardAnchorFor(t *testing.T, a *App, tt *ui.Tester) ui.Rect {
 		t.Fatalf("results anchor %q not found; texts=%q", count, tt.Texts())
 	}
 	return r
+}
+
+// T-0032②: Esc closes the picker (and the settings panel) even
+// when the keyboard focus is not in its Filter/search field —
+// the framework OverlayShortcut path, not the field's OnKey.
+// The Filter-local Esc and arrows/Enter keep working (the
+// focused element takes its keys before the overlay shortcut).
+func TestPickerAndSettingsEscapeWithoutFilterFocus(t *testing.T) {
+	a, tt := openTreeApp(t)
+	a.openRel("src/sub/deep.go", nil, false)
+	tt.Advance(150 * time.Millisecond)
+
+	locs := []lsp.Location{
+		{URI: a.proj.T.RelURI("src/sub/deep.go"), Line: 2, Character: 0},
+		{URI: a.proj.T.RelURI("src/top.go"), Line: 0, Character: 0},
+	}
+	a.openLocationsPicker(locs)
+	tt.Advance(100 * time.Millisecond)
+	if !a.pickerOpen.Peek() {
+		t.Fatal("picker did not open")
+	}
+	// Focus somewhere that is not the Filter: back in the editor
+	// (the user clicked into it while the card floats). The
+	// framework gives the key to the focused element first and
+	// the overlay shortcut what it leaves (ui/inputmore.go) —
+	// the editor leaves Escape, a focused button does not —
+	// so this is the realistic "focus left the Filter" case.
+	a.editorEl.Focus()
+	tt.Advance(50 * time.Millisecond)
+	if !a.editorEl.Focused() || a.pickerInputEl.Focused() {
+		t.Fatalf("precondition: editorFocused=%v filterFocused=%v, want editor only",
+			a.editorEl.Focused(), a.pickerInputEl.Focused())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(100 * time.Millisecond)
+	if a.pickerOpen.Peek() {
+		t.Fatal("Esc outside the Filter did not close the picker")
+	}
+
+	// Filter-local Esc still closes (reopen: focus returns to it).
+	a.openLocationsPicker(locs)
+	tt.Advance(100 * time.Millisecond)
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(100 * time.Millisecond)
+	if a.pickerOpen.Peek() {
+		t.Fatal("Esc in the Filter did not close the picker")
+	}
+
+	// Tree-focused Escape closes too (focus on a list row).
+	a.openLocationsPicker(locs)
+	tt.Advance(100 * time.Millisecond)
+	if err := tt.Focus("src"); err != nil {
+		t.Fatalf("focus tree row: %v", err)
+	}
+	if a.pickerInputEl.Focused() {
+		t.Fatal("precondition: Filter still focused")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(100 * time.Millisecond)
+	if a.pickerOpen.Peek() {
+		t.Fatal("Esc with tree focus did not close the picker")
+	}
+
+	// Settings panel: same pattern.
+	a.openSettings()
+	tt.Advance(100 * time.Millisecond)
+	if !a.settingsOpen.Peek() {
+		t.Fatal("settings did not open")
+	}
+	a.editorEl.Focus()
+	tt.Advance(50 * time.Millisecond)
+	if !a.editorEl.Focused() || a.settingsInputEl.Focused() {
+		t.Fatalf("precondition: editorFocused=%v settingsFocused=%v, want editor only",
+			a.editorEl.Focused(), a.settingsInputEl.Focused())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(100 * time.Millisecond)
+	if a.settingsOpen.Peek() {
+		t.Fatal("Esc outside the settings field did not close the panel")
+	}
 }

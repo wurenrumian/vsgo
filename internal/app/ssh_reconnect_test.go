@@ -23,7 +23,7 @@ import (
 // Item 1: a keepalive-detected death for the ACTIVE bundle
 // publishes disconnected and starts the auto-reconnect chain
 // (same entry as the git-probe loss).
-func TestS2OnRemoteTransportDisconnectedAutoReconnects(t *testing.T) {
+func TestOnRemoteTransportDisconnectedAutoReconnects(t *testing.T) {
 	a, dir := newRemoteTestApp(t)
 	a.reconnectBackoff = fastBackoff(5 * time.Millisecond)
 	var dials atomic.Int32
@@ -50,7 +50,7 @@ func TestS2OnRemoteTransportDisconnectedAutoReconnects(t *testing.T) {
 // marks the bundle (snapshot disconnected + autoLost) without
 // touching the active project's signals; activating it restarts
 // the chain.
-func TestS2OnRemoteTransportDisconnectedInactiveBundle(t *testing.T) {
+func TestOnRemoteTransportDisconnectedInactiveBundle(t *testing.T) {
 	a, dir := newRemoteTestApp(t)
 	a.reconnectBackoff = fastBackoff(5 * time.Millisecond)
 	var dials atomic.Int32
@@ -94,7 +94,7 @@ func TestS2OnRemoteTransportDisconnectedInactiveBundle(t *testing.T) {
 
 // Item 2: edits typed WHILE the manual reconnect dial is in
 // flight survive (docs captured after the dial lands, not before).
-func TestS2ManualReconnectKeepsEditsMadeDuringDial(t *testing.T) {
+func TestManualReconnectKeepsEditsMadeDuringDial(t *testing.T) {
 	a, dir := newRemoteTestApp(t)
 	gate := make(chan struct{})
 	var dials atomic.Int32
@@ -139,7 +139,7 @@ func TestS2ManualReconnectKeepsEditsMadeDuringDial(t *testing.T) {
 // Item 2: a dirty doc whose file was deleted on the host while
 // offline is recreated (saveable) instead of silently dropped; a
 // clean deleted doc is skipped.
-func TestS2RestoreRecreatesDirtyDeletedDoc(t *testing.T) {
+func TestRestoreRecreatesDirtyDeletedDoc(t *testing.T) {
 	a, dir := newRemoteTestApp(t)
 	a.dialTransport = func(cfg transport.SSHConfig) (transport.Transport, error) {
 		return transport.NewLocal(dir)
@@ -193,7 +193,7 @@ func TestS2RestoreRecreatesDirtyDeletedDoc(t *testing.T) {
 // Item 6 Bug 2: opening the password prompt over a LIVE session
 // (folder switch / reconnect click) must not falsely publish
 // disconnected; Cancel leaves the live session "connected".
-func TestS2PasswordPromptKeepsLiveConnectedState(t *testing.T) {
+func TestPasswordPromptKeepsLiveConnectedState(t *testing.T) {
 	a, dir := newRemoteTestApp(t)
 	a.dialTransport = func(cfg transport.SSHConfig) (transport.Transport, error) {
 		return transport.NewLocal(dir)
@@ -225,7 +225,7 @@ func TestS2PasswordPromptKeepsLiveConnectedState(t *testing.T) {
 // Item 6 Bug 3: switching the root back to an already-resident
 // bundle activates THAT bundle (fresh transport swapped in) — no
 // duplicate bundle for the same session key.
-func TestS2RedialToResidentRootReusesBundle(t *testing.T) {
+func TestRedialToResidentRootReusesBundle(t *testing.T) {
 	a, dirA := newRemoteTestApp(t)
 	dirB := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dirB, "a.txt"), []byte("B"), 0o644); err != nil {
@@ -269,7 +269,7 @@ func TestS2RedialToResidentRootReusesBundle(t *testing.T) {
 
 // Item 6 Bug 1: the SSH browser dial is cancellable and closing
 // the browser cancels it.
-func TestS2SSHBrowserDialCancelWired(t *testing.T) {
+func TestSSHBrowserDialCancelWired(t *testing.T) {
 	a, _ := newRemoteTestApp(t)
 	a.sshHost.Set("example.com")
 	a.sshUser.Set("wuren")
@@ -313,7 +313,7 @@ func TestS2SSHBrowserDialCancelWired(t *testing.T) {
 
 // Item 7: parkBundle clears picker caches; resetToWelcome clears
 // those plus docSyms/langOverrides/warnedLarge/closedStack.
-func TestS2ParkAndWelcomeClearResidualState(t *testing.T) {
+func TestParkAndWelcomeClearResidualState(t *testing.T) {
 	a, dir := newRemoteTestApp(t)
 	a.dialTransport = func(cfg transport.SSHConfig) (transport.Transport, error) {
 		return transport.NewLocal(dir)

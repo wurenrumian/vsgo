@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -286,5 +287,133 @@ func TestProjectSwitchClearsStaleTreeOpen(t *testing.T) {
 	a.openProject(ltA)
 	if !a.treeOpen.PeekHas("sub") {
 		t.Errorf("A reopen: treeOpen = %v, want [sub] restored", a.treeOpen.PeekKeys())
+	}
+}
+
+// T-0084B regression tests: UI-thread blocking I/O elimination,
+// watcher handle lifecycle, file-op watch locks, mermaid/image
+// caches, save-chain races, first-open symbol race, tab reactivity.
+
+// --- Fix 2: watcher collapsed-dir unwatch + handle lifecycle ---
+func s1WatchApp(t *testing.T, dir string) *App {
+	t.Helper()
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.openProject(lt)
+	if a.watcher == nil {
+		t.Fatal("no watcher after openProject")
+	}
+	return a
+}
+
+func TestSyncWatchesUnwatchesCollapsedDirs(t *testing.T) {
+	dir := writeWatchFixture(t)
+	if err := os.MkdirAll(filepath.Join(dir, "sub", "inner"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a := s1WatchApp(t, dir)
+	a.treeOpen.Add("sub")
+	a.treeOpen.Add("sub/inner")
+	a.syncWatches()
+	if !a.watcher.watchedRel("sub") || !a.watcher.watchedRel("sub/inner") {
+		t.Fatalf("expanded dirs not watched: sub=%v inner=%v",
+			a.watcher.watchedRel("sub"), a.watcher.watchedRel("sub/inner"))
+	}
+	// Collapse both: syncWatches must REMOVE the OS watches (on
+	// Windows the held ReadDirectoryChangesW handles block rename/
+	// delete/checkout), while root stays watched forever.
+	a.treeOpen.Delete("sub/inner")
+	a.treeOpen.Delete("sub")
+	a.syncWatches()
+	if a.watcher.watchedRel("sub") || a.watcher.watchedRel("sub/inner") {
+		t.Error("collapsed dirs still watched, want unwatched")
+	}
+	if !a.watcher.watchedRel(".") {
+		t.Error("project root must always stay watched")
+	}
+}
+
+func TestUnwatchSubtreeBeforeRenameAndDelete(t *testing.T) {
+	dir := writeWatchFixture(t)
+	if err := os.MkdirAll(filepath.Join(dir, "sub", "inner"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a := s1WatchApp(t, dir)
+	a.treeOpen.Add("sub")
+	a.treeOpen.Add("sub/inner")
+	a.syncWatches()
+	if !a.watcher.watchedRel("sub/inner") {
+		t.Fatal("precondition: sub/inner watched")
+	}
+	// unwatchSubtree drops rel + descendants, keeps root.
+	a.watcher.unwatchSubtree("sub")
+	if a.watcher.watchedRel("sub") || a.watcher.watchedRel("sub/inner") {
+		t.Error("unwatchSubtree kept sub watches")
+	}
+	if !a.watcher.watchedRel(".") {
+		t.Error("unwatchSubtree must not drop root for a sub rel")
+	}
+
+	// Rename through the inline tree path (unwatches first): on
+	// Windows this rename failed with Access is denied while the
+	// watch handle was held.
+	a.treeOpen.Add("sub")
+	a.syncWatches()
+	a.startTreeRename(workspace.Node{Rel: "sub", Name: "sub", IsDir: true})
+	a.treeRenameInput.Set("renamed")
+	a.commitTreeRename()
+	if _, err := os.Stat(filepath.Join(dir, "renamed")); err != nil {
+		t.Fatalf("rename via inline tree rename failed: %v", err)
+	}
+	if a.watcher.watchedRel("sub") {
+		t.Error("rename left sub watched")
+	}
+
+	// Delete an expanded dir through performDelete (unwatches on
+	// the UI thread before Remove; isLocal=false skips Recycle Bin):
+	// dir gone, watch gone.
+	if err := os.MkdirAll(filepath.Join(dir, "gone"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	a.treeOpen.Add("gone")
+	a.syncWatches()
+	if !a.watcher.watchedRel("gone") {
+		t.Fatal("precondition: gone watched")
+	}
+	a.performDelete("gone", true, false)
+	if _, err := os.Stat(filepath.Join(dir, "gone")); !os.IsNotExist(err) {
+		t.Fatalf("delete left dir behind (stat err=%v)", err)
+	}
+	if a.watcher.watchedRel("gone") {
+		t.Error("delete left gone watched")
+	}
+}
+
+func TestLocalWatcherLoopClosesHandleOnCtxDone(t *testing.T) {
+	dir := writeWatchFixture(t)
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	closeAppOnCleanup(t, a)
+	proj := workspace.NewProject(lt)
+	ctx, cancel := context.WithCancel(context.Background())
+	lw := a.startLocalWatcher(ctx, lt, proj, buffers.NewManager(lt), nil)
+	if lw == nil {
+		t.Fatal("startLocalWatcher nil")
+	}
+	// startLocalWatcher already runs the one loop on ctx; cancel it and
+	// wait for that loop's defer to close the fsnotify handle. Probing
+	// w.Add while a live loop is running can block on Windows.
+	cancel()
+	select {
+	case <-lw.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("watcher handle still open after ctx cancel (loop leak)")
 	}
 }

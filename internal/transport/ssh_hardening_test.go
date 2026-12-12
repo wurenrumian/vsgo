@@ -214,7 +214,7 @@ func s2Dial(t *testing.T, port int, mutate func(*SSHConfig)) *SSH {
 
 // --- Item 3 Bug 3: keyboard-interactive-only server -----------------------
 
-func TestS2KeyboardInteractiveOnlyServer(t *testing.T) {
+func TestKeyboardInteractiveOnlyServer(t *testing.T) {
 	srv := newS2Server(t, func(cfg *ssh.ServerConfig) {
 		cfg.KeyboardInteractiveCallback = func(_ ssh.ConnMetadata, challenge ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
 			answers, err := challenge("", "", []string{"Password: ", "OTP: "}, []bool{false, true})
@@ -238,7 +238,7 @@ func TestS2KeyboardInteractiveOnlyServer(t *testing.T) {
 
 // --- Item 3 Bug 4: all default keys collected ------------------------------
 
-func TestS2SecondDefaultKeyWorks(t *testing.T) {
+func TestSecondDefaultKeyWorks(t *testing.T) {
 	home := t.TempDir()
 	sshDir := filepath.Join(home, ".ssh")
 	if err := os.MkdirAll(sshDir, 0o700); err != nil {
@@ -311,7 +311,7 @@ func stubAgent(t *testing.T, conn io.ReadWriteCloser) {
 	t.Cleanup(func() { agentDial = prev })
 }
 
-func TestS2AgentConnClosedOnDialFailure(t *testing.T) {
+func TestAgentConnClosedOnDialFailure(t *testing.T) {
 	// A refused TCP dial must still close the agent connection.
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -337,7 +337,7 @@ func TestS2AgentConnClosedOnDialFailure(t *testing.T) {
 	}
 }
 
-func TestS2AgentConnOwnedByTransport(t *testing.T) {
+func TestAgentConnOwnedByTransport(t *testing.T) {
 	srv := s2PasswordServer(t)
 	port, _ := srv.listen(t, "tcp")
 	fake := &fakeAgentConn{}
@@ -354,7 +354,7 @@ func TestS2AgentConnOwnedByTransport(t *testing.T) {
 
 // --- Item 3 Bug 2: IPv6 -----------------------------------------------------
 
-func TestS2IPv6Dial(t *testing.T) {
+func TestIPv6Dial(t *testing.T) {
 	srv := s2PasswordServer(t)
 	port, _ := srv.listen(t, "tcp6")
 	st := s2Dial(t, port, func(cfg *SSHConfig) { cfg.Host = "::1" })
@@ -374,7 +374,7 @@ func hashedEntry(hostport string, keyB64 string) string {
 		" ssh-ed25519 " + keyB64
 }
 
-func TestS2RemoveKnownHostHashedAndPlaintext(t *testing.T) {
+func TestRemoveKnownHostHashedAndPlaintext(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "known_hosts")
 	keyB64 := base64.StdEncoding.EncodeToString([]byte("fakekeymaterial"))
@@ -448,7 +448,7 @@ func makeSymlinks(t *testing.T, dir string) {
 	}
 }
 
-func TestS2LocalListSymlinkedDir(t *testing.T) {
+func TestLocalListSymlinkedDir(t *testing.T) {
 	dir := t.TempDir()
 	makeSymlinks(t, dir)
 	lt, err := NewLocal(dir)
@@ -474,7 +474,7 @@ func TestS2LocalListSymlinkedDir(t *testing.T) {
 	}
 }
 
-func TestS2SSHListSymlinkedDir(t *testing.T) {
+func TestSSHListSymlinkedDir(t *testing.T) {
 	dir := t.TempDir()
 	makeSymlinks(t, dir)
 	srv := s2PasswordServer(t)
@@ -509,7 +509,7 @@ func waitFire(t *testing.T, ch <-chan error, what string) error {
 	}
 }
 
-func TestS2KeepAliveDeathFiresHookOnce(t *testing.T) {
+func TestKeepAliveDeathFiresHookOnce(t *testing.T) {
 	srv := s2PasswordServer(t)
 	port, _ := srv.listen(t, "tcp")
 	st := s2Dial(t, port, func(cfg *SSHConfig) { cfg.KeepAliveSeconds = 1 })
@@ -531,7 +531,7 @@ func TestS2KeepAliveDeathFiresHookOnce(t *testing.T) {
 	}
 }
 
-func TestS2IntentionalCloseDoesNotFireHook(t *testing.T) {
+func TestIntentionalCloseDoesNotFireHook(t *testing.T) {
 	srv := s2PasswordServer(t)
 	port, _ := srv.listen(t, "tcp")
 	st := s2Dial(t, port, func(cfg *SSHConfig) { cfg.KeepAliveSeconds = 1 })
@@ -545,7 +545,7 @@ func TestS2IntentionalCloseDoesNotFireHook(t *testing.T) {
 	}
 }
 
-func TestS2PausedKeepAliveDoesNotFireUntilResumed(t *testing.T) {
+func TestPausedKeepAliveDoesNotFireUntilResumed(t *testing.T) {
 	srv := s2PasswordServer(t)
 	port, _ := srv.listen(t, "tcp")
 	st := s2Dial(t, port, func(cfg *SSHConfig) { cfg.KeepAliveSeconds = 1 })
@@ -570,7 +570,7 @@ func TestS2PausedKeepAliveDoesNotFireUntilResumed(t *testing.T) {
 
 // --- Item 3 Bug 5: resolve negative cache ---------------------------------------
 
-func TestS2ResolveTransientErrorNotCachedButCleanMissIs(t *testing.T) {
+func TestResolveTransientErrorNotCachedButCleanMissIs(t *testing.T) {
 	srv := s2PasswordServer(t)
 	port, _ := srv.listen(t, "tcp")
 	st := s2Dial(t, port, nil)

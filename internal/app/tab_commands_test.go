@@ -9,7 +9,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
-	"vsgo/internal/gitsvc"
 	"vsgo/internal/transport"
 )
 
@@ -43,80 +42,9 @@ func openBatch20App(t *testing.T, files map[string]string) (*App, *ui.Tester, st
 	return a, tt, dir
 }
 
-// T-0019 余项: the four stash commands are registered Git commands
-// with the VS Code titles and no default chords.
-func TestBatch20StashCommandsRegistered(t *testing.T) {
-	a := New()
-	closeAppOnCleanup(t, a)
-	byID := map[string]Command{}
-	for _, c := range a.commandList() {
-		byID[c.ID] = c
-	}
-	want := map[string]string{
-		"git.stash":      "Git: Stash Changes",
-		"git.stashApply": "Git: Apply Stash…",
-		"git.stashPop":   "Git: Pop Stash…",
-		"git.stashDrop":  "Git: Drop Stash…",
-	}
-	for id, title := range want {
-		c, ok := byID[id]
-		if !ok {
-			t.Errorf("registry missing %q", id)
-			continue
-		}
-		if c.Title != title || c.Category != "Git" || c.DefaultKey != 0 || c.DefaultMods != 0 || c.EditorHandled || c.Run == nil {
-			t.Errorf("%s = %+v, want title=%q Git category, no chord", id, c, title)
-		}
-	}
-}
-
-// T-0019 余项: with no project (hence no git service) every stash
-// command is a quiet no-op, never a panic.
-func TestBatch20StashCommandsNoProject(t *testing.T) {
-	a := New()
-	closeAppOnCleanup(t, a)
-	for _, id := range []string{"git.stash", "git.stashApply", "git.stashPop", "git.stashDrop"} {
-		if !a.runCommandByID(id) {
-			t.Fatalf("runCommandByID(%s) = false, want registered", id)
-		}
-	}
-	a.gitStash()
-	a.gitStashPick(a.gitStashApply)
-}
-
-// T-0019 余项: the stash picker carries ref+message rows and the
-// chosen entry reaches the picked action exactly once.
-func TestBatch20StashPickerChoosesEntry(t *testing.T) {
-	a, tt, _ := openBatch20App(t, map[string]string{"a.go": "package a\n"})
-	entries := []gitsvc.StashEntry{
-		{Ref: "stash@{0}", Index: 0, Message: "WIP on main: abc init"},
-		{Ref: "stash@{1}", Index: 1, Message: "On feature: custom"},
-	}
-	var got *gitsvc.StashEntry
-	a.openStashPicker(entries, func(e gitsvc.StashEntry) { got = &e })
-	tt.Advance(100 * time.Millisecond)
-	if !a.pickerOpen.Peek() || a.pickerMode.Peek() != "stash" {
-		t.Fatalf("picker = open=%v mode=%q, want stash picker", a.pickerOpen.Peek(), a.pickerMode.Peek())
-	}
-	items := a.pickerItems.Get()
-	if len(items) != 2 || items[0].ID != "stash@{0}" {
-		t.Fatalf("stash rows = %+v, want 2 rows keyed by ref", items)
-	}
-	a.choosePick(items[1])
-	if got == nil || got.Ref != "stash@{1}" || got.Message != "On feature: custom" {
-		t.Fatalf("picked entry = %+v, want stash@{1}", got)
-	}
-	if a.pickerOpen.Peek() {
-		t.Fatal("picker still open after choosing a stash entry")
-	}
-	if a.gitState.stashPick != nil {
-		t.Fatal("stashPick callback not cleared after choosing")
-	}
-}
-
 // T-0040 余三项: the tab commands are registered File commands
 // (chords are golden-asserted in commands_b1_test.go).
-func TestBatch20TabCommandsRegistered(t *testing.T) {
+func TestTabCommandsRegistered(t *testing.T) {
 	a := New()
 	closeAppOnCleanup(t, a)
 	byID := map[string]Command{}
@@ -143,7 +71,7 @@ func TestBatch20TabCommandsRegistered(t *testing.T) {
 
 // T-0040 余三项: Ctrl+Tab cycling walks the tab-bar order with
 // wrap-around; one tab makes both directions a no-op.
-func TestBatch20NextPreviousEditor(t *testing.T) {
+func TestNextPreviousEditor(t *testing.T) {
 	a, _, _ := openBatch20App(t, map[string]string{
 		"a.go": "package a\n", "b.go": "package b\n", "c.go": "package c\n",
 	})
@@ -183,7 +111,7 @@ func TestBatch20NextPreviousEditor(t *testing.T) {
 // T-0040 余三项: CloseDoc pushes onto the reopen stack; reopen
 // pops newest-first, skips vanished files, and an empty stack is
 // a silent no-op.
-func TestBatch20ReopenClosedEditor(t *testing.T) {
+func TestReopenClosedEditor(t *testing.T) {
 	a, _, _ := openBatch20App(t, map[string]string{
 		"a.go": "package a\n", "b.go": "package b\n",
 	})
@@ -212,7 +140,7 @@ func TestBatch20ReopenClosedEditor(t *testing.T) {
 
 // T-0040 余三项: a closed file deleted from disk is discarded by
 // reopen, which lands on the next older entry.
-func TestBatch20ReopenSkipsDeletedFile(t *testing.T) {
+func TestReopenSkipsDeletedFile(t *testing.T) {
 	a, _, dir := openBatch20App(t, map[string]string{
 		"a.go": "package a\n", "b.go": "package b\n",
 	})
@@ -234,7 +162,7 @@ func TestBatch20ReopenSkipsDeletedFile(t *testing.T) {
 
 // T-0040 余三项: switching projects clears the reopen stack, so
 // reopen never resurrects the other project's files.
-func TestBatch20ReopenStackClearedOnProjectSwitch(t *testing.T) {
+func TestReopenStackClearedOnProjectSwitch(t *testing.T) {
 	a, tt, _ := openBatch20App(t, map[string]string{"a.go": "package a\n"})
 	a.openRel("a.go", nil, false)
 	a.CloseDoc("a.go")
@@ -259,7 +187,7 @@ func TestBatch20ReopenStackClearedOnProjectSwitch(t *testing.T) {
 // T-0040 余三项: saveAs writes the buffer to the target under the
 // doc's coding, redirects the doc, leaves the old path's disk
 // content alone, and lands clean.
-func TestBatch20SaveAs(t *testing.T) {
+func TestSaveAs(t *testing.T) {
 	a, _, dir := openBatch20App(t, map[string]string{
 		"a.go":      "package a\n",
 		"sub/b.go":  "package b\n",

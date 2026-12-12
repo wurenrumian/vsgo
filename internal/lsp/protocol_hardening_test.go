@@ -291,7 +291,7 @@ func s2WaitFor(t *testing.T, what string, cond func() bool) {
 
 // ---------- 3. string IDs + Content-Length cap ----------
 
-func TestS2StringIDRequestEchoedVerbatim(t *testing.T) {
+func TestStringIDRequestEchoedVerbatim(t *testing.T) {
 	clientR, serverW := io.Pipe()
 	serverR, clientW := io.Pipe()
 	c := newRPCClient(clientR, clientW)
@@ -339,7 +339,7 @@ func TestS2StringIDRequestEchoedVerbatim(t *testing.T) {
 	_ = serverW.Close()
 }
 
-func TestS2OversizedContentLengthRejected(t *testing.T) {
+func TestOversizedContentLengthRejected(t *testing.T) {
 	for _, header := range []string{
 		"Content-Length: 1000000000\r\n\r\n", // > 64 MiB cap
 		"Content-Length: -5\r\n\r\n",
@@ -360,7 +360,7 @@ func TestS2OversizedContentLengthRejected(t *testing.T) {
 
 // ---------- 1. shutdown Request + force kill ----------
 
-func TestS2StopServersForceKillsHungServer(t *testing.T) {
+func TestStopServersForceKillsHungServer(t *testing.T) {
 	mgr, ft, doc := s2NewManager(t, s2Script{hangShutdown: true})
 	ctx := context.Background()
 	if _, s := mgr.serverForURI(doc.uri); s == nil {
@@ -403,7 +403,7 @@ func TestS2StopServersForceKillsHungServer(t *testing.T) {
 	_ = ctx
 }
 
-func TestS2CloseCooperativeServer(t *testing.T) {
+func TestCloseCooperativeServer(t *testing.T) {
 	mgr, ft, doc := s2NewManager(t, s2Script{})
 	if _, s := mgr.serverForURI(doc.uri); s == nil {
 		t.Fatal("server did not start")
@@ -424,7 +424,7 @@ func TestS2CloseCooperativeServer(t *testing.T) {
 
 // ---------- 2. backoff / breaker / LookPath cache ----------
 
-func TestS2CrashBackoffAndBreaker(t *testing.T) {
+func TestCrashBackoffAndBreaker(t *testing.T) {
 	if restartBackoff(1) != 1*time.Second || restartBackoff(2) != 2*time.Second ||
 		restartBackoff(3) != 5*time.Second || restartBackoff(4) != 15*time.Second ||
 		restartBackoff(9) != 15*time.Second {
@@ -479,7 +479,7 @@ func TestS2CrashBackoffAndBreaker(t *testing.T) {
 	}
 }
 
-func TestS2LookPathNegativeCache(t *testing.T) {
+func TestLookPathNegativeCache(t *testing.T) {
 	mgr, ft, _ := s2NewManager(t, s2Script{})
 	for range 5 {
 		if mgr.lookPathOK("missing-cmd") {
@@ -517,7 +517,7 @@ func TestS2LookPathNegativeCache(t *testing.T) {
 
 // ---------- 4. DocumentSymbols both shapes ----------
 
-func TestS2ParseDocumentSymbolsBothShapes(t *testing.T) {
+func TestParseDocumentSymbolsBothShapes(t *testing.T) {
 	hier := json.RawMessage(`[{"name":"Outer","kind":12,"range":{"start":{"line":2,"character":0},"end":{"line":9,"character":1}},"children":[{"name":"Inner","kind":6,"range":{"start":{"line":4,"character":2},"end":{"line":6,"character":3}}}]}]`)
 	out, err := parseDocumentSymbols(hier, "utf-16")
 	if err != nil {
@@ -540,7 +540,7 @@ func TestS2ParseDocumentSymbolsBothShapes(t *testing.T) {
 
 // ---------- 5. textDocumentSync kinds + didOpen before requests ----------
 
-func TestS2ParseSyncKindShapes(t *testing.T) {
+func TestParseSyncKindShapes(t *testing.T) {
 	cases := map[string]int{
 		`{"capabilities":{"textDocumentSync":1}}`:                             1,
 		`{"capabilities":{"textDocumentSync":2}}`:                             2,
@@ -596,19 +596,19 @@ func s2DidChangeChange(t *testing.T, mgr *Manager, ft *s2Transport, doc *s2Doc, 
 	}
 }
 
-func TestS2SyncKindFullSendsFullText(t *testing.T) {
+func TestSyncKindFullSendsFullText(t *testing.T) {
 	mgr, ft, doc := s2NewManager(t, s2Script{syncKindRaw: `1`})
 	defer mgr.Close()
 	s2DidChangeChange(t, mgr, ft, doc, false)
 }
 
-func TestS2SyncKindIncrementalSendsRange(t *testing.T) {
+func TestSyncKindIncrementalSendsRange(t *testing.T) {
 	mgr, ft, doc := s2NewManager(t, s2Script{syncKindRaw: `{"openClose":true,"change":2}`})
 	defer mgr.Close()
 	s2DidChangeChange(t, mgr, ft, doc, true)
 }
 
-func TestS2SyncKindNoneSkipsDidChange(t *testing.T) {
+func TestSyncKindNoneSkipsDidChange(t *testing.T) {
 	mgr, ft, doc := s2NewManager(t, s2Script{syncKindRaw: `0`})
 	defer mgr.Close()
 	mgr.syncOnce()
@@ -629,7 +629,7 @@ func TestS2SyncKindNoneSkipsDidChange(t *testing.T) {
 	}
 }
 
-func TestS2DidOpenBeforeFirstRequest(t *testing.T) {
+func TestDidOpenBeforeFirstRequest(t *testing.T) {
 	mgr, ft, doc := s2NewManager(t, s2Script{})
 	defer mgr.Close()
 	// No syncOnce: Hover itself must didOpen first.
@@ -674,7 +674,7 @@ func TestS2DidOpenBeforeFirstRequest(t *testing.T) {
 
 // ---------- 7. convert / offset / WaitSynced / workspace edit ----------
 
-func TestS2InvalidUTF8Conversions(t *testing.T) {
+func TestInvalidUTF8Conversions(t *testing.T) {
 	// Each invalid byte is one UTF-16 unit and one byte.
 	line := "\xff\xfeabc"
 	for byteCol, want := range map[int]int{0: 0, 1: 1, 2: 2, 3: 3, 5: 5, 999: 5} {
@@ -705,7 +705,7 @@ func TestS2InvalidUTF8Conversions(t *testing.T) {
 	}
 }
 
-func TestS2OffsetFromLSPPosNegativeLine(t *testing.T) {
+func TestOffsetFromLSPPosNegativeLine(t *testing.T) {
 	snap := editor.NewBuffer("ab\ncd\nef").Snapshot()
 	if got := offsetFromLSPPos(snap, lspPosition{Line: -3, Character: 1}, "utf-8"); got != 1 {
 		t.Fatalf("negative line offset = %d, want 1 (line 0 col 1)", got)
@@ -718,7 +718,7 @@ func TestS2OffsetFromLSPPosNegativeLine(t *testing.T) {
 	}
 }
 
-func TestS2WaitSyncedSentVersionAhead(t *testing.T) {
+func TestWaitSyncedSentVersionAhead(t *testing.T) {
 	mgr, _, doc := s2NewManager(t, s2Script{})
 	mgr.mu.Lock()
 	td := mgr.docs[doc.uri]
@@ -735,7 +735,7 @@ func TestS2WaitSyncedSentVersionAhead(t *testing.T) {
 	}
 }
 
-func TestS2ParseWorkspaceEditFiltersURIBeforeVersion(t *testing.T) {
+func TestParseWorkspaceEditFiltersURIBeforeVersion(t *testing.T) {
 	res := json.RawMessage(`{"documentChanges":[
 		{"textDocument":{"uri":"file:///other.go","version":99},"edits":[{"range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}},"newText":"X"}]},
 		{"textDocument":{"uri":"file:///target.go","version":3},"edits":[{"range":{"start":{"line":1,"character":0},"end":{"line":1,"character":2}},"newText":"Y"}]}
@@ -763,7 +763,7 @@ func TestS2ParseWorkspaceEditFiltersURIBeforeVersion(t *testing.T) {
 
 // ---------- 6. concurrency (panic under old unlocked reads) ----------
 
-func TestS2ConcurrentUntrackDidSaveExit(t *testing.T) {
+func TestConcurrentUntrackDidSaveExit(t *testing.T) {
 	mgr, ft, doc := s2NewManager(t, s2Script{})
 	if _, s := mgr.serverForURI(doc.uri); s == nil {
 		t.Fatal("server did not start")

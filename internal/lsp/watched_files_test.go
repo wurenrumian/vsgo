@@ -352,3 +352,33 @@ func TestNormalizeURIPathWatchedFiles(t *testing.T) {
 		t.Fatalf("backslash fold = %q", got)
 	}
 }
+
+// T-0036: watchedFiles payload shape.
+func TestWatchedFilesParams(t *testing.T) {
+	changes := []WatchedFile{{URI: "file:///x/a.go", Type: WatchedChanged}, {URI: "file:///x/b.go", Type: WatchedDeleted}}
+	data, err := json.Marshal(watchedFilesParams(changes))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"changes":[{"uri":"file:///x/a.go","type":2},{"uri":"file:///x/b.go","type":3}]}`
+	if string(data) != want {
+		t.Fatalf("params = %s, want %s", data, want)
+	}
+}
+
+// T-0036: NotifyWatchedFiles with no servers still observes via the
+// hook and never panics.
+func TestNotifyWatchedFilesHook(t *testing.T) {
+	mgr := NewManager(nil)
+	var got []WatchedFile
+	mgr.OnWatchedFiles = func(changes []WatchedFile) { got = changes }
+	mgr.NotifyWatchedFiles([]WatchedFile{{URI: "file:///x/a.go", Type: WatchedCreated}})
+	if len(got) != 1 || got[0].Type != 1 {
+		t.Fatalf("hook got %#v, want the Created change", got)
+	}
+	mgr.NotifyWatchedFiles(nil) // empty: no-op, no hook call
+	if len(got) != 1 {
+		t.Fatalf("empty notify changed hook state: %#v", got)
+	}
+	mgr.NotifyDidChangeConfiguration() // no servers: must not panic
+}

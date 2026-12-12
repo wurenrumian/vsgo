@@ -34,7 +34,7 @@ func (f *flakyGitTransport) Run(ctx context.Context, dirRel, name string, args .
 // A transient refresh failure (st.Err) must keep the previous git
 // status intact instead of publishing the empty snapshot (which
 // flashed "Not a git repository" and wiped tree badges).
-func TestS2RefreshTransientErrorKeepsStatus(t *testing.T) {
+func TestRefreshTransientErrorKeepsStatus(t *testing.T) {
 	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	if !pollUntil(tt, func() bool {
@@ -55,7 +55,7 @@ func TestS2RefreshTransientErrorKeepsStatus(t *testing.T) {
 
 // SCM header actions: Stage All stages changes+untracked, Unstage
 // All returns them; both buttons are present and labelled.
-func TestS2StageAllUnstageAllButtons(t *testing.T) {
+func TestStageAllUnstageAllButtons(t *testing.T) {
 	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	dir := a.proj.T.RootAbs()
@@ -105,7 +105,7 @@ func TestS2StageAllUnstageAllButtons(t *testing.T) {
 
 // Both handlers are trust-gated through gitOp/gitWriteBlocked:
 // restricted projects stage nothing, trusted projects stage.
-func TestS2StageAllTrustGated(t *testing.T) {
+func TestStageAllTrustGated(t *testing.T) {
 	skipIfShort(t)
 	a, tt := trustFixtureApp(t, trustIntentRestore)
 	a.gitStageAll()
@@ -130,7 +130,7 @@ func TestS2StageAllTrustGated(t *testing.T) {
 // blameGen: a fetch superseded by a newer generation is dropped, so
 // its (slower) rows never land. Simulated deterministically by
 // bumping the generation after blameFile starts its fetch.
-func TestS2BlameGenDropsStaleFetch(t *testing.T) {
+func TestBlameGenDropsStaleFetch(t *testing.T) {
 	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	if !pollUntil(tt, func() bool {
@@ -154,7 +154,7 @@ func TestS2BlameGenDropsStaleFetch(t *testing.T) {
 
 // Switching tabs away from and back to the blamed file reapplies
 // (and clears) the trailing inlays via activateTab.
-func TestS2BlameInlaysOnTabActivation(t *testing.T) {
+func TestBlameInlaysOnTabActivation(t *testing.T) {
 	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	if !pollUntil(tt, func() bool {
@@ -193,7 +193,7 @@ func TestS2BlameInlaysOnTabActivation(t *testing.T) {
 }
 
 // buildBlameInlays caps at maxBlameInlays even on a huge file.
-func TestS2BlameInlaysCap(t *testing.T) {
+func TestBlameInlaysCap(t *testing.T) {
 	buf := editor.NewBuffer(strings.Repeat("x\n", maxBlameInlays+1000))
 	lines := make([]gitsvc.BlameLine, 0, maxBlameInlays+1000)
 	for i := 1; i <= maxBlameInlays+1000; i++ {
@@ -208,7 +208,7 @@ func TestS2BlameInlaysCap(t *testing.T) {
 // The dirty-dirs index tiers directories (conflict > modified >
 // added/untracked) and dirDirty/gitColor match the pre-index
 // observable behavior for every case.
-func TestS2DirtyDirsIndex(t *testing.T) {
+func TestDirtyDirsIndex(t *testing.T) {
 	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	st := &gitsvc.Status{
@@ -271,7 +271,7 @@ func TestS2DirtyDirsIndex(t *testing.T) {
 // Multiline commit box: plain Enter inserts a newline, Cmd+Enter
 // commits the two-line message, and the Commit button path clears
 // the box on success.
-func TestS2MultilineCommitBox(t *testing.T) {
+func TestMultilineCommitBox(t *testing.T) {
 	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	dir := a.proj.T.RootAbs()

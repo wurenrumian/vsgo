@@ -84,3 +84,33 @@ func TestPickerOverlayDoesNotMoveEditor(t *testing.T) {
 		t.Fatalf("editor moved when picker opened: before %+v after %+v", before, after)
 	}
 }
+
+// Picker loading state: while candidates are in flight the empty
+// area reads Loading…; once loaded-empty it reads No matching….
+func TestPickerLoadingState(t *testing.T) {
+	a, tt := openTreeApp(t)
+	a.pickerMode.Set("files")
+	a.pickerQuery.Set("")
+	a.fileCands = nil
+	a.pickerOpen.Set(true)
+	gen := a.beginPickerLoad()
+	tt.Advance(150 * time.Millisecond)
+	if !a.pickerShowLoading() {
+		t.Fatal("pickerShowLoading = false while load in flight")
+	}
+	if !tt.HasText("Loading…") {
+		t.Fatalf("Loading… missing; texts=%q", tt.Texts())
+	}
+	if tt.HasText("No matching files") {
+		t.Fatalf("empty text shown while loading; texts=%q", tt.Texts())
+	}
+
+	a.endPickerLoad(gen)
+	tt.Advance(150 * time.Millisecond)
+	if a.pickerShowLoading() {
+		t.Fatal("still loading after endPickerLoad")
+	}
+	if !tt.HasText("No matching files") {
+		t.Fatalf("loaded-empty text missing; texts=%q", tt.Texts())
+	}
+}

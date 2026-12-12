@@ -46,7 +46,7 @@ func flakySvcForDir(t *testing.T, dir string) (*Service, *flakyTransport) {
 
 // A transient status failure (index.lock contention) is Err, not
 // NotRepo: Refresh must not report a healthy repo as gone.
-func TestS2RefreshTransientErrorIsErrNotNotRepo(t *testing.T) {
+func TestRefreshTransientErrorIsErrNotNotRepo(t *testing.T) {
 	_, dir := newOpsRepo(t)
 	svc, ft := flakySvcForDir(t, dir)
 	ft.failStatus = 1
@@ -71,7 +71,7 @@ func TestS2RefreshTransientErrorIsErrNotNotRepo(t *testing.T) {
 }
 
 // A genuine non-repository still reports NotRepo with no Err.
-func TestS2RefreshGenuineNonRepo(t *testing.T) {
+func TestRefreshGenuineNonRepo(t *testing.T) {
 	dir := t.TempDir()
 	lt, err := transport.NewLocal(dir)
 	if err != nil {
@@ -87,7 +87,7 @@ func TestS2RefreshGenuineNonRepo(t *testing.T) {
 }
 
 // isNotRepoError is case-insensitive and matches git's phrasing only.
-func TestS2IsNotRepoError(t *testing.T) {
+func TestIsNotRepoError(t *testing.T) {
 	if !isNotRepoError(errors.New("fatal: NOT A GIT REPOSITORY (or any of the parent directories): .git")) {
 		t.Error("uppercase not-a-repo phrasing not matched")
 	}
@@ -101,7 +101,7 @@ func TestS2IsNotRepoError(t *testing.T) {
 
 // A transient rev-parse failure must not latch the prefix: the next
 // call retries and settles on the real subdir prefix.
-func TestS2ProjectPrefixRecoversAfterTransientFailure(t *testing.T) {
+func TestProjectPrefixRecoversAfterTransientFailure(t *testing.T) {
 	_, dir := newOpsRepo(t)
 	sub := filepath.Join(dir, "sub")
 	if err := os.MkdirAll(sub, 0o755); err != nil {
@@ -130,7 +130,7 @@ func TestS2ProjectPrefixRecoversAfterTransientFailure(t *testing.T) {
 // StageAll stages modifications and untracked files; UnstageAll
 // returns them to the worktree side. Covers the unborn-HEAD edge
 // (no commit yet) where restore --staged has no HEAD to use.
-func TestS2StageAllUnstageAll(t *testing.T) {
+func TestStageAllUnstageAll(t *testing.T) {
 	svc, dir := newOpsRepo(t)
 	ctx := context.Background()
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\n// changed\n"), 0o644); err != nil {
@@ -161,7 +161,7 @@ func TestS2StageAllUnstageAll(t *testing.T) {
 	}
 }
 
-func TestS2StageAllUnstageAllUnbornHead(t *testing.T) {
+func TestStageAllUnstageAllUnbornHead(t *testing.T) {
 	dir := t.TempDir()
 	gitRun(t, dir, "init", "-q", "-b", "main")
 	gitRun(t, dir, "config", "user.email", "t@example.com")
@@ -188,7 +188,7 @@ func TestS2StageAllUnstageAllUnbornHead(t *testing.T) {
 // A local hunk apply must not leave vsgo-hunk-*.patch debris in the
 // worktree (the temp patch now lives outside the repo), and the
 // hunk must actually stage.
-func TestS2StageHunkLeavesNoPatchDebris(t *testing.T) {
+func TestStageHunkLeavesNoPatchDebris(t *testing.T) {
 	svc, dir := newOpsRepo(t)
 	ctx := context.Background()
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n\n// hunks\n"), 0o644); err != nil {
@@ -222,7 +222,7 @@ func TestS2StageHunkLeavesNoPatchDebris(t *testing.T) {
 // Concurrent prefix readers/writers must not race on s.prefix
 // (projectPrefix writes under prefixMu; toProject/toRepo/Refresh
 // read via currentPrefix). Meaningful under `go test -race`.
-func TestS2ProjectPrefixConcurrentAccess(t *testing.T) {
+func TestProjectPrefixConcurrentAccess(t *testing.T) {
 	_, dir := newOpsRepo(t)
 	sub := filepath.Join(dir, "sub")
 	if err := os.MkdirAll(sub, 0o755); err != nil {

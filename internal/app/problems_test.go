@@ -228,3 +228,113 @@ func TestSoftWrapTogglePersists(t *testing.T) {
 		t.Error("second toggle did not flip SoftWrap off")
 	}
 }
+
+// T-0036: diagnostic codes reach the Problems text as [code]; a
+// diagnostic without a code renders exactly as before.
+func TestProblemsShowCode(t *testing.T) {
+	a, tt := openTreeApp(t)
+	top := a.openRel("src/top.go", nil, false)
+	if top == nil {
+		t.Fatal("src/top.go did not open")
+	}
+	tt.Advance(150 * time.Millisecond)
+	off := strings.Index(top.Snapshot().String(), "src")
+	injectDiagCodes(t, a, "src/top.go", []string{"U1000", ""},
+		editor.Diagnostic{Start: off, End: off + 3, Severity: editor.SeverityError, Message: "first problem", Source: "gopls"},
+		editor.Diagnostic{Start: off, End: off + 3, Severity: editor.SeverityWarning, Message: "second problem", Source: "gopls"},
+	)
+	tt.Advance(150 * time.Millisecond)
+	groups := a.problemGroups()
+	if len(groups) != 1 || len(groups[0].Items) != 2 {
+		t.Fatalf("groups = %+v, want one group of two", groups)
+	}
+	first := problemText(groups[0].Items[0])
+	if !strings.Contains(first, "first problem [U1000]") {
+		t.Fatalf("first text = %q, want it to contain [U1000]", first)
+	}
+	second := problemText(groups[0].Items[1])
+	if !strings.Contains(second, "second problem") || strings.Contains(second, "[") {
+		t.Fatalf("second text = %q, want no code suffix (pre-T-0036 form)", second)
+	}
+}
+
+// --- 3b. Problems severity filter ---
+func TestFilterProblemGroupsPure(t *testing.T) {
+	groups := []problemGroup{
+		{Rel: "a.go", Items: []problemItem{
+			{Rel: "a.go", Diag: editor.Diagnostic{Severity: editor.SeverityError, Message: "e1"}},
+			{Rel: "a.go", Diag: editor.Diagnostic{Severity: editor.SeverityWarning, Message: "w1"}},
+		}},
+		{Rel: "b.go", Items: []problemItem{
+			{Rel: "b.go", Diag: editor.Diagnostic{Severity: editor.SeverityWarning, Message: "w2"}},
+		}},
+	}
+	errs := filterProblemGroups(groups, problemFilterErrors)
+	if len(errs) != 1 || errs[0].Rel != "a.go" || len(errs[0].Items) != 1 {
+		t.Fatalf("errors filter = %+v, want only a.go/e1", errs)
+	}
+	rows := buildProblemRows(errs)
+	if len(rows) != 2 || !rows[0].Header || rows[0].Count != 1 {
+		t.Fatalf("filtered rows = %+v, want header(count=1)+item", rows)
+	}
+	warns := filterProblemGroups(groups, problemFilterWarnings)
+	if len(warns) != 2 || len(warns[0].Items) != 1 || len(warns[1].Items) != 1 {
+		t.Fatalf("warnings filter = %+v, want both files with 1 each", warns)
+	}
+	if all := filterProblemGroups(groups, problemFilterAll); len(all) != 2 || len(all[0].Items) != 2 {
+		t.Fatalf("all filter = %+v, want unchanged", all)
+	}
+}
+
+func TestProblemsFilterUI(t *testing.T) {
+	a, tt := openTreeApp(t)
+	deep := a.openRel("src/sub/deep.go", nil, false)
+	top := a.openRel("src/top.go", nil, false)
+	tt.Advance(150 * time.Millisecond)
+	off := strings.Index(deep.Snapshot().String(), "Deep")
+	injectDiag(t, a, "src/sub/deep.go", editor.Diagnostic{
+		Start: off, End: off + 4, Severity: editor.SeverityError,
+		Message: "undefined: Deep", Source: "testls",
+	})
+	topOff := strings.Index(top.Snapshot().String(), "src")
+	injectDiag(t, a, "src/top.go", editor.Diagnostic{
+		Start: topOff, End: topOff + 3, Severity: editor.SeverityWarning,
+		Message: "unused package name", Source: "testls",
+	})
+	tt.Advance(150 * time.Millisecond)
+	a.showProblems.Set(true)
+	tt.Advance(150 * time.Millisecond)
+	if !tt.HasText("undefined: Deep") || !tt.HasText("unused package name") {
+		t.Fatalf("both problems should show under All; texts=%q", tt.Texts())
+	}
+
+	if err := tt.Click("Errors"); err != nil {
+		t.Fatalf("click Errors filter: %v; texts=%q", err, tt.Texts())
+	}
+	tt.Advance(150 * time.Millisecond)
+	if !tt.HasText("undefined: Deep") {
+		t.Errorf("error missing under Errors filter; texts=%q", tt.Texts())
+	}
+	if tt.HasText("unused package name") {
+		t.Errorf("warning shown under Errors filter; texts=%q", tt.Texts())
+	}
+	if n := a.diagCount.Peek(); n != 2 {
+		t.Errorf("diagCount = %d, want 2 (filter must not change totals)", n)
+	}
+
+	if err := tt.Click("Warnings"); err != nil {
+		t.Fatalf("click Warnings filter: %v; texts=%q", err, tt.Texts())
+	}
+	tt.Advance(150 * time.Millisecond)
+	if !tt.HasText("unused package name") || tt.HasText("undefined: Deep") {
+		t.Errorf("warnings filter wrong; texts=%q", tt.Texts())
+	}
+
+	if err := tt.Click("All"); err != nil {
+		t.Fatalf("click All filter: %v; texts=%q", err, tt.Texts())
+	}
+	tt.Advance(150 * time.Millisecond)
+	if !tt.HasText("undefined: Deep") || !tt.HasText("unused package name") {
+		t.Errorf("All filter should restore both; texts=%q", tt.Texts())
+	}
+}

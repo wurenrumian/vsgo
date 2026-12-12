@@ -17,7 +17,7 @@ import (
 )
 
 // T-0036: initialize-result capability parsing, both shapes.
-func TestParseInitCapabilitiesBatch19(t *testing.T) {
+func TestParseInitCapabilities(t *testing.T) {
 	enc, _, hasType, hasImpl := parseInitCapabilities(json.RawMessage(
 		`{"capabilities":{"positionEncoding":"utf-8","typeDefinitionProvider":true,"implementationProvider":{"resolveSupport":true}}}`))
 	if enc != "utf-8" || !hasType || !hasImpl {
@@ -38,7 +38,7 @@ func TestParseInitCapabilitiesBatch19(t *testing.T) {
 }
 
 // T-0036: navigate gates unadvertised providers before any RPC.
-func TestNavigateUnsupportedBatch19(t *testing.T) {
+func TestNavigateUnsupported(t *testing.T) {
 	mgr := NewManager(nil)
 	uri := "file:///x/main.go"
 	buf := editor.NewBuffer("package x\n")
@@ -56,7 +56,7 @@ func TestNavigateUnsupportedBatch19(t *testing.T) {
 
 // T-0036: workspace/configuration answering (injected func per
 // section, nil -> {}, no func -> historical nulls).
-func TestHandleServerRequestConfigurationBatch19(t *testing.T) {
+func TestHandleServerRequestConfiguration(t *testing.T) {
 	params := json.RawMessage(`{"items":[{"section":""},{"section":"gopls"},{"section":"missing"},{"section":"nilsec"}]}`)
 	mgr := &Manager{ConfigurationFunc: func(section string) any {
 		switch section {
@@ -102,7 +102,7 @@ func TestHandleServerRequestConfigurationBatch19(t *testing.T) {
 }
 
 // T-0036: diagnostic code rendering, both JSON shapes.
-func TestDiagCodeStringBatch19(t *testing.T) {
+func TestDiagCodeString(t *testing.T) {
 	cases := map[string]string{
 		`"U1000"`: "U1000",
 		`1000`:    "1000",
@@ -118,39 +118,9 @@ func TestDiagCodeStringBatch19(t *testing.T) {
 	}
 }
 
-// T-0036: watchedFiles payload shape.
-func TestWatchedFilesParamsBatch19(t *testing.T) {
-	changes := []WatchedFile{{URI: "file:///x/a.go", Type: WatchedChanged}, {URI: "file:///x/b.go", Type: WatchedDeleted}}
-	data, err := json.Marshal(watchedFilesParams(changes))
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `{"changes":[{"uri":"file:///x/a.go","type":2},{"uri":"file:///x/b.go","type":3}]}`
-	if string(data) != want {
-		t.Fatalf("params = %s, want %s", data, want)
-	}
-}
-
-// T-0036: NotifyWatchedFiles with no servers still observes via the
-// hook and never panics.
-func TestNotifyWatchedFilesHookBatch19(t *testing.T) {
-	mgr := NewManager(nil)
-	var got []WatchedFile
-	mgr.OnWatchedFiles = func(changes []WatchedFile) { got = changes }
-	mgr.NotifyWatchedFiles([]WatchedFile{{URI: "file:///x/a.go", Type: WatchedCreated}})
-	if len(got) != 1 || got[0].Type != 1 {
-		t.Fatalf("hook got %#v, want the Created change", got)
-	}
-	mgr.NotifyWatchedFiles(nil) // empty: no-op, no hook call
-	if len(got) != 1 {
-		t.Fatalf("empty notify changed hook state: %#v", got)
-	}
-	mgr.NotifyDidChangeConfiguration() // no servers: must not panic
-}
-
 // T-0036 real gopls (skipped off PATH): Implementation from an
 // interface method call lands on the concrete method.
-func TestGoplsImplementationBatch19(t *testing.T) {
+func TestGoplsImplementation(t *testing.T) {
 	if _, err := exec.LookPath("gopls"); err != nil {
 		t.Skip("gopls not on PATH")
 	}

@@ -2,111 +2,17 @@ package app
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
-	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"vsgo/internal/buffers"
 	"vsgo/internal/transport"
 )
-
-// skipIfNoGopls gates the real-gopls integration tests below (the
-// lsp package's integration test uses the same LookPath skip).
-func skipIfNoGopls(t *testing.T) {
-	t.Helper()
-	if _, err := exec.LookPath("gopls"); err != nil {
-		t.Skip("gopls not on PATH")
-	}
-}
-
-// openMissingImportFixture builds a tiny Go module whose main.go
-// uses fmt without importing it, opens it as a project, and waits
-// until gopls has published the undefined-fmt diagnostic (the
-// server's copy is loaded, so code actions will see the problem).
-func openMissingImportFixture(t *testing.T) (*App, *ui.Tester, string) {
-	t.Helper()
-	dir := tempDirRetry(t)
-	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module batch18fixture\n\ngo 1.23\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	src := "package main\n\nfunc main() {\n\tfmt.Println(\"hi\")\n}\n"
-	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(src), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	lt, err := transport.NewLocal(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	a := New()
-	closeAppOnCleanup(t, a)
-	a.OpenProjectSoon(lt)
-	tt := ui.NewTester(a.View, 1200, 800)
-	tt.Advance(200 * time.Millisecond)
-	doc := a.openRel("main.go", nil, false)
-	if doc == nil {
-		t.Fatal("openRel main.go returned nil")
-	}
-	if !pollWall(tt, 30*time.Second, func() bool {
-		for _, dg := range doc.Diagnostics() {
-			if strings.Contains(dg.Message, "undefined: fmt") {
-				return true
-			}
-		}
-		return false
-	}) {
-		t.Fatalf("gopls never published undefined-fmt diagnostic; diags=%v buffer=%q",
-			doc.Diagnostics(), doc.Buffer.String())
-	}
-	return a, tt, dir
-}
-
-// pollWall pumps the tester clock until cond holds or the wall
-// deadline passes (pollUntil's fixed iteration count is too short
-// for a cold gopls start).
-func pollWall(tt *ui.Tester, within time.Duration, cond func() bool) bool {
-	deadline := time.Now().Add(within)
-	for {
-		if cond() {
-			return true
-		}
-		if time.Now().After(deadline) {
-			return cond()
-		}
-		settleStep(tt)
-	}
-}
-
-func diskContains(dir, rel, substr string) bool {
-	b, err := os.ReadFile(filepath.Join(dir, rel))
-	return err == nil && strings.Contains(string(b), substr)
-}
-
-// editor.action.organizeImports adds the missing import to the
-// buffer (real gopls). Fix All has no equally constructible gopls
-// sample here; its path shares this code (same request/apply) and
-// is exercised as a save-chain step in the save test below only as
-// "must not break the save".
-func TestOrganizeImportsCommandAddsImport(t *testing.T) {
-	skipIfShort(t)
-	skipIfNoGopls(t)
-	a, tt, _ := openMissingImportFixture(t)
-	doc := a.openRel("main.go", nil, false)
-	if doc == nil {
-		t.Fatal("openRel main.go returned nil")
-	}
-	if !a.runCommandByID("editor.action.organizeImports") {
-		t.Fatal("organizeImports command missing from registry")
-	}
-	if !pollWall(tt, 30*time.Second, func() bool {
-		return strings.Contains(doc.Buffer.String(), "\"fmt\"")
-	}) {
-		t.Fatalf("buffer never gained the fmt import; buffer=%q", doc.Buffer.String())
-	}
-}
 
 // With organizeImportsOnSave on, saveDoc's async chain organizes
 // imports and the final plain save writes them to disk (disk
@@ -207,5 +113,108 @@ func TestSaveChainFolderPrefsOverride(t *testing.T) {
 	}
 	if !a.folderHas("organizeImportsOnSave") || !a.folderHas("formatOnSave") || a.folderHas("fixAllOnSave") {
 		t.Error("folderHas mismatch for save-chain keys")
+	}
+}
+
+// --- Fix 5 (save chain, gopls): closed mid-chain, late apply, recheck ---
+func s1ChainFixture(t *testing.T) (*App, *ui.Tester, *buffers.Doc, string) {
+	t.Helper()
+	skipIfShort(t)
+	skipIfNoGopls(t)
+	a, tt, dir := openMissingImportFixture(t)
+	doc := a.openRel("main.go", nil, false)
+	if doc == nil {
+		t.Fatal("main.go did not open")
+	}
+	tru := true
+	a.settings.FormatOnSave = &tru
+	return a, tt, doc, dir
+}
+
+// Close the doc while the async save chain is in flight: finish()
+// must skip the write entirely (pre-fix it saved the closed doc).
+func TestSaveChainClosedMidChainSkipsWrite(t *testing.T) {
+	a, tt, doc, dir := s1ChainFixture(t)
+	doc.Buffer.Set("package main\n\nfunc main() {}\n\n// chain-closed-marker\n")
+	if !a.saveDoc(doc) {
+		t.Fatal("saveDoc refused")
+	}
+	// Close before any tester pump: the chain's apply/finish
+	// postRuns stay queued behind this close.
+	a.closeDocNow("main.go")
+	if !pollWall(tt, 15*time.Second, func() bool { return !a.saveChainInFlight[doc] }) {
+		t.Fatal("save chain never finished")
+	}
+	if diskContains(dir, "main.go", "chain-closed-marker") {
+		t.Error("closed-mid-chain doc was written to disk")
+	}
+}
+
+// Shrink the step timeout and never pump the tester while the chain
+// runs: the applyEdits handoff times out (aborted), finish plain-
+// saves the user's text, and the late queued apply must NOT format
+// the buffer afterwards.
+func TestSaveChainLateApplyAfterTimeoutDoesNotEdit(t *testing.T) {
+	a, tt, doc, dir := s1ChainFixture(t)
+	old := saveStepTimeout
+	saveStepTimeout = 300 * time.Millisecond
+	defer func() { saveStepTimeout = old }()
+	unformatted := "package main\n\nfunc  main( ) {}\n"
+	doc.Buffer.Set(unformatted)
+	if !a.saveDoc(doc) {
+		t.Fatal("saveDoc refused")
+	}
+	// Let the chain time out against the unpumped tester queue.
+	time.Sleep(1200 * time.Millisecond)
+	if !pollWall(tt, 15*time.Second, func() bool { return !a.saveChainInFlight[doc] }) {
+		t.Fatal("save chain never finished")
+	}
+	tt.Advance(200 * time.Millisecond)
+	if got := doc.Buffer.String(); got != unformatted {
+		t.Fatalf("late applyEdits edited buffer after timeout: %q", got)
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != unformatted {
+		t.Fatalf("disk = %q, want the plain-saved unformatted buffer", b)
+	}
+}
+
+// External change lands while the chain is in flight: finish() must
+// re-run CheckSaveConflict (dialog stubbed to Cancel here) instead
+// of blindly overwriting the newer disk text.
+func TestSaveChainFinishRechecksConflict(t *testing.T) {
+	a, tt, doc, dir := s1ChainFixture(t)
+	var asked atomic.Int64
+	a.saveConflictDialog = func(string) int {
+		asked.Add(1)
+		return saveConflictCancel
+	}
+	doc.Buffer.Set("package main\n\nfunc main() {}\n\n// local-chain-edit\n")
+	if !a.saveDoc(doc) {
+		t.Fatal("saveDoc refused")
+	}
+	// External write after the chain head check, before finish.
+	external := "package main\n\n// external-writer-won\n"
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(external), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if !pollWall(tt, 15*time.Second, func() bool { return !a.saveChainInFlight[doc] }) {
+		t.Fatal("save chain never finished")
+	}
+	if asked.Load() == 0 {
+		t.Error("finish() never re-checked the save conflict (no dialog)")
+	}
+	b, err := os.ReadFile(filepath.Join(dir, "main.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(b) != external {
+		t.Fatalf("finish() overwrote external disk text: %q", b)
+	}
+	if !doc.Buffer.Modified() {
+		t.Error("cancelled finish should leave the buffer dirty")
 	}
 }

@@ -42,7 +42,7 @@ func s1TextsJoin(tt *ui.Tester) string { return strings.Join(tt.Texts(), "\n") }
 
 // Fix 1: multi-project capsules must follow 2 -> 3 -> 4 opens and
 // 3 -> 2 closes (a ui.Show(bool) predicate never flips on those).
-func TestS1MultiProjectCapsulesTransitions(t *testing.T) {
+func TestMultiProjectCapsulesTransitions(t *testing.T) {
 	a, tt := newBundleTesterApp(t, 1200)
 	openBundleDir(t, a, bundleProjDir(t, "alpha", map[string]string{"a.txt": "a\n"}))
 	openBundleDir(t, a, bundleProjDir(t, "beta", map[string]string{"b.txt": "b\n"}))
@@ -95,7 +95,7 @@ func TestS1MultiProjectCapsulesTransitions(t *testing.T) {
 
 // Fix 1b: the narrow projects dropdown must drop a closed project's
 // row while staying open (Show(open) bool never flips on close).
-func TestS1ProjectsPanelRowRemoval(t *testing.T) {
+func TestProjectsPanelRowRemoval(t *testing.T) {
 	a, tt := newBundleTesterApp(t, 800)
 	openBundleDir(t, a, bundleProjDir(t, "alpha", map[string]string{"a.txt": "a\n"}))
 	openBundleDir(t, a, bundleProjDir(t, "beta", map[string]string{"b.txt": "b\n"}))
@@ -133,7 +133,7 @@ func TestS1ProjectsPanelRowRemoval(t *testing.T) {
 
 // Fix 2a: pixel window resizes must not destroy/remount the split
 // editors; only crossing the narrow threshold collapses panes.
-func TestS1SplitResizeNoEditorRebuild(t *testing.T) {
+func TestSplitResizeNoEditorRebuild(t *testing.T) {
 	dir := writeViewsFixture(t)
 	a, tt := openViewsApp(t, dir)
 	a.openRel("main.go", nil, false)
@@ -168,7 +168,7 @@ func TestS1SplitResizeNoEditorRebuild(t *testing.T) {
 
 // Fix 2b: sidebar (Ctrl+B path) and bottom-panel toggles must not
 // destroy/remount the editor (mainArea/editorArea mount once).
-func TestS1SidebarBottomTogglePreserveEditor(t *testing.T) {
+func TestSidebarBottomTogglePreserveEditor(t *testing.T) {
 	dir := writeViewsFixture(t)
 	a, tt := openViewsApp(t, dir)
 	a.openRel("main.go", nil, false)
@@ -208,7 +208,7 @@ func TestS1SidebarBottomTogglePreserveEditor(t *testing.T) {
 // Fix 3 (settings): typing in the search field must not remount it
 // or mutate signals inside ui.Dynamic; Esc from a focused regular
 // button inside the card closes the panel (card-level OnKey).
-func TestS1SettingsSearchKeepsFieldAndEscFromButton(t *testing.T) {
+func TestSettingsSearchKeepsFieldAndEscFromButton(t *testing.T) {
 	a, tt, _, _ := openPanelProjectApp(t, "")
 	panelOpen(t, tt)
 	if !a.settingsOpen.Peek() {
@@ -256,7 +256,7 @@ func TestS1SettingsSearchKeepsFieldAndEscFromButton(t *testing.T) {
 }
 
 // Fix 3 (keybindings): typing must not remount its SearchField.
-func TestS1KeybindingsSearchKeepsField(t *testing.T) {
+func TestKeybindingsSearchKeepsField(t *testing.T) {
 	a, tt, _ := kbSeedApp(t, `[{"key":"ctrl+alt+s","command":"workbench.action.files.save"}]`)
 	kbOpenPage(t, a, tt)
 	before := a.kbPageInputEl
@@ -281,7 +281,7 @@ func TestS1KeybindingsSearchKeepsField(t *testing.T) {
 // chord immediately — the old manual tombstone loop re-registered a
 // no-op for the previously bound chord after the defaults, leaving
 // Ctrl+S dead until restart.
-func TestS1KeybindingsResetRestoresDefaultSave(t *testing.T) {
+func TestKeybindingsResetRestoresDefaultSave(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "keybindings.json")
 	if err := os.WriteFile(path, []byte(`[{"key":"ctrl+s","command":"-workbench.action.files.save"}]`), 0o644); err != nil {
 		t.Fatal(err)
@@ -329,7 +329,7 @@ func TestS1KeybindingsResetRestoresDefaultSave(t *testing.T) {
 }
 
 // Fix 4: overlay cards clamp to the window at small sizes.
-func TestS1OverlayCardsClampToWindow(t *testing.T) {
+func TestOverlayCardsClampToWindow(t *testing.T) {
 	a, tt, _, _ := openPanelProjectApp(t, "")
 	tt.Resize(700, 450)
 	tt.Advance(150 * time.Millisecond)
@@ -367,7 +367,7 @@ func TestS1OverlayCardsClampToWindow(t *testing.T) {
 // Fix 6: split-pane alignment — status bar and title follow the
 // focused pane; Ctrl+W closes a showing Markdown preview tab before
 // the source doc; overlay close returns focus to the right editor.
-func TestS1SplitStatusTitlePreviewCloseAndFocus(t *testing.T) {
+func TestSplitStatusTitlePreviewCloseAndFocus(t *testing.T) {
 	dir := writeViewsFixture(t)
 	a, tt := openViewsApp(t, dir)
 	a.openRel("main.go", nil, false)

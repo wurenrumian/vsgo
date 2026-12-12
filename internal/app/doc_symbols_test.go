@@ -15,7 +15,7 @@ import (
 // fetchDocSymbols must capture symbolSource/lspm on the UI thread:
 // swapping them (bundle switch/teardown) while the background fetch
 // is blocked must not change which source the fetch completes with.
-func TestS2FetchDocSymbolsCapturesSource(t *testing.T) {
+func TestFetchDocSymbolsCapturesSource(t *testing.T) {
 	dir := writeFixture(t)
 	lt, err := transport.NewLocal(dir)
 	if err != nil {
@@ -61,7 +61,7 @@ func TestS2FetchDocSymbolsCapturesSource(t *testing.T) {
 
 // With neither source set, fetchDocSymbols returns early without
 // marking the doc requested or spawning a fetch.
-func TestS2FetchDocSymbolsNoSourceEarlyReturn(t *testing.T) {
+func TestFetchDocSymbolsNoSourceEarlyReturn(t *testing.T) {
 	a := New()
 	closeAppOnCleanup(t, a)
 	a.symbolSource = nil
