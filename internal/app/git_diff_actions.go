@@ -10,6 +10,8 @@ import (
 	"vsgo/internal/gitsvc"
 	"vsgo/internal/transport"
 
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 )
 
@@ -101,6 +103,8 @@ func (a *App) ensureGroupDiff(g *editorGroup, t groupTab) {
 			ds := &editor.DiffState{Old: oldBuf, New: newBuf, Bindings: a.editorBindings()}
 			if t.Kind == tabDiff {
 				ds.Editable = true
+				ds.HunkActions = true
+				ds.RenderHunkActions = renderDiffHunkActions
 			}
 			a.applyEditorFontToDiffState(ds)
 			g.Diffs[t.ID] = ds
@@ -108,6 +112,18 @@ func (a *App) ensureGroupDiff(g *editorGroup, t groupTab) {
 			a.syncLayoutSignals()
 		})
 	})
+}
+
+// renderDiffHunkActions offers the one action that maps cleanly to a
+// HEAD-vs-buffer diff: restore this change's HEAD lines in the editor.
+// Staging stays in the Source Control hunk list, which diffs the index.
+func renderDiffHunkActions(bar ui.Element, act *editor.DiffHunkActions) {
+	bar.Style(s.Direction(s.Horizontal), s.Gap(4))
+	ui.Button("Revert Change").Style(
+		s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0),
+		s.Cursor(s.CursorPointer), s.Background(colButtonBG), s.FontSize(11),
+		s.TextColor(colChromeText), s.Hover(s.Background(colButtonHover)),
+	).FocusRing(false).Tooltip("Restore the HEAD lines for this change in the editor (undoable, not saved)").OnClick(act.Revert)
 }
 
 // refreshCommits reloads the Source Control COMMITS list (Log 20).
