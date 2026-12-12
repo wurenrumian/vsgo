@@ -280,6 +280,7 @@ func (a *App) explorerView() {
 				paneAction{Label: "New File", OnClick: func() { a.promptNewFile(a.treeTargetDir()) }},
 				paneAction{Label: "New Folder", OnClick: func() { a.promptNewFolder(a.treeTargetDir()) }})
 		})
+		a.treeDragOverlay()
 	})
 }
 
@@ -420,6 +421,7 @@ func (a *App) fileTree() {
 			return compactTreeNodes(a.proj.Children(n.Rel), a.cachedTreeChildren)
 		},
 		func(n workspace.Node, r ui.TreeRow) {
+			a.cacheTreeRowEl(n.Rel, r.Element())
 			// The menu hangs on a full-width row container (not the
 			row := ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))
 			row.ContextMenu(func(m *ui.Menu) {
@@ -435,9 +437,24 @@ func (a *App) fileTree() {
 			pressMulti := false
 			wasSel := false
 			r.Element().OnPointer(func(ev ui.PointerEvent) {
-				if ev.Kind != ui.PointerPress || ev.Button != 0 {
+				switch ev.Kind {
+				case ui.PointerMove:
+					a.moveTreeDrag(ev)
+					return
+				case ui.PointerRelease:
+					a.endTreeDrag(ev)
+					return
+				case ui.PointerCancel:
+					a.cancelTreeDrag()
+					return
+				case ui.PointerPress:
+				default:
 					return
 				}
+				if ev.Button != 0 {
+					return
+				}
+				a.clearTreeDragState()
 				pressMulti = ev.Mods&(ui.Cmd|ui.Shift) != 0
 				if ev.Mods&ui.Shift == 0 {
 					a.treeAnchor = n.Rel
@@ -448,11 +465,17 @@ func (a *App) fileTree() {
 						a.noteRowPress(n.Rel, ev)
 					}
 				}
+				if !pressMulti {
+					a.beginTreeDrag(n, ev)
+				}
 			})
 			if n.IsDir {
 				// the row lands on the list's row node (the
 				r.Element().OnClick(func() {
 					if pressMulti {
+						return
+					}
+					if a.treeDragConsumesClick() {
 						return
 					}
 					if a.treeRenameRel != nil && a.treeRenameRel.Peek() == n.Rel {
@@ -467,6 +490,9 @@ func (a *App) fileTree() {
 				// Re-clicking the already-selected file re-previews
 				r.Element().OnClick(func() {
 					if !wasSel || pressMulti {
+						return
+					}
+					if a.treeDragConsumesClick() {
 						return
 					}
 					if a.treeRenameRel != nil && a.treeRenameRel.Peek() == n.Rel {
@@ -588,6 +614,10 @@ func (a *App) fileTree() {
 				return true
 			}
 		case ui.KeyEscape:
+			if a.treeDrag != nil && a.treeDrag.Active {
+				a.cancelTreeDrag()
+				return true
+			}
 			if a.treeRenameRel != nil && a.treeRenameRel.Peek() != "" {
 				a.cancelTreeRename()
 				return true

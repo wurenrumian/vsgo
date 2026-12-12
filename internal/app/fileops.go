@@ -303,6 +303,15 @@ func (a *App) applyTreeRename(n workspace.Node, name string) {
 		a.toastMsg(err.Error())
 		return
 	}
+	a.applyTreeRenameTo(n, newRel)
+}
+
+// applyTreeRenameTo is the shared rename core: disk rename first,
+// then doc rekey/LSP/watch/tree migration onto newRel.
+func (a *App) applyTreeRenameTo(n workspace.Node, newRel string) {
+	if a.proj == nil || a.proj.T == nil || n.Rel == "" || n.Rel == "." {
+		return
+	}
 	if newRel == n.Rel {
 		return
 	}
@@ -443,6 +452,42 @@ func (a *App) applyTreeRename(n workspace.Node, name string) {
 		return
 	}
 	applyRename()
+}
+
+// moveNodeToDir moves n into dirRel under its own basename via the
+// rename core. Validation toasts here so drag release and tests share
+// one refusal path; a silent (empty-reason) refusal is a no-op.
+func (a *App) moveNodeToDir(n workspace.Node, dirRel string) bool {
+	if reason, ok := a.validateTreeMove(n, dirRel); !ok {
+		if reason != "" {
+			a.toastMsg(reason)
+		}
+		return false
+	}
+	newRel, err := joinRel(dirRel, path.Base(n.Rel))
+	if err != nil {
+		a.toastMsg(err.Error())
+		return false
+	}
+	t, bundle := a.proj.T, a.activeBundle
+	if _, isLocal := t.(*transport.Local); !isLocal {
+		bg.Go(func() {
+			_, serr := t.Stat(newRel)
+			a.postRun(func() {
+				if !a.bundleIsActive(bundle) || a.proj == nil || a.proj.T != t {
+					return
+				}
+				if serr == nil {
+					a.toastMsg(path.Base(newRel) + " already exists in that folder.")
+					return
+				}
+				a.applyTreeRenameTo(n, newRel)
+			})
+		})
+		return true
+	}
+	a.applyTreeRenameTo(n, newRel)
+	return true
 }
 
 // rekeyRelReferences migrates every App-side rel reference at or under

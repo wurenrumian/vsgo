@@ -349,6 +349,10 @@ type App struct {
 	baseFlightMu           sync.Mutex
 	baseInFlight           map[baseFlightKey]bool
 	treeEl                 *ui.TreeElement[workspace.Node, string]
+	treeDrag               *treeDragState
+	treeDragVer            *ui.Signal[int]
+	treeRowEls             map[string]ui.Element
+	treeDragLayer          ui.Element
 	revealGuard            bool
 	appIconSig             *ui.Signal[string]
 	panelSt                *settingsPanelState
