@@ -64,7 +64,11 @@ func TestRefreshGitCachesLocalBaseByHead(t *testing.T) {
 	}
 
 	// A commit moves HEAD: the rev change invalidates the cache and
-	// the refresh refetches the new base.
+	// the refresh refetches the new base. Stop the watcher and drain
+	// background git first: a concurrent git status would hold
+	// index.lock against the commit on slow CI runners.
+	a.closeWatcher()
+	settle(t, tt)
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("head two\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -132,6 +136,9 @@ func TestRefreshGitReusesHeadBaseWithoutGitShow(t *testing.T) {
 	}
 
 	// HEAD moves: the invalidated cache refetches each open doc once.
+	// Stop the watcher and drain background git first (index.lock).
+	a.closeWatcher()
+	settle(t, tt)
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("three\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
