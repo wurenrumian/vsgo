@@ -103,6 +103,7 @@ identifier 为 `io.github.wurenrumian.vsgo`。
   `keybindings.go`、`keybindings_ui.go`。
 - **编辑/LSP 接线**：`editorwire.go`、`edits.go`、`search_actions.go`、`lsp_actions.go`、`commands.go`、`editor_cmds_table.go`、
   `problems.go`、`docsymbols.go`、`blame_inlay.go`、`lsp_configuration.go`、`language.go`。
+- **编辑器窗（卫星窗）**：`editor_window.go`（窗/标签模型与生命周期）、`editor_window_actions.go`（打开/分离/关闭/归位）、`editor_window_view.go`（窗 chrome 与标签条渲染）、`editor_window_drag.go`（拖回宿主的指针/落点判定）。
 - **Git/远程**：`git_actions.go`、`git_diff_actions.go`、`sshpanel.go`（状态/拨号编排）、`sshpanel_view.go`
   （overlay 渲染）、`remote_open.go`、`remote_reconnect.go`、`trust.go`、`watcher.go`。
 

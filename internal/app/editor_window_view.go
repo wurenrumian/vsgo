@@ -1,0 +1,128 @@
+package app
+
+import (
+	s "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
+	"path/filepath"
+)
+
+// editorWindowView is the editor window's chrome: a 32px tab strip over
+// the editor card, plus this window's own picker/rename overlays.
+// Workbench commands stay with the host window's View except the
+// registered picker shortcuts below; undo/redo/find ride the editor
+// state's own bindings (wired by wireEditorState).
+func (a *App) editorWindowView(ew *editorWindow) {
+	if ew == nil || ew.owner == nil {
+		return
+	}
+	a = ew.owner
+	c := ui.Current()
+	ew.ctx = c
+	ew.toast = c.Toast
+	ew.toastAction = c.ToastAction
+	c.SetMenuPresentation(ui.PopoverMenus)
+	a.applyTheme(c)
+	if a.themeMode != nil {
+		ui.Watch(func() string { return a.themeMode.Get() }, func(mode, prev string) {
+			if mode != prev {
+				a.applyTheme(c)
+			}
+		})
+	}
+	ui.Shortcut(ui.Cmd, ui.KeyS, func() {
+		if t := ew.activeTab(); t != nil && t.doc != nil {
+			a.saveDoc(t.doc)
+		}
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyW, func() {
+		if t := ew.activeTab(); t != nil {
+			a.closeEditorWindowTab(ew, t.rel)
+		}
+	})
+	ui.Shortcut(ui.Cmd, ui.KeyP, func() { a.openFilesPicker() })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyP, func() { a.openCommandsPicker() })
+	ui.Shortcut(ui.Cmd, ui.KeyG, func() { a.openLinePicker() })
+	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyO, func() { a.openSymbolsPicker() })
+	bar := c.TitleBar()
+	ui.Column().Style(fill, s.Background(colFrameBG)).Children(func() {
+		ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
+			b := bar.Get()
+			return s.Of(s.Width(s.Fill), s.Height(32), s.Padding(0, max(b.Right, 8), 0, 8))
+		}), s.Gap(8), s.Align(s.Center), s.Background(colFrameBG)).Children(func() {
+			ui.ScrollView().Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(28)).Children(func() {
+				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+					ui.Dynamic(func() {
+						if ew.ver != nil {
+							_ = ew.ver.Get()
+						}
+						active := ew.activeTab()
+						for _, t := range ew.tabs {
+							a.editorWindowTabChip(ew, t, active != nil && t.rel == active.rel)
+						}
+					})
+				})
+			})
+			flatButton("Return", func() { a.closeEditorWindow(ew, true) })
+		})
+		ui.Show(func() bool { return a.renameOpen.Get() && a.renameOwner == ew }, func() {
+			a.renamePanel()
+		})
+		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 8, 8, 8)).Children(func() {
+			ui.Column().Style(editorPane).Children(func() {
+				ui.Dynamic(func() {
+					if ew.ver != nil {
+						_ = ew.ver.Get()
+					}
+					t := ew.activeTab()
+					if t == nil || t.state == nil {
+						ui.Text("File no longer open").Style(mutedText)
+						return
+					}
+					el := editor.View(t.state).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
+					attachEditorSmoothScroll(el, t.state)
+					ew.el = el
+					if ew.elRel != t.rel {
+						ew.elRel = t.rel
+						el.Focus()
+					}
+				})
+			})
+		})
+		ui.Show(func() bool { return a.pickerOpen.Get() && a.pickerOwner == ew }, func() {
+			a.pickerPanel()
+		})
+	})
+}
+
+// editorWindowTabChip draws one editor-window tab: icon, name, dirty
+// dot and a close button. The active chip sits on the editor background.
+func (a *App) editorWindowTabChip(ew *editorWindow, t *editorWindowTab, active bool) {
+	bg := s.Transparent
+	if active {
+		bg = colEditorBG
+	}
+	chip := ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 10), s.Gap(6), s.Align(s.Center), s.Radius(radiusTab), s.Cursor(s.CursorPointer), s.Background(bg))
+	chip.OnPointer(func(ev ui.PointerEvent) { a.editorWindowTabPointer(ew, t, ev) })
+	chip.Children(func() {
+		a.fileIcon(filepath.Base(t.rel))
+		ui.Text(filepath.Base(t.rel)).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))
+		if t.state != nil && t.doc != nil {
+			st, doc := t.state, t.doc
+			ui.Show(func() bool {
+				_ = st.Version()
+				return doc.Buffer.Modified()
+			}, func() {
+				ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(colChromeMuted))
+			})
+		}
+		closeBtn := ui.Button("×").Style(
+			s.Width(20), s.Height(20), s.Padding(0), s.BorderWidth(0),
+			s.Radius(radiusControl), s.Background(s.Transparent),
+			s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
+			s.TextColor(colChromeMuted), s.FontSize(14), s.Cursor(s.CursorPointer),
+			s.Justify(s.Center), s.Align(s.Center)).FocusRing(false)
+		closeBtn.Label("Close Tab").Tooltip("Close Tab").
+			OnClick(func() { a.closeEditorWindowTab(ew, t.rel) })
+	})
+}
