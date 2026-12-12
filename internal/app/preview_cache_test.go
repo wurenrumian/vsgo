@@ -18,6 +18,7 @@ import (
 func TestMermaidImageSourceCacheHitAndBound(t *testing.T) {
 	a := New()
 	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1200, 800)
 	a.themeMode.Set("dark") // forced mode: effectiveDark needs no window
 	src := "flowchart LR\n  A[Alpha] --> B[Beta]\n"
 	// Sentinel: pre-seed the exact production key with impossible
@@ -38,10 +39,10 @@ func TestMermaidImageSourceCacheHitAndBound(t *testing.T) {
 	for i := range 70 {
 		s := fmt.Sprintf("flowchart LR\n  A[Node %d] --> B\n", i)
 		v0 := a.previewVersion().Peek()
-		a.mermaidImageSource(s) // pending; published from the UI thread
-		waitFor(t, fmt.Sprintf("diagram %d publish", i), func() bool {
-			return a.previewVersion().Peek() > v0
-		})
+		a.mermaidImageSource(s) // pending; published on the tester thread
+		if !pollUntil(tt, func() bool { return a.previewVersion().Peek() > v0 }) {
+			t.Fatalf("diagram %d never published", i)
+		}
 		if _, _, _, err := a.mermaidImageSource(s); err != nil {
 			t.Fatalf("diagram %d: %v", i, err)
 		}

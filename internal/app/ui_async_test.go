@@ -11,7 +11,6 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
-	"vsgo/internal/bg"
 	"vsgo/internal/transport"
 )
 
@@ -100,6 +99,7 @@ func TestMermaidRenderIsAsync(t *testing.T) {
 
 	a := New()
 	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1200, 800)
 	a.themeMode.Set("dark")
 	src := "flowchart LR\n  A --> B\n"
 	v0 := a.previewVersion().Peek()
@@ -125,7 +125,9 @@ func TestMermaidRenderIsAsync(t *testing.T) {
 	}
 
 	close(release)
-	waitFor(t, "mermaid publish", func() bool { return a.previewVersion().Peek() > v0 })
+	if !pollUntil(tt, func() bool { return a.previewVersion().Peek() > v0 }) {
+		t.Fatal("mermaid render never published")
+	}
 	_, w, h, err := a.mermaidImageSource(src)
 	if err != nil || w != 640 || h != 480 {
 		t.Fatalf("after release: w=%v h=%v err=%v, want cache hit 640x480", w, h, err)
@@ -149,11 +151,11 @@ func TestMermaidStaleBundleDropped(t *testing.T) {
 
 	a := New()
 	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1200, 800)
 	a.themeMode.Set("dark")
 	a.activeBundle = &projectBundle{}
 	src := "flowchart LR\n  A --> B\n"
 	v0 := a.previewVersion().Peek()
-	base := bg.Running()
 
 	if _, _, _, err := a.mermaidImageSource(src); !errors.Is(err, errMermaidPending) {
 		t.Fatalf("first call err = %v, want pending", err)
@@ -166,12 +168,8 @@ func TestMermaidStaleBundleDropped(t *testing.T) {
 	a.activeBundle = &projectBundle{}
 	close(release)
 
-	deadline := time.Now().Add(5 * time.Second)
-	for bg.Running() > base {
-		if time.Now().After(deadline) {
-			t.Fatal("stale render never drained")
-		}
-		time.Sleep(10 * time.Millisecond)
+	if !pollUntil(tt, func() bool { return len(a.mermaidPending) == 0 }) {
+		t.Fatal("stale render never drained")
 	}
 	key := mermaidCacheKey(a.effectiveDark(), a.effectivePreviewMermaid(), src) + "/w640"
 	if _, ok := a.mermaidCache[key]; ok {

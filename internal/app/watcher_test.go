@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -491,6 +492,9 @@ func TestRenameFailureRestoresLocalWatches(t *testing.T) {
 // handle gone). If recycling fails and the user declines the permanent
 // delete, the directory stays, so its watch must come back.
 func TestDeleteRecycleFailureDeclineRestoresWatches(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("recycle bin is Windows-only; other platforms delete permanently")
+	}
 	a, tt, dir := openBatch20App(t, map[string]string{"gone/keep.txt": "keep\n"})
 	a.treeOpen.Add("gone")
 	a.syncWatches()
