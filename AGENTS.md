@@ -67,7 +67,8 @@
 go tool mygo build          # 正式构建（产物见上）
 go tool mygo dev            # 开发构建热重载
 go test ./internal/<pkg> -run '<Pattern>' -count=1   # 日常改动优先跑受影响包与局部用例
-go test ./... -short -count=1                        # 全量收口：协调者/CI 跑，worker 不跑
+go run ./tools/testshard -n 4 ./internal/app -short   # app 多进程分片，本地全量替代
+go test ./... -short -count=1                        # 生产行为/跨包变更或发版前；测试/文档改动交给 CI
 go vet ./... ; go tool mygo vet . ; go tool staticcheck ./...
 gofmt -l .                  # 必须为空
 ```
@@ -78,6 +79,8 @@ gofmt -l .                  # 必须为空
 > **派发 worker / 子代理的硬规则**：spec 必须写明只跑受影响包 + `-run` 过滤的定向用例；
 > **禁止全量 `go test ./...` 与 `go test ./internal/app -short`**。跨包证据最多列相关包。
 > 全量、`-short` 与 `-race` 由协调者在合并后统一跑，或交给 CI；worker 只交定向测试与静态门禁结果。
+>
+> 测试分层、`tools/testshard` 分片器用法、命名规则与已知 flake 见 `docs/TESTING.md`。
 
 环境变量：`VSGO_PROJECT` / `VSGO_THEME` / `VSGO_SETTINGS` / `VSGO_SHOT`
 说明见 README.md 环境变量表。
