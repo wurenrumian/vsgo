@@ -3,6 +3,7 @@
   "identifier": "io.github.wurenrumian.vsgo",
   "version": "0.8.0",
   "out": "build",
+  "i18n": { "dir": "internal/locales", "source": "en" },
   "ios": { "minimumSystemVersion": "17.0" },
   "android": { "minSdk": 26 }
 }

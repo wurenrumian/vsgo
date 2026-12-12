@@ -10,6 +10,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"vsgo/internal/locales"
 )
 
 const (
@@ -38,6 +40,27 @@ const fontDefaultLabel = "Default (monospace generic)"
 var panelCategoryOrder = []string{
 	settingsCategoryAppearance, "fonts", settingsCategoryEditor,
 	"git", settingsCategoryWindow, "general",
+}
+
+// settingsCategoryTitle localizes a panel category label; unknown
+// categories fall back to the capitalized raw name.
+func settingsCategoryTitle(cat string) string {
+	switch cat {
+	case settingsCategoryAppearance:
+		return locales.SettingsCategoryAppearance()
+	case settingsCategoryEditor:
+		return locales.SettingsCategoryEditor()
+	case settingsCategoryWindow:
+		return locales.SettingsCategoryWindow()
+	case settingsCategoryFonts:
+		return locales.SettingsCategoryFonts()
+	case settingsCategoryGit:
+		return locales.SettingsCategoryGit()
+	case settingsCategoryGeneral:
+		return locales.SettingsCategoryGeneral()
+	default:
+		return panelCategoryLabel(cat)
+	}
 }
 
 // settingsPanelState is the panel's reactive state for one App.
@@ -415,7 +438,7 @@ func (a *App) panelRailEl() {
 	st := a.panelState()
 	ui.Column().Style(s.Width(232), s.Height(s.Fill), s.Padding(12), s.Gap(8),
 		s.Background(colEditorBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault)).Children(func() {
-		ui.Text("Settings").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+		ui.Text(locales.SettingsPanelTitle()).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(colChromeText))
 		a.panelSearchFieldEl(false)
 		ui.Dynamic(func() {
 			_ = st.ver.Get()
@@ -505,7 +528,7 @@ func (a *App) settingsCardNarrowBody() {
 	st := a.panelState()
 	ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Gap(8)).Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("Settings").Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+			ui.Text(locales.SettingsPanelTitle()).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(colChromeText))
 			a.panelSearchFieldEl(true)
 		})
 		ui.Dynamic(func() {
@@ -551,7 +574,7 @@ func (a *App) panelChipsEl(scope, cat string, searching bool) {
 						}), s.Hover(s.Background(stateHoverColor(selected, colButtonHover))))
 					btn.Children(func() {
 						ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-							lbl := ui.Text(panelCategoryLabel(catName)).Style(s.FontSize(12), s.SingleLine(true))
+							lbl := ui.Text(settingsCategoryTitle(catName)).Style(s.FontSize(12), s.SingleLine(true))
 							if selected {
 								lbl.Style(s.TextColor(s.Palette.Accent), s.FontWeight(s.Bold))
 							} else {
@@ -563,7 +586,7 @@ func (a *App) panelChipsEl(scope, cat string, searching bool) {
 							}
 						})
 					})
-					btn.Label(panelCategoryLabel(catName) + " category").
+					btn.Label(settingsCategoryTitle(catName) + " category").
 						OnClick(func() { st.cat.Set(catName) })
 				}
 			})
@@ -585,7 +608,7 @@ func (a *App) panelContentHeaderEl(st *settingsPanelState) {
 	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 		ui.Text(func() string {
 			if strings.TrimSpace(a.settingsQuery.Get()) != "" {
-				return "Search Results"
+				return locales.SettingsSearchResults()
 			}
 			cat := st.cat.Get()
 			scope := a.panelScopeBound()
@@ -593,7 +616,7 @@ func (a *App) panelContentHeaderEl(st *settingsPanelState) {
 			if cat == "" || !slices.ContainsFunc(rows, func(r settingsRow) bool { return r.Category() == cat }) {
 				cat = a.panelFirstCategory(scope)
 			}
-			return panelCategoryLabel(cat)
+			return settingsCategoryTitle(cat)
 		}).Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Grow(1))
 		ui.Text(func() string {
 			return fmt.Sprintf("%d settings", len(a.panelFilteredRows(a.panelScopeBound())))
@@ -656,7 +679,7 @@ func (a *App) panelNavEl(scope, cat string, searching bool) {
 				}), s.Hover(s.Background(stateHoverColor(selected, colButtonHover))))
 			btn.Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-					lbl := ui.Text(panelCategoryLabel(catName)).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+					lbl := ui.Text(settingsCategoryTitle(catName)).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 					if selected {
 						lbl.Style(s.TextColor(s.Palette.Accent), s.FontWeight(s.Bold))
 					} else {
@@ -668,7 +691,7 @@ func (a *App) panelNavEl(scope, cat string, searching bool) {
 					}
 				})
 			})
-			btn.Label(panelCategoryLabel(catName) + " category").
+			btn.Label(settingsCategoryTitle(catName) + " category").
 				OnClick(func() { st.cat.Set(catName) })
 		}
 	})
@@ -700,7 +723,7 @@ func (a *App) panelSearchResultsEl(filtered []settingsRow) {
 		if len(inCat) == 0 {
 			continue
 		}
-		ui.Text(panelCategoryLabel(c)).Style(s.FontSize(11), s.FontWeight(s.Bold),
+		ui.Text(settingsCategoryTitle(c)).Style(s.FontSize(11), s.FontWeight(s.Bold),
 			s.TextColor(colChromeMuted), s.Padding(6, 8, 0))
 		for _, r := range inCat {
 			a.settingsRowEl(r, scope)
