@@ -404,13 +404,6 @@ func (a *App) refreshGit() {
 				lost = true
 			}
 		}
-		rev, revOk, checkRev := "", false, false
-		if bundle != nil && t != nil {
-			if _, isLocal := t.(*transport.Local); !isLocal {
-				checkRev = true
-				rev, revOk = git.HeadRev(ctx)
-			}
-		}
 		if ctx.Err() != nil {
 			return // project switched/torn down mid-refresh: publish nothing
 		}
@@ -434,8 +427,12 @@ func (a *App) refreshGit() {
 			if sel := a.gitState.sel.Peek(); sel != "" {
 				a.loadFileHunks(sel)
 			}
-			if checkRev && bundle != nil {
-				bundle.setBaseHeadRev(rev, revOk)
+			if bundle != nil {
+				// HEAD rides along with status --branch: same command,
+				// no extra process. A rev change invalidates the base
+				// cache, so the loop below refetches only after a
+				// commit/checkout, never on plain saves.
+				bundle.setBaseHeadRev(st.Head, st.Head != "")
 			}
 			if a.bufs != nil {
 				for _, d := range a.bufs.Docs() {
@@ -534,22 +531,24 @@ func (b *projectBundle) cachedBase(rel string) (string, bool, bool) {
 	return e.text, e.ok, true
 }
 
-func (b *projectBundle) storeBase(rel, text string, ok bool) {
+// baseRev snapshots the rev a fetch is about to read, so a landing
+// after HEAD moved is not stored under the new rev.
+func (b *projectBundle) baseRev() (string, bool) {
 	b.baseMu.Lock()
 	defer b.baseMu.Unlock()
-	if !b.baseRevKnown {
+	return b.baseHeadRev, b.baseRevKnown
+}
+
+func (b *projectBundle) storeBaseAt(rel, text string, ok bool, rev string, known bool) {
+	b.baseMu.Lock()
+	defer b.baseMu.Unlock()
+	if !known || !b.baseRevKnown || b.baseHeadRev != rev {
 		return
 	}
 	if b.baseCache == nil {
 		b.baseCache = map[string]remoteBaseEntry{}
 	}
-	b.baseCache[rel] = remoteBaseEntry{rev: b.baseHeadRev, text: text, ok: ok}
-}
-
-func (b *projectBundle) baseRevIsKnown() bool {
-	b.baseMu.Lock()
-	defer b.baseMu.Unlock()
-	return b.baseRevKnown
+	b.baseCache[rel] = remoteBaseEntry{rev: rev, text: text, ok: ok}
 }
 
 // status, change/branch/commit selections, the commit summary card

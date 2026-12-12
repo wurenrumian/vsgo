@@ -1,0 +1,149 @@
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"vsgo/internal/transport"
+)
+
+// T-0067: refreshGit used to run one git show per open doc on every
+// save. The base cache is now keyed by the HEAD oid that rides along
+// with status --branch, so a refresh without a commit is a pure cache
+// hit — including the negative entry for an untracked file.
+func TestRefreshGitCachesLocalBaseByHead(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("head one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	blameGit(t, dir, "Alice", "2024-01-02T03:04:05Z", "init", "-q", "-b", "main")
+	blameGit(t, dir, "Alice", "2024-01-02T03:04:05Z", "config", "core.autocrlf", "false")
+	blameGit(t, dir, "Alice", "2024-01-02T03:04:05Z", "add", ".")
+	blameGit(t, dir, "Alice", "2024-01-02T03:04:05Z", "commit", "-qm", "one")
+	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("untracked\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.openProject(lt)
+	tt := ui.NewTester(a.View, 1200, 800)
+	tt.Advance(200 * time.Millisecond)
+
+	b := a.activeBundle
+	if b == nil {
+		t.Fatal("no active bundle")
+	}
+	d := a.openRel("a.txt", nil, false)
+	if d == nil {
+		t.Fatal("openRel a.txt nil")
+	}
+	a.openRel("new.txt", nil, false)
+
+	a.refreshGit()
+	if !pollUntil(tt, func() bool {
+		_, _, hitA := b.cachedBase("a.txt")
+		_, _, hitNew := b.cachedBase("new.txt")
+		return hitA && hitNew
+	}) {
+		t.Fatal("base cache never filled for tracked+untracked docs")
+	}
+	if text, ok, hit := b.cachedBase("a.txt"); !hit || !ok || text != "head one\n" {
+		t.Fatalf("cached a.txt = %q ok=%v hit=%v, want HEAD text", text, ok, hit)
+	}
+	if _, ok, hit := b.cachedBase("new.txt"); !hit || ok {
+		t.Fatalf("cached new.txt ok=%v hit=%v, want a negative cache entry", ok, hit)
+	}
+
+	// A commit moves HEAD: the rev change invalidates the cache and
+	// the refresh refetches the new base.
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("head two\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	blameGit(t, dir, "Alice", "2024-01-03T03:04:05Z", "commit", "-aqm", "two")
+	a.refreshGit()
+	if !pollUntil(tt, func() bool {
+		return d.State.DiffBase != nil && d.State.DiffBase.String() == "head two\n"
+	}) {
+		t.Fatalf("DiffBase after HEAD move = %v, want new HEAD text", d.State.DiffBase)
+	}
+	if text, ok, hit := b.cachedBase("a.txt"); !hit || !ok || text != "head two\n" {
+		t.Fatalf("cached a.txt after move = %q ok=%v hit=%v, want new HEAD text", text, ok, hit)
+	}
+	if !pollUntil(tt, func() bool {
+		_, ok, hit := b.cachedBase("new.txt")
+		return hit && !ok
+	}) {
+		t.Fatal("negative entry not re-warmed after HEAD move")
+	}
+}
+
+// Same contract over the non-local path: two refreshes with an
+// unchanged HEAD must issue zero git show calls. The wrapped transport
+// counts them; a HEAD move then refetches exactly once per open doc.
+func TestRefreshGitReusesHeadBaseWithoutGitShow(t *testing.T) {
+	dir := remoteBaseRepo(t, map[string]string{"a.txt": "one\n", "b.txt": "two\n"})
+	a, tt, wrapped := openDelayedRemoteApp(t, dir, 0)
+	d1 := a.openRel("a.txt", nil, false)
+	d2 := a.openRel("b.txt", nil, false)
+	if d1 == nil || d2 == nil {
+		t.Fatal("openRel returned nil")
+	}
+	if !pollUntil(tt, func() bool {
+		return d1.State.DiffBase != nil && d2.State.DiffBase != nil
+	}) {
+		t.Fatal("initial bases never installed")
+	}
+	b := a.activeBundle
+	if b == nil {
+		t.Fatal("no active bundle")
+	}
+
+	// Warm the rev-keyed cache, then prove an unchanged-HEAD refresh
+	// adds no subprocess.
+	prev := a.gitState.status.Peek()
+	a.refreshGit()
+	if !pollUntil(tt, func() bool { return a.gitState.status.Peek() != prev }) {
+		t.Fatal("warm-up refresh never published status")
+	}
+	if !pollUntil(tt, func() bool {
+		_, _, hitA := b.cachedBase("a.txt")
+		_, _, hitB := b.cachedBase("b.txt")
+		return hitA && hitB
+	}) {
+		t.Fatal("cache not warmed for both docs")
+	}
+	before := wrapped.showRuns.Load()
+	prev = a.gitState.status.Peek()
+	a.refreshGit()
+	if !pollUntil(tt, func() bool { return a.gitState.status.Peek() != prev }) {
+		t.Fatal("second refresh never published status")
+	}
+	if got := wrapped.showRuns.Load(); got != before {
+		t.Fatalf("unchanged-HEAD refresh ran %d git show calls, want 0", got-before)
+	}
+
+	// HEAD moves: the invalidated cache refetches each open doc once.
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("three\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	blameGit(t, dir, "Alice", "2024-01-03T03:04:05Z", "commit", "-aqm", "three")
+	prev = a.gitState.status.Peek()
+	a.refreshGit()
+	if !pollUntil(tt, func() bool {
+		return d1.State.DiffBase != nil && d1.State.DiffBase.String() == "three\n"
+	}) {
+		t.Fatalf("DiffBase after HEAD move = %v, want three", d1.State.DiffBase)
+	}
+	if got := wrapped.showRuns.Load(); got != before+2 {
+		t.Fatalf("HEAD move ran %d git show calls, want 2 (one per doc)", got-before)
+	}
+}

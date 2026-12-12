@@ -42,6 +42,10 @@ func cleanCode(c byte) bool { return c == ' ' || c == '.' || c == 0 }
 // Status is one refresh of the repository (project-relative paths).
 type Status struct {
 	Branch string
+	// Head is the HEAD commit oid, "" for an unborn branch. It rides
+	// along with status --branch so callers key HEAD-content caches
+	// without a second rev-parse subprocess.
+	Head   string
 	Ahead  int
 	Behind int
 	Files  map[string]FileStatus
@@ -266,6 +270,9 @@ func ParseStatus(out []byte) *Status {
 			fields := strings.Fields(rec)
 			if len(fields) >= 3 && fields[1] == "branch.head" {
 				st.Branch = fields[2]
+			}
+			if len(fields) >= 3 && fields[1] == "branch.oid" && fields[2] != "(initial)" {
+				st.Head = fields[2]
 			}
 			if len(fields) >= 4 && fields[1] == "branch.ab" {
 				st.Ahead, _ = strconv.Atoi(strings.TrimPrefix(fields[2], "+"))

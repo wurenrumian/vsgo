@@ -8,7 +8,8 @@ import (
 func rec(parts ...string) string { return strings.Join(parts, "\x00") + "\x00" }
 
 func TestParseStatus(t *testing.T) {
-	out := "# branch.head main\x00" +
+	out := "# branch.oid 0123456789abcdef\x00" +
+		"# branch.head main\x00" +
 		"# branch.ab +2 -1\x00" +
 		rec("1 .M S... 100644 100644 100644 abc def src/main.go") +
 		rec("1 A. S... 000000 100644 100644 00000 abc src/new file.go") +
@@ -21,6 +22,9 @@ func TestParseStatus(t *testing.T) {
 	st := ParseStatus([]byte(out))
 	if st.Branch != "main" || st.Ahead != 2 || st.Behind != 1 {
 		t.Errorf("branch = %q +%d -%d", st.Branch, st.Ahead, st.Behind)
+	}
+	if st.Head != "0123456789abcdef" {
+		t.Errorf("Head = %q, want the branch.oid value", st.Head)
 	}
 	if got := st.Files["src/main.go"]; got.Worktree != 'M' || got.Staged != '.' {
 		t.Errorf("main.go = %+v", got)
@@ -47,6 +51,15 @@ func TestParseStatus(t *testing.T) {
 	}
 	if _, ok := st.Files["build"]; ok {
 		t.Error("ignored path leaked into Files")
+	}
+}
+
+// An unborn branch reports "(initial)": Head stays empty so base
+// caching treats the rev as unknown instead of keying on a sentinel.
+func TestParseStatusUnbornHead(t *testing.T) {
+	st := ParseStatus([]byte("# branch.oid (initial)\x00# branch.head main\x00"))
+	if st.Head != "" {
+		t.Errorf("Head = %q, want empty for an unborn branch", st.Head)
 	}
 }
 

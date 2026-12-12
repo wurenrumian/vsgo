@@ -468,7 +468,7 @@ func (a *App) prewarmBundleBase(b *projectBundle, rels []string) {
 			}
 			text, ok := git.BaseText(ctx, rel)
 			if revOk && b.baseGen.Load() == gen {
-				b.storeBase(rel, text, ok)
+				b.storeBaseAt(rel, text, ok, rev, true)
 			}
 			out = append(out, fetched{rel, text, ok})
 		}
@@ -587,27 +587,38 @@ func (a *App) attachBase(d *buffers.Doc) {
 		t = a.proj.T
 	}
 	if _, isLocal := t.(*transport.Local); isLocal {
-		install(git.BaseText(ctx, d.Rel))
+		rev, revKnown := "", false
+		if bundle != nil {
+			rev, revKnown = bundle.baseRev()
+		}
+		text, ok := git.BaseText(ctx, d.Rel)
+		if bundle != nil {
+			bundle.storeBaseAt(d.Rel, text, ok, rev, revKnown)
+		}
+		install(text, ok)
 		return
 	}
 	if bundle != nil && !bundle.baseSyncSlow.Load() {
+		rev, revKnown := bundle.baseRev()
 		cctx, cancel := context.WithTimeout(ctx, a.remoteBaseSyncBudget())
 		text, ok := git.BaseText(cctx, d.Rel)
 		timedOut := cctx.Err() != nil
 		cancel()
 		if !timedOut {
-			if bundle.baseRevIsKnown() {
-				bundle.storeBase(d.Rel, text, ok)
-			}
+			bundle.storeBaseAt(d.Rel, text, ok, rev, revKnown)
 			install(text, ok)
 			return
 		}
 		bundle.baseSyncSlow.Store(true)
 	}
+	rev, revKnown := "", false
+	if bundle != nil {
+		rev, revKnown = bundle.baseRev()
+	}
 	bg.Go(func() {
 		base, ok := git.BaseText(ctx, d.Rel)
 		if bundle != nil && bundle.baseGen.Load() == gen {
-			bundle.storeBase(d.Rel, base, ok)
+			bundle.storeBaseAt(d.Rel, base, ok, rev, revKnown)
 		}
 		a.postRun(func() { install(base, ok) })
 	})
@@ -638,11 +649,15 @@ func (a *App) attachBaseAsync(d *buffers.Doc) {
 	}
 	install := a.baseInstaller(bundle, gen, d)
 	rel := d.Rel
+	rev, revKnown := "", false
+	if bundle != nil {
+		rev, revKnown = bundle.baseRev()
+	}
 	bg.Go(func() {
 		defer a.releaseBaseFlight(flight)
 		base, ok := git.BaseText(ctx, rel)
 		if bundle != nil && bundle.baseGen.Load() == gen {
-			bundle.storeBase(rel, base, ok)
+			bundle.storeBaseAt(rel, base, ok, rev, revKnown)
 		}
 		a.postRun(func() {
 			if bundle != nil && (bundle.destroyed || bundle.baseGen.Load() != gen) {
