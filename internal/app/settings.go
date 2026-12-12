@@ -409,6 +409,8 @@ func (a *App) normalizeUserPref(key string) {
 		a.settings.EditorLineHeight = normalizeEditorLineHeight(a.settings.EditorLineHeight)
 	case "columnGuides":
 		a.settings.ColumnGuides = normalizeColumnGuides(a.settings.ColumnGuides)
+	case "locale":
+		a.settings.Locale = normalizeLocale(a.settings.Locale)
 	case "autoSave":
 		a.settings.AutoSave = normalizeAutoSave(a.settings.AutoSave)
 	}
@@ -453,6 +455,12 @@ func (a *App) setUserPref(key string, raw json.RawMessage) error {
 			return err
 		}
 		a.settings.AppIcon = v
+	case "locale":
+		v, err := decodePrefJSON[string](raw)
+		if err != nil {
+			return err
+		}
+		a.settings.Locale = v
 	case "sidebarHidden":
 		v, err := decodePrefJSON[bool](raw)
 		if err != nil {
@@ -563,6 +571,8 @@ func (a *App) applySettingsKey(key string) {
 		a.applyThemeNow()
 	case "appIcon":
 		a.applyAppIcon()
+	case "locale":
+		a.applyLocale()
 	case "sidebarHidden":
 		if a.sidebarVisible != nil {
 			a.sidebarVisible.Set(!a.settings.SidebarHidden)

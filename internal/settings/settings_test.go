@@ -19,7 +19,7 @@ var (
 		"editorFontWeight", "editorLineHeight", "editorFontFeatures",
 		"columnGuides", "previewMermaid", "formatOnSave",
 		"organizeImportsOnSave", "fixAllOnSave", "confirmBeforeQuit",
-		"restoreLastProject", "scmAllBranches", "autoSave",
+		"restoreLastProject", "scmAllBranches", "autoSave", "locale",
 	}
 	testStateKeys = []string{
 		"sidebarWidth", "bottomPanelHeight", "zoom", "recent", "last",
@@ -474,5 +474,32 @@ func TestPartitionMapsCloneCanonicalHelpers(t *testing.T) {
 	out := SpliceRawPartition(orig, map[string]json.RawMessage{"k": json.RawMessage("2")}, orig)
 	if string(out["k"]) != "2" {
 		t.Errorf("SpliceRawPartition = %v", out)
+	}
+}
+
+func TestLocaleRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	if err := SaveFile(path, Settings{Locale: "zh-Hans"}, testPrefsKeys, testStateKeys); err != nil {
+		t.Fatalf("SaveFile: %v", err)
+	}
+	prefs := readFileMap(t, path)
+	if string(prefs["locale"]) != `"zh-Hans"` {
+		t.Errorf("prefs locale = %s, want zh-Hans", prefs["locale"])
+	}
+	state := readFileMap(t, StatePathFor(path))
+	if _, ok := state["locale"]; ok {
+		t.Errorf("state partition contains locale: %v", state)
+	}
+	if got := Load(path, testPrefsKeys, testStateKeys); got.Locale != "zh-Hans" {
+		t.Errorf("Load locale = %q, want zh-Hans", got.Locale)
+	}
+	// Unknown stored values fall back to follow-system.
+	bad := filepath.Join(dir, "bad.json")
+	if err := os.WriteFile(bad, []byte(`{"locale":"fr"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := Load(bad, testPrefsKeys, testStateKeys); got.Locale != "" {
+		t.Errorf("Load unknown locale = %q, want \"\"", got.Locale)
 	}
 }

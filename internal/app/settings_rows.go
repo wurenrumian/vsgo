@@ -28,6 +28,7 @@ func (r settingsRow) Category() string { return r.Field.Category }
 var settingsRowTitles = map[string]string{
 	"themeMode":             "Theme",
 	"appIcon":               "App Icon",
+	"locale":                "Locale",
 	"editorSoftWrap":        "Word Wrap",
 	"editorTabSize":         "Tab Size",
 	"editorFontSize":        "Editor Font Size",

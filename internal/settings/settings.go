@@ -89,6 +89,7 @@ type Settings struct {
 	ScmAllBranches        bool    `json:"scmAllBranches,omitempty"`
 	UiFontSize            int     `json:"uiFontSize,omitempty"`    // window UI font size, 0 = framework default (13); window-level like Zoom, no folder override
 	AppIcon               string  `json:"appIcon,omitempty"`       // candidate ID; ""/unknown = default a3; user-level only, no folder override
+	Locale                string  `json:"locale,omitempty"`        // "" follow system | "en" | "zh-Hans"; user-level only, no folder override
 	SidebarHidden         bool    `json:"sidebarHidden,omitempty"` // activity-bar sidebar folded away
 
 	SidebarWidth      float32            `json:"sidebarWidth,omitempty"`
@@ -202,6 +203,16 @@ func NormalizeAutoSave(v string) string {
 	}
 }
 
+// NormalizeLocale keeps known UI languages; unknown values collapse to "" (follow system).
+func NormalizeLocale(v string) string {
+	switch v {
+	case "", "en", "zh-Hans":
+		return v
+	default:
+		return ""
+	}
+}
+
 // StatePathFor returns the sibling state.json paired with a settings path.
 func StatePathFor(path string) string {
 	return filepath.Join(filepath.Dir(path), "state.json")
@@ -279,6 +290,7 @@ func Load(path string, prefsKeys, stateKeys []string) Settings {
 	loaded.EditorLineHeight = NormalizeEditorLineHeight(loaded.EditorLineHeight)
 	loaded.ColumnGuides = NormalizeColumnGuides(loaded.ColumnGuides)
 	loaded.AppIcon = normalizeAppIcon(loaded.AppIcon)
+	loaded.Locale = NormalizeLocale(loaded.Locale)
 	loaded.AutoSave = NormalizeAutoSave(loaded.AutoSave)
 	switch loaded.ThemeMode {
 	case "", "dark", "light", "system":

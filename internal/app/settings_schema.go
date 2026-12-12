@@ -52,6 +52,11 @@ var settingsSchema = []settingsField{
 		Hint: "Application icon, applied immediately to the window/Dock/taskbar icon and the in-app brand spots. The installed executable/desktop icon stays the default A3 (build-time resource). User-level only, no folder override; a3 is the default.",
 	},
 	{
+		Key: "locale", Category: settingsCategoryAppearance, Kind: settingsKindEnum,
+		Options: []string{"", "en", "zh-Hans"}, Folder: false,
+		Hint: "Interface language; \"\" (System) follows the OS language, en / zh-Hans force one. Applies immediately and persists across restarts. User-level only, no folder override.",
+	},
+	{
 		Key: "editorSoftWrap", Category: settingsCategoryEditor, Kind: settingsKindBool,
 		Folder: true,
 		Hint:   "Wrap long lines; absent means the framework default (off).",

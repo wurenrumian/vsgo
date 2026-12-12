@@ -348,6 +348,7 @@ func main() {
 		}
 	}
 	mygo.App.WhenReady(func() {
+		a.ApplyLocaleNow()
 		winTitle, stateKey := "vsgo", "main"
 		if target.FileOnly {
 			stateKey = "editor-main"

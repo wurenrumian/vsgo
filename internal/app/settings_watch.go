@@ -70,6 +70,7 @@ func (a *App) applySharedPrefs(loaded Settings) {
 	a.settings.ScmAllBranches = loaded.ScmAllBranches
 	a.settings.UiFontSize = loaded.UiFontSize
 	a.settings.AppIcon = loaded.AppIcon
+	a.settings.Locale = loaded.Locale
 	if a.hub != nil {
 		prefs, _ := partitionSettingsMaps(a.settings)
 		a.hub.mu.Lock()
@@ -87,6 +88,7 @@ func (a *App) applySharedPrefs(loaded Settings) {
 	a.applyEditorPrefs()
 	a.applyThemeNow()
 	a.applyAppIcon()
+	a.applyLocale()
 }
 
 // applySharedState overlays shared State; per-key maps preserve
