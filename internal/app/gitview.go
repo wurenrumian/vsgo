@@ -312,9 +312,20 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 		OnActivate(func(rel string) { a.openDiff(rel) })
 }
 
-// gitCommitList is the COMMITS section: short hash, subject, date.
+// gitCommitList is the COMMITS section: lane graph, short hash, subject.
 func (a *App) gitCommitList() {
-	ui.List(func() []gitsvc.LogCommit { return a.gitState.commits.Get() },
+	commits := a.gitState.commits.Get()
+	graph := gitGraphRows(commits)
+	lanes := 1
+	for _, g := range graph {
+		if g.Lanes > lanes {
+			lanes = g.Lanes
+		}
+	}
+	if lanes > 6 {
+		lanes = 6
+	}
+	ui.List(func() []gitsvc.LogCommit { return commits },
 		func(c gitsvc.LogCommit) string { return c.Hash },
 		func(c gitsvc.LogCommit, r ui.ListRow) {
 			a.armRowReclick(r.Element(), nil, func() bool { return a.gitState.commitSel.Peek() == c.Hash }, func() { a.showCommitStat(c.Hash) })
@@ -322,6 +333,9 @@ func (a *App) gitCommitList() {
 			row := ui.Row().Style(s.Width(s.Fill), s.Height(24), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.Tooltip(c.Short + " · " + c.Author + " · " + c.Date + " · " + c.Subject)
 			row.Children(func() {
+				if i := r.Index(); i >= 0 && i < len(graph) {
+					gitGraphCell(graph[i], lanes)
+				}
 				ui.Text(c.Short).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
 				ui.Text(c.Subject).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 			})

@@ -14,12 +14,15 @@ type LogCommit struct {
 	Hash    string // full hash
 	Short   string // git's abbreviated hash
 	Author  string
-	Date    string // %ad with --date=short: YYYY-MM-DD
+	Date    string   // %ad with --date=short: YYYY-MM-DD
+	Parents []string // full parent hashes, newest first
 	Subject string
 }
 
 // logFormat: NUL record end, %1f field separator (absent from messages/refs).
-const logFormat = "%H%x1f%h%x1f%an%x1f%ad%x1f%s"
+// Parents come before the subject, which stays last so a separator inside
+// a commit message cannot shift fields.
+const logFormat = "%H%x1f%h%x1f%an%x1f%ad%x1f%P%x1f%s"
 
 // Log returns newest n commits (all refs if allBranches); unborn HEAD = empty.
 func (s *Service) Log(ctx context.Context, n int, allBranches bool) ([]LogCommit, error) {
@@ -47,12 +50,13 @@ func parseLog(out []byte) []LogCommit {
 		if rec == "" {
 			continue
 		}
-		f := strings.SplitN(rec, "\x1f", 5)
-		if len(f) < 5 || f[0] == "" {
+		f := strings.SplitN(rec, "\x1f", 6)
+		if len(f) < 6 || f[0] == "" {
 			continue
 		}
 		commits = append(commits, LogCommit{
-			Hash: f[0], Short: f[1], Author: f[2], Date: f[3], Subject: f[4],
+			Hash: f[0], Short: f[1], Author: f[2], Date: f[3],
+			Parents: strings.Fields(f[4]), Subject: f[5],
 		})
 	}
 	return commits

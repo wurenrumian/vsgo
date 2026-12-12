@@ -86,7 +86,7 @@ func TestParseBranches(t *testing.T) {
 // A subject containing the field separator must not drop the commit
 // (SUBJECT is the last field, so SplitN keeps the separator in it).
 func TestParseLogKeepsSeparatorInSubject(t *testing.T) {
-	out := "abc123\x1fabc123\x1fTest\x1f2026-12-09\x1ffix: one\x1ftwo\x00"
+	out := "abc123\x1fabc123\x1fTest\x1f2026-12-09\x1fdef456 ghi789\x1ffix: one\x1ftwo\x00"
 	cs := parseLog([]byte(out))
 	if len(cs) != 1 {
 		t.Fatalf("commits = %+v", cs)
@@ -96,6 +96,9 @@ func TestParseLogKeepsSeparatorInSubject(t *testing.T) {
 	}
 	if cs[0].Hash != "abc123" || cs[0].Date != "2026-12-09" || cs[0].Author != "Test" {
 		t.Errorf("commit = %+v", cs[0])
+	}
+	if len(cs[0].Parents) != 2 || cs[0].Parents[0] != "def456" || cs[0].Parents[1] != "ghi789" {
+		t.Errorf("parents = %v", cs[0].Parents)
 	}
 }
 

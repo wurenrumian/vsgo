@@ -258,6 +258,10 @@ func TestScreenshotUI(t *testing.T) {
 			time.Sleep(30 * time.Millisecond)
 			tt.Advance(100 * time.Millisecond)
 		}
+		for i := 0; i < 100 && len(a.gitState.commits.Peek()) == 0; i++ {
+			time.Sleep(30 * time.Millisecond)
+			tt.Advance(100 * time.Millisecond)
+		}
 		time.Sleep(200 * time.Millisecond)
 		tt.Advance(100 * time.Millisecond)
 		writeScreenshot(t, tt, out)
