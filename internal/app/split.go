@@ -220,6 +220,91 @@ func (a *App) openFileToSide(rel string) {
 	a.saveSessionSoon()
 }
 
+// openSearchPreview opens rel as a transient preview in the dedicated
+// right-hand search group, creating it on first use and reusing it
+// afterwards. At the group limit it falls back to the focused group.
+func (a *App) openSearchPreview(rel string, pos *editor.Pos) *buffers.Doc {
+	a.ensureLayout()
+	if a.layout == nil || a.focusedGroupID == nil {
+		return a.openPreviewRel(rel, pos)
+	}
+	if a.searchPreviewGroupID != 0 {
+		if g := findEditorGroup(a.layout, a.searchPreviewGroupID); g != nil {
+			a.focusGroup(g)
+			d := a.openPreviewRel(rel, pos)
+			a.restoreSearchPreviewGroup(rel, pos, d)
+			return d
+		}
+		a.searchPreviewGroupID = 0
+	}
+	if a.groupCount() >= maxEditorGroups {
+		return a.openPreviewRel(rel, pos)
+	}
+	target := a.focusedGroupPeek()
+	if target == nil {
+		return a.openPreviewRel(rel, pos)
+	}
+	fresh := a.newGroup()
+	root, ok := insertGroup(a.layout, target.ID, fresh, splitAxisRow, false)
+	if !ok {
+		return a.openPreviewRel(rel, pos)
+	}
+	a.layout = root
+	a.searchPreviewGroupID = fresh.ID
+	a.focusGroup(fresh)
+	a.bumpLayoutVersion()
+	d := a.openPreviewRel(rel, pos)
+	a.restoreSearchPreviewGroup(rel, pos, d)
+	return d
+}
+
+// restoreSearchPreviewGroup puts rel back in the search group when
+// replacing a clean preview pruned that group as empty mid-open, or
+// when rel landed in another group.
+func (a *App) restoreSearchPreviewGroup(rel string, pos *editor.Pos, d *buffers.Doc) {
+	if d == nil || a.searchPreviewGroupID == 0 || a.layout == nil {
+		return
+	}
+	if g := findEditorGroup(a.layout, a.searchPreviewGroupID); g != nil {
+		if _, ok := g.fileTab(rel); ok {
+			return
+		}
+		a.openTabInGroup(g, fileGroupTab(rel))
+		for _, other := range a.leafGroups() {
+			if other != g {
+				a.closeTabInGroup(other, fileGroupTab(rel).ID)
+			}
+		}
+		a.focusGroup(g)
+		return
+	}
+	if a.groupCount() >= maxEditorGroups {
+		a.searchPreviewGroupID = 0
+		return
+	}
+	anchor := a.focusedGroupPeek()
+	if anchor == nil {
+		return
+	}
+	fresh := newEditorGroup(a.searchPreviewGroupID, nil, nil)
+	root, ok := insertGroup(a.layout, anchor.ID, fresh, splitAxisRow, false)
+	if !ok {
+		return
+	}
+	a.layout = root
+	a.bumpLayoutVersion()
+	if tab, ok := anchor.fileTab(rel); ok {
+		a.openTabInGroup(fresh, tab)
+		a.focusGroup(fresh)
+		a.closeTabInGroup(anchor, tab.ID)
+	} else {
+		a.focusGroup(fresh)
+		a.openPreviewRel(rel, pos)
+	}
+	a.bumpLayoutVersion()
+	a.saveSessionSoon()
+}
+
 // closeSplitEditor closes the focused group (when more than one exists).
 func (a *App) closeSplitEditor() {
 	if a.groupCount() <= 1 {

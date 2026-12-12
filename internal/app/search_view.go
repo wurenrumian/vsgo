@@ -165,7 +165,7 @@ func (a *App) searchView() {
 						return
 					}
 					pos := editor.Pos{Line: row.Line - 1, Col: 0}
-					a.openPreviewRel(row.Rel, &pos)
+					a.openSearchPreview(row.Rel, &pos)
 				})
 				if row.Header {
 					ui.Row().Style(s.Gap(6), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
@@ -239,7 +239,7 @@ func (a *App) activateSearchRow(row searchRow) {
 		return
 	}
 	pos := editor.Pos{Line: row.Line - 1, Col: 0}
-	a.openRel(row.Rel, &pos, false)
+	a.openSearchPreview(row.Rel, &pos)
 }
 
 // focusSearchResults moves the selection to the first (last=false) or

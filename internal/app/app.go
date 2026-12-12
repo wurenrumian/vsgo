@@ -110,12 +110,13 @@ type App struct {
 	activeRel       *ui.Signal[string]
 	// Editor groups (D-09/D-11). The legacy split signals below are
 	// compatibility mirrors kept in sync by syncLayoutSignals.
-	layout         *splitNode
-	layoutVer      *ui.Signal[int]
-	focusedGroupID *ui.Signal[int]
-	groupSeq       int
-	primaryGroup   map[string]int
-	editorEls      map[int]ui.Element
+	layout               *splitNode
+	layoutVer            *ui.Signal[int]
+	focusedGroupID       *ui.Signal[int]
+	searchPreviewGroupID int // dedicated search preview group, 0 for none
+	groupSeq             int
+	primaryGroup         map[string]int
+	editorEls            map[int]ui.Element
 	// Tab drag (D-19): the ghost/targets render from these cached
 	// elements and the drag state signal.
 	groupTabBars  map[int]ui.Element
