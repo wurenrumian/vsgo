@@ -282,3 +282,65 @@ func TestSyncErrorsAreDistinguishable(t *testing.T) {
 		t.Fatal("push created main on the remote without an upstream")
 	}
 }
+
+func TestCommitAmendReplacesHead(t *testing.T) {
+	svc, dir := newOpsRepo(t)
+	ctx := context.Background()
+	if err := svc.CommitAmend(ctx, "  "); err == nil {
+		t.Fatal("CommitAmend with blank message succeeded")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "extra.txt"), []byte("extra"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Stage(ctx, "extra.txt"); err != nil {
+		t.Fatalf("Stage: %v", err)
+	}
+	if err := svc.CommitAmend(ctx, "amended"); err != nil {
+		t.Fatalf("CommitAmend: %v", err)
+	}
+	cs, err := svc.Log(ctx, 5, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cs) != 1 || cs[0].Subject != "amended" {
+		t.Fatalf("log = %+v, want one amended commit", cs)
+	}
+}
+
+func TestUndoLastCommitKeepsChangesStaged(t *testing.T) {
+	svc, dir := newOpsRepo(t)
+	ctx := context.Background()
+	if err := os.WriteFile(filepath.Join(dir, "second.txt"), []byte("second"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Stage(ctx, "second.txt"); err != nil {
+		t.Fatalf("Stage: %v", err)
+	}
+	if err := svc.Commit(ctx, "second"); err != nil {
+		t.Fatalf("Commit: %v", err)
+	}
+	if err := svc.UndoLastCommit(ctx); err != nil {
+		t.Fatalf("UndoLastCommit: %v", err)
+	}
+	cs, err := svc.Log(ctx, 5, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cs) != 1 || cs[0].Subject != "init" {
+		t.Fatalf("log = %+v, want only init", cs)
+	}
+	st := svc.Refresh(ctx)
+	f, ok := st.Files["second.txt"]
+	if !ok || f.Staged == ' ' || f.Staged == '.' || f.Staged == 0 {
+		t.Fatalf("second.txt status = %+v ok=%v, want staged", f, ok)
+	}
+	body, err := os.ReadFile(filepath.Join(dir, "second.txt"))
+	if err != nil || string(body) != "second" {
+		t.Fatalf("worktree second.txt = %q, %v", body, err)
+	}
+
+	svc1, _ := newOpsRepo(t)
+	if err := svc1.UndoLastCommit(ctx); err == nil {
+		t.Fatal("UndoLastCommit on single-commit repo succeeded")
+	}
+}

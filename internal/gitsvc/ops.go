@@ -59,6 +59,25 @@ func (s *Service) Commit(ctx context.Context, message string) error {
 	return err
 }
 
+// CommitAmend replaces HEAD with the staged changes under message.
+func (s *Service) CommitAmend(ctx context.Context, message string) error {
+	if strings.TrimSpace(message) == "" {
+		return errors.New("empty commit message")
+	}
+	s.cmd.Lock()
+	defer s.cmd.Unlock()
+	_, err := s.t.Run(ctx, ".", "git", safeGitArgs("commit", "-q", "--amend", "-m", message)...)
+	return err
+}
+
+// UndoLastCommit moves HEAD back one commit, keeping its changes staged.
+func (s *Service) UndoLastCommit(ctx context.Context) error {
+	s.cmd.Lock()
+	defer s.cmd.Unlock()
+	_, err := s.t.Run(ctx, ".", "git", safeGitArgs("reset", "--soft", "HEAD~1")...)
+	return err
+}
+
 // Branch is one `git branch -a` row; Remote marks remote-tracking refs.
 type Branch struct {
 	Name     string

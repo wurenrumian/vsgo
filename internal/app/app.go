@@ -460,6 +460,7 @@ func newApp(hub *runtimeHub) *App {
 		commitDiff:  ui.NewSignal(""),
 		commitSel:   ui.NewSignal(""),
 		msg:         ui.NewSignal(""),
+		amend:       ui.NewSignal(false),
 		diffRel:     ui.NewSignal(""),
 		blameOpen:   ui.NewSignal(false),
 		blameRel:    ui.NewSignal(""),

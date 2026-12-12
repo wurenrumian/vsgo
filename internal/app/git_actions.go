@@ -114,11 +114,17 @@ func (a *App) gitCommitMessage() {
 	if a.git == nil {
 		return
 	}
+	amend := a.gitState.amend != nil && a.gitState.amend.Peek()
 	git := a.git
 	bundle := a.activeBundle
 	ctx := a.gitCtx()
 	bg.Go(func() {
-		err := git.Commit(ctx, msg)
+		var err error
+		if amend {
+			err = git.CommitAmend(ctx, msg)
+		} else {
+			err = git.Commit(ctx, msg)
+		}
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
 				return
@@ -127,11 +133,38 @@ func (a *App) gitCommitMessage() {
 				a.toastError("commit: " + err.Error())
 				return
 			}
+			if amend {
+				a.gitState.amend.Set(false)
+				a.gitState.msg.Set("")
+				a.refreshGit()
+				a.refreshCommits()
+				a.toastMsg("Amended last commit")
+				return
+			}
 			a.gitState.msg.Set("")
 			a.refreshGit()
 			a.refreshCommits()
 			a.toastMsg("Committed")
 		})
+	})
+}
+
+// gitUndoLastCommit soft-resets the last commit after confirmation;
+// its changes stay staged.
+func (a *App) gitUndoLastCommit() {
+	if a.gitWriteBlocked() {
+		return
+	}
+	if a.git == nil || a.gitState.busy.Peek() != "" {
+		return
+	}
+	if !confirmAction(a, "Undo the last commit? Its changes stay staged.", "Undo Commit") {
+		return
+	}
+	a.gitOp("Undoing commit", func(ctx context.Context, svc *gitsvc.Service) error {
+		return svc.UndoLastCommit(ctx)
+	}, func() {
+		a.toastMsg("Last commit undone; changes stay staged")
 	})
 }
 
@@ -569,6 +602,7 @@ type gitState struct {
 	commitDiff        *ui.Signal[string]
 	hunks             *ui.Signal[[]gitsvc.Hunk]
 	msg               *ui.Signal[string]
+	amend             *ui.Signal[bool]
 	timer             *bg.Timer
 	diffRel           *ui.Signal[string]
 	blameOpen         *ui.Signal[bool]

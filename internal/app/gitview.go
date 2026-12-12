@@ -112,7 +112,17 @@ func (a *App) gitView() {
 			msg.Placeholder("Message for staged changes")
 			msg.Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 			msg.OnSubmit(func() { a.gitCommitMessage() })
-			ui.Button("Commit").Style(styleBoxButton, s.Height(26)).OnClick(func() { a.gitCommitMessage() })
+			ui.Button("Amend").Style(styleBoxButton, s.Height(26), s.Checked(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))).
+				Checked(func() bool { return a.gitState.amend.Get() }).
+				Tooltip("Replace the last commit with the staged changes and this message").
+				Disabled(func() bool { return a.gitState.busy.Get() != "" }).
+				OnClick(func() { a.gitState.amend.Set(!a.gitState.amend.Peek()) })
+			ui.Button(func() string {
+				if a.gitState.amend.Get() {
+					return "Commit (Amend)"
+				}
+				return "Commit"
+			}).Style(styleBoxButton, s.Height(26)).OnClick(func() { a.gitCommitMessage() })
 		})
 		// The change groups and history scroll together: with three
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
@@ -335,6 +345,11 @@ func (a *App) gitCommitList() {
 				// Height(24) matches RowHeight below: without it the
 				row := ui.Row().Style(s.Width(s.Fill), s.Height(24), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 				row.Tooltip(c.Short + " · " + c.Author + " · " + c.Date + " · " + c.Subject)
+				if r.Index() == 0 {
+					row.ContextMenu(func(m *ui.Menu) {
+						m.Item("Undo Last Commit (Soft)…").OnClick(func() { a.gitUndoLastCommit() })
+					})
+				}
 				row.Children(func() {
 					if i := r.Index(); i >= 0 && i < len(graph) {
 						gitGraphCell(graph[i], lanes)
