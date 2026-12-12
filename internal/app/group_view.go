@@ -27,14 +27,32 @@ func (a *App) renderSplit(n *splitNode) {
 	first := func() { a.renderSplit(n.First) }
 	second := func() { a.renderSplit(n.Second) }
 	if n.Axis == splitAxisColumn {
-		ui.SplitVerticalPercent(ratio, first, second).Gap(0).
+		ui.SplitVerticalPercent(ratio, first, second).Gap(editorGroupGap).
 			Limits(ui.SplitLimits{FirstMin: 100, SecondMin: 100}).Reset(50).
 			Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
 		return
 	}
-	ui.SplitPercent(ratio, first, second).Gap(0).
+	ui.SplitPercent(ratio, first, second).Gap(editorGroupGap).
 		Limits(ui.SplitLimits{FirstMin: 240, SecondMin: 240}).Reset(50).
 		Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill))
+}
+
+// editorPaneFocus rings the focused group's card. Single-group windows
+// keep the old layout; split panes all take the same 1px border, so the
+// ring never changes text metrics as focus moves.
+func (a *App) editorPaneFocus(g *editorGroup) s.Attr {
+	if a.groupCount() <= 1 {
+		return s.Attr{}
+	}
+	return s.Of(
+		s.BorderWidth(1),
+		s.BorderColor(func() s.Color {
+			if g != nil && a.focusedGroupID.Get() == g.ID {
+				return s.Palette.Accent
+			}
+			return s.Transparent
+		}),
+	)
 }
 
 // groupView draws one leaf: its own tab bar plus the active tab's content.
@@ -72,7 +90,7 @@ func (a *App) groupContent(g *editorGroup) {
 			a.welcomeView()
 			return
 		}
-		ui.Column().Style(editorPane, s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+		ui.Column().Style(editorPane, a.editorPaneFocus(g), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Text("No file selected in this pane.").Style(mutedText)
 		})
 		return
@@ -87,10 +105,10 @@ func (a *App) groupContent(g *editorGroup) {
 	switch t.Kind {
 	case tabMDPreview:
 		if doc == nil {
-			a.groupEmptyPlaceholder()
+			a.groupEmptyPlaceholder(g)
 			return
 		}
-		a.markdownSurface(doc, func() {
+		a.markdownSurface(g, doc, func() {
 			if ft, ok := g.fileTab(t.Rel); ok {
 				a.activateTabInGroup(g, ft.ID)
 				return
@@ -102,15 +120,15 @@ func (a *App) groupContent(g *editorGroup) {
 		a.groupDiffView(g, t)
 	default:
 		if doc == nil {
-			a.groupEmptyPlaceholder()
+			a.groupEmptyPlaceholder(g)
 			return
 		}
 		a.groupFileView(g, doc)
 	}
 }
 
-func (a *App) groupEmptyPlaceholder() {
-	ui.Column().Style(editorPane, s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+func (a *App) groupEmptyPlaceholder(g *editorGroup) {
+	ui.Column().Style(editorPane, a.editorPaneFocus(g), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 		ui.Text("No file selected in this pane.").Style(mutedText)
 	})
 }
@@ -120,7 +138,7 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 	g.shownRel = doc.Rel
 	if doc.IsImage {
 		_ = a.imageVer.Get()
-		ui.Column().Style(editorPane).Children(func() {
+		ui.Column().Style(editorPane, a.editorPaneFocus(g)).Children(func() {
 			a.breadcrumbs(doc.Rel)
 			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault)).Children(func() {
 				if src := a.imageSourceFor(doc); src != nil {
@@ -136,7 +154,7 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 		return
 	}
 	if doc.IsBinary {
-		ui.Column().Style(editorPane).Children(func() {
+		ui.Column().Style(editorPane, a.editorPaneFocus(g)).Children(func() {
 			a.breadcrumbs(doc.Rel)
 			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault), s.Gap(6)).Children(func() {
 				ui.Text("Binary file").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText))
@@ -147,10 +165,10 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 		return
 	}
 	if a.mdPreview.Get() && (a.mdPreviewGroup == 0 || a.mdPreviewGroup == g.ID) && isMarkdownPath(doc.Rel) {
-		a.markdownSurface(doc, func() { a.clearMarkdownPreviewInGroup(g.ID) })
+		a.markdownSurface(g, doc, func() { a.clearMarkdownPreviewInGroup(g.ID) })
 		return
 	}
-	ui.Column().Style(editorPane).Children(func() {
+	ui.Column().Style(editorPane, a.editorPaneFocus(g)).Children(func() {
 		a.breadcrumbs(doc.Rel)
 		st := a.stateForTab(g, fileGroupTab(doc.Rel))
 		if st == nil {
@@ -185,7 +203,7 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 
 func (a *App) groupDiffView(g *editorGroup, t groupTab) {
 	ds := g.Diffs[t.ID]
-	ui.Column().Style(editorPane).Children(func() {
+	ui.Column().Style(editorPane, a.editorPaneFocus(g)).Children(func() {
 		ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
 			flatButton("← Editor", func() {
 				if ft, ok := g.fileTab(t.Rel); ok {

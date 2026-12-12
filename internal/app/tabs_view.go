@@ -332,8 +332,8 @@ func (a *App) welcomeView() {
 
 // markdownSurface renders doc's Markdown (whole-pane preview and
 // preview-tab share it): Mermaid fences as diagrams in place, every
-func (a *App) markdownSurface(doc *buffers.Doc, onBack func()) {
-	ui.Column().Style(editorPane).Children(func() {
+func (a *App) markdownSurface(g *editorGroup, doc *buffers.Doc, onBack func()) {
+	ui.Column().Style(editorPane, a.editorPaneFocus(g)).Children(func() {
 		a.breadcrumbs(doc.Rel)
 		ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
 			flatButton("← Editor", onBack)

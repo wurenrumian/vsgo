@@ -292,6 +292,9 @@ const (
 	// editorAreaInset is the frame gap between the sidebar and the
 	// editor content; the sidebar grip centers inside this gap.
 	editorAreaInset = 8
+	// editorGroupGap is the gutter between split editor cards; the
+	// frame background shows through it, so the split reads at rest.
+	editorGroupGap = 8
 )
 
 // activityBar is the narrow icon strip on the far left (classic
