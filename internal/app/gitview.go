@@ -314,38 +314,42 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 
 // gitCommitList is the COMMITS section: lane graph, short hash, subject.
 func (a *App) gitCommitList() {
-	commits := a.gitState.commits.Get()
-	graph := gitGraphRows(commits)
-	lanes := 1
-	for _, g := range graph {
-		if g.Lanes > lanes {
-			lanes = g.Lanes
+	// Dynamic: the graph rows are derived from the log, so the whole
+	// section rebuilds when the log signal changes.
+	ui.Dynamic(func() {
+		commits := a.gitState.commits.Get()
+		graph := gitGraphRows(commits)
+		lanes := 1
+		for _, g := range graph {
+			if g.Lanes > lanes {
+				lanes = g.Lanes
+			}
 		}
-	}
-	if lanes > 6 {
-		lanes = 6
-	}
-	ui.List(func() []gitsvc.LogCommit { return commits },
-		func(c gitsvc.LogCommit) string { return c.Hash },
-		func(c gitsvc.LogCommit, r ui.ListRow) {
-			a.armRowReclick(r.Element(), nil, func() bool { return a.gitState.commitSel.Peek() == c.Hash }, func() { a.showCommitStat(c.Hash) })
-			// Height(24) matches RowHeight below: without it the
-			row := ui.Row().Style(s.Width(s.Fill), s.Height(24), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
-			row.Tooltip(c.Short + " · " + c.Author + " · " + c.Date + " · " + c.Subject)
-			row.Children(func() {
-				if i := r.Index(); i >= 0 && i < len(graph) {
-					gitGraphCell(graph[i], lanes)
-				}
-				ui.Text(c.Short).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
-				ui.Text(c.Subject).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-			})
-		}).Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
-		s.Height(func() float32 { return listHeight(len(a.gitState.commits.Get()), 24, 600) })).
-		Select(a.gitState.commitSel).
-		SelectionColor(colSelection).
-		RowHeight(24).
-		RowLabel(func(c gitsvc.LogCommit) string { return c.Short + " " + c.Subject }).
-		OnActivate(func(c gitsvc.LogCommit) { a.showCommitStat(c.Hash) })
+		if lanes > 6 {
+			lanes = 6
+		}
+		ui.List(func() []gitsvc.LogCommit { return commits },
+			func(c gitsvc.LogCommit) string { return c.Hash },
+			func(c gitsvc.LogCommit, r ui.ListRow) {
+				a.armRowReclick(r.Element(), nil, func() bool { return a.gitState.commitSel.Peek() == c.Hash }, func() { a.showCommitStat(c.Hash) })
+				// Height(24) matches RowHeight below: without it the
+				row := ui.Row().Style(s.Width(s.Fill), s.Height(24), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
+				row.Tooltip(c.Short + " · " + c.Author + " · " + c.Date + " · " + c.Subject)
+				row.Children(func() {
+					if i := r.Index(); i >= 0 && i < len(graph) {
+						gitGraphCell(graph[i], lanes)
+					}
+					ui.Text(c.Short).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
+					ui.Text(c.Subject).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+				})
+			}).Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
+			s.Height(listHeight(len(commits), 24, 600))).
+			Select(a.gitState.commitSel).
+			SelectionColor(colSelection).
+			RowHeight(24).
+			RowLabel(func(c gitsvc.LogCommit) string { return c.Short + " " + c.Subject }).
+			OnActivate(func(c gitsvc.LogCommit) { a.showCommitStat(c.Hash) })
+	})
 }
 
 // branchList is the inline branch panel under the SCM branch row:

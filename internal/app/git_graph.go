@@ -112,7 +112,7 @@ func gitGraphRows(commits []gitsvc.LogCommit) []gitGraphRow {
 
 // gitGraphCell is the fixed-width painted column before the hash.
 func gitGraphCell(g gitGraphRow, lanes int) {
-	ui.Box().Style(s.Width(float32(lanes*10+8)), s.Height(24), s.NoShrink(true)).
+	ui.Box().Style(s.Width(float32(lanes*10+8)), s.Height(24), s.NoShrink(true), s.Overflow(s.Clip)).
 		Draw(func(p *ui.Painter, r ui.Rect) { drawGitGraph(p, r, g) })
 }
 
