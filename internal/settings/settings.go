@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -333,7 +334,30 @@ func WriteFileAtomic(path string, data []byte, pattern string) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpName, path)
+	return renameWithRetry(tmpName, path)
+}
+
+// renameWithRetry rides out short Windows sharing violations: a
+// reader or another atomic writer may hold the destination briefly.
+func renameWithRetry(oldName, newName string) error {
+	var err error
+	for attempt := 0; attempt < 8; attempt++ {
+		if err = os.Rename(oldName, newName); err == nil {
+			return nil
+		}
+		if !renameTransient(err) {
+			return err
+		}
+		time.Sleep(time.Duration(5+attempt*5) * time.Millisecond)
+	}
+	return err
+}
+
+func renameTransient(err error) bool {
+	if os.IsPermission(err) {
+		return true
+	}
+	return runtime.GOOS == "windows" && strings.Contains(err.Error(), "being used by another process")
 }
 
 // RecordRecent folds r into Recent (most-recent-first, cap 8) and Last.
