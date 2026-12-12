@@ -305,8 +305,8 @@ func (a *App) fileTree() {
 	})
 }
 
-// from mainArea): 6x32, transparent until hovered, centered on the
-// split divider. Its Left is bound to sidebarW (divider x =
+// sidebarDrag drives the sidebar gutter drag strip: press starts a
+// drag, double-click resets to the default width.
 func (a *App) sidebarDrag(ev ui.PointerEvent) {
 	switch ev.Kind {
 	case ui.PointerPress:
@@ -327,7 +327,9 @@ func (a *App) sidebarDrag(ev ui.PointerEvent) {
 }
 
 // sidebarPane is the sidebar at its signalled width plus the
-// full-height divider drag strip on its right edge (replacing the
+// full-height gutter drag strip centered in the frame gap on its
+// right edge (editorAreaInset wide, starting at the pane's right
+// edge), so the strip matches the split-pane gutter geometry.
 func (a *App) sidebarPane() {
 	ui.Box().Style(
 		s.Dynamic(func() s.Attr {
@@ -335,26 +337,13 @@ func (a *App) sidebarPane() {
 		}),
 		s.Height(s.Fill), s.Background(colFrameBG)).Children(func() {
 		a.sidebar()
-		strip := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Width(6),
+		strip := ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Width(editorAreaInset),
 			s.Dynamic(func() s.Attr {
-				return s.Of(s.Left(clampSidebarWidth(a.sidebarW.Get()) - 3))
+				return s.Of(s.Left(clampSidebarWidth(a.sidebarW.Get())))
 			}),
-			s.Background(s.Transparent), s.Cursor(s.CursorPointer))
-		strip.OnPointer(func(ev ui.PointerEvent) { a.sidebarDrag(ev) })
+			s.Background(s.Transparent), s.Cursor(s.CursorResizeColumn))
+		strip.Label("sidebar-grip").OnPointer(func(ev ui.PointerEvent) { a.sidebarDrag(ev) })
 	})
-}
-
-func (a *App) sidebarGrip() {
-	grip := ui.Box().Style(s.Position(s.Absolute), s.Top(s.Percent(50)), s.MarginTop(-16),
-		s.Dynamic(func() s.Attr {
-			// Center on the frame gap, not the sidebar's right edge:
-			// mainArea pads its content by editorAreaInset.
-			return s.Of(s.Left(2*activityCardInset + activityCardWidth + a.sidebarW.Get() +
-				editorAreaInset/2 - 3))
-		}),
-		s.Width(6), s.Height(32), s.Radius(3), s.Background(s.Transparent),
-		s.Hover(s.Background(colChromeMuted)), s.Pressed(s.Background(colChromePressed)))
-	grip.Label("sidebar-grip").OnPointer(func(ev ui.PointerEvent) { a.sidebarDrag(ev) })
 }
 
 func (a *App) sidebar() {

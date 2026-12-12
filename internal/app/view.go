@@ -286,9 +286,6 @@ func (a *App) View() {
 					a.sidebarPane()
 				})
 				a.mainArea()
-				ui.Show(func() bool { return a.sidebarVisible.Get() }, func() {
-					a.sidebarGrip()
-				})
 			})
 			// Inset by wrapper padding, not own margins: Fill-width margins overflow the right edge.
 			ui.Column().Style(s.Padding(0, 8, 8, 8)).Children(func() {
@@ -439,10 +436,11 @@ func (a *App) mainArea() {
 			})
 		})
 		ui.Show(func() bool { return a.anyBottomPanelOpen() }, func() {
-			grip := ui.Box().Style(s.Position(s.Absolute), s.Left(s.Percent(50)), s.MarginLeft(-16),
-				s.Dynamic(func() s.Attr { return s.Of(s.Bottom(a.bottomPanelH.Get() + 8 - 3)) }),
-				s.Width(32), s.Height(6), s.Radius(3), s.Background(s.Transparent),
-				s.Hover(s.Background(colChromeMuted)), s.Pressed(s.Background(colChromePressed)))
+			grip := ui.Box().Style(s.Position(s.Absolute), s.Left(0), s.Right(0), s.Height(editorAreaInset),
+				s.Dynamic(func() s.Attr {
+					return s.Of(s.Bottom(clampBottomPanelHeight(a.bottomPanelH.Get()) + editorAreaInset - editorAreaInset/2))
+				}),
+				s.Background(s.Transparent), s.Cursor(s.CursorResizeRow))
 			grip.Label("bottom-panel-grip").OnPointer(func(ev ui.PointerEvent) {
 				switch ev.Kind {
 				case ui.PointerPress:

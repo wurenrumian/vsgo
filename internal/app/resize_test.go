@@ -103,8 +103,8 @@ func TestAppSeedsResizeSignalsFromSettings(t *testing.T) {
 	}
 }
 
-// The sidebar divider drags within Limits and a double-click resets
-// to 264 (framework Split Reset). The divider sits at the sidebar
+// The sidebar gutter strip drags within Limits and a
+// double-click resets to 264. The strip starts at the sidebar
 // card's right edge: the EXPLORER heading box spans the card.
 func TestSidebarDragClampsAndDoubleClickResets(t *testing.T) {
 	a, tt := openTreeApp(t)
