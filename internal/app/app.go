@@ -130,6 +130,7 @@ type App struct {
 	groupSeq             int
 	primaryGroup         map[string]int
 	editorEls            map[int]ui.Element
+	stickyControllers    map[int]*stickyController
 	// Tab drag (D-19): the ghost/targets render from these cached
 	// elements and the drag state signal.
 	groupTabBars  map[int]ui.Element

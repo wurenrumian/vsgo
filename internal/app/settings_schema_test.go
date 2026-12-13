@@ -37,10 +37,11 @@ func readJSONKeys(t *testing.T, path string) map[string]any {
 }
 
 // The schema is the single source of truth for the Prefs group: it must
-// cover exactly the twenty-two Prefs JSON keys of Settings — no missing,
+// cover exactly the twenty-four Prefs JSON keys of Settings — no missing,
 // no unknown, no duplicates — and the folder whitelist must stay the
-// seven Folder keys (themeMode, editorSoftWrap, editorTabSize,
-// columnGuides, formatOnSave, organizeImportsOnSave, fixAllOnSave).
+// eight Folder keys (themeMode, editorSoftWrap, editorTabSize,
+// columnGuides, formatOnSave, organizeImportsOnSave, fixAllOnSave,
+// editorStickyScroll).
 func TestSettingsSchemaCoversPrefs(t *testing.T) {
 	wantPrefs := []string{
 		"themeMode", "editorSoftWrap", "editorTabSize",
@@ -49,6 +50,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 		"appIcon", "locale",
 		"editorFontFamily", "editorFontWeight", "editorLineHeight",
 		"editorFontFeatures", "columnGuides", "previewMermaid",
+		"editorStickyScroll",
 		"formatOnSave", "organizeImportsOnSave", "fixAllOnSave",
 		"confirmBeforeQuit", "restoreLastProject", "explorerAutoReveal", "scmAllBranches", "autoSave",
 	}
@@ -81,7 +83,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 		}
 	}
 
-	wantFolder := map[string]bool{"themeMode": true, "editorSoftWrap": true, "editorTabSize": true, "columnGuides": true, "formatOnSave": true, "organizeImportsOnSave": true, "fixAllOnSave": true}
+	wantFolder := map[string]bool{"themeMode": true, "editorSoftWrap": true, "editorTabSize": true, "columnGuides": true, "formatOnSave": true, "organizeImportsOnSave": true, "fixAllOnSave": true, "editorStickyScroll": true}
 	gotFolder := folderKeys()
 	if len(gotFolder) != len(wantFolder) {
 		t.Fatalf("folderKeys() = %v, want %v", gotFolder, wantFolder)

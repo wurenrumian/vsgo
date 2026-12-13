@@ -18,6 +18,7 @@ var (
 		"appIcon", "sidebarHidden", "editorSoftWrap", "editorFontFamily",
 		"editorFontWeight", "editorLineHeight", "editorFontFeatures",
 		"columnGuides", "previewMermaid", "formatOnSave",
+		"editorStickyScroll",
 		"organizeImportsOnSave", "fixAllOnSave", "confirmBeforeQuit",
 		"restoreLastProject", "explorerAutoReveal", "scmAllBranches", "autoSave", "locale", "uiDensity",
 	}

@@ -142,6 +142,8 @@ type folderPrefs struct {
 	OrganizeImportsOnSave    bool
 	hasFixAllOnSave          bool
 	FixAllOnSave             bool
+	hasStickyScroll          bool
+	StickyScroll             bool
 }
 
 // loadFolderPrefs reads .vsgo/settings.json through the project's own
@@ -175,6 +177,7 @@ func parseFolderPrefs(data []byte) (folderPrefs, error) {
 		hasFormatOnSave: p.HasFormatOnSave, FormatOnSave: p.FormatOnSave,
 		hasOrganizeImportsOnSave: p.HasOrganizeImportsOnSave, OrganizeImportsOnSave: p.OrganizeImportsOnSave,
 		hasFixAllOnSave: p.HasFixAllOnSave, FixAllOnSave: p.FixAllOnSave,
+		hasStickyScroll: p.HasStickyScroll, StickyScroll: p.StickyScroll,
 	}, nil
 }
 
@@ -257,6 +260,15 @@ func (a *App) effectivePreviewMermaid() bool {
 		return true
 	}
 	return *a.settings.PreviewMermaid
+}
+
+// effectiveEditorStickyScroll reports whether pinned scope rows show:
+// the folder override when set, else the user value (nil = on).
+func (a *App) effectiveEditorStickyScroll() bool {
+	if f := a.folderEffective(); f.hasStickyScroll {
+		return f.StickyScroll
+	}
+	return a.settings.EditorStickyScroll == nil || *a.settings.EditorStickyScroll
 }
 
 // folderOrUserBool resolves a *bool save-chain pref: the folder's
@@ -518,6 +530,12 @@ func (a *App) setUserPref(key string, raw json.RawMessage) error {
 			return err
 		}
 		a.settings.PreviewMermaid = v
+	case "editorStickyScroll":
+		v, err := decodePrefJSON[*bool](raw)
+		if err != nil {
+			return err
+		}
+		a.settings.EditorStickyScroll = v
 	case "formatOnSave":
 		v, err := decodePrefJSON[*bool](raw)
 		if err != nil {
@@ -620,6 +638,8 @@ func (a *App) applySettingsKey(key string) {
 		updaterSetAutomaticChecks(a.settings.UpdatesAutoCheck)
 	case "updatesAutoDownload":
 		updaterSetAutomaticDownloads(a.settings.UpdatesAutoDownload)
+	case "editorStickyScroll":
+		a.publishStickyScroll()
 	}
 }
 
@@ -653,6 +673,8 @@ func (a *App) folderHas(key string) bool {
 		return f.hasOrganizeImportsOnSave
 	case "fixAllOnSave":
 		return f.hasFixAllOnSave
+	case "editorStickyScroll":
+		return f.hasStickyScroll
 	}
 	return false
 }

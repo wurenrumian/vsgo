@@ -12,16 +12,17 @@ import (
 const editorWheelGlideDuration = 150 * time.Millisecond
 
 type editorWheelGlide struct {
-	st     *editor.State
-	loop   *ui.FrameLoop
-	active bool
-	start  time.Time
-	dx     float32
-	dy     float64
-	toX    float32
-	toY    float64
-	lastX  float32
-	lastY  float64
+	st         *editor.State
+	onScrolled func()
+	loop       *ui.FrameLoop
+	active     bool
+	start      time.Time
+	dx         float32
+	dy         float64
+	toX        float32
+	toY        float64
+	lastX      float32
+	lastY      float64
 }
 
 func (g *editorWheelGlide) eased(now time.Time) float64 {
@@ -112,6 +113,9 @@ func (g *editorWheelGlide) step(f ui.Frame) bool {
 	g.st.Refresh()
 	afterX, afterY := g.st.ScrollX(), g.st.ScrollY()
 	moved := afterX != curX || afterY != curY
+	if moved && g.onScrolled != nil {
+		g.onScrolled()
+	}
 	g.lastX, g.lastY = afterX, afterY
 	if e >= 1 {
 		g.active = false
@@ -258,9 +262,12 @@ func (g *diffWheelGlide) step(f ui.Frame) bool {
 
 // attachEditorSmoothScroll installs a 150ms cubic ease-out wheel glide on el,
 // matching MyGo's ScrollView feel, plus Cmd/Ctrl+wheel zoom when onZoom is set.
-func attachEditorSmoothScroll(el ui.Element, st *editor.State, onZoom func(int)) {
+func attachEditorSmoothScroll(el ui.Element, st *editor.State, onZoom func(int), onScrolled ...func()) {
 	c := ui.Current()
 	g := &editorWheelGlide{st: st}
+	if len(onScrolled) > 0 {
+		g.onScrolled = onScrolled[0]
+	}
 	// Register loop inside the editor's reactive owner so unmount disposes it,
 	// then stop immediately for zero idle CPU until a wheel event arrives.
 	g.loop = ui.OnFrame(g.step)
@@ -298,6 +305,9 @@ func attachEditorSmoothScroll(el ui.Element, st *editor.State, onZoom func(int))
 			moved := st.ScrollX() != beforeX || st.ScrollY() != beforeY
 			if moved {
 				st.Refresh()
+				if g.onScrolled != nil {
+					g.onScrolled()
+				}
 			}
 			return moved
 		}

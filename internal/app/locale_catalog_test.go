@@ -31,8 +31,8 @@ func TestLocaleCatalogKeysMatch(t *testing.T) {
 	if en["@@locale"] != "en" || zh["@@locale"] != "zh-Hans" {
 		t.Fatalf("@@locale en=%q zh=%q", en["@@locale"], zh["@@locale"])
 	}
-	if len(en) != 538 || len(zh) != 538 {
-		t.Fatalf("catalog sizes en=%d zh=%d, want 538 incl @@locale (537 messages)", len(en), len(zh))
+	if len(en) != 540 || len(zh) != 540 {
+		t.Fatalf("catalog sizes en=%d zh=%d, want 540 incl @@locale (539 messages)", len(en), len(zh))
 	}
 	for k := range en {
 		zv, ok := zh[k]
@@ -195,6 +195,7 @@ var settingsRowTitleCases = []struct{ key, en, zh string }{
 	{"editorFontFeatures", "Editor Font Features", "编辑器字体特性"},
 	{"columnGuides", "Column Guides", "列参考线"},
 	{"previewMermaid", "Mermaid Preview", "Mermaid 预览"},
+	{"editorStickyScroll", "Sticky Scroll", "吸顶滚动"},
 	{"formatOnSave", "Format on Save", "保存时格式化"},
 	{"organizeImportsOnSave", "Organize Imports on Save", "保存时整理导入"},
 	{"fixAllOnSave", "Fix All on Save", "保存时全部修复"},
@@ -212,8 +213,8 @@ var settingsRowTitleCases = []struct{ key, en, zh string }{
 }
 
 func TestSettingsRowTitlesEnglishVerbatim(t *testing.T) {
-	if len(settingsRowTitleCases) != 29 {
-		t.Fatalf("settings row title cases = %d, want 29", len(settingsRowTitleCases))
+	if len(settingsRowTitleCases) != 30 {
+		t.Fatalf("settings row title cases = %d, want 30", len(settingsRowTitleCases))
 	}
 	seen := map[string]bool{}
 	for _, tc := range settingsRowTitleCases {
@@ -250,8 +251,8 @@ func TestSettingsRowTitlesZhHansAndFallback(t *testing.T) {
 	for _, r := range a.allSettingsRows() {
 		byKey[r.Key()] = r
 	}
-	if len(byKey) != 29 {
-		t.Fatalf("allSettingsRows = %d rows, want 29", len(byKey))
+	if len(byKey) != 30 {
+		t.Fatalf("allSettingsRows = %d rows, want 30", len(byKey))
 	}
 	for _, tc := range settingsRowTitleCases {
 		if got := settingsRowTitle(tc.key); got != tc.zh {
@@ -314,6 +315,7 @@ var settingsRowHintCases = []struct{ key, en, zh string }{
 	{"editorFontFeatures", "Comma-separated OpenType features, e.g. calt=0, liga=0; empty disables features.", "逗号分隔的 OpenType 特性，例如 calt=0, liga=0；为空时禁用特性。"},
 	{"columnGuides", "Column ruler positions (e.g. 80, 100); empty hides. Folder [] explicitly hides the user value.", "列参考线位置（例如 80, 100）；为空时隐藏。文件夹中的 [] 会显式隐藏用户值。"},
 	{"previewMermaid", "Render Mermaid diagrams in Markdown preview; off shows the fence source.", "在 Markdown 预览中渲染 Mermaid 图表；关闭时显示代码围栏源码。"},
+	{"editorStickyScroll", "Pin enclosing scope lines at the top while scrolling; click a pinned line to jump to it. Absent = on.", "滚动时将外层作用域行固定在编辑器顶部；点击固定行可跳转到该行。未设置时为开启。"},
 	{"formatOnSave", "Run Format Document as part of saving a file; absent means off.", "保存文件时运行“格式化文档”；未设置时为关闭。"},
 	{"organizeImportsOnSave", "Run Organize Imports as part of saving a file; absent means off.", "保存文件时运行“整理导入”；未设置时为关闭。"},
 	{"fixAllOnSave", "Run Fix All (source.fixAll) as part of saving a file; absent means off.", "保存文件时运行“全部修复”（source.fixAll）；未设置时为关闭。"},
@@ -330,8 +332,8 @@ var settingsRowHintCases = []struct{ key, en, zh string }{
 }
 
 func TestSettingsRowHintsEnglishVerbatim(t *testing.T) {
-	if len(settingsRowHintCases) != 28 {
-		t.Fatalf("settings row hint cases = %d, want 28", len(settingsRowHintCases))
+	if len(settingsRowHintCases) != 29 {
+		t.Fatalf("settings row hint cases = %d, want 29", len(settingsRowHintCases))
 	}
 	seen := map[string]bool{}
 	for _, tc := range settingsRowHintCases {

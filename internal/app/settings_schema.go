@@ -109,6 +109,10 @@ var settingsSchema = []settingsField{
 		Folder: false,
 	},
 	{
+		Key: "editorStickyScroll", Category: settingsCategoryEditor, Kind: settingsKindBool,
+		Folder: true,
+	},
+	{
 		Key: "formatOnSave", Category: settingsCategoryEditor, Kind: settingsKindBool,
 		Folder: true,
 	},

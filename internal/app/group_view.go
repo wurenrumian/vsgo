@@ -176,37 +176,41 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 		if st == nil {
 			st = doc.State
 		}
-		el := editor.View(st).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
-		attachEditorSmoothScroll(el, st, a.zoomBy)
-		a.editorEls[g.ID] = el
-		switch groupIndex(a.layout, g.ID) {
-		case 0:
-			a.editorEl = el
-		case 1:
-			a.editorEl2 = el
-		}
-		if pos, selLen, ok := a.takePendingGotoSelect(g, doc.Rel); ok {
-			st.GoTo(pos)
-			if selLen > 0 && doc.Buffer != nil {
-				start := st.Cursor()
-				end := min(start+selLen, doc.Buffer.Len())
-				if end > start {
-					st.Select(start, end)
+		ctrl := a.stickyFor(g.ID)
+		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+			el := editor.View(st).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
+			attachEditorSmoothScroll(el, st, a.zoomBy, func() { ctrl.publish(a) })
+			a.editorEls[g.ID] = el
+			switch groupIndex(a.layout, g.ID) {
+			case 0:
+				a.editorEl = el
+			case 1:
+				a.editorEl2 = el
+			}
+			if pos, selLen, ok := a.takePendingGotoSelect(g, doc.Rel); ok {
+				st.GoTo(pos)
+				if selLen > 0 && doc.Buffer != nil {
+					start := st.Cursor()
+					end := min(start+selLen, doc.Buffer.Len())
+					if end > start {
+						st.Select(start, end)
+					}
 				}
 			}
-		}
-		if a.pendingScroll != nil {
-			if line, ok := a.pendingScroll[doc.Rel]; ok {
-				delete(a.pendingScroll, doc.Rel)
-				st.ScrollTo(line)
+			if a.pendingScroll != nil {
+				if line, ok := a.pendingScroll[doc.Rel]; ok {
+					delete(a.pendingScroll, doc.Rel)
+					st.ScrollTo(line)
+				}
 			}
-		}
-		if first || g.focusPending {
-			if !doc.Transient && a.focusedGroupPeek().ID == g.ID {
-				el.Focus()
+			if first || g.focusPending {
+				if !doc.Transient && a.focusedGroupPeek().ID == g.ID {
+					el.Focus()
+				}
+				g.focusPending = false
 			}
-			g.focusPending = false
-		}
+			a.stickyOverlay(ctrl, st, doc)
+		})
 	})
 }
 

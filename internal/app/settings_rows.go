@@ -73,6 +73,8 @@ func settingsRowTitle(key string) string {
 		return locales.SettingsRowColumnGuides()
 	case "previewMermaid":
 		return locales.SettingsRowPreviewMermaid()
+	case "editorStickyScroll":
+		return locales.SettingsRowEditorStickyScroll()
 	case "formatOnSave":
 		return locales.SettingsRowFormatOnSave()
 	case "organizeImportsOnSave":
@@ -141,6 +143,8 @@ func settingsRowEnglishTitle(key string) string {
 		return en.SettingsRowColumnGuides()
 	case "previewMermaid":
 		return en.SettingsRowPreviewMermaid()
+	case "editorStickyScroll":
+		return en.SettingsRowEditorStickyScroll()
 	case "formatOnSave":
 		return en.SettingsRowFormatOnSave()
 	case "organizeImportsOnSave":
@@ -208,6 +212,8 @@ func settingsRowHint(key string) string {
 		return locales.SettingsRowHintColumnGuides()
 	case "previewMermaid":
 		return locales.SettingsRowHintPreviewMermaid()
+	case "editorStickyScroll":
+		return locales.SettingsRowHintEditorStickyScroll()
 	case "formatOnSave":
 		return locales.SettingsRowHintFormatOnSave()
 	case "organizeImportsOnSave":
@@ -274,6 +280,8 @@ func settingsRowEnglishHint(key string) string {
 		return en.SettingsRowHintColumnGuides()
 	case "previewMermaid":
 		return en.SettingsRowHintPreviewMermaid()
+	case "editorStickyScroll":
+		return en.SettingsRowHintEditorStickyScroll()
 	case "formatOnSave":
 		return en.SettingsRowHintFormatOnSave()
 	case "organizeImportsOnSave":
@@ -516,7 +524,7 @@ func (a *App) panelScopeRaw(key, scope string) json.RawMessage {
 // panelBoolDefault is the display default for an absent (*bool-style)
 func panelBoolDefault(key string) bool {
 	switch key {
-	case "previewMermaid", "restoreLastProject":
+	case "previewMermaid", "restoreLastProject", "editorStickyScroll":
 		return true
 	}
 	return false

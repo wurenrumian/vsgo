@@ -61,6 +61,7 @@ func (a *App) applySharedPrefs(loaded Settings) {
 	a.settings.EditorFontFeatures = loaded.EditorFontFeatures
 	a.settings.ColumnGuides = slices.Clone(loaded.ColumnGuides)
 	a.settings.PreviewMermaid = loaded.PreviewMermaid
+	a.settings.EditorStickyScroll = loaded.EditorStickyScroll
 	a.settings.FormatOnSave = loaded.FormatOnSave
 	a.settings.OrganizeImportsOnSave = loaded.OrganizeImportsOnSave
 	a.settings.FixAllOnSave = loaded.FixAllOnSave
@@ -88,6 +89,7 @@ func (a *App) applySharedPrefs(loaded Settings) {
 	a.applySettingsKey("autoSave")
 	a.applySettingsKey("updatesAutoCheck")
 	a.applySettingsKey("updatesAutoDownload")
+	a.applySettingsKey("editorStickyScroll")
 	if a.themeMode != nil {
 		a.themeMode.Set(a.settings.ThemeMode)
 	}

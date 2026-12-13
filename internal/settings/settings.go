@@ -84,6 +84,7 @@ type Settings struct {
 	EditorFontFeatures    string  `json:"editorFontFeatures,omitempty"`    // comma-separated OpenType features, e.g. calt=0, liga=0
 	ColumnGuides          []int   `json:"columnGuides,omitempty"`          // column ruler positions; empty hides
 	PreviewMermaid        *bool   `json:"previewMermaid,omitempty"`        // nil = render enabled (framework behaviour)
+	EditorStickyScroll    *bool   `json:"editorStickyScroll,omitempty"`    // nil = sticky scroll on
 	FormatOnSave          *bool   `json:"formatOnSave,omitempty"`          // nil = off; save-chain format step
 	OrganizeImportsOnSave *bool   `json:"organizeImportsOnSave,omitempty"` // nil = off; save-chain organize-imports step
 	FixAllOnSave          *bool   `json:"fixAllOnSave,omitempty"`          // nil = off; save-chain fix-all step
@@ -422,6 +423,8 @@ type FolderPrefs struct {
 	TabSize                  int
 	HasColumnGuides          bool
 	ColumnGuides             []int
+	HasStickyScroll          bool
+	StickyScroll             bool
 	HasFormatOnSave          bool
 	FormatOnSave             bool
 	HasOrganizeImportsOnSave bool
@@ -434,7 +437,7 @@ type FolderPrefs struct {
 var folderKeysSet = map[string]bool{
 	"themeMode": true, "editorSoftWrap": true, "editorTabSize": true,
 	"columnGuides": true, "formatOnSave": true,
-	"organizeImportsOnSave": true, "fixAllOnSave": true,
+	"organizeImportsOnSave": true, "fixAllOnSave": true, "editorStickyScroll": true,
 }
 
 // ParseFolderPrefs honors whitelisted keys only; a bad columnGuides
@@ -477,6 +480,10 @@ func ParseFolderPrefs(data []byte) (FolderPrefs, error) {
 	if _, ok := present["fixAllOnSave"]; ok && folderKeysSet["fixAllOnSave"] && s.FixAllOnSave != nil {
 		fp.HasFixAllOnSave = true
 		fp.FixAllOnSave = *s.FixAllOnSave
+	}
+	if _, ok := present["editorStickyScroll"]; ok && folderKeysSet["editorStickyScroll"] && s.EditorStickyScroll != nil {
+		fp.HasStickyScroll = true
+		fp.StickyScroll = *s.EditorStickyScroll
 	}
 	if _, ok := present["editorTabSize"]; ok && folderKeysSet["editorTabSize"] && s.EditorTabSize >= 0 && s.EditorTabSize <= 32 {
 		fp.HasTabSize = true

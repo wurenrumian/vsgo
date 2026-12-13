@@ -1846,6 +1846,18 @@ func (msgs Messages) SettingsRowPreviewMermaid() string {
 	return Catalog.Format(msgs.locale, "settings_row_previewMermaid", nil)
 }
 
+// SettingsRowEditorStickyScroll says "Sticky Scroll"
+// in the language the app shows.
+func SettingsRowEditorStickyScroll() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowEditorStickyScroll() })
+}
+
+// SettingsRowEditorStickyScroll says "Sticky Scroll"
+// in the language of msgs.
+func (msgs Messages) SettingsRowEditorStickyScroll() string {
+	return Catalog.Format(msgs.locale, "settings_row_editorStickyScroll", nil)
+}
+
 // SettingsRowFormatOnSave says "Format on Save"
 // in the language the app shows.
 func SettingsRowFormatOnSave() string {
@@ -2132,6 +2144,18 @@ func SettingsRowHintPreviewMermaid() string {
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintPreviewMermaid() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_previewMermaid", nil)
+}
+
+// SettingsRowHintEditorStickyScroll says "Pin enclosing scope lines at the top while scrolling; click a pinned line to jump to it. Absent = on."
+// in the language the app shows.
+func SettingsRowHintEditorStickyScroll() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorStickyScroll() })
+}
+
+// SettingsRowHintEditorStickyScroll says "Pin enclosing scope lines at the top while scrolling; click a pinned line to jump to it. Absent = on."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintEditorStickyScroll() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_editorStickyScroll", nil)
 }
 
 // SettingsRowHintFormatOnSave says "Run Format Document as part of saving a file; absent means off."
