@@ -293,3 +293,116 @@ func TestFormatChordForFileRoundTrip(t *testing.T) {
 		t.Errorf("unknown key formatted as %q, want \"\"", got)
 	}
 }
+
+func TestKeybindingsPageViewToggleSwitchesRows(t *testing.T) {
+	a, tt, _ := kbSeedApp(t, kbSeed)
+	kbOpenPage(t, a, tt)
+	if !tt.HasText("By Command") || !tt.HasText("By Key") {
+		t.Fatalf("view switch missing; texts=%q", tt.Texts())
+	}
+	if tt.HasText("Unassigned") {
+		t.Fatalf("By Command view shows Unassigned section")
+	}
+	if !tt.HasText("Conflict") {
+		t.Fatalf("By Command view missing Conflict label; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("By Key"); err != nil {
+		t.Fatalf("click By Key: %v; texts=%q", err, tt.Texts())
+	}
+	tt.Advance(150 * time.Millisecond)
+	if a.kbViewSig().Peek() != 1 {
+		t.Fatalf("view after toggle = %d, want 1 (By Key)", a.kbViewSig().Peek())
+	}
+	if !tt.HasText("Unassigned") {
+		t.Fatalf("By Key view missing Unassigned section; texts=%q", tt.Texts())
+	}
+	if !tt.HasText("Conflict") || !tt.HasText("Save All") {
+		t.Fatalf("By Key view missing conflict/unassigned rows; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("By Command"); err != nil {
+		t.Fatalf("click By Command: %v; texts=%q", err, tt.Texts())
+	}
+	tt.Advance(150 * time.Millisecond)
+	if a.kbViewSig().Peek() != 0 || tt.HasText("Unassigned") {
+		t.Fatalf("back to By Command: view=%d texts=%q", a.kbViewSig().Peek(), tt.Texts())
+	}
+}
+
+func TestKeybindingsPageEmptyStateClearSearch(t *testing.T) {
+	a, tt, _ := kbSeedApp(t, kbSeed)
+	kbOpenPage(t, a, tt)
+	a.kbPageQuery.Set("zzzznope")
+	tt.Advance(150 * time.Millisecond)
+	if !tt.HasText("No shortcuts match") || !tt.HasText("Clear Search") {
+		t.Fatalf("empty state missing; texts=%q", tt.Texts())
+	}
+	if err := tt.Click("Clear Search"); err != nil {
+		t.Fatalf("click Clear Search: %v; texts=%q", err, tt.Texts())
+	}
+	tt.Advance(150 * time.Millisecond)
+	if a.kbPageQuery.Peek() != "" || tt.HasText("No shortcuts match") {
+		t.Fatalf("search not cleared: query=%q texts=%q", a.kbPageQuery.Peek(), tt.Texts())
+	}
+}
+
+func TestKeybindingsPageResetAll(t *testing.T) {
+	t.Run("disabled without overrides", func(t *testing.T) {
+		a, tt, _ := kbSeedApp(t, `[]`)
+		calls := 0
+		a.confirmDialog = func(string, string) bool { calls++; return true }
+		kbOpenPage(t, a, tt)
+		if a.kbHasOverrides() {
+			t.Fatal("empty seed reports overrides")
+		}
+		_ = tt.Click("Reset All")
+		tt.Advance(100 * time.Millisecond)
+		if calls != 0 {
+			t.Fatalf("Reset All with no overrides asked confirm %d times", calls)
+		}
+	})
+	t.Run("confirm clears overrides", func(t *testing.T) {
+		a, tt, path := kbSeedApp(t, kbSeed)
+		answer := false
+		calls := 0
+		a.confirmDialog = func(string, string) bool { calls++; return answer }
+		kbOpenPage(t, a, tt)
+		if !a.kbHasOverrides() {
+			t.Fatal("seeded app reports no overrides")
+		}
+		if err := tt.Click("Reset All"); err != nil {
+			t.Fatalf("click Reset All: %v; texts=%q", err, tt.Texts())
+		}
+		tt.Advance(150 * time.Millisecond)
+		if calls != 1 || !a.kbHasOverrides() {
+			t.Fatalf("cancelled Reset All: calls=%d hasOverrides=%v", calls, a.kbHasOverrides())
+		}
+		answer = true
+		if err := tt.Click("Reset All"); err != nil {
+			t.Fatalf("click Reset All (confirm): %v; texts=%q", err, tt.Texts())
+		}
+		ok := pollUntil(tt, func() bool {
+			for _, r := range readKBRows(t, path) {
+				if r.Command == "workbench.action.files.save" || r.Command == "editor.find" {
+					return false
+				}
+			}
+			return true
+		})
+		if !ok {
+			t.Fatalf("Reset All did not clear overrides; rows=%+v", readKBRows(t, path))
+		}
+		tt.Advance(200 * time.Millisecond)
+		if a.kbHasOverrides() {
+			t.Fatalf("overrides remain after Reset All: %v", a.kbOverrideIDs())
+		}
+		kept := false
+		for _, r := range readKBRows(t, path) {
+			if r.Command == "no.such.command" {
+				kept = true
+			}
+		}
+		if !kept {
+			t.Fatalf("unrecognized row lost by Reset All; rows=%+v", readKBRows(t, path))
+		}
+	})
+}

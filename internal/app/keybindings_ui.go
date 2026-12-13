@@ -312,12 +312,20 @@ func kbRowMatches(row kbCommandRow, words []string) bool {
 	return true
 }
 
+func (a *App) kbViewSig() *ui.Signal[int] {
+	if a.kbPageView == nil {
+		a.kbPageView = ui.NewSignal(0)
+	}
+	return a.kbPageView
+}
+
 func (a *App) openKeybindingsPage() {
 	// Mutually exclusive with the settings panel: opening the page
 	if a.settingsOpen != nil && a.settingsOpen.Peek() {
 		a.settingsOpen.Set(false)
 	}
 	a.kbPageQuery.Set("")
+	a.kbViewSig().Set(0)
 	a.kbRecordingID.Set("")
 	a.kbPageOpen.Set(true)
 }
@@ -427,6 +435,15 @@ func (a *App) kbFilteredRows() ([]kbCommandRow, []editorKbRow) {
 	return filtered, filteredEditor
 }
 
+func (a *App) kbUnifiedAll() []kbUnifiedRow {
+	return kbUnifiedRows(a.buildKbRows(), a.buildEditorKbRows())
+}
+
+func (a *App) kbFilteredUnified() []kbUnifiedRow {
+	words := matchWords(strings.TrimSpace(a.kbPageQuery.Get()))
+	return kbFilterUnified(a.kbUnifiedAll(), words)
+}
+
 func (a *App) keybindingsCard() {
 	// The card chrome (header, search field, footer) is built
 	card := ui.Column().Style(
@@ -472,30 +489,86 @@ func (a *App) keybindingsCard() {
 				s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).
 				FocusRing(false).Label("Close Keyboard Shortcuts").Tooltip("Close Keyboard Shortcuts").OnClick(func() { a.closeKeybindingsPage() })
 		})
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			seg := ui.Segmented(a.kbViewSig(), "By Command", "By Key")
+			seg.Label("Keyboard Shortcuts view")
+			seg.FillEqually()
+			seg.Style(s.Height(30), s.Padding(3), s.Gap(3), s.Radius(15),
+				s.BorderWidth(0), s.Background(colButtonHover), s.Cursor(s.CursorDefault), s.Width(240))
+			for i := range 2 {
+				seg.Choice(i).Style(s.Radius(12), s.Padding(0, 12), s.BorderWidth(0),
+					s.Background(s.Transparent), s.Cursor(s.CursorPointer),
+					s.FontSize(13), s.TextColor(colChromeMuted),
+					s.Hover(s.Background(colChromeHover)),
+					s.Pressed(s.Background(colChromePressed)),
+					s.Checked(s.Background(colEditorBG), s.TextColor(colChromeText),
+						s.FontWeight(s.Semibold)))
+			}
+		})
 		ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 				ui.Dynamic(func() {
 					_ = a.kbReloadVer.Get() // rebuild when the model reload lands
-					filtered, filteredEditor := a.kbFilteredRows()
-					if len(filtered) > 0 {
-						ui.Text("Application").Style(s.FontSize(12), s.FontWeight(s.Bold),
-							s.TextColor(colChromeMuted), s.Padding(8, 4, 0, 2))
-						for _, row := range filtered {
-							a.kbRowEl(row)
+					view := a.kbViewSig().Get()
+					filtered := a.kbFilteredUnified()
+					if len(filtered) == 0 {
+						q := strings.TrimSpace(a.kbPageQuery.Get())
+						msg := "No shortcuts match"
+						if q != "" {
+							msg = fmt.Sprintf("No shortcuts match %q", q)
 						}
+						ui.Text(msg).Style(mutedText, s.Padding(0, 10, 0, 4))
+						ui.Button("Clear Search").Style(styleBoxButton).
+							Label("Clear Search").Tooltip("Clear the search").
+							OnClick(func() { a.kbPageQuery.Set("") })
+						return
 					}
-					if len(filteredEditor) > 0 {
-						ui.Text("Editor").Style(s.FontSize(12), s.FontWeight(s.Bold),
-							s.TextColor(colChromeMuted), s.Padding(8, 4, 0, 2))
-						for _, row := range filteredEditor {
-							a.kbEditorRowEl(row)
+					if view == 1 {
+						assigned, unassigned := kbByKeyRows(filtered)
+						for _, row := range assigned {
+							a.kbByKeyRowEl(row)
 						}
+						if len(unassigned) > 0 {
+							ui.Text("Unassigned").Style(s.FontSize(12), s.FontWeight(s.Bold),
+								s.TextColor(colChromeMuted), s.Padding(8, 4, 0, 2))
+							for _, row := range unassigned {
+								a.kbByKeyRowEl(row)
+							}
+						}
+						return
 					}
-					if len(filtered) == 0 && len(filteredEditor) == 0 {
-						ui.Text("No matching commands").Style(mutedText, s.Padding(0, 10, 0, 4))
+					for _, g := range kbGroupByCategory(filtered) {
+						ui.Text(g.Category).Style(s.FontSize(12), s.FontWeight(s.Bold),
+							s.TextColor(colChromeMuted), s.Padding(8, 4, 0, 2))
+						for _, row := range g.Rows {
+							if row.IsEditor {
+								a.kbEditorRowEl(row.Ed, row)
+							} else {
+								a.kbRowEl(row.App, row)
+							}
+						}
 					}
 				})
 			})
+		})
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(func() string {
+				_ = a.kbReloadVer.Get()
+				c := kbCounts(a.kbUnifiedAll())
+				return fmt.Sprintf("%d commands · %d custom · %d conflicts", c.Total, c.Custom, c.Conflicts)
+			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.Grow(1), s.SingleLine(true))
+			ui.Dynamic(func() {
+				_ = a.kbReloadVer.Get()
+				btn := ui.Button("Reset All…").Style(styleBoxButton).
+					Label("Reset All").Tooltip("Remove every custom shortcut from keybindings.json").
+					OnClick(func() { a.kbResetAll() })
+				if !a.kbHasOverrides() {
+					btn.Disabled(true)
+				}
+			})
+			ui.Button("Close").Style(styleBoxButton).
+				Label("Close").Tooltip("Close Keyboard Shortcuts").
+				OnClick(func() { a.closeKeybindingsPage() })
 		})
 		ui.Column().Style(s.Gap(2)).Children(func() {
 			path := keybindingsPath()
@@ -516,8 +589,8 @@ func (a *App) keybindingsCard() {
 		})
 	})
 }
-func (a *App) kbRowEl(row kbCommandRow) {
-	cmd, sig := row.Cmd, a.kbRecSig(row.Cmd.ID)
+func (a *App) kbRowEl(row kbCommandRow, uni kbUnifiedRow) {
+	cmd := row.Cmd
 	ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center),
 		s.Radius(radiusControl), s.Hover(s.Background(colChromeHover))).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
@@ -535,22 +608,7 @@ func (a *App) kbRowEl(row kbCommandRow) {
 					Style(s.FontSize(11), s.TextColor(colChromeMuted))
 			}
 		})
-		rec := ui.ShortcutRecorder(sig)
-		rec.Label(cmd.Title + " shortcut").
-			Placeholder(row.Placeholder).
-			Validate(a.kbValidateRecorder(cmd.ID, row.Parts)).
-			OnRecording(func(on bool) {
-				if on {
-					a.kbRecordingID.Set(cmd.ID)
-					return
-				}
-				a.kbCommitRecording(cmd.ID, sig)
-			})
-		el := rec.Style(s.Width(168), s.Height(28), s.Radius(radiusControl),
-			s.BorderWidth(0), s.Background(colInputBG))
-		if cmd.EditorHandled {
-			el.Disabled(true).Tooltip("Handled natively by the editor")
-		}
+		a.kbAppRecorderEl(row, uni)
 		pillColor := colChromeMuted
 		switch row.Source {
 		case kbSrcUser:
@@ -561,10 +619,7 @@ func (a *App) kbRowEl(row kbCommandRow) {
 		ui.Text(row.Source.label()).Style(s.FontSize(11), s.TextColor(pillColor),
 			s.Background(colButtonBG), s.Padding(2, 8), s.Radius(radiusControl)).
 			Tooltip(kbSourceTooltip(row.Source))
-		if row.Conflict != nil {
-			ui.Icon(iconWarning).Style(s.Width(16), s.Height(16), s.TextColor(colWarning)).
-				Tooltip(kbConflictTooltip(row.Conflict)).Label("Shortcut conflict")
-		}
+		a.kbConflictEl(uni)
 		if row.Source != kbSrcDefault && !cmd.EditorHandled {
 			ui.Button("Reset").Style(styleBoxButton).
 				Label(cmd.Title + " reset").
@@ -576,8 +631,7 @@ func (a *App) kbRowEl(row kbCommandRow) {
 
 // kbEditorRowEl renders one Editor-group row, isomorphic to
 // kbRowEl: title + canonical editor.* ID, the first-key recorder,
-func (a *App) kbEditorRowEl(row editorKbRow) {
-	sig := a.kbRecSig(row.ID)
+func (a *App) kbEditorRowEl(row editorKbRow, uni kbUnifiedRow) {
 	ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center),
 		s.Radius(radiusControl), s.Hover(s.Background(colChromeHover))).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
@@ -592,19 +646,7 @@ func (a *App) kbEditorRowEl(row editorKbRow) {
 					Style(s.FontSize(11), s.TextColor(colChromeMuted))
 			}
 		})
-		rec := ui.ShortcutRecorder(sig)
-		rec.Label(row.Title + " shortcut").
-			Placeholder(row.Placeholder).
-			Validate(a.kbValidateEditorRecorder(row)).
-			OnRecording(func(on bool) {
-				if on {
-					a.kbRecordingID.Set(row.ID)
-					return
-				}
-				a.kbCommitEditorRecording(row, sig)
-			})
-		rec.Style(s.Width(168), s.Height(28), s.Radius(radiusControl),
-			s.BorderWidth(0), s.Background(colInputBG))
+		a.kbEditorRecorderEl(row, uni)
 		pillColor := colChromeMuted
 		switch row.Source {
 		case kbSrcUser:
@@ -615,10 +657,7 @@ func (a *App) kbEditorRowEl(row editorKbRow) {
 		ui.Text(row.Source.label()).Style(s.FontSize(11), s.TextColor(pillColor),
 			s.Background(colButtonBG), s.Padding(2, 8), s.Radius(radiusControl)).
 			Tooltip(kbSourceTooltip(row.Source))
-		if row.Conflict != nil {
-			ui.Icon(iconWarning).Style(s.Width(16), s.Height(16), s.TextColor(colWarning)).
-				Tooltip(kbConflictTooltip(row.Conflict)).Label("Shortcut conflict")
-		}
+		a.kbConflictEl(uni)
 		if row.Source != kbSrcDefault {
 			ui.Button("Reset").Style(styleBoxButton).
 				Label(row.Title + " reset").
