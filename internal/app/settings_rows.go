@@ -542,7 +542,6 @@ func (a *App) panelControlEl(row settingsRow, scope string, overridden bool) {
 	}
 	if row.ManualKeybindings {
 		ui.Button("Open…").Style(styleBoxButton).Label("Keyboard Shortcuts…").
-			Tooltip("Open the Keyboard Shortcuts page").
 			OnClick(func() { a.openKeybindingsPage() })
 		return
 	}

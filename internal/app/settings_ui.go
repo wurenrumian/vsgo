@@ -630,7 +630,6 @@ func (a *App) panelScopeControlEl(st *settingsPanelState, w float32) {
 	if a.proj != nil {
 		seg := ui.Segmented(st.scope, "User", "Folder")
 		seg.Label("Settings scope")
-		seg.Tooltip("User: your settings.json. Folder: this project's .vsgo/settings.json")
 		seg.FillEqually()
 		styled := seg.Style(s.Height(30), s.Padding(3), s.Gap(3), s.Radius(15),
 			s.BorderWidth(0), s.Background(colButtonHover), s.Cursor(s.CursorDefault))
@@ -753,19 +752,20 @@ func (a *App) panelContentEl(st *settingsPanelState) {
 // panelContentHeaderEl is the title row: title + blurb/count, the
 // Modified filter toggle and the close button.
 func (a *App) panelContentHeaderEl(st *settingsPanelState) {
-	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-			ui.Text(func() string {
+	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(0, 8)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
+			title := ui.Text(func() string {
 				_ = st.ver.Get()
 				return a.panelHeaderTitle()
 			}).Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(colChromeText),
 				s.SingleLine(true), s.MinWidth(0))
+			title.TooltipTruncated()
 			sub := ui.Text(func() string {
 				_ = st.ver.Get()
 				return a.panelHeaderSubtitle()
 			}).Style(s.FontSize(11), s.TextColor(colChromeMuted),
 				s.SingleLine(true), s.MinWidth(0))
-			sub.Tooltip(func() string { return a.panelHeaderSubtitle() })
+			sub.TooltipTruncated()
 		})
 		ui.Button(locales.SettingsModified()).Style(s.Height(26), s.Padding(0, 10),
 			s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
@@ -786,7 +786,7 @@ func (a *App) panelContentHeaderEl(st *settingsPanelState) {
 // panelRowsScrollEl is the scrolling rows area shared by both layouts.
 func (a *App) panelRowsScrollEl(st *settingsPanelState) {
 	ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Padding(0, 12, 0, 0)).Children(func() {
 			ui.Dynamic(func() {
 				_ = st.ver.Get() // rebuild on every panel write
 				cat := st.cat.Get()
@@ -796,7 +796,7 @@ func (a *App) panelRowsScrollEl(st *settingsPanelState) {
 				if query != "" {
 					a.panelSearchResultsEl(filtered)
 					if len(filtered) == 0 {
-						a.panelEmptyStateEl(locales.SettingsNoMatching(), true)
+						a.panelEmptyStateEl(locales.SettingsNoMatching()+": \""+query+"\"", true)
 					}
 				} else if a.panelModifiedOnly() && len(a.panelCategoryVisibleRows(scope, a.panelDisplayCategory(scope))) == 0 {
 					a.panelEmptyStateEl(locales.SettingsNoModified(), false)
@@ -811,7 +811,7 @@ func (a *App) panelRowsScrollEl(st *settingsPanelState) {
 // panelEmptyStateEl is the rows-area empty state; searching adds a
 // Clear Search action back to the current category.
 func (a *App) panelEmptyStateEl(msg string, clearSearch bool) {
-	ui.Column().Style(s.Gap(8), s.Padding(16, 10), s.Align(s.Start)).Children(func() {
+	ui.Column().Style(s.Gap(10), s.Padding(28, 10), s.Align(s.Start)).Children(func() {
 		ui.Text(msg).Style(s.FontSize(13), s.TextColor(colChromeMuted))
 		if clearSearch {
 			ui.Button(locales.SettingsClearSearch()).Style(styleBoxButton).
@@ -838,14 +838,13 @@ func (a *App) panelContentFooterEl() {
 		return locales.SettingsSaveUserTooltip()
 	}
 	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-		el := ui.Text(func() string {
+		ui.Text(func() string {
 			if a.panelScopeBound() == panelScopeFolder {
 				return locales.SettingsSaveFolderShort()
 			}
 			return locales.SettingsSaveUserShort()
 		}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Grow(1),
-			s.MinWidth(0), s.SingleLine(true))
-		el.Tooltip(tooltip)
+			s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
 		ui.Button(locales.SettingsOpenJson()).Style(styleBoxButton, s.Height(26), s.NoShrink(true)).
 			Label(locales.SettingsOpenJson()).Tooltip(tooltip).
 			Disabled(func() bool { return a.panelOpenSettingsDisabled(a.panelScopeBound()) }).
@@ -913,7 +912,7 @@ func (a *App) panelSearchResultsEl(filtered []settingsRow) {
 			continue
 		}
 		ui.Text(settingsCategoryTitle(c)+" · "+locales.SettingsCount(strconv.Itoa(len(inCat)))).Style(
-			s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeMuted), s.Padding(6, 8, 0))
+			s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeMuted), s.Padding(10, 8, 2))
 		for _, r := range inCat {
 			a.settingsRowEl(r, scope)
 		}
@@ -931,7 +930,7 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 		hint = locales.SettingsOverriddenByFolder() + hint
 	}
 	textCol := func() {
-		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(row.Title).Style(s.FontSize(13), s.TextColor(colChromeText),
 					s.FontWeight(s.Medium), s.SingleLine(true), s.MinWidth(0))
@@ -967,14 +966,14 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 		})
 	}
 	if a.windowNarrow() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(6),
+		ui.Column().Style(s.Width(s.Fill), s.Padding(8, 8), s.Gap(6),
 			s.Radius(radiusControl), s.Hover(s.Background(colChromeHover))).Children(func() {
 			textCol()
 			controls()
 		})
 		return
 	}
-	ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center),
+	ui.Row().Style(s.Width(s.Fill), s.Padding(8, 8), s.Gap(10), s.Align(s.Center),
 		s.Radius(radiusControl), s.Hover(s.Background(colChromeHover))).Children(func() {
 		textCol()
 		controls()

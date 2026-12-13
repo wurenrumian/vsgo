@@ -340,6 +340,61 @@ func TestSettingsPanelSearchNoResultsClearSearch(t *testing.T) {
 	}
 }
 
+// The header subtitle must not carry a static tooltip repeating its
+// own text: hovering it past the tooltip delay shows no duplicate
+// bubble (TooltipTruncated only fires when the line is actually cut,
+// which it is not at this width).
+func TestSettingsPanelHeaderSubtitleNoTooltipBubble(t *testing.T) {
+	a, tt, _, _ := openPanelProjectApp(t, "")
+	panelOpen(t, tt)
+	panelClick(t, tt, "Editor category")
+	sub := a.panelHeaderSubtitle()
+	if sub == "" || !tt.HasExactText(sub) {
+		t.Fatalf("header subtitle %q not shown; texts=%q", sub, tt.Texts())
+	}
+	count := 0
+	for _, x := range tt.Texts() {
+		if x == sub {
+			count++
+		}
+	}
+	if err := tt.Hover(sub); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(time.Second)
+	after := 0
+	for _, x := range tt.Texts() {
+		if x == sub {
+			after++
+		}
+	}
+	if count != 1 || after != 1 {
+		t.Fatalf("subtitle tooltip bubble duplicated text: before=%d after=%d; texts=%q", count, after, tt.Texts())
+	}
+}
+
+// Search with no hits echoes the query in the empty state; Clear
+// Search restores the current category.
+func TestSettingsPanelSearchEmptyStateEchoesQuery(t *testing.T) {
+	a, tt, _, _ := openPanelProjectApp(t, "")
+	panelOpen(t, tt)
+	panelClick(t, tt, "Editor category")
+	tt.Key(0, ui.KeySlash)
+	tt.Advance(120 * time.Millisecond)
+	if !a.settingsInputEl.Focused() {
+		t.Fatal("slash did not focus settings search")
+	}
+	tt.Type("zzzznope")
+	tt.Advance(150 * time.Millisecond)
+	if !tt.HasExactText(`No matching settings: "zzzznope"`) {
+		t.Fatalf("search empty state does not echo query; texts=%q", tt.Texts())
+	}
+	panelClick(t, tt, "Clear Search")
+	if tt.HasText("zzzznope") || !tt.HasText("Word Wrap") {
+		t.Fatalf("Clear Search did not restore Editor rows; texts=%q", tt.Texts())
+	}
+}
+
 // Open settings.json: User scope reveals the user file, Folder scope
 // opens the project's .vsgo/settings.json document.
 func TestSettingsPanelOpenSettingsJSONUserScope(t *testing.T) {
