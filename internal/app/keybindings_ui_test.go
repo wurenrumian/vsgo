@@ -113,6 +113,10 @@ func TestSettingsWindowKeybindingsButton(t *testing.T) {
 	a, tt, _, _ := openPanelProjectApp(t, "")
 	panelOpen(t, tt)
 	panelClick(t, tt, "Window category")
+	// The Window category now has enough rows that the button can sit
+	// below the fold at some font metrics; scroll the content first.
+	tt.Scroll(ui.Point{X: 700, Y: 500}, 0, 900)
+	tt.Advance(150 * time.Millisecond)
 	if err := tt.Click("Keyboard Shortcuts…"); err != nil {
 		t.Fatalf("click Keyboard Shortcuts…: %v; texts=%q", err, tt.Texts())
 	}
