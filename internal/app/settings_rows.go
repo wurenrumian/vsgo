@@ -377,18 +377,28 @@ func (a *App) panelFirstCategory(scope string) string {
 	return cats[0]
 }
 
-// changedCount is the rail badge: User scope counts keys diverged
+// panelRowModified reports whether a row diverges from its default in
+// scope: Folder uses folderHas, User uses !isPrefDefault; the manual
+// Zoom (stored zoom != 100%) and Keybindings (any keybindings.json
+// row) rows follow the same rule in User scope.
+func (a *App) panelRowModified(row settingsRow, scope string) bool {
+	if row.ManualZoom {
+		return scope == panelScopeUser && a.settings.Zoom != 0 && a.settings.Zoom != 1
+	}
+	if row.ManualKeybindings {
+		return scope == panelScopeUser && len(a.kbModel.Rows) > 0
+	}
+	if scope == panelScopeFolder {
+		return a.folderHas(row.Key())
+	}
+	return !a.isPrefDefault(row.Key())
+}
+
+// changedCount is the rail badge: modified rows in the category.
 func (a *App) changedCount(cat, scope string) int {
 	n := 0
 	for _, r := range a.rowsForScope(scope) {
-		if r.Category() != cat || r.ManualZoom {
-			continue
-		}
-		if scope == panelScopeFolder {
-			if a.folderHas(r.Key()) {
-				n++
-			}
-		} else if !a.isPrefDefault(r.Key()) {
+		if r.Category() == cat && a.panelRowModified(r, scope) {
 			n++
 		}
 	}

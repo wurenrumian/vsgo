@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"fmt"
 	"os"
 	"slices"
 	"strconv"
@@ -79,26 +78,49 @@ func settingsCategoryTitle(cat string) string {
 	}
 }
 
+// settingsCategoryDescription is the short localized blurb shown under
+// the content title; unknown categories have none.
+func settingsCategoryDescription(cat string) string {
+	switch cat {
+	case settingsCategoryAppearance:
+		return locales.SettingsCategoryDescAppearance()
+	case settingsCategoryEditor:
+		return locales.SettingsCategoryDescEditor()
+	case settingsCategoryWindow:
+		return locales.SettingsCategoryDescWindow()
+	case settingsCategoryFonts:
+		return locales.SettingsCategoryDescFonts()
+	case settingsCategoryGit:
+		return locales.SettingsCategoryDescGit()
+	case settingsCategoryGeneral:
+		return locales.SettingsCategoryDescGeneral()
+	default:
+		return ""
+	}
+}
+
 // settingsPanelState is the panel's reactive state for one App.
 type settingsPanelState struct {
-	scope   *ui.Signal[int] // 0 = User, 1 = Folder
-	cat     *ui.Signal[string]
-	ver     *ui.Signal[int] // bumped after every panel write; rebuilds the card
-	bools   map[string]*ui.Signal[bool]
-	enums   map[string]*ui.Signal[string]
-	texts   map[string]*ui.Signal[string]
-	editing string // texts-map id of the text field being edited ("" = none)
+	scope        *ui.Signal[int] // 0 = User, 1 = Folder
+	cat          *ui.Signal[string]
+	ver          *ui.Signal[int] // bumped after every panel write; rebuilds the card
+	modifiedOnly *ui.Signal[bool]
+	bools        map[string]*ui.Signal[bool]
+	enums        map[string]*ui.Signal[string]
+	texts        map[string]*ui.Signal[string]
+	editing      string // texts-map id of the text field being edited ("" = none)
 }
 
 func (a *App) panelState() *settingsPanelState {
 	if a.panelSt == nil {
 		a.panelSt = &settingsPanelState{
-			scope: ui.NewSignal(0),
-			cat:   ui.NewSignal(""),
-			ver:   ui.NewSignal(0),
-			bools: map[string]*ui.Signal[bool]{},
-			enums: map[string]*ui.Signal[string]{},
-			texts: map[string]*ui.Signal[string]{},
+			scope:        ui.NewSignal(0),
+			cat:          ui.NewSignal(""),
+			ver:          ui.NewSignal(0),
+			modifiedOnly: ui.NewSignal(false),
+			bools:        map[string]*ui.Signal[bool]{},
+			enums:        map[string]*ui.Signal[string]{},
+			texts:        map[string]*ui.Signal[string]{},
 		}
 	}
 	return a.panelSt
@@ -142,6 +164,7 @@ func (a *App) openSettings() {
 	st.scope.Set(0)
 	st.cat.Set(a.panelFirstCategory(panelScopeUser))
 	st.editing = ""
+	st.modifiedOnly.Set(false)
 	a.panelSyncSignals()
 	a.settingsQuery.Set("")
 	a.settingsOpen.Set(true)
@@ -163,6 +186,7 @@ func (a *App) toggleSettings() {
 // applyThemeNow re-applies the current effective theme. Called after
 func (a *App) applyThemeNow() {
 	if a.viewCtx == nil {
+		a.syncWindowButtonsTheme()
 		return
 	}
 	a.applyTheme(a.viewCtx)
@@ -401,11 +425,22 @@ func settingsRowMatches(row settingsRow, words []string) bool {
 	return true
 }
 
+// panelModifiedOnly reports the Modified filter (local UI state).
+func (a *App) panelModifiedOnly() bool {
+	st := a.panelState()
+	return st.modifiedOnly != nil && st.modifiedOnly.Get()
+}
+
 // panelFilteredRows returns rows in scope matching every query word
+// and, when the Modified filter is on, modified in that scope.
 func (a *App) panelFilteredRows(scope string) []settingsRow {
 	words := matchWords(a.settingsQuery.Get())
+	modifiedOnly := a.panelModifiedOnly()
 	var out []settingsRow
 	for _, r := range a.rowsForScope(scope) {
+		if modifiedOnly && !a.panelRowModified(r, scope) {
+			continue
+		}
 		if settingsRowMatches(r, words) {
 			out = append(out, r)
 		}
@@ -413,8 +448,89 @@ func (a *App) panelFilteredRows(scope string) []settingsRow {
 	return out
 }
 
+// panelDisplayCategory is the selected category, falling back to the
+// scope's first category when the selection is stale or absent.
+func (a *App) panelDisplayCategory(scope string) string {
+	cat := a.panelState().cat.Get()
+	rows := a.rowsForScope(scope)
+	if cat == "" || !slices.ContainsFunc(rows, func(r settingsRow) bool { return r.Category() == cat }) {
+		return a.panelFirstCategory(scope)
+	}
+	return cat
+}
+
+// panelCategoryVisibleRows is one category's rows after the Modified
+// filter (query filtering lives in panelFilteredRows).
+func (a *App) panelCategoryVisibleRows(scope, cat string) []settingsRow {
+	var out []settingsRow
+	for _, r := range a.rowsForScope(scope) {
+		if r.Category() != cat {
+			continue
+		}
+		if a.panelModifiedOnly() && !a.panelRowModified(r, scope) {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// panelHeaderTitle is the content column's title: search wins, then
+// the Modified filter, then the selected category.
+func (a *App) panelHeaderTitle() string {
+	if strings.TrimSpace(a.settingsQuery.Get()) != "" {
+		return locales.SettingsSearchResults()
+	}
+	if a.panelModifiedOnly() {
+		return locales.SettingsModified()
+	}
+	return settingsCategoryTitle(a.panelDisplayCategory(a.panelScopeBound()))
+}
+
+// panelHeaderSubtitle is the line under the title: hit count while
+// searching or filtering, else the category blurb plus its row count.
+func (a *App) panelHeaderSubtitle() string {
+	scope := a.panelScopeBound()
+	if strings.TrimSpace(a.settingsQuery.Get()) != "" {
+		return locales.SettingsCount(strconv.Itoa(len(a.panelFilteredRows(scope))))
+	}
+	if a.panelModifiedOnly() {
+		return locales.SettingsCount(strconv.Itoa(len(a.panelCategoryVisibleRows(scope, a.panelDisplayCategory(scope)))))
+	}
+	cat := a.panelDisplayCategory(scope)
+	n := len(a.panelCategoryVisibleRows(scope, cat))
+	if desc := settingsCategoryDescription(cat); desc != "" {
+		return desc + " · " + locales.SettingsCount(strconv.Itoa(n))
+	}
+	return locales.SettingsCount(strconv.Itoa(n))
+}
+
+// focusSettingsSearch moves keyboard focus to the panel search box.
+func (a *App) focusSettingsSearch() { a.settingsInputEl.Focus() }
+
+// panelOpenSettingsDisabled reports whether Open settings.json is
+// unavailable in scope (no user file path, or no/untrusted project).
+func (a *App) panelOpenSettingsDisabled(scope string) bool {
+	if scope == panelScopeFolder {
+		return a.proj == nil || a.bufs == nil || !a.activeTrusted()
+	}
+	return a.settingsFile == ""
+}
+
+// openPanelSettingsFile opens the current scope's settings file.
+func (a *App) openPanelSettingsFile() {
+	if a.panelScopeBound() == panelScopeFolder {
+		a.openFolderSettings()
+		return
+	}
+	a.openUserSettingsFile()
+}
+
 func (a *App) settingsPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(60),
+		ui.Animate(motionFade),
+		s.Enter(s.Opacity(0)),
+		s.Exit(s.Opacity(0)),
 		s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
 			s.Background(s.RGBA(0, 0, 0, 0.22))).AccessHidden(true).OnClick(func() { a.closeSettings() })
@@ -436,9 +552,15 @@ func (a *App) settingsCard() {
 		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}))
 	card.Role(ui.RoleDialog).Label(locales.SettingsPanelTitle())
 	card.OverlayShortcut(0, ui.KeyEscape, func() { a.closeSettings() })
+	card.OverlayShortcut(ui.Cmd, ui.KeyF, func() { a.focusSettingsSearch() })
 	card.OnKey(func(k ui.KeyEvent) bool {
 		if k.Key == ui.KeyEscape && k.Mods == 0 {
 			a.closeSettings()
+			return true
+		}
+		if k.Key == ui.KeySlash && k.Mods == 0 && a.panelState().editing == "" &&
+			!a.settingsInputEl.Focused() {
+			a.focusSettingsSearch()
 			return true
 		}
 		return false
@@ -480,8 +602,8 @@ func (a *App) panelRailEl() {
 // the remaining row width (narrow top row), otherwise it fills its column.
 func (a *App) panelSearchFieldEl(grow bool) {
 	field := ui.SearchField(a.settingsQuery)
-	field.Placeholder("Search settings")
-	field.Label("Search settings")
+	field.Placeholder(locales.SettingsSearchPlaceholder())
+	field.Label(locales.SettingsSearchPlaceholder())
 	field.Ref(&a.settingsInputEl)
 	search := field.Style(s.Height(28), s.Radius(radiusControl),
 		s.BorderWidth(0), s.Background(colInputBG))
@@ -490,6 +612,7 @@ func (a *App) panelSearchFieldEl(grow bool) {
 	} else {
 		search.Style(s.Width(s.Fill))
 	}
+	search.Tooltip(locales.SettingsSearchTooltip())
 	search.Focus()
 	search.OnKey(func(k ui.KeyEvent) bool {
 		if k.Key == ui.KeyEscape {
@@ -627,25 +750,32 @@ func (a *App) panelContentEl(st *settingsPanelState) {
 	})
 }
 
-// panelContentHeaderEl is the category/search-results title row.
+// panelContentHeaderEl is the title row: title + blurb/count, the
+// Modified filter toggle and the close button.
 func (a *App) panelContentHeaderEl(st *settingsPanelState) {
 	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Text(func() string {
-			if strings.TrimSpace(a.settingsQuery.Get()) != "" {
-				return locales.SettingsSearchResults()
-			}
-			cat := st.cat.Get()
-			scope := a.panelScopeBound()
-			rows := a.rowsForScope(scope)
-			if cat == "" || !slices.ContainsFunc(rows, func(r settingsRow) bool { return r.Category() == cat }) {
-				cat = a.panelFirstCategory(scope)
-			}
-			return settingsCategoryTitle(cat)
-		}).Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Grow(1))
-		ui.Text(func() string {
-			return fmt.Sprintf("%d settings", len(a.panelFilteredRows(a.panelScopeBound())))
-		}).Style(s.FontSize(12), s.TextColor(colChromeMuted))
-		ui.Text(a.commandKeyText("workbench.action.openSettings")).Style(s.FontSize(12), s.TextColor(colChromeMuted))
+		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
+			ui.Text(func() string {
+				_ = st.ver.Get()
+				return a.panelHeaderTitle()
+			}).Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(colChromeText),
+				s.SingleLine(true), s.MinWidth(0))
+			sub := ui.Text(func() string {
+				_ = st.ver.Get()
+				return a.panelHeaderSubtitle()
+			}).Style(s.FontSize(11), s.TextColor(colChromeMuted),
+				s.SingleLine(true), s.MinWidth(0))
+			sub.Tooltip(func() string { return a.panelHeaderSubtitle() })
+		})
+		ui.Button(locales.SettingsModified()).Style(s.Height(26), s.Padding(0, 10),
+			s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+			s.NoShrink(true), s.FontSize(12), s.Background(colButtonHover),
+			s.TextColor(colChromeMuted), s.Hover(s.Background(colChromeHover)),
+			s.Checked(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText),
+				s.FontWeight(s.Semibold))).
+			Checked(func() bool { return a.panelModifiedOnly() }).
+			Label(locales.SettingsModified()).Tooltip(locales.SettingsModifiedTooltip()).
+			OnClick(func() { st.modifiedOnly.Set(!st.modifiedOnly.Peek()) })
 		ui.Button("×").Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(radiusControl),
 			s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
 			s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).
@@ -665,25 +795,62 @@ func (a *App) panelRowsScrollEl(st *settingsPanelState) {
 				filtered := a.panelFilteredRows(scope)
 				if query != "" {
 					a.panelSearchResultsEl(filtered)
+					if len(filtered) == 0 {
+						a.panelEmptyStateEl(locales.SettingsNoMatching(), true)
+					}
+				} else if a.panelModifiedOnly() && len(a.panelCategoryVisibleRows(scope, a.panelDisplayCategory(scope))) == 0 {
+					a.panelEmptyStateEl(locales.SettingsNoModified(), false)
 				} else {
 					a.panelCategoryRowsEl(scope, cat)
-				}
-				if len(filtered) == 0 {
-					ui.Text("No matching settings").Style(mutedText, s.Padding(0, 10, 0, 4))
 				}
 			})
 		})
 	})
 }
 
-// panelContentFooterEl is the save-target note at the column foot.
-func (a *App) panelContentFooterEl() {
-	ui.Text(func() string {
-		if a.panelScopeBound() == panelScopeFolder {
-			return "Changes save to this project's .vsgo/settings.json via its Transport (a remote project's file stays on the remote machine)."
+// panelEmptyStateEl is the rows-area empty state; searching adds a
+// Clear Search action back to the current category.
+func (a *App) panelEmptyStateEl(msg string, clearSearch bool) {
+	ui.Column().Style(s.Gap(8), s.Padding(16, 10), s.Align(s.Start)).Children(func() {
+		ui.Text(msg).Style(s.FontSize(13), s.TextColor(colChromeMuted))
+		if clearSearch {
+			ui.Button(locales.SettingsClearSearch()).Style(styleBoxButton).
+				Label(locales.SettingsClearSearch()).
+				OnClick(func() {
+					a.settingsQuery.Set("")
+					a.focusSettingsSearch()
+				})
 		}
-		return "Changes save to your user settings.json; a folder's .vsgo/settings.json can override Folder-enabled keys."
-	}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+	})
+}
+
+// panelContentFooterEl is the one-line save target plus the Open
+// settings.json action; the full save explanation is the tooltip.
+func (a *App) panelContentFooterEl() {
+	tooltip := func() string {
+		scope := a.panelScopeBound()
+		if a.panelOpenSettingsDisabled(scope) {
+			return locales.SettingsSaveUnavailableTooltip()
+		}
+		if scope == panelScopeFolder {
+			return locales.SettingsSaveFolderTooltip()
+		}
+		return locales.SettingsSaveUserTooltip()
+	}
+	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		el := ui.Text(func() string {
+			if a.panelScopeBound() == panelScopeFolder {
+				return locales.SettingsSaveFolderShort()
+			}
+			return locales.SettingsSaveUserShort()
+		}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Grow(1),
+			s.MinWidth(0), s.SingleLine(true))
+		el.Tooltip(tooltip)
+		ui.Button(locales.SettingsOpenJson()).Style(styleBoxButton, s.Height(26), s.NoShrink(true)).
+			Label(locales.SettingsOpenJson()).Tooltip(tooltip).
+			Disabled(func() bool { return a.panelOpenSettingsDisabled(a.panelScopeBound()) }).
+			OnClick(func() { a.openPanelSettingsFile() })
+	})
 }
 
 // panelNavEl is the left category rail with modified-count badges.
@@ -727,10 +894,8 @@ func (a *App) panelCategoryRowsEl(scope, cat string) {
 	if cat == "" || !slices.ContainsFunc(rows, func(r settingsRow) bool { return r.Category() == cat }) {
 		cat = a.panelFirstCategory(scope)
 	}
-	for _, r := range rows {
-		if r.Category() == cat {
-			a.settingsRowEl(r, scope)
-		}
+	for _, r := range a.panelCategoryVisibleRows(scope, cat) {
+		a.settingsRowEl(r, scope)
 	}
 }
 
@@ -747,23 +912,25 @@ func (a *App) panelSearchResultsEl(filtered []settingsRow) {
 		if len(inCat) == 0 {
 			continue
 		}
-		ui.Text(settingsCategoryTitle(c)).Style(s.FontSize(11), s.FontWeight(s.Bold),
-			s.TextColor(colChromeMuted), s.Padding(6, 8, 0))
+		ui.Text(settingsCategoryTitle(c)+" · "+locales.SettingsCount(strconv.Itoa(len(inCat)))).Style(
+			s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeMuted), s.Padding(6, 8, 0))
 		for _, r := range inCat {
 			a.settingsRowEl(r, scope)
 		}
 	}
 }
 
-// settingsRowEl lays out one row: title, json key, hint and status
+// settingsRowEl lays out one row: title, json key and hint on the
+// left, the control in a min-width column on the right. Narrow
+// windows stack the control under the text so wide controls (font
+// family) cannot squeeze or overlap the title column.
 func (a *App) settingsRowEl(row settingsRow, scope string) {
 	overridden := scope == panelScopeUser && !row.ManualZoom && !row.ManualKeybindings && a.folderHas(row.Key())
 	hint := row.Hint()
 	if overridden {
 		hint = locales.SettingsOverriddenByFolder() + hint
 	}
-	ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center),
-		s.Radius(radiusControl), s.Hover(s.Background(colChromeHover))).Children(func() {
+	textCol := func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
 			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 				ui.Text(row.Title).Style(s.FontSize(13), s.TextColor(colChromeText),
@@ -779,18 +946,37 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 				ui.Text(hint).Style(s.FontSize(11), s.TextColor(colChromeMuted))
 			}
 		})
-		a.panelControlEl(row, scope, overridden)
-		switch {
-		case row.ManualZoom && scope == panelScopeUser:
-			ui.Button(locales.SettingsReset()).Style(styleBoxButton).Label(row.Title + " reset").
-				Tooltip(locales.SettingsResetZoomTooltip()).OnClick(func() { a.panelReset(row, scope) })
-		case scope == panelScopeFolder && a.folderHas(row.Key()):
-			ui.Button(locales.SettingsInherit()).Style(styleBoxButton).Label(row.Title + " inherit").
-				Tooltip(locales.SettingsInheritTooltip()).
-				OnClick(func() { a.panelReset(row, scope) })
-		case scope == panelScopeUser && !row.ManualKeybindings && !a.isPrefDefault(row.Key()):
-			ui.Button(locales.SettingsReset()).Style(styleBoxButton).Label(row.Title + " reset").
-				Tooltip(locales.SettingsResetTooltip()).OnClick(func() { a.panelReset(row, scope) })
-		}
+	}
+	controls := func() {
+		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+			ui.Column().Style(s.MinWidth(180), s.Align(s.End)).Children(func() {
+				a.panelControlEl(row, scope, overridden)
+			})
+			switch {
+			case row.ManualZoom && scope == panelScopeUser:
+				ui.Button(locales.SettingsReset()).Style(styleBoxButton).Label(row.Title + " reset").
+					Tooltip(locales.SettingsResetZoomTooltip()).OnClick(func() { a.panelReset(row, scope) })
+			case scope == panelScopeFolder && a.folderHas(row.Key()):
+				ui.Button(locales.SettingsInherit()).Style(styleBoxButton).Label(row.Title + " inherit").
+					Tooltip(locales.SettingsInheritTooltip()).
+					OnClick(func() { a.panelReset(row, scope) })
+			case scope == panelScopeUser && !row.ManualKeybindings && !a.isPrefDefault(row.Key()):
+				ui.Button(locales.SettingsReset()).Style(styleBoxButton).Label(row.Title + " reset").
+					Tooltip(locales.SettingsResetTooltip()).OnClick(func() { a.panelReset(row, scope) })
+			}
+		})
+	}
+	if a.windowNarrow() {
+		ui.Column().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(6),
+			s.Radius(radiusControl), s.Hover(s.Background(colChromeHover))).Children(func() {
+			textCol()
+			controls()
+		})
+		return
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center),
+		s.Radius(radiusControl), s.Hover(s.Background(colChromeHover))).Children(func() {
+		textCol()
+		controls()
 	})
 }

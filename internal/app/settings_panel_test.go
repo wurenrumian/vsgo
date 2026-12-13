@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"testing"
 	"time"
 
@@ -285,5 +287,139 @@ func TestCycleThemeSettingFolderOverrides(t *testing.T) {
 	}
 	if got := loadSettings(p).ThemeMode; got != "system" {
 		t.Fatalf("user themeMode = %q, want untouched system", got)
+	}
+}
+
+// Modified filter: empty state with nothing modified, then only the
+// modified row, then all rows again after toggling off.
+func TestSettingsPanelModifiedFilterShowsOnlyModified(t *testing.T) {
+	_, tt, _, _ := openPanelProjectApp(t, "")
+	panelOpen(t, tt)
+	panelClick(t, tt, "Modified")
+	if !tt.HasText("No modified settings") {
+		t.Fatalf("modified empty state missing; texts=%q", tt.Texts())
+	}
+	panelClick(t, tt, "Editor category")
+	if !tt.HasText("No modified settings") || tt.HasText("Tab Size") {
+		t.Fatalf("editor rows leaked into empty modified filter; texts=%q", tt.Texts())
+	}
+	panelClick(t, tt, "Modified")
+	if !tt.HasText("Word Wrap") {
+		t.Fatalf("rows missing after Modified off; texts=%q", tt.Texts())
+	}
+	panelClick(t, tt, "Tab Size increase")
+	panelClick(t, tt, "Modified")
+	if !tt.HasText("Tab Size") || tt.HasText("Word Wrap") {
+		t.Fatalf("modified filter did not isolate Tab Size; texts=%q", tt.Texts())
+	}
+	panelClick(t, tt, "Modified")
+	if !tt.HasText("Word Wrap") || tt.HasText("No modified settings") {
+		t.Fatalf("rows not restored after Modified off; texts=%q", tt.Texts())
+	}
+}
+
+// Search with no hits shows the empty state; Clear Search returns to
+// the current category.
+func TestSettingsPanelSearchNoResultsClearSearch(t *testing.T) {
+	a, tt, _, _ := openPanelProjectApp(t, "")
+	panelOpen(t, tt)
+	panelClick(t, tt, "Editor category")
+	tt.Key(0, ui.KeySlash)
+	tt.Advance(120 * time.Millisecond)
+	if !a.settingsInputEl.Focused() {
+		t.Fatal("slash did not focus settings search")
+	}
+	tt.Type("zzzznope")
+	tt.Advance(150 * time.Millisecond)
+	if !tt.HasText("No matching settings") {
+		t.Fatalf("search empty state missing; texts=%q", tt.Texts())
+	}
+	panelClick(t, tt, "Clear Search")
+	if tt.HasText("No matching settings") || !tt.HasText("Word Wrap") {
+		t.Fatalf("Clear Search did not restore Editor rows; texts=%q", tt.Texts())
+	}
+}
+
+// Open settings.json: User scope reveals the user file, Folder scope
+// opens the project's .vsgo/settings.json document.
+func TestSettingsPanelOpenSettingsJSONUserScope(t *testing.T) {
+	_, tt, p, _ := openPanelProjectApp(t, "")
+	name, gotArgs := stubReveal(t)
+	panelOpen(t, tt)
+	panelClick(t, tt, "Open settings.json")
+	wantName, wantArgs := revealCommandFor(runtime.GOOS, p)
+	if *name != wantName || !reflect.DeepEqual(*gotArgs, wantArgs) {
+		t.Fatalf("reveal = %q %v, want %q %v", *name, *gotArgs, wantName, wantArgs)
+	}
+}
+
+func TestSettingsPanelOpenSettingsJSONFolderScope(t *testing.T) {
+	a, tt, _, _ := openPanelProjectApp(t, "")
+	panelOpen(t, tt)
+	panelClick(t, tt, "Folder")
+	panelClick(t, tt, "Open settings.json")
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		settleStep(tt)
+		if _, ok := a.bufs.Get(folderSettingsRel); ok && a.activeRel.Peek() == folderSettingsRel {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("folder settings never opened; tabs=%v", a.tabs.Peek())
+		}
+	}
+}
+
+func TestPanelOpenSettingsDisabledStates(t *testing.T) {
+	a, _, _, _ := openPanelProjectApp(t, "")
+	if a.panelOpenSettingsDisabled(panelScopeUser) {
+		t.Fatal("user open disabled with a settings file path set")
+	}
+	a.activeBundle.trusted = false
+	if !a.panelOpenSettingsDisabled(panelScopeFolder) {
+		t.Fatal("folder open enabled for untrusted project")
+	}
+	a.activeBundle.trusted = true
+	if a.panelOpenSettingsDisabled(panelScopeFolder) {
+		t.Fatal("folder open disabled for trusted project")
+	}
+	b := New()
+	closeAppOnCleanup(t, b)
+	if !b.panelOpenSettingsDisabled(panelScopeFolder) {
+		t.Fatal("folder open enabled without a project")
+	}
+}
+
+func TestPanelRowModifiedManualRows(t *testing.T) {
+	a, _, _, _ := openPanelProjectApp(t, "")
+	var zoomRow, kbRow settingsRow
+	for _, r := range a.allSettingsRows() {
+		switch {
+		case r.ManualZoom:
+			zoomRow = r
+		case r.ManualKeybindings:
+			kbRow = r
+		}
+	}
+	if a.panelRowModified(zoomRow, panelScopeUser) {
+		t.Fatal("zoom at 0 sentinel reported modified")
+	}
+	a.settings.Zoom = 1.25
+	if !a.panelRowModified(zoomRow, panelScopeUser) {
+		t.Fatal("zoom 1.25 not reported modified")
+	}
+	a.settings.Zoom = 1
+	if a.panelRowModified(zoomRow, panelScopeUser) {
+		t.Fatal("zoom 1 reported modified")
+	}
+	if a.panelRowModified(kbRow, panelScopeUser) {
+		t.Fatal("keybindings row modified with empty keybindings.json")
+	}
+	a.kbModel = keybindingModel{Rows: []keybindingRow{{}}}
+	if !a.panelRowModified(kbRow, panelScopeUser) {
+		t.Fatal("keybindings row not modified with a keybindings.json row")
+	}
+	if a.panelRowModified(kbRow, panelScopeFolder) {
+		t.Fatal("keybindings row modified in folder scope")
 	}
 }
