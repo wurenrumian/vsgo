@@ -712,6 +712,9 @@ func isBoundary(prev, c rune) bool {
 // pickerPanel renders the quick-pick as a centered floating card
 func (a *App) pickerPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(50),
+		ui.Animate(motionSlide),
+		s.Enter(s.Opacity(0), s.Y(6)),
+		s.Exit(s.Opacity(0), s.Y(6)),
 		s.Padding(72, 24, 0), s.Justify(s.Center)).Children(func() {
 		// pattern): a transparent full-area layer under the
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),

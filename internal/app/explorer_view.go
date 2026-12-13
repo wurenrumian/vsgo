@@ -660,6 +660,9 @@ func (a *App) sidebarDrag(ev ui.PointerEvent) {
 // edge), so the strip matches the split-pane gutter geometry.
 func (a *App) sidebarPane() {
 	ui.Box().Style(
+		ui.Animate(motionSlide),
+		s.Enter(s.Opacity(0), s.X(-8)),
+		s.Exit(s.Opacity(0), s.X(-8)),
 		s.Dynamic(func() s.Attr {
 			return s.Of(s.Width(clampSidebarWidth(a.sidebarW.Get())))
 		}),

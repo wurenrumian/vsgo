@@ -17,6 +17,9 @@ import (
 // sshpanel_view.go: SSH overlay rendering (sshPanel card, saved-hosts
 func (a *App) sshPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(36), s.Left(0), s.Right(0), s.ZIndex(50),
+		ui.Animate(motionFade),
+		s.Enter(s.Opacity(0), s.Y(6)),
+		s.Exit(s.Opacity(0), s.Y(6)),
 		s.Padding(14, 24, 0), s.Justify(s.Center)).Children(func() {
 		ui.Column().Style(s.Width(500), s.Padding(10), s.Gap(8), s.Background(colOverlayBG), s.Radius(radiusCard), s.Overflow(s.Clip), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).OverlayShortcut(0, ui.KeyEscape, func() {
 			if a.sshConnecting.Peek() {
