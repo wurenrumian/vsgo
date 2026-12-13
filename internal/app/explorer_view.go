@@ -593,6 +593,7 @@ func (a *App) fileTree() {
 					if hint != "" {
 						ui.Text(hint).Style(s.FontSize(11), s.SingleLine(true), s.MinWidth(0), s.TextColor(colChromeMuted))
 					}
+					ui.Box().Style(s.Grow(1))
 					if n.IsDir {
 						ui.Show(func() bool { return a.dirDirty(n.Rel) }, func() {
 							ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.Background(colorModified))
