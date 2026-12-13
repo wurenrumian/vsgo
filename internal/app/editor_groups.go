@@ -147,6 +147,7 @@ func (a *App) openTabInGroup(g *editorGroup, t groupTab) {
 	}
 	if _, ok := g.findTab(t.ID); ok {
 		g.Active.Set(t.ID)
+		g.touchMRU(t.ID)
 		if t.Kind == tabMDPreview {
 			g.Preview.Set(t.Rel)
 		} else {
@@ -157,6 +158,7 @@ func (a *App) openTabInGroup(g *editorGroup, t groupTab) {
 		}
 		g.bump()
 		a.syncLayoutSignals()
+		a.scrollActiveTabIntoView(g)
 		return
 	}
 
@@ -165,6 +167,7 @@ func (a *App) openTabInGroup(g *editorGroup, t groupTab) {
 		a.ensureStateForTab(g, t)
 	}
 	a.syncLayoutSignals()
+	a.scrollActiveTabIntoView(g)
 }
 
 // activateTabInGroup activates one tab and focuses its group.
@@ -180,6 +183,7 @@ func (a *App) activateTabInGroup(g *editorGroup, id string) {
 		a.saveOnFocusChange(prev)
 	}
 	g.Active.Set(id)
+	g.touchMRU(id)
 	if t.Kind == tabMDPreview {
 		g.Preview.Set(t.Rel)
 	} else {
@@ -189,6 +193,10 @@ func (a *App) activateTabInGroup(g *editorGroup, id string) {
 	a.focusedGroupID.Set(g.ID)
 	a.clearMarkdownPreviewInGroup(g.ID)
 	a.syncLayoutSignals()
+	a.scrollActiveTabIntoView(g)
+	if t.Kind == tabFile {
+		a.autoRevealRel(t.Rel)
+	}
 	a.applyBlameInlays()
 	a.saveSessionSoon()
 }

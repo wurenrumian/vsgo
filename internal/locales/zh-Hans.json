@@ -499,5 +499,13 @@
   "toast_errors_export_error": "导出错误：{error}",
   "toast_errors_exported_to": "已将错误导出到 {path}",
   "toast_errors_copied": "已复制错误到剪贴板",
-  "toast_errors_copied_all": "已复制全部错误到剪贴板"
+  "toast_errors_copied_all": "已复制全部错误到剪贴板",
+  "command_workbench_action_replaceInFiles": "在文件中替换",
+  "command_workbench_action_openNextRecentlyUsedEditorInGroup": "打开下一个最近使用的编辑器",
+  "command_workbench_action_openPreviousRecentlyUsedEditorInGroup": "打开上一个最近使用的编辑器",
+  "settings_row_explorerAutoReveal": "资源管理器：自动定位当前文件",
+  "settings_row_hint_explorerAutoReveal": "切换标签时自动在资源管理器中定位并选中当前文件；未设置时为关闭。",
+  "dialog_stage_all_and_commit": "当前没有已暂存的更改。是否暂存全部更改并提交？",
+  "dialog_stage_and_commit": "全部暂存并提交",
+  "toast_git_nothing_to_commit": "没有可提交的更改。"
 }

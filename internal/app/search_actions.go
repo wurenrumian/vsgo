@@ -23,6 +23,7 @@ type searchHit struct {
 	Rel      string
 	Line     int // 1-based
 	Text     string
+	Lead     int // leading whitespace bytes trimmed from the source line
 	Col, Len int
 	Dirty    bool
 }
@@ -35,6 +36,7 @@ type searchRow struct {
 	Text   string
 	Col    int // match offset in Text (bytes)
 	Len    int // match length in Text (bytes); 0 = no highlight
+	RawCol int // match byte offset in the untrimmed source line
 	Dirty  bool
 	Header bool
 	Count  int
@@ -52,7 +54,11 @@ func buildSearchRows(hits []searchHit, collapsed map[string]bool) []searchRow {
 		rows = append(rows, searchRow{ID: "h:" + rel, Rel: rel, Header: true, Count: j - i, Dirty: hits[i].Dirty})
 		if !collapsed[rel] {
 			for _, h := range hits[i:j] {
-				rows = append(rows, searchRow{ID: h.ID, Rel: h.Rel, Line: h.Line, Text: h.Text, Col: h.Col, Len: h.Len, Dirty: h.Dirty})
+				rawCol := 0
+				if h.Len > 0 {
+					rawCol = h.Lead + h.Col
+				}
+				rows = append(rows, searchRow{ID: h.ID, Rel: h.Rel, Line: h.Line, Text: h.Text, Col: h.Col, Len: h.Len, RawCol: rawCol, Dirty: h.Dirty})
 			}
 		}
 		i = j
@@ -77,7 +83,19 @@ func (a *App) showSearch() {
 			}
 		}
 	}
-	a.search.focus = true
+	if !a.focusSearchQuerySelect() {
+		a.search.focus = true
+	}
+}
+
+// showReplaceInFiles opens Search, prefills any single-line selection into
+// the query box, and focuses the Replace input (Ctrl+Shift+H).
+func (a *App) showReplaceInFiles() {
+	a.revealActivity("search")
+	a.search.focus = false
+	if !a.focusSearchReplaceSelect() {
+		a.search.focusReplace = true
+	}
 }
 
 // openSearchInFolder opens the Search view scoped to dirRel via the
@@ -93,7 +111,9 @@ func (a *App) openSearchInFolder(dirRel string) {
 		a.search.include.Set(dirRel + "/**")
 	}
 	a.setActivity("search")
-	a.search.focus = true
+	if !a.focusSearchQuerySelect() {
+		a.search.focus = true
+	}
 	if strings.TrimSpace(a.search.query.Peek()) != "" {
 		a.RunSearch()
 	}

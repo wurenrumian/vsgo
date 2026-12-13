@@ -175,7 +175,7 @@ func (a *App) statusBar() {
 				}).
 				Label(branchText).
 				Tooltip(locales.StatusSourceControl(a.commandKeyText("workbench.view.scm"))).
-				OnClick(func() { a.setActivity("git") })
+				OnClick(func() { a.revealActivity("git") })
 			ui.Button(func() string {
 				if n := a.diagCount.Get(); n > 0 {
 					return locales.StatusProblemsCount(strconv.Itoa(n))

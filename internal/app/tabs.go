@@ -192,6 +192,40 @@ func (a *App) stepEditor(delta int) {
 	a.activateTabInGroup(g, t.ID)
 }
 
+// stepEditorMRU switches to the previously active tab (delta>0, Ctrl+Tab)
+// or oldest recently used tab (delta<0, Ctrl+Shift+Tab) in the focused group.
+func (a *App) stepEditorMRU(delta int) {
+	g := a.focusedGroupPeek()
+	if g == nil {
+		return
+	}
+	order := make([]string, 0, len(g.Tabs))
+	seen := map[string]bool{}
+	add := func(id string) {
+		if id == "" || seen[id] || !g.hasTab(id) {
+			return
+		}
+		seen[id] = true
+		order = append(order, id)
+	}
+	add(g.Active.Peek())
+	for _, id := range g.TabMRU {
+		add(id)
+	}
+	for _, t := range g.Tabs {
+		add(t.ID)
+	}
+	if len(order) < 2 {
+		a.stepEditor(delta)
+		return
+	}
+	target := order[1]
+	if delta < 0 {
+		target = order[len(order)-1]
+	}
+	a.activateTabInGroup(g, target)
+}
+
 // notifyTabs repaints after in-place mutation: Set with an equal slice is suppressed, so use Notify.
 func (a *App) notifyTabs() {
 	if a.tabs != nil {

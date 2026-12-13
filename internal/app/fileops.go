@@ -37,12 +37,16 @@ func (a *App) fileContextMenu(m *ui.Menu, n workspace.Node) {
 				m.Item("Show 3-Way Conflict").OnClick(func() { a.openConflictDiff(n.Rel) })
 			}
 		}
-		m.Item("Copy Path").OnClick(func() { a.copyText(a.proj.T.RelToAbs(n.Rel)) })
-		m.Item("Copy Relative Path").OnClick(func() { a.copyText(n.Rel) })
 		m.Item("Reveal in Explorer").OnClick(func() { a.revealRel(n.Rel) })
 		m.Item(a.languageMenuLabel(n.Rel)).OnClick(func() { a.openLanguagePicker(n.Rel) })
 		m.Separator()
 	}
+	m.Item("Copy Path").OnClick(func() { a.copyText(a.proj.T.RelToAbs(n.Rel)) })
+	m.Item("Copy Relative Path").OnClick(func() { a.copyText(n.Rel) })
+	if _, isLocal := a.proj.T.(*transport.Local); isLocal {
+		m.Item(osRevealMenuLabel(runtime.GOOS)).OnClick(func() { a.revealInOSFileManager(n.Rel) })
+	}
+	m.Separator()
 	dir := n.Rel
 	if !n.IsDir {
 		dir = path.Dir(n.Rel)
@@ -51,6 +55,10 @@ func (a *App) fileContextMenu(m *ui.Menu, n workspace.Node) {
 	m.Item("New Folder…").OnClick(func() { a.promptNewFolder(dir) })
 	if n.Rel != "." {
 		m.Separator()
+		m.Item("Copy").OnClick(func() { a.copyTreeNode(n) })
+		if len(a.treeClipRels) > 0 {
+			m.Item("Paste").OnClick(func() { a.pasteTreeIntoDir(dir) })
+		}
 		if a.treeMulti == nil || a.treeMulti.PeekLen() <= 1 || n.Rel == a.effectiveTreeAnchor() {
 			m.Item("Rename…").OnClick(func() { a.startTreeRename(n) })
 		}
@@ -65,6 +73,195 @@ func (a *App) fileContextMenu(m *ui.Menu, n workspace.Node) {
 func (a *App) copyText(text string) {
 	ui.Current().Clipboard().SetText(text)
 	a.toastMsg(locales.ToastFileCopied())
+}
+
+func osRevealMenuLabel(goos string) string {
+	switch goos {
+	case "windows":
+		return "Reveal in File Explorer"
+	case "darwin":
+		return "Reveal in Finder"
+	default:
+		return "Open Containing Folder"
+	}
+}
+
+func (a *App) revealInOSFileManager(rel string) {
+	if a.proj == nil || a.proj.T == nil {
+		return
+	}
+	abs := a.proj.T.RelToAbs(rel)
+	name, args := revealCommandFor(runtime.GOOS, abs)
+	if err := startRevealCmd(name, args...); err != nil {
+		a.toastError(locales.ToastRevealPathError(abs, err.Error()))
+	}
+}
+
+func (a *App) copyTreeSelection() bool {
+	nodes := a.treeSelectedNodes()
+	if len(nodes) == 0 {
+		return false
+	}
+	rels := make([]string, 0, len(nodes))
+	for _, n := range nodes {
+		if n.Rel != "" && n.Rel != "." {
+			rels = append(rels, n.Rel)
+		}
+	}
+	if len(rels) == 0 {
+		return false
+	}
+	a.treeClipRels = rels
+	a.toastMsg(locales.ToastFileCopied())
+	return true
+}
+
+func (a *App) copyTreeNode(n workspace.Node) {
+	if a.treeMulti != nil && a.treeMulti.PeekLen() > 1 && a.treeMulti.PeekHas(n.Rel) {
+		a.copyTreeSelection()
+		return
+	}
+	if n.Rel == "" || n.Rel == "." {
+		return
+	}
+	a.treeClipRels = []string{n.Rel}
+	a.toastMsg(locales.ToastFileCopied())
+}
+
+func (a *App) pasteTreeSelection() bool {
+	if len(a.treeClipRels) == 0 {
+		return false
+	}
+	a.pasteTreeIntoDir(a.treeTargetDir())
+	return true
+}
+
+// uniqueCopyRel picks a non-colliding copy target under dstDir ("a copy.go", "a copy 2.go", ...).
+func uniqueCopyRel(t transport.Transport, dstDir, base string, isDir bool) (string, error) {
+	ext := ""
+	stem := base
+	if !isDir {
+		if i := strings.LastIndex(base, "."); i > 0 {
+			stem, ext = base[:i], base[i:]
+		}
+	}
+	cand, err := joinRel(dstDir, base)
+	if err != nil {
+		return "", err
+	}
+	if _, serr := t.Stat(cand); serr != nil {
+		return cand, nil
+	}
+	for n := 1; n < 1000; n++ {
+		name := stem + " copy" + ext
+		if n > 1 {
+			name = fmt.Sprintf("%s copy %d%s", stem, n, ext)
+		}
+		cand, err = joinRel(dstDir, name)
+		if err != nil {
+			return "", err
+		}
+		if _, serr := t.Stat(cand); serr != nil {
+			return cand, nil
+		}
+	}
+	return "", fmt.Errorf("too many copies of %s", base)
+}
+
+func copyRelRecursive(t transport.Transport, srcRel, dstRel string, depth int) error {
+	if depth > 32 {
+		return fmt.Errorf("copy depth limit exceeded at %s", srcRel)
+	}
+	info, err := t.Stat(srcRel)
+	if err != nil {
+		return err
+	}
+	if !info.IsDir {
+		data, err := t.Read(srcRel)
+		if err != nil {
+			return err
+		}
+		return t.Write(dstRel, data)
+	}
+	if dstRel == srcRel || strings.HasPrefix(dstRel, srcRel+"/") {
+		return fmt.Errorf("cannot copy folder %s into itself", srcRel)
+	}
+	if err := t.MkdirAll(dstRel); err != nil {
+		return err
+	}
+	entries, err := t.List(srcRel)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		childSrc, err := joinRel(srcRel, e.Name)
+		if err != nil {
+			return err
+		}
+		childDst, err := joinRel(dstRel, e.Name)
+		if err != nil {
+			return err
+		}
+		if err := copyRelRecursive(t, childSrc, childDst, depth+1); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (a *App) pasteTreeIntoDir(dstDir string) {
+	if a.proj == nil || a.proj.T == nil || len(a.treeClipRels) == 0 {
+		return
+	}
+	sources := append([]string(nil), a.treeClipRels...)
+	t, bundle := a.proj.T, a.activeBundle
+	runPaste := func() ([]string, error) {
+		var created []string
+		for _, src := range sources {
+			info, err := t.Stat(src)
+			if err != nil {
+				return created, err
+			}
+			dst, err := uniqueCopyRel(t, dstDir, path.Base(src), info.IsDir)
+			if err != nil {
+				return created, err
+			}
+			if err := copyRelRecursive(t, src, dst, 0); err != nil {
+				return created, err
+			}
+			created = append(created, dst)
+		}
+		return created, nil
+	}
+	finish := func(created []string, err error) {
+		if !a.bundleIsActive(bundle) || a.proj == nil || a.proj.T != t {
+			return
+		}
+		if len(created) > 0 {
+			a.invalidateTree()
+			if dstDir != "" && dstDir != "." {
+				a.treeOpen.Add(dstDir)
+			}
+			last := created[len(created)-1]
+			a.revealGuard = true
+			a.treeSel.Set(last)
+			a.seedTreeMulti(last)
+			a.revealGuard = false
+			a.saveSessionSoon()
+		}
+		if err != nil {
+			a.toastError(err.Error())
+		}
+	}
+	if _, isLocal := t.(*transport.Local); !isLocal {
+		bg.Go(func() {
+			created, err := runPaste()
+			a.postRun(func() { finish(created, err) })
+		})
+		return
+	}
+	created, err := runPaste()
+	finish(created, err)
 }
 
 // invalidateTree drops cached listings and re-renders the tree.
@@ -1161,6 +1358,7 @@ func (a *App) submitPrompt() {
 func (a *App) cancelPrompt() {
 	a.promptDone = nil
 	a.promptOpen.Set(false)
+	a.focusActiveEditor()
 }
 
 // promptPanel is the inline input row under the tab bar (the rename

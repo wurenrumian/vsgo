@@ -125,10 +125,8 @@ func (g *editorWheelGlide) step(f ui.Frame) bool {
 }
 
 // attachDiffSmoothScroll installs the same 150ms cubic ease-out wheel
-// glide on a DiffView. DiffState exposes only ScrollY/SetScrollY, so
-// this replaces the viewer's root scroll handler; vertical notches
-// glide and precise touchpad moves stay immediate.
-func attachDiffSmoothScroll(el ui.Element, ds *editor.DiffState) {
+// glide on a DiffView, plus Cmd/Ctrl+wheel zoom when onZoom is set.
+func attachDiffSmoothScroll(el ui.Element, ds *editor.DiffState, onZoom func(int)) {
 	if ds == nil {
 		return
 	}
@@ -138,6 +136,15 @@ func attachDiffSmoothScroll(el ui.Element, ds *editor.DiffState) {
 	g.loop.Stop()
 	el.OnScroll(func(ev ui.ScrollEvent) bool {
 		dx, dy := ev.Distance()
+		if onZoom != nil && ev.Mods&ui.Cmd != 0 && dy != 0 {
+			g.cancel()
+			if dy < 0 {
+				onZoom(1)
+			} else {
+				onZoom(-1)
+			}
+			return true
+		}
 		if ev.Mods&ui.Shift != 0 && dx == 0 {
 			dx, dy = dy, 0
 		}
@@ -250,9 +257,8 @@ func (g *diffWheelGlide) step(f ui.Frame) bool {
 }
 
 // attachEditorSmoothScroll installs a 150ms cubic ease-out wheel glide on el,
-// matching MyGo's ScrollView feel; precise touchpad events and ReduceMotion
-// bypass smoothing immediately.
-func attachEditorSmoothScroll(el ui.Element, st *editor.State) {
+// matching MyGo's ScrollView feel, plus Cmd/Ctrl+wheel zoom when onZoom is set.
+func attachEditorSmoothScroll(el ui.Element, st *editor.State, onZoom func(int)) {
 	c := ui.Current()
 	g := &editorWheelGlide{st: st}
 	// Register loop inside the editor's reactive owner so unmount disposes it,
@@ -262,6 +268,15 @@ func attachEditorSmoothScroll(el ui.Element, st *editor.State) {
 
 	el.OnScroll(func(ev ui.ScrollEvent) bool {
 		dx, dy := ev.Distance()
+		if onZoom != nil && ev.Mods&ui.Cmd != 0 && dy != 0 {
+			g.cancel()
+			if dy < 0 {
+				onZoom(1)
+			} else {
+				onZoom(-1)
+			}
+			return true
+		}
 		if ev.Mods&ui.Shift != 0 && dx == 0 {
 			dx, dy = dy, 0
 		}

@@ -242,11 +242,16 @@ func (a *App) dropRelState(g *editorGroup, rel string) {
 
 // pendingJumpPos is a landing requested by one group.
 type pendingJumpPos struct {
-	Pos   editor.Pos
-	Group int // 0 = any group (legacy callers)
+	Pos       editor.Pos
+	SelectLen int // optional byte length to select from Pos (search hits)
+	Group     int // 0 = any group (legacy callers)
 }
 
 func (a *App) markPendingGoto(rel string, pos editor.Pos, g *editorGroup) {
+	a.markPendingGotoSelect(rel, pos, 0, g)
+}
+
+func (a *App) markPendingGotoSelect(rel string, pos editor.Pos, selectLen int, g *editorGroup) {
 	if a.pendingGoto == nil {
 		a.pendingGoto = map[string]pendingJumpPos{}
 	}
@@ -254,21 +259,21 @@ func (a *App) markPendingGoto(rel string, pos editor.Pos, g *editorGroup) {
 	if g != nil {
 		id = g.ID
 	}
-	a.pendingGoto[rel] = pendingJumpPos{Pos: pos, Group: id}
+	a.pendingGoto[rel] = pendingJumpPos{Pos: pos, SelectLen: selectLen, Group: id}
 }
 
-// takePendingGoto consumes a landing only in the group it was meant
+// takePendingGotoSelect consumes a landing only in the group it was meant
 // for; another same-file view keeps its own caret.
-func (a *App) takePendingGoto(g *editorGroup, rel string) (editor.Pos, bool) {
+func (a *App) takePendingGotoSelect(g *editorGroup, rel string) (editor.Pos, int, bool) {
 	e, ok := a.pendingGoto[rel]
 	if !ok {
-		return editor.Pos{}, false
+		return editor.Pos{}, 0, false
 	}
 	if e.Group != 0 && (g == nil || g.ID != e.Group) {
-		return editor.Pos{}, false
+		return editor.Pos{}, 0, false
 	}
 	delete(a.pendingGoto, rel)
-	return e.Pos, true
+	return e.Pos, e.SelectLen, true
 }
 
 // forEachEditorState calls fn for every mounted view of d, deduped by

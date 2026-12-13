@@ -47,6 +47,7 @@ func (a *App) editorWindowView(ew *editorWindow) {
 	})
 	ui.Shortcut(ui.Cmd, ui.KeyP, func() { a.openFilesPicker() })
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyP, func() { a.openCommandsPicker() })
+	ui.Shortcut(0, ui.KeyF1, func() { a.openCommandsPicker() })
 	ui.Shortcut(ui.Cmd, ui.KeyG, func() { a.openLinePicker() })
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyO, func() { a.openSymbolsPicker() })
 	bar := c.TitleBar()
@@ -85,7 +86,7 @@ func (a *App) editorWindowView(ew *editorWindow) {
 						return
 					}
 					el := editor.View(t.state).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
-					attachEditorSmoothScroll(el, t.state)
+					attachEditorSmoothScroll(el, t.state, a.zoomBy)
 					ew.el = el
 					if ew.elRel != t.rel {
 						ew.elRel = t.rel

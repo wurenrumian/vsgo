@@ -151,25 +151,23 @@ func TestBottomPanelHeightDrivesRender(t *testing.T) {
 	if dy := at180.Y - at320.Y; dy != 140 {
 		t.Errorf("header moved up %v for a 180->320 height change, want 140", dy)
 	}
-	// Two panels open share the area equally: each gets
-	// (320 - 8 bottom padding - 8 gap)/2 = 152, so the Errors
-	// header sits one panel-height plus the gap below Problems,
-	// and Problems keeps the area top.
+	// Two panels open share the bottom area via tabs instead of stacking
+	// vertically: the tab bar appears at the top of the 320px region and
+	// switching tabs shows Errors without duplicating Problems.
 	a.showErrors.Set(true)
 	tt.Advance(150 * time.Millisecond)
-	shared, ok := tt.Find("PROBLEMS")
-	if !ok {
+	if !tt.HasText("PROBLEMS") {
 		t.Fatal("PROBLEMS header lost with Errors also open")
 	}
-	if dy := shared.Y - at320.Y; dy != 0 {
-		t.Errorf("shared-area Problems header moved %v, want 0", dy)
+	if tt.HasText("ERRORS") {
+		t.Fatal("ERRORS panel should not stack vertically while Problems tab is active")
 	}
-	errs, ok := tt.Find("ERRORS")
-	if !ok {
-		t.Fatal("ERRORS header not found with both panels open")
+	if err := tt.Click("Errors"); err != nil {
+		t.Fatalf("click Errors tab: %v (texts=%q)", err, tt.Texts())
 	}
-	if dy := errs.Y - shared.Y; dy < 150 || dy > 170 {
-		t.Errorf("Problems->Errors header delta = %v, want ~160 (152 panel + 8 gap)", dy)
+	tt.Advance(150 * time.Millisecond)
+	if !tt.HasText("ERRORS") {
+		t.Fatal("ERRORS header not found after switching to Errors tab")
 	}
 	tt.Advance(600 * time.Millisecond) // let the 400ms debounce land
 	if env := a.settings.BottomPanelHeight; env != 320 {

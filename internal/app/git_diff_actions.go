@@ -313,6 +313,7 @@ func (a *App) blameFile(rel string) {
 	a.gitState.blameDirty.Set(dirty)
 	a.gitState.blameSel.Set("")
 	a.gitState.blameOpen.Set(true)
+	a.setBottomTab("blame")
 	git := a.git
 	bundle := a.activeBundle
 	ctx := a.gitCtx()

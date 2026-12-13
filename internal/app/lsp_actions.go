@@ -283,6 +283,8 @@ func (a *App) ApplyRenamePanel() {
 	a.renameOpen.Set(false)
 	if owner != nil {
 		owner.focusEditor()
+	} else {
+		a.focusActiveEditor()
 	}
 	if name == "" || doc == nil || doc.External() || doc.IsImage || doc.Untitled() {
 		return

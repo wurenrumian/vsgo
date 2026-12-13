@@ -115,15 +115,44 @@ func (a *App) gitCommitMessage() {
 		return
 	}
 	amend := a.gitState.amend != nil && a.gitState.amend.Peek()
+	stageAllFirst := false
+	if !amend {
+		if st := a.gitState.status.Peek(); st != nil && !st.NotRepo {
+			staged, unstaged := 0, 0
+			for _, f := range st.Files {
+				if f.Staged != ' ' && f.Staged != '.' && f.Staged != 0 {
+					staged++
+				}
+				if f.Untracked || (f.Worktree != ' ' && f.Worktree != '.' && f.Worktree != 0) {
+					unstaged++
+				}
+			}
+			if staged == 0 {
+				if unstaged == 0 {
+					a.toastMsg(locales.ToastGitNothingToCommit())
+					return
+				}
+				if !confirmAction(a, locales.DialogStageAllAndCommit(), locales.DialogStageAndCommit()) {
+					return
+				}
+				stageAllFirst = true
+			}
+		}
+	}
 	git := a.git
 	bundle := a.activeBundle
 	ctx := a.gitCtx()
 	bg.Go(func() {
 		var err error
-		if amend {
-			err = git.CommitAmend(ctx, msg)
-		} else {
-			err = git.Commit(ctx, msg)
+		if stageAllFirst {
+			err = git.StageAll(ctx)
+		}
+		if err == nil {
+			if amend {
+				err = git.CommitAmend(ctx, msg)
+			} else {
+				err = git.Commit(ctx, msg)
+			}
 		}
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {

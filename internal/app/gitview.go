@@ -120,7 +120,15 @@ func (a *App) gitView() {
 					Checked(func() bool { return a.gitState.amend.Get() }).
 					Tooltip(locales.ScmAmendTip()).
 					Disabled(func() bool { return a.gitState.busy.Get() != "" }).
-					OnClick(func() { a.gitState.amend.Set(!a.gitState.amend.Peek()) })
+					OnClick(func() {
+						next := !a.gitState.amend.Peek()
+						a.gitState.amend.Set(next)
+						if next && strings.TrimSpace(a.gitState.msg.Peek()) == "" {
+							if cs := a.gitState.commits.Peek(); len(cs) > 0 {
+								a.gitState.msg.Set(cs[0].Subject)
+							}
+						}
+					})
 				ui.PrimaryButton(func() string {
 					n := len(stagedOf())
 					if a.gitState.amend.Get() {
@@ -131,7 +139,7 @@ func (a *App) gitView() {
 					}
 					return locales.ScmCommit()
 				}).Style(s.Height(26), s.Padding(0, 12), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.NoShrink(true)).
-					Disabled(func() bool { return a.gitState.busy.Get() != "" || len(stagedOf()) == 0 }).
+					Disabled(func() bool { return a.gitState.busy.Get() != "" || (!a.gitState.amend.Get() && len(stagedOf()) == 0) }).
 					OnClick(func() { a.gitCommitMessage() })
 			})
 		})
@@ -267,6 +275,13 @@ func (a *App) blamePanel() {
 			RowLabel(func(bl gitsvc.BlameLine) string {
 				return fmt.Sprintf("Ln %d  %s  %s  %s", bl.Line, bl.Author, bl.Time.Format("2006-01-02"), bl.Summary)
 			}).OnActivate(func(bl gitsvc.BlameLine) { a.jumpToBlame(bl) })
+		list.OnKey(func(k ui.KeyEvent) bool {
+			if k.Key == ui.KeyEscape && k.Mods == 0 {
+				a.focusActiveEditor()
+				return true
+			}
+			return false
+		})
 	})
 }
 
@@ -334,11 +349,15 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 			// Height(22) matches RowHeight below: without it the
 			row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(22)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.Tooltip(rel)
-			if group == "conflicts" {
-				row.ContextMenu(func(m *ui.Menu) {
+			row.ContextMenu(func(m *ui.Menu) {
+				m.Item("Open File").OnClick(func() { a.openRel(rel, nil, false) })
+				m.Item("Open Diff").OnClick(func() { a.openDiff(rel) })
+				if group == "conflicts" {
 					m.Item("Show 3-Way Conflict").OnClick(func() { a.openConflictDiff(rel) })
-				})
-			}
+				}
+				m.Separator()
+				m.Item("Copy Relative Path").OnClick(func() { a.copyText(rel) })
+			})
 			row.Children(func() {
 				ui.Text(func() string {
 					letter, _ := statusBadge(a.fileStatus(rel), staged)

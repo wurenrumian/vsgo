@@ -128,6 +128,10 @@ var settingsSchema = []settingsField{
 		Key: "restoreLastProject", Category: settingsCategoryGeneral, Kind: settingsKindBool,
 		Folder: false,
 	},
+	{
+		Key: "explorerAutoReveal", Category: settingsCategoryGeneral, Kind: settingsKindBool,
+		Folder: false,
+	},
 }
 
 // fieldOf returns the schema row for a JSON key, if it is a Prefs key.

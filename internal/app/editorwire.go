@@ -399,11 +399,17 @@ func (a *App) openRelMode(rel string, pos *editor.Pos, pushJump, quiet bool) *bu
 	}
 	a.noteRecentFile(rel)
 	a.tabs.Set(a.bufs.Docs())
+	if pos != nil && !d.IsImage {
+		a.markPendingGoto(rel, *pos, a.focusedGroupPeek())
+	}
 	a.setFocusedPaneDoc(rel)
+	a.autoRevealRel(rel)
 	a.gitState.diffRel.Set("")
 	a.clearMarkdownPreviewInGroup(a.focusedGroupPeek().ID)
 	if pos != nil && !d.IsImage {
-		a.markPendingGoto(rel, *pos, a.focusedGroupPeek())
+		if st := a.focusedEditorStateFor(d); st != nil {
+			st.GoTo(*pos)
+		}
 	}
 	d.Transient = false
 	if a.previewRel == rel {

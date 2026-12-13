@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/buffers"
 	"vsgo/internal/locales"
@@ -166,15 +165,18 @@ func (a *App) View() {
 		if a.pickerMode.Peek() == "files" && q != "" {
 			switch q[0] {
 			case '>':
+				a.pickerFromFiles = true
 				a.pickerMode.Set("commands")
 				a.pickerQuery.Set(q[1:])
 				return
 			case '@':
+				a.pickerFromFiles = true
 				a.pickerMode.Set("symbols")
 				a.pickerQuery.Set(q[1:])
 				a.loadSymbols()
 				return
 			case ':':
+				a.pickerFromFiles = true
 				a.pickerMode.Set("line")
 				a.pickerQuery.Set(q[1:])
 				return
@@ -236,6 +238,7 @@ func (a *App) View() {
 	for _, e := range a.escShortcutOccupancy() {
 		ui.Shortcut(e.Mods, e.Key, e.Run)
 	}
+	ui.Shortcut(0, ui.KeyF1, func() { a.openCommandsPicker() })
 	a.registerKeybindings()
 
 	ui.Watch(func() string { return a.gitState.sel.Get() }, func(rel, prev string) {
@@ -297,8 +300,7 @@ func (a *App) View() {
 				a.search.foldVer.Update(func(v int) int { return v + 1 })
 				return
 			}
-			pos := editor.Pos{Line: row.Line - 1, Col: 0}
-			a.openSearchPreview(row.Rel, &pos)
+			a.openSearchHit(row)
 			return
 		}
 	})
@@ -307,6 +309,11 @@ func (a *App) View() {
 		if rel == "" || rel == prev || a.proj == nil || a.revealGuard {
 			return
 		}
+		if a.revealSkipRel != "" && rel == a.revealSkipRel {
+			a.revealSkipRel = ""
+			return
+		}
+		a.revealSkipRel = ""
 		// Multi-select gestures move the current row too, but only a
 		// plain single choice previews its file.
 		if a.treeMulti != nil && a.treeMulti.PeekLen() == 1 && !a.treeMulti.PeekHas(rel) {
@@ -479,14 +486,17 @@ func (a *App) mainArea() {
 					s.Dynamic(func() s.Attr {
 						return s.Of(s.Height(clampBottomPanelHeight(a.bottomPanelH.Get())))
 					}),
-					s.Gap(8), s.Padding(0, 0, 8)).Children(func() {
-					ui.Show(func() bool { return a.showProblems.Get() }, func() {
+					s.Gap(4), s.Padding(0, 0, 8)).Children(func() {
+					ui.Show(func() bool { return a.openBottomPanelCount() > 1 }, func() {
+						a.bottomPanelTabsBar()
+					})
+					ui.Show(func() bool { return a.activeBottomTab() == "problems" }, func() {
 						a.problemsPanel()
 					})
-					ui.Show(func() bool { return a.showErrors.Get() }, func() {
+					ui.Show(func() bool { return a.activeBottomTab() == "errors" }, func() {
 						a.errorsPanel()
 					})
-					ui.Show(func() bool { return a.gitState.blameOpen.Get() }, func() {
+					ui.Show(func() bool { return a.activeBottomTab() == "blame" }, func() {
 						a.blamePanel()
 					})
 				})
@@ -767,13 +777,15 @@ func (a *App) dirtyDocs() []*buffers.Doc {
 	return dirty
 }
 
-// confirmQuit decides a window close: dirty documents run the
-// existing per-document discard flow (any cancel aborts the quit
+// confirmQuit decides a window close: dirty documents ask Save / Don't
+// Save / Cancel per document (falling back to the 2-way confirmDialog
+// test seam when only that seam is installed). Any cancel or failed
+// save aborts the quit.
 func (a *App) confirmQuit() bool {
 	dirty := a.dirtyDocs()
 	if len(dirty) > 0 {
 		for _, d := range dirty {
-			if !a.confirmDiscardDoc(d) {
+			if !a.confirmQuitDoc(d) {
 				return false
 			}
 		}
@@ -783,6 +795,54 @@ func (a *App) confirmQuit() bool {
 		return true
 	}
 	return a.confirmCloseRemote("Quit vsgo?", "Quit")
+}
+
+func (a *App) confirmQuitDoc(d *buffers.Doc) bool {
+	if a.closeDialog == nil && a.confirmDialog != nil {
+		return a.confirmDiscardDoc(d)
+	}
+	switch confirmClose(a, d) {
+	case closeSave:
+		return a.saveDirtyDocForQuit(d)
+	case closeDiscard:
+		return true
+	default:
+		return false
+	}
+}
+
+func (a *App) saveDirtyDocForQuit(d *buffers.Doc) bool {
+	if d == nil {
+		return true
+	}
+	if a.bufs != nil {
+		if cur, ok := a.bufs.Get(d.Rel); ok && cur == d {
+			if !a.saveDoc(d) {
+				return false
+			}
+			return !d.Buffer.Modified()
+		}
+	}
+	for _, b := range a.bundles {
+		if b == nil || b.destroyed || b.bufs == nil {
+			continue
+		}
+		if cur, ok := b.bufs.Get(d.Rel); ok && cur == d {
+			if d.Untitled() {
+				a.activateBundleByKey(b.key)
+				if !a.saveDoc(d) {
+					return false
+				}
+				return !d.Buffer.Modified()
+			}
+			if err := b.bufs.Save(d); err != nil {
+				a.toastError(err.Error())
+				return false
+			}
+			return !d.Buffer.Modified()
+		}
+	}
+	return !d.Buffer.Modified()
 }
 
 // confirmDiscardDoc is the two-way discard confirm for the quit

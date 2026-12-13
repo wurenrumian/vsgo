@@ -19,7 +19,7 @@ var (
 		"editorFontWeight", "editorLineHeight", "editorFontFeatures",
 		"columnGuides", "previewMermaid", "formatOnSave",
 		"organizeImportsOnSave", "fixAllOnSave", "confirmBeforeQuit",
-		"restoreLastProject", "scmAllBranches", "autoSave", "locale", "uiDensity",
+		"restoreLastProject", "explorerAutoReveal", "scmAllBranches", "autoSave", "locale", "uiDensity",
 	}
 	testStateKeys = []string{
 		"sidebarWidth", "bottomPanelHeight", "zoom", "recent", "last",

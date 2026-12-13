@@ -31,8 +31,8 @@ func TestLocaleCatalogKeysMatch(t *testing.T) {
 	if en["@@locale"] != "en" || zh["@@locale"] != "zh-Hans" {
 		t.Fatalf("@@locale en=%q zh=%q", en["@@locale"], zh["@@locale"])
 	}
-	if len(en) != 501 || len(zh) != 501 {
-		t.Fatalf("catalog sizes en=%d zh=%d, want 501 incl @@locale (500 messages)", len(en), len(zh))
+	if len(en) != 509 || len(zh) != 509 {
+		t.Fatalf("catalog sizes en=%d zh=%d, want 509 incl @@locale (508 messages)", len(en), len(zh))
 	}
 	for k := range en {
 		zv, ok := zh[k]
@@ -71,8 +71,8 @@ func TestCommandTitlesEnglishVerbatim(t *testing.T) {
 	a := New()
 	closeAppOnCleanup(t, a)
 	cmds := a.commandList()
-	if len(cmds) != 94 {
-		t.Fatalf("command count = %d, want 94", len(cmds))
+	if len(cmds) != 97 {
+		t.Fatalf("command count = %d, want 97", len(cmds))
 	}
 	for id, want := range commandTitleSamples {
 		c, ok := a.commandByID(id)
@@ -202,13 +202,14 @@ var settingsRowTitleCases = []struct{ key, en, zh string }{
 	{"scmAllBranches", "All Branches (SCM)", "全部分支（SCM）"},
 	{"confirmBeforeQuit", "Confirm Before Quit", "退出前确认"},
 	{"restoreLastProject", "Restore Last Project", "恢复上次项目"},
+	{"explorerAutoReveal", "Explorer: Auto Reveal", "资源管理器：自动定位当前文件"},
 	{zoomRowKey, "Window: Zoom", "窗口：缩放"},
 	{kbRowKey, "Keyboard Shortcuts", "键盘快捷键"},
 }
 
 func TestSettingsRowTitlesEnglishVerbatim(t *testing.T) {
-	if len(settingsRowTitleCases) != 24 {
-		t.Fatalf("settings row title cases = %d, want 24", len(settingsRowTitleCases))
+	if len(settingsRowTitleCases) != 25 {
+		t.Fatalf("settings row title cases = %d, want 25", len(settingsRowTitleCases))
 	}
 	seen := map[string]bool{}
 	for _, tc := range settingsRowTitleCases {
@@ -245,8 +246,8 @@ func TestSettingsRowTitlesZhHansAndFallback(t *testing.T) {
 	for _, r := range a.allSettingsRows() {
 		byKey[r.Key()] = r
 	}
-	if len(byKey) != 24 {
-		t.Fatalf("allSettingsRows = %d rows, want 24", len(byKey))
+	if len(byKey) != 25 {
+		t.Fatalf("allSettingsRows = %d rows, want 25", len(byKey))
 	}
 	for _, tc := range settingsRowTitleCases {
 		if got := settingsRowTitle(tc.key); got != tc.zh {
@@ -316,12 +317,13 @@ var settingsRowHintCases = []struct{ key, en, zh string }{
 	{"scmAllBranches", "Source Control history includes commits from all branches and tags.", "源代码管理历史包含所有分支和标签的提交。"},
 	{"confirmBeforeQuit", "Ask before quitting the app.", "退出应用前先确认。"},
 	{"restoreLastProject", "Reopen the last project on startup; absent = on.", "启动时重新打开上次项目；未设置时为开启。"},
+	{"explorerAutoReveal", "Automatically reveal and select the active file in the Explorer; absent = off.", "切换标签时自动在资源管理器中定位并选中当前文件；未设置时为关闭。"},
 	{kbRowKey, "Open the Keyboard Shortcuts page: reassign, reset, and inspect conflicts.", "打开键盘快捷键页面：重新分配、重置并查看冲突。"},
 }
 
 func TestSettingsRowHintsEnglishVerbatim(t *testing.T) {
-	if len(settingsRowHintCases) != 23 {
-		t.Fatalf("settings row hint cases = %d, want 23", len(settingsRowHintCases))
+	if len(settingsRowHintCases) != 24 {
+		t.Fatalf("settings row hint cases = %d, want 24", len(settingsRowHintCases))
 	}
 	seen := map[string]bool{}
 	for _, tc := range settingsRowHintCases {

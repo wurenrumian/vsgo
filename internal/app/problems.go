@@ -144,9 +144,136 @@ func severityGlyph(sev editor.Severity) string {
 	return "•"
 }
 
-// toggleProblems shows or hides the bottom Problems panel.
+// toggleProblems shows, focuses, or hides the bottom Problems panel.
 func (a *App) toggleProblems() {
-	a.showProblems.Set(!a.showProblems.Peek())
+	if a.showProblems.Peek() && a.activeBottomTabPeek() != "problems" {
+		a.setBottomTab("problems")
+		return
+	}
+	next := !a.showProblems.Peek()
+	a.showProblems.Set(next)
+	if next {
+		a.setBottomTab("problems")
+	}
+}
+
+func (a *App) setBottomTab(tab string) {
+	if a.bottomTab != nil {
+		a.bottomTab.Set(tab)
+	}
+}
+
+func (a *App) openBottomPanelCount() int {
+	n := 0
+	if a.showProblems != nil && a.showProblems.Get() {
+		n++
+	}
+	if a.showErrors != nil && a.showErrors.Get() {
+		n++
+	}
+	if a.gitState != nil && a.gitState.blameOpen != nil && a.gitState.blameOpen.Get() {
+		n++
+	}
+	return n
+}
+
+func (a *App) activeBottomTab() string {
+	probs := a.showProblems != nil && a.showProblems.Get()
+	errs := a.showErrors != nil && a.showErrors.Get()
+	blame := a.gitState != nil && a.gitState.blameOpen != nil && a.gitState.blameOpen.Get()
+	cur := ""
+	if a.bottomTab != nil {
+		cur = a.bottomTab.Get()
+	}
+	switch cur {
+	case "problems":
+		if probs {
+			return "problems"
+		}
+	case "errors":
+		if errs {
+			return "errors"
+		}
+	case "blame":
+		if blame {
+			return "blame"
+		}
+	}
+	switch {
+	case probs:
+		return "problems"
+	case errs:
+		return "errors"
+	case blame:
+		return "blame"
+	default:
+		return ""
+	}
+}
+
+func (a *App) activeBottomTabPeek() string {
+	probs := a.showProblems != nil && a.showProblems.Peek()
+	errs := a.showErrors != nil && a.showErrors.Peek()
+	blame := a.gitState != nil && a.gitState.blameOpen != nil && a.gitState.blameOpen.Peek()
+	cur := ""
+	if a.bottomTab != nil {
+		cur = a.bottomTab.Peek()
+	}
+	switch cur {
+	case "problems":
+		if probs {
+			return "problems"
+		}
+	case "errors":
+		if errs {
+			return "errors"
+		}
+	case "blame":
+		if blame {
+			return "blame"
+		}
+	}
+	switch {
+	case probs:
+		return "problems"
+	case errs:
+		return "errors"
+	case blame:
+		return "blame"
+	default:
+		return ""
+	}
+}
+
+func (a *App) bottomPanelTabsBar() {
+	tab := func(id, label string, open func() bool) {
+		ui.Show(open, func() {
+			ui.Button(label).Style(
+				s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+				s.FontSize(11),
+				s.Background(func() s.Color {
+					if a.activeBottomTab() == id {
+						return colEditorBG
+					}
+					return s.Transparent
+				}),
+				s.TextColor(func() s.Color {
+					if a.activeBottomTab() == id {
+						return colChromeText
+					}
+					return colChromeMuted
+				}),
+				s.Hover(s.Background(colChromeHover)),
+			).FocusRing(false).Role(ui.RoleTab).AccessSelected(func() bool { return a.activeBottomTab() == id }).
+				OnClick(func() { a.setBottomTab(id) })
+		})
+	}
+	ui.Row().Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 6), s.Gap(4), s.Align(s.Center),
+		s.Background(colSidebarBG), s.Radius(radiusControl)).Role(ui.RoleTabList).Label("Bottom Panels").Children(func() {
+		tab("problems", "Problems", func() bool { return a.showProblems.Get() })
+		tab("errors", "Errors", func() bool { return a.showErrors.Get() })
+		tab("blame", "Blame", func() bool { return a.gitState.blameOpen.Get() })
+	})
 }
 
 // Problems severity filter values (header toggle in problemsPanel).
@@ -311,6 +438,13 @@ func (a *App) problemsPanel() {
 					a.jumpToProblem(row.Item)
 				}
 			})
+		list.OnKey(func(k ui.KeyEvent) bool {
+			if k.Key == ui.KeyEscape && k.Mods == 0 {
+				a.focusActiveEditor()
+				return true
+			}
+			return false
+		})
 	})
 }
 func (a *App) recountDiagnostics() {

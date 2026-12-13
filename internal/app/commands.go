@@ -80,6 +80,8 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.openNewWindow() }},
 		{ID: "workbench.action.findInFiles", Title: locales.CommandWorkbenchActionFindInFiles(), Category: "Search",
 			Run: func() { a.revealActivity("search") }},
+		{ID: "workbench.action.replaceInFiles", Title: locales.CommandWorkbenchActionReplaceInFiles(), Category: "Search", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyH,
+			Run: func() { a.showReplaceInFiles() }},
 		{ID: "workbench.action.files.openFolder", Title: locales.CommandWorkbenchActionFilesOpenFolder(), Category: "File",
 			Run: func() { a.openFolder() }},
 		{ID: "workbench.action.openRecentProject", Title: locales.CommandWorkbenchActionOpenRecentProject(), Category: "File",
@@ -245,9 +247,13 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.closeAllDocs() }},
 		{ID: "editor.action.changeLanguageMode", Title: locales.CommandEditorActionChangeLanguageMode(), Category: "Editor",
 			Run: func() { a.changeLanguageMode() }},
-		{ID: "workbench.action.nextEditor", Title: locales.CommandWorkbenchActionNextEditor(), Category: "File", DefaultMods: ui.Ctrl, DefaultKey: ui.KeyTab,
+		{ID: "workbench.action.openNextRecentlyUsedEditorInGroup", Title: locales.CommandWorkbenchActionOpenNextRecentlyUsedEditorInGroup(), Category: "File", DefaultMods: ui.Ctrl, DefaultKey: ui.KeyTab,
+			Run: func() { a.stepEditorMRU(1) }},
+		{ID: "workbench.action.openPreviousRecentlyUsedEditorInGroup", Title: locales.CommandWorkbenchActionOpenPreviousRecentlyUsedEditorInGroup(), Category: "File", DefaultMods: ui.Ctrl | ui.Shift, DefaultKey: ui.KeyTab,
+			Run: func() { a.stepEditorMRU(-1) }},
+		{ID: "workbench.action.nextEditor", Title: locales.CommandWorkbenchActionNextEditor(), Category: "File", DefaultMods: ui.Ctrl, DefaultKey: ui.KeyPageDown,
 			Run: func() { a.stepEditor(1) }},
-		{ID: "workbench.action.previousEditor", Title: locales.CommandWorkbenchActionPreviousEditor(), Category: "File", DefaultMods: ui.Ctrl | ui.Shift, DefaultKey: ui.KeyTab,
+		{ID: "workbench.action.previousEditor", Title: locales.CommandWorkbenchActionPreviousEditor(), Category: "File", DefaultMods: ui.Ctrl, DefaultKey: ui.KeyPageUp,
 			Run: func() { a.stepEditor(-1) }},
 		{ID: "workbench.action.reopenClosedEditor", Title: locales.CommandWorkbenchActionReopenClosedEditor(), Category: "File", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyT,
 			Run: func() { a.reopenClosedEditor() }},
@@ -376,7 +382,9 @@ var editorWindowHiddenCommands = map[string]bool{
 	"workbench.action.closeUnmodifiedEditors": true, "workbench.action.closeAllEditors": true,
 	"workbench.action.openToSide": true, "workbench.action.nextEditor": true,
 	"workbench.action.previousEditor": true, "workbench.action.reopenClosedEditor": true,
-	"help.checkForUpdates": true, // app-level updater window, not editor-window scope
+	"workbench.action.openNextRecentlyUsedEditorInGroup":     true,
+	"workbench.action.openPreviousRecentlyUsedEditorInGroup": true,
+	"help.checkForUpdates":                                   true, // app-level updater window, not editor-window scope
 }
 
 func editorWindowHiddenCommand(id string) bool {
@@ -433,6 +441,29 @@ func (a *App) escShortcutOccupancy() []escShortcut {
 		{Owner: "markdownPreview", Mods: 0, Key: ui.KeyEscape, Run: func() {
 			if a.mdPreview.Peek() {
 				a.setMarkdownPreview(false)
+			}
+		}},
+		{Owner: "diffView", Mods: 0, Key: ui.KeyEscape, Run: func() {
+			if a.pickerOpen.Peek() || a.settingsOpen.Peek() || a.kbPageOpen.Peek() ||
+				a.sshOpen.Peek() || a.projectsOpen.Peek() || a.gitState.commitStat.Peek() != "" ||
+				a.promptOpen.Peek() || a.renameOpen.Peek() {
+				return
+			}
+			g := a.focusedGroupPeek()
+			if g == nil {
+				return
+			}
+			t, ok := g.activeTab()
+			if !ok {
+				return
+			}
+			switch t.Kind {
+			case tabDiff, tabCommitDiff, tabConflictDiff:
+				if ft, has := g.fileTab(t.Rel); has {
+					a.activateTabInGroup(g, ft.ID)
+					return
+				}
+				a.closeTabInGroup(g, t.ID)
 			}
 		}},
 	}

@@ -113,6 +113,7 @@ type App struct {
 	treeSel         *ui.Signal[string]
 	treeMulti       *ui.Set[string]
 	treeAnchor      string
+	treeClipRels    []string
 	treeRenameRel   *ui.Signal[string]
 	treeRenameInput *ui.Signal[string]
 	treeOpen        *ui.Set[string]
@@ -150,6 +151,7 @@ type App struct {
 	winSize           ui.Reader[ui.Size]
 	diagCount         *ui.Signal[int]
 	showProblems      *ui.Signal[bool]
+	bottomTab         *ui.Signal[string] // "problems" | "errors" | "blame"
 	problemsVer       *ui.Signal[int]
 	problemSel        *ui.Signal[string]
 	problemRowsMemo   *ui.Memo[[]problemRow]
@@ -263,6 +265,7 @@ type App struct {
 	pickerOpen                  *ui.Signal[bool]
 	pickerQuery                 *ui.Signal[string]
 	pickerMode                  *ui.Signal[string] // "files" | "commands" | "locations" | "symbols" | "line" | "recent"
+	pickerFromFiles             bool               // true when >/@/: switched out of files mode
 	pickerSel                   *ui.Signal[string] // chosen row's ID (List Select)
 	pickerItems                 *ui.Memo[[]pickItem]
 	moveTabGroupID              int
@@ -356,6 +359,7 @@ type App struct {
 	treeRowEls             map[string]ui.Element
 	treeDragLayer          ui.Element
 	revealGuard            bool
+	revealSkipRel          string
 	appIconSig             *ui.Signal[string]
 	panelSt                *settingsPanelState
 	orchestrator           *windowOrchestrator
@@ -436,6 +440,7 @@ func newApp(hub *runtimeHub) *App {
 		mdPreviewTabs:    ui.NewSignalFunc([]string(nil), func(a, b []string) bool { return slices.Equal(a, b) }),
 		diagCount:        ui.NewSignal(0),
 		showProblems:     ui.NewSignal(false),
+		bottomTab:        ui.NewSignal(""),
 		problemsVer:      ui.NewSignal(0),
 		problemSel:       ui.NewSignal(""),
 		showErrors:       ui.NewSignal(false),
@@ -605,7 +610,15 @@ func newApp(hub *runtimeHub) *App {
 		case "language":
 			return filterPickItems(a.languagePickItems(), query)
 		default:
-			return filterPickItems(pickItemsFromFiles(a.fileCands, a.mru), query)
+			fq, line, col := splitFileQueryLocation(query)
+			items := filterPickItems(pickItemsFromFiles(a.fileCands, a.mru), fq)
+			if line > 0 {
+				for i := range items {
+					items[i].Line = line
+					items[i].Col = col
+				}
+			}
+			return items
 		}
 	}, func(a, b []pickItem) bool { return slices.Equal(a, b) })
 	hub.register(a)

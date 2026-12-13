@@ -6033,3 +6033,99 @@ func ToastErrorsCopiedAll() string {
 func (msgs Messages) ToastErrorsCopiedAll() string {
 	return Catalog.Format(msgs.locale, "toast_errors_copied_all", nil)
 }
+
+// CommandWorkbenchActionReplaceInFiles says "Replace in Files"
+// in the language the app shows.
+func CommandWorkbenchActionReplaceInFiles() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionReplaceInFiles() })
+}
+
+// CommandWorkbenchActionReplaceInFiles says "Replace in Files"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionReplaceInFiles() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_replaceInFiles", nil)
+}
+
+// CommandWorkbenchActionOpenNextRecentlyUsedEditorInGroup says "Open Next Recently Used Editor"
+// in the language the app shows.
+func CommandWorkbenchActionOpenNextRecentlyUsedEditorInGroup() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionOpenNextRecentlyUsedEditorInGroup() })
+}
+
+// CommandWorkbenchActionOpenNextRecentlyUsedEditorInGroup says "Open Next Recently Used Editor"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionOpenNextRecentlyUsedEditorInGroup() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_openNextRecentlyUsedEditorInGroup", nil)
+}
+
+// CommandWorkbenchActionOpenPreviousRecentlyUsedEditorInGroup says "Open Previous Recently Used Editor"
+// in the language the app shows.
+func CommandWorkbenchActionOpenPreviousRecentlyUsedEditorInGroup() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionOpenPreviousRecentlyUsedEditorInGroup() })
+}
+
+// CommandWorkbenchActionOpenPreviousRecentlyUsedEditorInGroup says "Open Previous Recently Used Editor"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionOpenPreviousRecentlyUsedEditorInGroup() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_openPreviousRecentlyUsedEditorInGroup", nil)
+}
+
+// SettingsRowExplorerAutoReveal says "Explorer: Auto Reveal"
+// in the language the app shows.
+func SettingsRowExplorerAutoReveal() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowExplorerAutoReveal() })
+}
+
+// SettingsRowExplorerAutoReveal says "Explorer: Auto Reveal"
+// in the language of msgs.
+func (msgs Messages) SettingsRowExplorerAutoReveal() string {
+	return Catalog.Format(msgs.locale, "settings_row_explorerAutoReveal", nil)
+}
+
+// SettingsRowHintExplorerAutoReveal says "Automatically reveal and select the active file in the Explorer; absent = off."
+// in the language the app shows.
+func SettingsRowHintExplorerAutoReveal() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintExplorerAutoReveal() })
+}
+
+// SettingsRowHintExplorerAutoReveal says "Automatically reveal and select the active file in the Explorer; absent = off."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintExplorerAutoReveal() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_explorerAutoReveal", nil)
+}
+
+// DialogStageAllAndCommit says "There are no staged changes to commit. Stage all changes and commit?"
+// in the language the app shows.
+func DialogStageAllAndCommit() string {
+	return i18n.Say(func(l string) string { return In(l).DialogStageAllAndCommit() })
+}
+
+// DialogStageAllAndCommit says "There are no staged changes to commit. Stage all changes and commit?"
+// in the language of msgs.
+func (msgs Messages) DialogStageAllAndCommit() string {
+	return Catalog.Format(msgs.locale, "dialog_stage_all_and_commit", nil)
+}
+
+// DialogStageAndCommit says "Stage All & Commit"
+// in the language the app shows.
+func DialogStageAndCommit() string {
+	return i18n.Say(func(l string) string { return In(l).DialogStageAndCommit() })
+}
+
+// DialogStageAndCommit says "Stage All & Commit"
+// in the language of msgs.
+func (msgs Messages) DialogStageAndCommit() string {
+	return Catalog.Format(msgs.locale, "dialog_stage_and_commit", nil)
+}
+
+// ToastGitNothingToCommit says "Nothing to commit."
+// in the language the app shows.
+func ToastGitNothingToCommit() string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitNothingToCommit() })
+}
+
+// ToastGitNothingToCommit says "Nothing to commit."
+// in the language of msgs.
+func (msgs Messages) ToastGitNothingToCommit() string {
+	return Catalog.Format(msgs.locale, "toast_git_nothing_to_commit", nil)
+}

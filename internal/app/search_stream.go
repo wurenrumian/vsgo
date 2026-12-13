@@ -35,11 +35,16 @@ func parseRgLine(line string) (searchHit, bool) {
 	rel := strings.ReplaceAll(line[:idx], "\\", "/")
 	rel = strings.TrimPrefix(rel, "./")
 	text := rest[colon+1:]
+	lead := 0
+	for lead < len(text) && (text[lead] == ' ' || text[lead] == '\t') {
+		lead++
+	}
 	return searchHit{
 		ID:   fmt.Sprintf("%s:%d:%s", rel, n, text),
 		Rel:  rel,
 		Line: n,
 		Text: strings.TrimSpace(text),
+		Lead: lead,
 	}, true
 }
 

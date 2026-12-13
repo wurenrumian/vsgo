@@ -499,5 +499,13 @@
   "toast_errors_export_error": "Export errors: {error}",
   "toast_errors_exported_to": "Exported errors to {path}",
   "toast_errors_copied": "Copied error to clipboard",
-  "toast_errors_copied_all": "Copied all errors to clipboard"
+  "toast_errors_copied_all": "Copied all errors to clipboard",
+  "command_workbench_action_replaceInFiles": "Replace in Files",
+  "command_workbench_action_openNextRecentlyUsedEditorInGroup": "Open Next Recently Used Editor",
+  "command_workbench_action_openPreviousRecentlyUsedEditorInGroup": "Open Previous Recently Used Editor",
+  "settings_row_explorerAutoReveal": "Explorer: Auto Reveal",
+  "settings_row_hint_explorerAutoReveal": "Automatically reveal and select the active file in the Explorer; absent = off.",
+  "dialog_stage_all_and_commit": "There are no staged changes to commit. Stage all changes and commit?",
+  "dialog_stage_and_commit": "Stage All & Commit",
+  "toast_git_nothing_to_commit": "Nothing to commit."
 }

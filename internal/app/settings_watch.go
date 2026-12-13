@@ -67,6 +67,7 @@ func (a *App) applySharedPrefs(loaded Settings) {
 	a.settings.AutoSave = loaded.AutoSave
 	a.settings.ConfirmBeforeQuit = loaded.ConfirmBeforeQuit
 	a.settings.RestoreLastProject = loaded.RestoreLastProject
+	a.settings.ExplorerAutoReveal = loaded.ExplorerAutoReveal
 	a.settings.ScmAllBranches = loaded.ScmAllBranches
 	a.settings.UiFontSize = loaded.UiFontSize
 	a.settings.AppIcon = loaded.AppIcon

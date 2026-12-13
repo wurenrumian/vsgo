@@ -31,6 +31,7 @@ type pickItem struct {
 	Rel        string // files/symbols/line modes
 	File       bool   // files mode: draw the type icon and a two-tone path
 	Line       int    // line mode: 1-based target line
+	Col        int    // line mode: optional 1-based target column
 	Loc        *lsp.Location
 	Recent     *RecentProject // recent mode: entry to open on Enter
 	CmdID      string         // commands mode: registry ID to run
@@ -60,28 +61,51 @@ func (a *App) noteRecentFile(rel string) {
 	a.mruVer.Update(func(v int) int { return v + 1 })
 }
 
-// linePickItems is the ":" mode row: the typed line number clamped to
-// the active document. Empty/invalid input shows no row.
+// linePickItems is the ":" mode row: the typed line (and optional :col)
+// clamped to the active document. Empty/invalid input shows no row.
 func (a *App) linePickItems(query string) []pickItem {
 	d := a.activeDoc()
 	if d == nil {
 		return nil
 	}
-	n, err := strconv.Atoi(strings.TrimSpace(query))
+	raw := strings.TrimSpace(query)
+	if raw == "" {
+		return nil
+	}
+	lineStr, colStr, hasCol := strings.Cut(raw, ":")
+	n, err := strconv.Atoi(strings.TrimSpace(lineStr))
 	if err != nil {
 		return nil
+	}
+	col := 0
+	if hasCol {
+		colStr = strings.TrimSpace(colStr)
+		if colStr != "" {
+			c, err := strconv.Atoi(colStr)
+			if err != nil {
+				return nil
+			}
+			col = max(1, c)
+		}
 	}
 	total := d.Snapshot().LineCount()
 	if total < 1 {
 		total = 1
 	}
 	n = max(1, min(n, total))
+	title := locales.PickerGoToLine(strconv.Itoa(n))
+	id := fmt.Sprintf("line:%d", n)
+	if col > 0 {
+		title += fmt.Sprintf(":%d", col)
+		id = fmt.Sprintf("line:%d:%d", n, col)
+	}
 	return []pickItem{{
-		ID:    fmt.Sprintf("line:%d", n),
-		Title: locales.PickerGoToLine(strconv.Itoa(n)),
+		ID:    id,
+		Title: title,
 		Sub:   d.Rel,
 		Rel:   d.Rel,
 		Line:  n,
+		Col:   col,
 	}}
 }
 
@@ -181,6 +205,7 @@ func (a *App) openFilesPicker() {
 	if a.proj == nil {
 		return
 	}
+	a.pickerFromFiles = false
 	a.pickerMode.Set("files")
 	a.pickerQuery.Set("")
 	gen := a.beginPickerLoad()
@@ -348,6 +373,7 @@ func uriAbsSlash(uri string) string {
 // openCommandsPicker shows the command palette (Ctrl+Shift+P, or
 // ">" typed in the files picker): the registry as pickable rows.
 func (a *App) openCommandsPicker() {
+	a.pickerFromFiles = false
 	a.pickerMode.Set("commands")
 	a.pickerQuery.Set("")
 	a.showPicker()
@@ -505,6 +531,7 @@ func (a *App) showPicker() {
 
 func (a *App) closePicker() {
 	a.cancelPickerFilesLoad()
+	a.pickerFromFiles = false
 	owner := a.pickerOwner
 	a.pickerOwner = nil
 	a.pickerOpen.Set(false)
@@ -524,14 +551,25 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 	if it.Line > 0 && it.Rel != "" {
 		a.closePicker()
 		line := it.Line
+		col := 0
+		if it.Col > 0 {
+			col = it.Col - 1
+		}
 		if d, ok := a.bufs.Get(it.Rel); ok {
-			total := d.Snapshot().LineCount()
+			snap := d.Snapshot()
+			total := snap.LineCount()
 			if total < 1 {
 				total = 1
 			}
 			line = max(1, min(line, total))
+			if col > 0 {
+				lineLen := len(snap.Line(line - 1))
+				if col > lineLen {
+					col = lineLen
+				}
+			}
 		}
-		pos := editor.Pos{Line: line - 1, Col: 0}
+		pos := editor.Pos{Line: line - 1, Col: col}
 		if owner != nil {
 			if t := a.openInEditorWindow(it.Rel, &pos); t != nil && t.state != nil {
 				t.state.GoTo(pos)
@@ -627,6 +665,35 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 		}
 	}
 	a.closePicker()
+}
+
+// splitFileQueryLocation extracts an optional trailing :line or :line:col
+// suffix from a files-mode query (e.g. "main.go:42:5").
+func splitFileQueryLocation(query string) (fileQuery string, line, col int) {
+	q := strings.TrimSpace(query)
+	idx := strings.IndexByte(q, ':')
+	if idx <= 0 {
+		return query, 0, 0
+	}
+	head := strings.TrimSpace(q[:idx])
+	tail := strings.TrimSpace(q[idx+1:])
+	if head == "" || tail == "" {
+		return query, 0, 0
+	}
+	lineStr, colStr, hasCol := strings.Cut(tail, ":")
+	n, err := strconv.Atoi(strings.TrimSpace(lineStr))
+	if err != nil || n < 1 {
+		return query, 0, 0
+	}
+	c := 0
+	if hasCol && strings.TrimSpace(colStr) != "" {
+		cv, err := strconv.Atoi(strings.TrimSpace(colStr))
+		if err != nil || cv < 1 {
+			return query, 0, 0
+		}
+		c = cv
+	}
+	return head, n, c
 }
 
 func filterPickItems(all []pickItem, query string) []pickItem {
@@ -754,6 +821,16 @@ func (a *App) pickerPanel() {
 				case ui.KeyEscape:
 					a.closePicker()
 					return true
+				case ui.KeyBackspace:
+					if k.Mods == 0 && a.pickerQuery.Peek() == "" && a.pickerFromFiles && a.proj != nil {
+						switch a.pickerMode.Peek() {
+						case "commands", "symbols", "line":
+							a.pickerFromFiles = false
+							a.pickerMode.Set("files")
+							a.resetPickerSelection()
+							return true
+						}
+					}
 				case ui.KeyEnter:
 					if items := a.pickerItems.Peek(); len(items) > 0 {
 						a.choosePick(items[a.pickerSelectedIndex(items)])
@@ -793,7 +870,15 @@ func (a *App) pickerPanel() {
 						s.Dynamic(func() s.Attr { return pickerFocusRingAttr(r.Selected()) })).Children(func() {
 						if it.File {
 							a.fileIcon(path.Base(it.Rel))
-							ui.Text(path.Base(it.Rel)).Style(s.FontSize(13), s.SingleLine(true), s.MinWidth(0))
+							base := path.Base(it.Rel)
+							if it.Line > 0 {
+								if it.Col > 0 {
+									base += fmt.Sprintf(":%d:%d", it.Line, it.Col)
+								} else {
+									base += fmt.Sprintf(":%d", it.Line)
+								}
+							}
+							ui.Text(base).Style(s.FontSize(13), s.SingleLine(true), s.MinWidth(0))
 							if dir := path.Dir(it.Rel); dir != "." {
 								ui.Text(dir).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 							} else {
@@ -864,6 +949,7 @@ func (a *App) openLinePicker() {
 	if a.activeDoc() == nil {
 		return
 	}
+	a.pickerFromFiles = false
 	a.pickerMode.Set("line")
 	a.pickerQuery.Set("")
 	a.showPicker()
@@ -891,6 +977,7 @@ func (a *App) openSymbolsPicker() {
 		a.toastMsg("binary file, read-only preview")
 		return
 	}
+	a.pickerFromFiles = false
 	a.pickerMode.Set("symbols")
 	a.pickerQuery.Set("")
 	a.showPicker()

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -174,6 +175,8 @@ func (a *App) cancelRenamePanel() {
 	a.renameOpen.Set(false)
 	if owner != nil {
 		owner.focusEditor()
+	} else {
+		a.focusActiveEditor()
 	}
 }
 
@@ -183,7 +186,11 @@ func (a *App) renamePanel() {
 		ui.Text("Rename to:").Style(s.FontSize(13), s.TextColor(colChromeText))
 		input := ui.TextInput(a.renameInput)
 		input.Placeholder("new name").Label("Rename").Style(s.Width(280), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+		wasFocused := input.Focused()
 		input.Focus()
+		if !wasFocused {
+			input.SetTextSelection(0, utf8.RuneCountInString(a.renameInput.Peek()))
+		}
 		input.OnSubmit(func() { a.ApplyRenamePanel() })
 		input.OnKey(func(k ui.KeyEvent) bool {
 			if k.Key == ui.KeyEscape {

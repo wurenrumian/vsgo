@@ -294,6 +294,12 @@ func (a *App) restoreLastEnabled() bool {
 	return *a.settings.RestoreLastProject
 }
 
+// explorerAutoRevealEnabled reports whether activating a file tab reveals
+// and selects it in the Explorer tree (opt-in; absent = off).
+func (a *App) explorerAutoRevealEnabled() bool {
+	return a.settings.ExplorerAutoReveal != nil && *a.settings.ExplorerAutoReveal
+}
+
 // applyFontPrefsToState pushes the five font/ruler preferences onto
 func (a *App) applyFontPrefsToState(st *editor.State) {
 	if st == nil {
@@ -542,6 +548,12 @@ func (a *App) setUserPref(key string, raw json.RawMessage) error {
 			return err
 		}
 		a.settings.RestoreLastProject = v
+	case "explorerAutoReveal":
+		v, err := decodePrefJSON[*bool](raw)
+		if err != nil {
+			return err
+		}
+		a.settings.ExplorerAutoReveal = v
 	case "scmAllBranches":
 		v, err := decodePrefJSON[bool](raw)
 		if err != nil {

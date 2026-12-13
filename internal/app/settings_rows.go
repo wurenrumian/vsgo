@@ -86,6 +86,8 @@ func settingsRowTitle(key string) string {
 		return locales.SettingsRowConfirmBeforeQuit()
 	case "restoreLastProject":
 		return locales.SettingsRowRestoreLastProject()
+	case "explorerAutoReveal":
+		return locales.SettingsRowExplorerAutoReveal()
 	case zoomRowKey:
 		return locales.SettingsRowZoom()
 	case kbRowKey:
@@ -144,6 +146,8 @@ func settingsRowEnglishTitle(key string) string {
 		return en.SettingsRowConfirmBeforeQuit()
 	case "restoreLastProject":
 		return en.SettingsRowRestoreLastProject()
+	case "explorerAutoReveal":
+		return en.SettingsRowExplorerAutoReveal()
 	case zoomRowKey:
 		return en.SettingsRowZoom()
 	case kbRowKey:
@@ -201,6 +205,8 @@ func settingsRowHint(key string) string {
 		return locales.SettingsRowHintConfirmBeforeQuit()
 	case "restoreLastProject":
 		return locales.SettingsRowHintRestoreLastProject()
+	case "explorerAutoReveal":
+		return locales.SettingsRowHintExplorerAutoReveal()
 	case kbRowKey:
 		return locales.SettingsRowHintKeyboardShortcuts()
 	default:
@@ -257,6 +263,8 @@ func settingsRowEnglishHint(key string) string {
 		return en.SettingsRowHintConfirmBeforeQuit()
 	case "restoreLastProject":
 		return en.SettingsRowHintRestoreLastProject()
+	case "explorerAutoReveal":
+		return en.SettingsRowHintExplorerAutoReveal()
 	case kbRowKey:
 		return en.SettingsRowHintKeyboardShortcuts()
 	default:

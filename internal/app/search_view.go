@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -30,7 +31,10 @@ type searchState struct {
 	capped          *ui.Signal[bool]
 	timer           *bg.Timer
 	focus           bool // plain: consume on next searchView build
+	focusReplace    bool // plain: focus replace input on next searchView build
 	inputEl         ui.Element
+	inputField      *ui.TextInputElement
+	replaceField    *ui.TextInputElement
 	listEl          ui.Element
 	collapsed       map[string]bool
 	cancel          context.CancelFunc
@@ -50,12 +54,17 @@ func (a *App) searchView() {
 		q := ui.SearchField(a.search.query)
 		q.Label("Search")
 		q.Ref(&a.search.inputEl)
+		a.search.inputField = q
 		q.OnSubmit(func() { a.RunSearch() })
 		q.OnKey(func(k ui.KeyEvent) bool {
 			switch {
 			case k.Mods != 0:
-			case k.Key == ui.KeyEscape && a.searchReplaceRunning().Peek():
-				a.CancelReplaceAll()
+			case k.Key == ui.KeyEscape:
+				if a.searchReplaceRunning().Peek() {
+					a.CancelReplaceAll()
+					return true
+				}
+				a.focusActiveEditor()
 				return true
 			case k.Key == ui.KeyDown:
 				a.focusSearchResults(false)
@@ -70,6 +79,9 @@ func (a *App) searchView() {
 		if a.search.focus {
 			a.search.focus = false
 			q.Focus()
+			if cur := a.search.query.Peek(); cur != "" {
+				q.SetTextSelection(0, utf8.RuneCountInString(cur))
+			}
 		}
 		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 			a.searchToggle("Aa", a.search.matchCase, "Match Case")
@@ -126,8 +138,27 @@ func (a *App) searchView() {
 			rep := ui.TextInput(a.search.replace)
 			rep.Placeholder("Replace…")
 			rep.Label("Replace…")
+			a.search.replaceField = rep
 			rep.Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 			rep.OnSubmit(func() { a.ReplaceAllInSearch() })
+			rep.OnKey(func(k ui.KeyEvent) bool {
+				if k.Mods == 0 && k.Key == ui.KeyEscape {
+					if a.searchReplaceRunning().Peek() {
+						a.CancelReplaceAll()
+						return true
+					}
+					a.focusActiveEditor()
+					return true
+				}
+				return false
+			})
+			if a.search.focusReplace {
+				a.search.focusReplace = false
+				rep.Focus()
+				if cur := a.search.replace.Peek(); cur != "" {
+					rep.SetTextSelection(0, utf8.RuneCountInString(cur))
+				}
+			}
 			ui.Button("Replace All").Style(styleBoxButton, s.Height(26), s.NoShrink(true)).Tooltip("Replace all matches; regex mode uses RE2 syntax and expands $1/${name}").OnClick(func() { a.ReplaceAllInSearch() })
 		})
 		ui.Show(func() bool { return a.searchReplaceRunning().Get() }, func() {
@@ -194,13 +225,12 @@ func (a *App) searchView() {
 						a.search.foldVer.Update(func(v int) int { return v + 1 })
 						return
 					}
-					pos := editor.Pos{Line: row.Line - 1, Col: 0}
-					a.openSearchPreview(row.Rel, &pos)
+					a.openSearchHit(row)
 				})
 				if row.Header {
 					ui.Row().Style(s.Gap(6), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
 						if a.search.collapsed[row.Rel] {
-							ui.Box().Style(s.Width(14), s.Height(14))
+							ui.Icon(iconChevronRight).Style(s.Width(14), s.Height(14), s.TextColor(colChromeMuted))
 						} else {
 							ui.Icon(iconChevronDown).Style(s.Width(14), s.Height(14), s.TextColor(colChromeMuted))
 						}
@@ -289,8 +319,26 @@ func (a *App) activateSearchRow(row searchRow) {
 		a.search.foldVer.Update(func(v int) int { return v + 1 })
 		return
 	}
-	pos := editor.Pos{Line: row.Line - 1, Col: 0}
-	a.openSearchPreview(row.Rel, &pos)
+	a.openSearchHit(row)
+}
+
+// openSearchHit opens row's file at its match line/column and selects the
+// matched span when its byte length is known.
+func (a *App) openSearchHit(row searchRow) {
+	pos := editor.Pos{Line: row.Line - 1, Col: row.RawCol}
+	d := a.openSearchPreview(row.Rel, &pos)
+	if d == nil || row.Len <= 0 || d.Buffer == nil {
+		return
+	}
+	a.markPendingGotoSelect(row.Rel, pos, row.Len, a.focusedGroupPeek())
+	if st := a.focusedEditorStateFor(d); st != nil {
+		st.GoTo(pos)
+		start := st.Cursor()
+		end := min(start+row.Len, d.Buffer.Len())
+		if end > start {
+			st.Select(start, end)
+		}
+	}
 }
 
 // focusSearchResults moves the selection to the first (last=false) or
@@ -322,6 +370,36 @@ func (a *App) focusSearchQuery() {
 	if a.search.inputEl.Valid() {
 		a.search.inputEl.Focus()
 	}
+}
+
+// focusSearchQuerySelect focuses the already-mounted search input and selects
+// its text so typing replaces the previous query; returns false if unmounted.
+func (a *App) focusSearchQuerySelect() bool {
+	if a.search.inputField != nil && a.search.inputField.Valid() {
+		a.search.inputField.Focus()
+		if cur := a.search.query.Peek(); cur != "" {
+			a.search.inputField.SetTextSelection(0, utf8.RuneCountInString(cur))
+		}
+		return true
+	}
+	if a.search.inputEl.Valid() {
+		a.search.inputEl.Focus()
+		return true
+	}
+	return false
+}
+
+// focusSearchReplaceSelect focuses the already-mounted replace input and
+// selects its text; returns false if unmounted.
+func (a *App) focusSearchReplaceSelect() bool {
+	if a.search.replaceField != nil && a.search.replaceField.Valid() {
+		a.search.replaceField.Focus()
+		if cur := a.search.replace.Peek(); cur != "" {
+			a.search.replaceField.SetTextSelection(0, utf8.RuneCountInString(cur))
+		}
+		return true
+	}
+	return false
 }
 
 // stateHoverColor is the hover fill for a build-time-selected row

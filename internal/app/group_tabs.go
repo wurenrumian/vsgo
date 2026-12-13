@@ -48,10 +48,43 @@ func (a *App) groupTabBar(g *editorGroup) {
 			}
 		})
 		bar.ContextMenu(func(m *ui.Menu) { a.groupBarMenu(m, g) })
+		bar.OnPointer(func(ev ui.PointerEvent) {
+			if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks >= 2 && !a.pointOnGroupTabChip(g, ev.Window) {
+				a.focusGroup(g)
+				a.newUntitledFile()
+			}
+		})
 		if a.groupTabBars == nil {
 			a.groupTabBars = map[int]ui.Element{}
 		}
 		a.groupTabBars[g.ID] = bar
+	})
+}
+
+func (a *App) pointOnGroupTabChip(g *editorGroup, pt ui.Point) bool {
+	if g == nil {
+		return false
+	}
+	for _, el := range a.tabChips[g.ID] {
+		if el.Valid() && el.Bounds().Contains(pt) {
+			return true
+		}
+	}
+	return false
+}
+
+func (a *App) scrollActiveTabIntoView(g *editorGroup) {
+	if g == nil {
+		return
+	}
+	gid, tid := g.ID, g.Active.Peek()
+	if tid == "" {
+		return
+	}
+	a.postRun(func() {
+		if el := a.tabChips[gid][tid]; el.Valid() {
+			el.ScrollIntoView(ui.ScrollIntoViewOptions{})
+		}
 	})
 }
 

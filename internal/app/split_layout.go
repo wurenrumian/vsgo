@@ -92,6 +92,7 @@ func conflictGroupTab(rel string) groupTab {
 type editorGroup struct {
 	ID      int
 	Tabs    []groupTab
+	TabMRU  []string           // tab IDs ordered most-recently-active first
 	Active  *ui.Signal[string] // active tab ID
 	Preview *ui.Signal[string] // active Markdown preview rel (legacy mirror)
 	// States holds this group's secondary editor states, keyed by rel.
@@ -171,9 +172,37 @@ func (g *editorGroup) activeRel() string {
 	return ""
 }
 
+func (g *editorGroup) touchMRU(id string) {
+	if g == nil || id == "" {
+		return
+	}
+	next := make([]string, 0, len(g.TabMRU)+1)
+	next = append(next, id)
+	for _, x := range g.TabMRU {
+		if x != id {
+			next = append(next, x)
+		}
+	}
+	g.TabMRU = next
+}
+
+func (g *editorGroup) pruneMRU(id string) {
+	if g == nil || len(g.TabMRU) == 0 {
+		return
+	}
+	next := g.TabMRU[:0]
+	for _, x := range g.TabMRU {
+		if x != id {
+			next = append(next, x)
+		}
+	}
+	g.TabMRU = next
+}
+
 func (g *editorGroup) addTab(t groupTab) {
 	if g.tabIndex(t.ID) >= 0 {
 		g.Active.Set(t.ID)
+		g.touchMRU(t.ID)
 		if t.Kind == tabMDPreview {
 			g.Preview.Set(t.Rel)
 		} else {
@@ -184,6 +213,7 @@ func (g *editorGroup) addTab(t groupTab) {
 	}
 	g.Tabs = append(g.Tabs, t)
 	g.Active.Set(t.ID)
+	g.touchMRU(t.ID)
 	if t.Kind == tabMDPreview {
 		g.Preview.Set(t.Rel)
 	} else {
@@ -201,6 +231,7 @@ func (g *editorGroup) removeTab(id string) bool {
 	}
 	t := g.Tabs[i]
 	g.Tabs = append(g.Tabs[:i:i], g.Tabs[i+1:]...)
+	g.pruneMRU(id)
 	delete(g.Diffs, t.ID)
 	delete(g.Conflicts, t.ID)
 	delete(g.Loading, t.ID)
@@ -221,6 +252,9 @@ func (g *editorGroup) removeTab(id string) bool {
 		g.Preview.Set(at.Rel)
 	} else {
 		g.Preview.Set("")
+	}
+	if cur := g.Active.Peek(); cur != "" {
+		g.touchMRU(cur)
 	}
 	g.bump()
 	return true

@@ -158,12 +158,17 @@ func matchBufferContent(rel, text string, m *searchMatcher, limit int) []searchH
 		if !ok {
 			continue
 		}
+		lead := 0
+		for lead < len(line) && (line[lead] == ' ' || line[lead] == '\t') {
+			lead++
+		}
 		row, col, n := trimSearchLine(line, s, e)
 		hits = append(hits, searchHit{
 			ID:    fmt.Sprintf("%s:%d:%s", rel, i+1, row),
 			Rel:   rel,
 			Line:  i + 1,
 			Text:  row,
+			Lead:  lead,
 			Col:   col,
 			Len:   n,
 			Dirty: true,

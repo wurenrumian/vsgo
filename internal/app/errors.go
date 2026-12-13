@@ -104,7 +104,15 @@ func (a *App) toastWithAction(msg, label string, fn func()) {
 
 // toggleErrors shows or hides the bottom Errors panel.
 func (a *App) toggleErrors() {
-	a.showErrors.Set(!a.showErrors.Peek())
+	if a.showErrors.Peek() && a.activeBottomTabPeek() != "errors" {
+		a.setBottomTab("errors")
+		return
+	}
+	next := !a.showErrors.Peek()
+	a.showErrors.Set(next)
+	if next {
+		a.setBottomTab("errors")
+	}
 }
 
 // clearErrors empties the error history.
@@ -245,5 +253,12 @@ func (a *App) errorsPanel() {
 			RowLabel(func(e errorEntry) string {
 				return e.At.Format("15:04") + " " + e.Msg
 			})
+		list.OnKey(func(k ui.KeyEvent) bool {
+			if k.Key == ui.KeyEscape && k.Mods == 0 {
+				a.focusActiveEditor()
+				return true
+			}
+			return false
+		})
 	})
 }

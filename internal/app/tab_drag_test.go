@@ -316,6 +316,10 @@ func TestTabDragAutoScrollsLongStrip(t *testing.T) {
 	tt.Advance(200 * time.Millisecond)
 	g := a.groupAt(0)
 	first := g.Tabs[0].ID
+	// Opening 10 tabs auto-scrolled the active tail into view; bring the
+	// first tab back to the left edge before testing right-edge drag scroll.
+	a.activateTab(g.Tabs[0].Rel)
+	tt.Advance(150 * time.Millisecond)
 	before := a.tabChips[g.ID][first].Bounds().X
 	from := tabChipCenter(t, a, g, first)
 	tt.PressButton(from, 0, 1)

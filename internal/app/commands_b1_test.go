@@ -51,14 +51,17 @@ func TestCommandDefaultChordsGolden(t *testing.T) {
 		"workbench.action.activateProject4":        {ui.Ctrl | ui.Alt, ui.Key4, false},
 		// Batch20 W1: stash four (T-0019 余项, no chords) and the
 		// tab trio + saveAs (T-0040 余三项).
-		"git.stash":                           {0, 0, false},
-		"git.stashApply":                      {0, 0, false},
-		"git.stashPop":                        {0, 0, false},
-		"git.stashDrop":                       {0, 0, false},
-		"workbench.action.nextEditor":         {ui.Ctrl, ui.KeyTab, false},
-		"workbench.action.previousEditor":     {ui.Ctrl | ui.Shift, ui.KeyTab, false},
-		"workbench.action.reopenClosedEditor": {ui.Cmd | ui.Shift, ui.KeyT, false},
-		"workbench.action.files.saveAs":       {ui.Cmd | ui.Shift, ui.KeyS, false},
+		"git.stash":                       {0, 0, false},
+		"git.stashApply":                  {0, 0, false},
+		"git.stashPop":                    {0, 0, false},
+		"git.stashDrop":                   {0, 0, false},
+		"workbench.action.replaceInFiles": {ui.Cmd | ui.Shift, ui.KeyH, false},
+		"workbench.action.openNextRecentlyUsedEditorInGroup":     {ui.Ctrl, ui.KeyTab, false},
+		"workbench.action.openPreviousRecentlyUsedEditorInGroup": {ui.Ctrl | ui.Shift, ui.KeyTab, false},
+		"workbench.action.nextEditor":                            {ui.Ctrl, ui.KeyPageDown, false},
+		"workbench.action.previousEditor":                        {ui.Ctrl, ui.KeyPageUp, false},
+		"workbench.action.reopenClosedEditor":                    {ui.Cmd | ui.Shift, ui.KeyT, false},
+		"workbench.action.files.saveAs":                          {ui.Cmd | ui.Shift, ui.KeyS, false},
 		// Batch25 W1 split + Markdown preview tab.
 		"workbench.action.splitEditorRight":        {ui.Cmd, ui.KeyBackslash, false},
 		"workbench.action.closeSplitEditor":        {0, 0, false},
@@ -126,10 +129,10 @@ func TestCommandDefaultChordsGolden(t *testing.T) {
 func TestEscShortcutOccupancy(t *testing.T) {
 	a := New()
 	esc := a.escShortcutOccupancy()
-	if len(esc) != 3 {
-		t.Fatalf("escShortcutOccupancy() has %d entries, want 3", len(esc))
+	if len(esc) != 4 {
+		t.Fatalf("escShortcutOccupancy() has %d entries, want 4", len(esc))
 	}
-	wantOwners := []string{"settingsPanel", "keybindingsPage", "markdownPreview"}
+	wantOwners := []string{"settingsPanel", "keybindingsPage", "markdownPreview", "diffView"}
 	for i, e := range esc {
 		if e.Owner != wantOwners[i] {
 			t.Errorf("esc[%d].Owner = %q, want %q", i, e.Owner, wantOwners[i])

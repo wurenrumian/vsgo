@@ -87,6 +87,7 @@ type Settings struct {
 	ConfirmBeforeQuit     bool    `json:"confirmBeforeQuit,omitempty"`
 	AutoSave              string  `json:"autoSave,omitempty"`           // ""/"off" (default) | "afterDelay" | "onFocusChange"
 	RestoreLastProject    *bool   `json:"restoreLastProject,omitempty"` // nil = restore last project on startup
+	ExplorerAutoReveal    *bool   `json:"explorerAutoReveal,omitempty"` // nil = auto-reveal active file in Explorer
 	ScmAllBranches        bool    `json:"scmAllBranches,omitempty"`
 	UiFontSize            int     `json:"uiFontSize,omitempty"`    // window UI font size, 0 = framework default (13); window-level like Zoom, no folder override
 	AppIcon               string  `json:"appIcon,omitempty"`       // candidate ID; ""/unknown = default a3; user-level only, no folder override

@@ -9,6 +9,7 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"vsgo/internal/buffers"
 	"vsgo/internal/locales"
 	"vsgo/internal/workspace"
 )
@@ -51,10 +52,45 @@ func (a *App) revealRel(rel string) {
 	}
 	a.setActivity("explorer")
 	a.revealGuard = true
+	a.revealSkipRel = rel
 	a.treeSel.Set(rel)
 	a.seedTreeMulti(rel)
 	a.revealGuard = false
 	a.saveSessionSoon()
+	if a.treeEl != nil {
+		if idx := a.visibleTreeIndex(rel); idx >= 0 {
+			a.treeEl.ScrollTo(idx, s.Center)
+		}
+	}
+}
+
+// autoRevealRel highlights rel in the Explorer when auto-reveal is on and
+// the Explorer sidebar is already visible, without opening hidden chrome.
+func (a *App) autoRevealRel(rel string) {
+	if rel == "" || a.proj == nil || !a.explorerAutoRevealEnabled() {
+		return
+	}
+	if buffers.IsExternalKey(rel) || buffers.IsUntitledKey(rel) {
+		return
+	}
+	if a.sidebarVisible == nil || !a.sidebarVisible.Peek() {
+		return
+	}
+	if a.activity == nil || a.activity.Peek() != "explorer" {
+		return
+	}
+	if a.treeRootOpen == nil || !a.treeRootOpen.Peek() {
+		return
+	}
+	parts := strings.Split(rel, "/")
+	for i := 1; i < len(parts); i++ {
+		a.treeOpen.Add(strings.Join(parts[:i], "/"))
+	}
+	a.revealGuard = true
+	a.revealSkipRel = rel
+	a.treeSel.Set(rel)
+	a.seedTreeMulti(rel)
+	a.revealGuard = false
 	if a.treeEl != nil {
 		if idx := a.visibleTreeIndex(rel); idx >= 0 {
 			a.treeEl.ScrollTo(idx, s.Center)
@@ -587,12 +623,31 @@ func (a *App) fileTree() {
 		}).
 		RowLabel(func(n workspace.Node) string { return n.Name }).
 		OnActivate(func(n workspace.Node) {
-			if !n.IsDir {
-				a.openRel(n.Rel, nil, false)
+			if n.IsDir {
+				a.treeOpen.Toggle(n.Rel)
+				a.pruneTreeMulti()
+				a.syncWatches()
+				a.saveSessionSoon()
+				return
 			}
+			a.openRel(n.Rel, nil, false)
 		})
 	tree.OnKey(func(k ui.KeyEvent) bool {
 		switch k.Key {
+		case ui.KeyC:
+			if k.Mods == ui.Cmd {
+				if a.treeRenameRel != nil && a.treeRenameRel.Peek() != "" {
+					return false
+				}
+				return a.copyTreeSelection()
+			}
+		case ui.KeyV:
+			if k.Mods == ui.Cmd {
+				if a.treeRenameRel != nil && a.treeRenameRel.Peek() != "" {
+					return false
+				}
+				return a.pasteTreeSelection()
+			}
 		case ui.KeyEnter:
 			if k.Mods&ui.Ctrl != 0 {
 				a.openSelectedToSide()
@@ -605,6 +660,7 @@ func (a *App) fileTree() {
 			if a.proj != nil && a.treeSel != nil {
 				if n, ok := a.proj.Find(a.treeSel.Peek()); ok {
 					a.startTreeRename(n)
+					return true
 				}
 			}
 		case ui.KeyDelete:

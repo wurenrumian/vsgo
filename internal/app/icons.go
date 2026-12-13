@@ -35,6 +35,8 @@ var (
 			`<path d="M12 15v4M8.5 20h7" ` + inkRound + `/>`)
 	iconChevronDown = iconSVG(
 		`<path d="M5 9l7 7 7-7" fill="none" ` + inkRound + `/>`)
+	iconChevronRight = iconSVG(
+		`<path d="M9 5l7 7-7 7" fill="none" ` + inkRound + `/>`)
 	iconFilePlus = iconSVG(
 		`<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" fill="none" ` + inkRound + `/>` +
 			`<path d="M14 2v4a2 2 0 0 0 2 2h4" fill="none" ` + inkRound + `/>` +
