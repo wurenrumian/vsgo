@@ -237,6 +237,38 @@ func TestScreenshotUI(t *testing.T) {
 			writeScreenshot(t, tt, out)
 			return
 		}
+		if os.Getenv("VSGO_VIEW") == "settings" {
+			a.openSettings()
+			for i := 0; i < 60 && tt.HasText("Loading git"); i++ {
+				time.Sleep(20 * time.Millisecond)
+				tt.Advance(100 * time.Millisecond)
+			}
+			tt.Advance(250 * time.Millisecond)
+			writeScreenshot(t, tt, out)
+			return
+		}
+		if os.Getenv("VSGO_VIEW") == "keybindings" {
+			a.openKeybindingsPage()
+			tt.Advance(250 * time.Millisecond)
+			writeScreenshot(t, tt, out)
+			return
+		}
+		if os.Getenv("VSGO_VIEW") == "editor" {
+			a.setActivity("explorer")
+			tt.Advance(100 * time.Millisecond)
+			if d := a.openRel("internal/app/group_view.go", nil, false); d != nil {
+				if os.Getenv("VSGO_MINIMAP") == "1" {
+					on := true
+					a.settings.EditorMinimap = &on
+				}
+				d.State.ScrollTo(120)
+				d.State.GoTo(editor.Pos{Line: 120, Col: 8})
+				tt.Advance(100 * time.Millisecond)
+			}
+			tt.Advance(250 * time.Millisecond)
+			writeScreenshot(t, tt, out)
+			return
+		}
 		if os.Getenv("VSGO_VIEW") == "search" {
 			if err := tt.Click("Search"); err != nil {
 				t.Fatal(err)
@@ -247,8 +279,14 @@ func TestScreenshotUI(t *testing.T) {
 				time.Sleep(30 * time.Millisecond)
 				tt.Advance(100 * time.Millisecond)
 			}
+			for _, row := range a.search.rowsMemo.Peek() {
+				if !row.Header {
+					a.openSearchHit(row)
+					break
+				}
+			}
 			time.Sleep(150 * time.Millisecond)
-			tt.Advance(100 * time.Millisecond)
+			tt.Advance(250 * time.Millisecond)
 			writeScreenshot(t, tt, out)
 			return
 		}
