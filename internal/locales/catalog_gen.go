@@ -1498,6 +1498,42 @@ func (msgs Messages) SettingsRowHintUpdatesCheckNow() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_updatesCheckNow", nil)
 }
 
+// SettingsRowSearchHistory says "Clear Search History"
+// in the language the app shows.
+func SettingsRowSearchHistory() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowSearchHistory() })
+}
+
+// SettingsRowSearchHistory says "Clear Search History"
+// in the language of msgs.
+func (msgs Messages) SettingsRowSearchHistory() string {
+	return Catalog.Format(msgs.locale, "settings_row_searchHistory", nil)
+}
+
+// SettingsRowHintSearchHistory says "Clear the last 20 search queries. Up/Down in the search box cycles them."
+// in the language the app shows.
+func SettingsRowHintSearchHistory() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintSearchHistory() })
+}
+
+// SettingsRowHintSearchHistory says "Clear the last 20 search queries. Up/Down in the search box cycles them."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintSearchHistory() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_searchHistory", nil)
+}
+
+// SettingsClearSearchHistory says "Clear"
+// in the language the app shows.
+func SettingsClearSearchHistory() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsClearSearchHistory() })
+}
+
+// SettingsClearSearchHistory says "Clear"
+// in the language of msgs.
+func (msgs Messages) SettingsClearSearchHistory() string {
+	return Catalog.Format(msgs.locale, "settings_clear_search_history", nil)
+}
+
 // SettingsUpdateCheckNow says "Check for Updates Now"
 // in the language the app shows.
 func SettingsUpdateCheckNow() string {

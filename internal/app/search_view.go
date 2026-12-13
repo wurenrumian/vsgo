@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"strings"
 	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
@@ -40,6 +39,13 @@ type searchState struct {
 	cancel          context.CancelFunc
 	replaceRunning  *ui.Signal[bool]
 	replaceProgress *ui.Signal[int]
+	errSig          *ui.Signal[string]
+	preview         *ui.Signal[replacePreviewPlan]
+	previewTimer    *bg.Timer
+	previewGen      int
+	histIdx         int
+	histDraft       string
+	histNav         bool
 	replaceCancel   context.CancelFunc
 	replaceGen      int
 	foldVer         *ui.Signal[int]
@@ -58,18 +64,29 @@ func (a *App) searchView() {
 		q.OnSubmit(func() { a.RunSearch() })
 		q.OnKey(func(k ui.KeyEvent) bool {
 			switch {
-			case k.Mods != 0:
-			case k.Key == ui.KeyEscape:
+			case k.Key == ui.KeyEscape && k.Mods == 0:
 				if a.searchReplaceRunning().Peek() {
 					a.CancelReplaceAll()
 					return true
 				}
 				a.focusActiveEditor()
 				return true
-			case k.Key == ui.KeyDown:
+			case k.Key == ui.KeyDown && k.Mods == ui.Alt:
 				a.focusSearchResults(false)
 				return true
-			case k.Key == ui.KeyUp:
+			case k.Key == ui.KeyTab && k.Mods == 0:
+				a.focusSearchResults(false)
+				return true
+			case k.Key == ui.KeyDown && k.Mods == 0:
+				if a.cycleHistory(false) {
+					return true
+				}
+				a.focusSearchResults(false)
+				return true
+			case k.Key == ui.KeyUp && k.Mods == 0:
+				if a.cycleHistory(true) {
+					return true
+				}
 				a.focusSearchResults(true)
 				return true
 			}
@@ -83,10 +100,14 @@ func (a *App) searchView() {
 				q.SetTextSelection(0, utf8.RuneCountInString(cur))
 			}
 		}
+		ui.Show(func() bool { return a.search.errSig != nil && a.search.errSig.Get() != "" }, func() {
+			ui.Text(func() string { return a.search.errSig.Get() }).
+				Style(s.FontSize(12), s.TextColor(colError), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+		})
 		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 			a.searchToggle("Aa", a.search.matchCase, "Match Case")
 			a.searchToggle("ab", a.search.word, "Whole Word")
-			a.searchToggle(".*", a.search.regex, "Regex (search: rg/PCRE, replace: RE2; $1/${name} expand)")
+			a.searchToggle(".*", a.search.regex, "Regex (RE2: supports \\d, (?i), groups and classes; no lookaround or backreferences)")
 			ui.Text(func() string {
 				hits := a.search.results.Get()
 				if len(hits) == 0 {
@@ -169,48 +190,6 @@ func (a *App) searchView() {
 				ui.Button("Cancel").Style(styleBoxButton, s.Height(26), s.NoShrink(true)).Tooltip("Cancel Replace All; files already replaced stay changed").OnClick(func() { a.CancelReplaceAll() })
 			})
 		})
-		ui.Show(func() bool { return a.search.replace.Get() != "" }, func() {
-			ui.Text(func() string {
-				with := a.search.replace.Get()
-				if with == "" || a.search.rowsMemo == nil {
-					return ""
-				}
-				opts := searchOptions{
-					Query:     strings.TrimSpace(a.search.query.Get()),
-					MatchCase: a.search.matchCase.Get(),
-					Word:      a.search.word.Get(),
-					Regex:     a.search.regex.Get(),
-				}
-				if opts.Query == "" {
-					return ""
-				}
-				sel := a.search.sel.Get()
-				rows := a.search.rowsMemo.Get()
-				var row *searchRow
-				for i := range rows {
-					if rows[i].ID == sel && !rows[i].Header {
-						row = &rows[i]
-						break
-					}
-				}
-				if row == nil {
-					for i := range rows {
-						if !rows[i].Header {
-							row = &rows[i]
-							break
-						}
-					}
-				}
-				if row == nil {
-					return ""
-				}
-				out, ok := replacementPreviewLine(row.Text, with, opts)
-				if !ok {
-					return "Preview: no match"
-				}
-				return "Preview: " + out
-			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-		})
 		list := ui.List(a.search.rowsMemo,
 			func(row searchRow) string { return row.ID },
 			func(row searchRow, r ui.ListRow) {
@@ -247,26 +226,45 @@ func (a *App) searchView() {
 					})
 					return
 				}
-				ui.Row().Style(s.Gap(6), s.Padding(0, 8, 0, 28)).Children(func() {
-					ui.Text(fmt.Sprint(row.Line)).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.MinWidth(0))
-					if pre, hit, post := splitHighlight(row.Text, row.Col, row.Len); hit != "" {
-						if pre != "" {
-							ui.Text(pre).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.MinWidth(0))
+				ui.Column().Style(s.Gap(1), s.Padding(0, 8, 0, 28)).Children(func() {
+					ui.Row().Style(s.Gap(6)).Children(func() {
+						ui.Text(fmt.Sprint(row.Line)).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.MinWidth(0))
+						if pre, hit, post := splitHighlight(row.Text, row.Col, row.Len); hit != "" {
+							if pre != "" {
+								ui.Text(pre).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.MinWidth(0))
+							}
+							ui.Text(hit).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.SingleLine(true), s.MinWidth(0))
+							if post != "" {
+								ui.Text(post).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+							}
+						} else {
+							ui.Text(row.Text).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 						}
-						ui.Text(hit).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.SingleLine(true), s.MinWidth(0))
-						if post != "" {
-							ui.Text(post).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-						}
-					} else {
-						ui.Text(row.Text).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-					}
-					a.searchHitReplaceButton(row.ID)
+						a.searchHitReplaceButton(row.ID)
+					})
+					ui.Show(func() bool {
+						return a.search.preview != nil && a.search.preview.Get().active()
+					}, func() {
+						ui.Text(func() string {
+							if _, ok := a.search.preview.Get().line(row.Text); !ok {
+								return ""
+							}
+							return "− " + row.Text
+						}).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(colError), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+						ui.Text(func() string {
+							newLine, ok := a.search.preview.Get().line(row.Text)
+							if !ok {
+								return ""
+							}
+							return "+ " + newLine
+						}).Style(s.Font("monospace"), s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.LightDark(s.Hex("#1a7f1a"), s.Hex("#4ec94e"))), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+					})
 				})
 			})
 		list.Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer)).
 			Select(a.search.sel).
 			SelectionColor(colSelection).
-			RowHeight(a.listRowHeight(22)).
+			EstimatedRowHeight(a.listRowHeight(22)).
 			RowLabel(func(row searchRow) string { return row.Rel }).
 			OnActivate(func(row searchRow) { a.activateSearchRow(row) })
 		a.search.listEl = list.Element

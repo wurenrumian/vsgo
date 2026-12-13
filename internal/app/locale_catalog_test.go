@@ -31,8 +31,8 @@ func TestLocaleCatalogKeysMatch(t *testing.T) {
 	if en["@@locale"] != "en" || zh["@@locale"] != "zh-Hans" {
 		t.Fatalf("@@locale en=%q zh=%q", en["@@locale"], zh["@@locale"])
 	}
-	if len(en) != 543 || len(zh) != 543 {
-		t.Fatalf("catalog sizes en=%d zh=%d, want 543 incl @@locale (542 messages)", len(en), len(zh))
+	if len(en) != 546 || len(zh) != 546 {
+		t.Fatalf("catalog sizes en=%d zh=%d, want 546 incl @@locale (545 messages)", len(en), len(zh))
 	}
 	for k := range en {
 		zv, ok := zh[k]
@@ -211,11 +211,12 @@ var settingsRowTitleCases = []struct{ key, en, zh string }{
 	{"updatesAutoDownload", "Download Updates Automatically", "自动下载更新"},
 	{updateLastCheckedRowKey, "Last Checked", "上次检查"},
 	{updateCheckNowRowKey, "Check for Updates", "检查更新"},
+	{"searchHistory", "Clear Search History", "清除搜索历史"},
 }
 
 func TestSettingsRowTitlesEnglishVerbatim(t *testing.T) {
-	if len(settingsRowTitleCases) != 31 {
-		t.Fatalf("settings row title cases = %d, want 31", len(settingsRowTitleCases))
+	if len(settingsRowTitleCases) != 32 {
+		t.Fatalf("settings row title cases = %d, want 32", len(settingsRowTitleCases))
 	}
 	seen := map[string]bool{}
 	for _, tc := range settingsRowTitleCases {
@@ -252,8 +253,8 @@ func TestSettingsRowTitlesZhHansAndFallback(t *testing.T) {
 	for _, r := range a.allSettingsRows() {
 		byKey[r.Key()] = r
 	}
-	if len(byKey) != 31 {
-		t.Fatalf("allSettingsRows = %d rows, want 31", len(byKey))
+	if len(byKey) != 32 {
+		t.Fatalf("allSettingsRows = %d rows, want 32", len(byKey))
 	}
 	for _, tc := range settingsRowTitleCases {
 		if got := settingsRowTitle(tc.key); got != tc.zh {
@@ -331,11 +332,12 @@ var settingsRowHintCases = []struct{ key, en, zh string }{
 	{"updatesAutoDownload", "Download updates found in the background and install them on the next start. Requires automatic checks. User-level only, no folder override.", "下载后台检查到的更新，并于下次启动时安装。需要启用自动检查。仅用户级，无文件夹覆盖。"},
 	{updateLastCheckedRowKey, "When the updater last checked successfully.", "更新程序上次成功检查的时间。"},
 	{updateCheckNowRowKey, "Open the update window and check for a newer VSGO version now.", "打开更新窗口，立即检查 VSGO 的新版本。"},
+	{"searchHistory", "Clear the last 20 search queries. Up/Down in the search box cycles them.", "清除最近 20 条搜索查询。在搜索框中按上/下键可循环浏览它们。"},
 }
 
 func TestSettingsRowHintsEnglishVerbatim(t *testing.T) {
-	if len(settingsRowHintCases) != 30 {
-		t.Fatalf("settings row hint cases = %d, want 30", len(settingsRowHintCases))
+	if len(settingsRowHintCases) != 31 {
+		t.Fatalf("settings row hint cases = %d, want 31", len(settingsRowHintCases))
 	}
 	seen := map[string]bool{}
 	for _, tc := range settingsRowHintCases {

@@ -27,6 +27,9 @@ const (
 	defaultAppIconID         = "a3"
 )
 
+// MaxSearchHistory bounds the search query history (most recent first).
+const MaxSearchHistory = 20
+
 // MaxProjectShortcuts bounds the title-bar shortcut row.
 const MaxProjectShortcuts = 12
 
@@ -74,33 +77,34 @@ func clampBottomPanelHeight(v float32) float32 {
 type Settings struct {
 	SchemaVersion int `json:"schemaVersion"` // 0 in old files = v1; always CURRENT on save
 
-	ThemeMode             string  `json:"themeMode,omitempty"`             // "system" (default) | "dark" | "light"
-	EditorSoftWrap        *bool   `json:"editorSoftWrap,omitempty"`        // nil = framework default (off)
-	EditorTabSize         int     `json:"editorTabSize,omitempty"`         // 0 = framework default
-	EditorFontSize        int     `json:"editorFontSize,omitempty"`        // 0 = framework default (13)
-	EditorFontFamily      string  `json:"editorFontFamily,omitempty"`      // stored verbatim; "" = framework default (monospace generic added at apply time)
-	EditorFontWeight      int     `json:"editorFontWeight,omitempty"`      // 0 = unset (400)
-	EditorLineHeight      float32 `json:"editorLineHeight,omitempty"`      // 0 = unset sentinel, framework default 1.5 applies
-	EditorFontFeatures    string  `json:"editorFontFeatures,omitempty"`    // comma-separated OpenType features, e.g. calt=0, liga=0
-	ColumnGuides          []int   `json:"columnGuides,omitempty"`          // column ruler positions; empty hides
-	PreviewMermaid        *bool   `json:"previewMermaid,omitempty"`        // nil = render enabled (framework behaviour)
-	EditorStickyScroll    *bool   `json:"editorStickyScroll,omitempty"`    // nil = sticky scroll on
-	EditorMinimap         *bool   `json:"editorMinimap,omitempty"`         // nil = off; window-level, no folder override
-	FormatOnSave          *bool   `json:"formatOnSave,omitempty"`          // nil = off; save-chain format step
-	OrganizeImportsOnSave *bool   `json:"organizeImportsOnSave,omitempty"` // nil = off; save-chain organize-imports step
-	FixAllOnSave          *bool   `json:"fixAllOnSave,omitempty"`          // nil = off; save-chain fix-all step
-	ConfirmBeforeQuit     bool    `json:"confirmBeforeQuit,omitempty"`
-	AutoSave              string  `json:"autoSave,omitempty"`           // ""/"off" (default) | "afterDelay" | "onFocusChange"
-	RestoreLastProject    *bool   `json:"restoreLastProject,omitempty"` // nil = restore last project on startup
-	ExplorerAutoReveal    *bool   `json:"explorerAutoReveal,omitempty"` // nil = auto-reveal active file in Explorer
-	ScmAllBranches        bool    `json:"scmAllBranches,omitempty"`
-	UiFontSize            int     `json:"uiFontSize,omitempty"`          // window UI font size, 0 = framework default (13); window-level like Zoom, no folder override
-	AppIcon               string  `json:"appIcon,omitempty"`             // candidate ID; ""/unknown = default a3; user-level only, no folder override
-	Locale                string  `json:"locale,omitempty"`              // "" follow system | "en" | "zh-Hans"; user-level only, no folder override
-	UiDensity             string  `json:"uiDensity,omitempty"`           // ""/"comfortable" (default) | "compact"; user-level only, no folder override
-	SidebarHidden         bool    `json:"sidebarHidden,omitempty"`       // activity-bar sidebar folded away
-	UpdatesAutoCheck      bool    `json:"updatesAutoCheck,omitempty"`    // background update checks; off = no network until manual check
-	UpdatesAutoDownload   bool    `json:"updatesAutoDownload,omitempty"` // install found updates without asking; needs UpdatesAutoCheck
+	ThemeMode             string   `json:"themeMode,omitempty"`             // "system" (default) | "dark" | "light"
+	EditorSoftWrap        *bool    `json:"editorSoftWrap,omitempty"`        // nil = framework default (off)
+	EditorTabSize         int      `json:"editorTabSize,omitempty"`         // 0 = framework default
+	EditorFontSize        int      `json:"editorFontSize,omitempty"`        // 0 = framework default (13)
+	EditorFontFamily      string   `json:"editorFontFamily,omitempty"`      // stored verbatim; "" = framework default (monospace generic added at apply time)
+	EditorFontWeight      int      `json:"editorFontWeight,omitempty"`      // 0 = unset (400)
+	EditorLineHeight      float32  `json:"editorLineHeight,omitempty"`      // 0 = unset sentinel, framework default 1.5 applies
+	EditorFontFeatures    string   `json:"editorFontFeatures,omitempty"`    // comma-separated OpenType features, e.g. calt=0, liga=0
+	ColumnGuides          []int    `json:"columnGuides,omitempty"`          // column ruler positions; empty hides
+	PreviewMermaid        *bool    `json:"previewMermaid,omitempty"`        // nil = render enabled (framework behaviour)
+	EditorStickyScroll    *bool    `json:"editorStickyScroll,omitempty"`    // nil = sticky scroll on
+	EditorMinimap         *bool    `json:"editorMinimap,omitempty"`         // nil = off; window-level, no folder override
+	FormatOnSave          *bool    `json:"formatOnSave,omitempty"`          // nil = off; save-chain format step
+	OrganizeImportsOnSave *bool    `json:"organizeImportsOnSave,omitempty"` // nil = off; save-chain organize-imports step
+	FixAllOnSave          *bool    `json:"fixAllOnSave,omitempty"`          // nil = off; save-chain fix-all step
+	ConfirmBeforeQuit     bool     `json:"confirmBeforeQuit,omitempty"`
+	AutoSave              string   `json:"autoSave,omitempty"`           // ""/"off" (default) | "afterDelay" | "onFocusChange"
+	RestoreLastProject    *bool    `json:"restoreLastProject,omitempty"` // nil = restore last project on startup
+	ExplorerAutoReveal    *bool    `json:"explorerAutoReveal,omitempty"` // nil = auto-reveal active file in Explorer
+	ScmAllBranches        bool     `json:"scmAllBranches,omitempty"`
+	UiFontSize            int      `json:"uiFontSize,omitempty"`          // window UI font size, 0 = framework default (13); window-level like Zoom, no folder override
+	AppIcon               string   `json:"appIcon,omitempty"`             // candidate ID; ""/unknown = default a3; user-level only, no folder override
+	Locale                string   `json:"locale,omitempty"`              // "" follow system | "en" | "zh-Hans"; user-level only, no folder override
+	UiDensity             string   `json:"uiDensity,omitempty"`           // ""/"comfortable" (default) | "compact"; user-level only, no folder override
+	SidebarHidden         bool     `json:"sidebarHidden,omitempty"`       // activity-bar sidebar folded away
+	UpdatesAutoCheck      bool     `json:"updatesAutoCheck,omitempty"`    // background update checks; off = no network until manual check
+	UpdatesAutoDownload   bool     `json:"updatesAutoDownload,omitempty"` // install found updates without asking; needs UpdatesAutoCheck
+	SearchHistory         []string `json:"searchHistory,omitempty"`       // last 20 queries, most recent first
 
 	SidebarWidth      float32            `json:"sidebarWidth,omitempty"`
 	BottomPanelHeight float32            `json:"bottomPanelHeight,omitempty"` // bottom panel area height, 0 = default (180)
@@ -237,6 +241,34 @@ func NormalizeUIDensity(v string) string {
 	}
 }
 
+// NormalizeSearchHistory trims, drops empties, dedupes case-sensitively
+// (keeping the first occurrence), and caps at MaxSearchHistory.
+func NormalizeSearchHistory(hist []string) []string {
+	var out []string
+	seen := make(map[string]bool, len(hist))
+	for _, q := range hist {
+		q = strings.TrimSpace(q)
+		if q == "" || seen[q] {
+			continue
+		}
+		seen[q] = true
+		out = append(out, q)
+		if len(out) >= MaxSearchHistory {
+			break
+		}
+	}
+	return out
+}
+
+// PushSearchHistory folds q to the front (most recent first), deduped and capped.
+func PushSearchHistory(hist []string, q string) []string {
+	q = strings.TrimSpace(q)
+	if q == "" {
+		return NormalizeSearchHistory(hist)
+	}
+	return NormalizeSearchHistory(append([]string{q}, hist...))
+}
+
 // StatePathFor returns the sibling state.json paired with a settings path.
 func StatePathFor(path string) string {
 	return filepath.Join(filepath.Dir(path), "state.json")
@@ -317,6 +349,7 @@ func Load(path string, prefsKeys, stateKeys []string) Settings {
 	loaded.Locale = NormalizeLocale(loaded.Locale)
 	loaded.UiDensity = NormalizeUIDensity(loaded.UiDensity)
 	loaded.AutoSave = NormalizeAutoSave(loaded.AutoSave)
+	loaded.SearchHistory = NormalizeSearchHistory(loaded.SearchHistory)
 	switch loaded.ThemeMode {
 	case "", "dark", "light", "system":
 	default:

@@ -531,6 +531,9 @@ func newApp(hub *runtimeHub) *App {
 		capped:    ui.NewSignal(false),
 		collapsed: map[string]bool{},
 		foldVer:   ui.NewSignal(0),
+		errSig:    ui.NewSignal(""),
+		preview:   ui.NewSignal(replacePreviewPlan{}),
+		histIdx:   -1,
 	}
 	a.gitState = &gitState{
 		status:      ui.NewSignal(gitsvcEmpty()),

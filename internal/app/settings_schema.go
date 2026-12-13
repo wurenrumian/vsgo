@@ -13,6 +13,7 @@ const (
 	settingsKindEnum   settingsKind = "enum"
 	settingsKindNumber settingsKind = "number"
 	settingsKindText   settingsKind = "text"
+	settingsKindAction settingsKind = "action"
 	settingsKindList   settingsKind = "list"
 )
 
@@ -146,6 +147,10 @@ var settingsSchema = []settingsField{
 	},
 	{
 		Key: "explorerAutoReveal", Category: settingsCategoryGeneral, Kind: settingsKindBool,
+		Folder: false,
+	},
+	{
+		Key: "searchHistory", Category: settingsCategoryGeneral, Kind: settingsKindAction,
 		Folder: false,
 	},
 }

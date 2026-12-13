@@ -237,6 +237,7 @@ func (a *App) scheduleSearch() {
 		a.search.capped.Set(false)
 		a.search.ran.Set(false)
 		a.search.running.Set(false)
+		a.setSearchError(nil)
 		return
 	}
 	a.search.timer = bg.AfterFunc(250*time.Millisecond, func() {
@@ -250,6 +251,10 @@ func (a *App) RunSearch() {
 	if a.search.timer != nil {
 		a.search.timer.Stop()
 		a.search.timer = nil
+	}
+	q := strings.TrimSpace(a.search.query.Peek())
+	if q != "" && validateSearchRegex(a.searchOptions()) == nil {
+		a.recordSearchHistory(q)
 	}
 	a.runSearch(a.beginSearch())
 }
@@ -266,12 +271,22 @@ func (a *App) runSearch(gen int) {
 			a.search.capped.Set(false)
 			a.search.ran.Set(false)
 			a.search.running.Set(false)
+			a.setSearchError(nil)
 		}
 		return
 	}
 	o := a.searchOptions()
 	o.Query = q
-	m, _ := newSearchMatcher(o) // a bad regex is reported by rg itself
+	if err := validateSearchRegex(o); err != nil {
+		a.setSearchError(err)
+		a.search.results.Set(nil)
+		a.search.capped.Set(false)
+		a.search.running.Set(false)
+		a.search.ran.Set(false)
+		return
+	}
+	a.setSearchError(nil)
+	m, _ := newSearchMatcher(o)
 	dirtyRels, dirtyHits := a.dirtySearchData(o, m)
 	args := buildSearchArgs(o, dirtyRels)
 	a.search.running.Set(true)

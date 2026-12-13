@@ -440,6 +440,8 @@ func (a *App) normalizeUserPref(key string) {
 		a.settings.UiDensity = normalizeUIDensity(a.settings.UiDensity)
 	case "autoSave":
 		a.settings.AutoSave = normalizeAutoSave(a.settings.AutoSave)
+	case "searchHistory":
+		a.settings.SearchHistory = isettings.NormalizeSearchHistory(a.settings.SearchHistory)
 	}
 }
 
@@ -602,6 +604,12 @@ func (a *App) setUserPref(key string, raw json.RawMessage) error {
 			return err
 		}
 		a.settings.UpdatesAutoDownload = v
+	case "searchHistory":
+		v, err := decodePrefJSON[[]string](raw)
+		if err != nil {
+			return err
+		}
+		a.settings.SearchHistory = v
 	case "autoSave":
 		v, err := decodePrefJSON[string](raw)
 		if err != nil {

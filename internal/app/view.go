@@ -154,7 +154,26 @@ func (a *App) View() {
 		}
 	})
 	ui.Watch(func() string { return a.search.query.Get() }, func(q, prev string) {
+		if a.search.histNav {
+			a.search.histNav = false
+		} else {
+			a.search.histIdx = -1
+			a.search.histDraft = ""
+		}
 		a.scheduleSearch()
+		a.scheduleReplacePreview()
+	})
+	ui.Watch(func() string { return a.search.replace.Get() }, func(v, prev string) {
+		a.scheduleReplacePreview()
+	})
+	ui.Watch(func() bool { return a.search.regex.Get() }, func(v, prev bool) {
+		a.scheduleReplacePreview()
+	})
+	ui.Watch(func() bool { return a.search.matchCase.Get() }, func(v, prev bool) {
+		a.scheduleReplacePreview()
+	})
+	ui.Watch(func() bool { return a.search.word.Get() }, func(v, prev bool) {
+		a.scheduleReplacePreview()
 	})
 	ui.Watch(func() string { return a.search.include.Get() }, func(v, prev string) {
 		a.scheduleSearch()

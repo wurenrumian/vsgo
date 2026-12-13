@@ -15,13 +15,14 @@ import (
 
 // settingsRow is one panel line: a schema field plus its display
 type settingsRow struct {
-	Field             settingsField
-	Title             string
-	ManualZoom        bool
-	ManualKeybindings bool
-	ManualUpdate      bool
-	manualHint        string
-	manualHintEn      string
+	Field               settingsField
+	Title               string
+	ManualZoom          bool
+	ManualKeybindings   bool
+	ManualUpdate        bool
+	ManualSearchHistory bool
+	manualHint          string
+	manualHintEn        string
 }
 
 func (r settingsRow) Key() string { return r.Field.Key }
@@ -105,6 +106,8 @@ func settingsRowTitle(key string) string {
 		return locales.SettingsRowZoom()
 	case kbRowKey:
 		return locales.SettingsRowKeyboardShortcuts()
+	case "searchHistory":
+		return locales.SettingsRowSearchHistory()
 	default:
 		return humanizeSettingsRowKey(key)
 	}
@@ -177,6 +180,8 @@ func settingsRowEnglishTitle(key string) string {
 		return en.SettingsRowZoom()
 	case kbRowKey:
 		return en.SettingsRowKeyboardShortcuts()
+	case "searchHistory":
+		return en.SettingsRowSearchHistory()
 	default:
 		return humanizeSettingsRowKey(key)
 	}
@@ -238,6 +243,8 @@ func settingsRowHint(key string) string {
 		return locales.SettingsRowHintExplorerAutoReveal()
 	case kbRowKey:
 		return locales.SettingsRowHintKeyboardShortcuts()
+	case "searchHistory":
+		return locales.SettingsRowHintSearchHistory()
 	case "updatesAutoCheck":
 		return locales.SettingsRowHintUpdatesAutoCheck()
 	case "updatesAutoDownload":
@@ -310,6 +317,8 @@ func settingsRowEnglishHint(key string) string {
 		return en.SettingsRowHintKeyboardShortcuts()
 	case "updatesAutoCheck":
 		return en.SettingsRowHintUpdatesAutoCheck()
+	case "searchHistory":
+		return en.SettingsRowHintSearchHistory()
 	case "updatesAutoDownload":
 		return en.SettingsRowHintUpdatesAutoDownload()
 	case updateLastCheckedRowKey:
@@ -343,6 +352,9 @@ func humanizeSettingsRowKey(key string) string {
 func (a *App) allSettingsRows() []settingsRow {
 	rows := make([]settingsRow, 0, len(settingsSchema)+1)
 	for _, f := range settingsSchema {
+		if f.Key == "searchHistory" {
+			continue // shown as the manual Clear action row below
+		}
 		rows = append(rows, settingsRow{Field: f, Title: settingsRowTitle(f.Key)})
 	}
 	rows = append(rows, settingsRow{
@@ -378,6 +390,14 @@ func (a *App) allSettingsRows() []settingsRow {
 		},
 		Title:        settingsRowTitle(updateCheckNowRowKey),
 		ManualUpdate: true,
+	})
+	rows = append(rows, settingsRow{
+		Field: settingsField{
+			Key: "searchHistory", Category: settingsCategoryGeneral,
+			Kind: settingsKindAction,
+		},
+		Title:               settingsRowTitle("searchHistory"),
+		ManualSearchHistory: true,
 	})
 	return rows
 }
@@ -419,7 +439,7 @@ func panelCategoryLabel(cat string) string {
 func (a *App) rowsForScope(scope string) []settingsRow {
 	var out []settingsRow
 	for _, r := range a.allSettingsRows() {
-		if scope == panelScopeFolder && (r.ManualZoom || r.ManualKeybindings || r.ManualUpdate || !r.Field.Folder) {
+		if scope == panelScopeFolder && (r.ManualZoom || r.ManualKeybindings || r.ManualUpdate || r.ManualSearchHistory || !r.Field.Folder) {
 			continue
 		}
 		out = append(out, r)
@@ -463,6 +483,9 @@ func (a *App) panelRowModified(row settingsRow, scope string) bool {
 	}
 	if row.ManualUpdate {
 		return false
+	}
+	if row.ManualSearchHistory {
+		return scope == panelScopeUser && len(a.settings.SearchHistory) > 0
 	}
 	if scope == panelScopeFolder {
 		return a.folderHas(row.Key())
@@ -617,6 +640,10 @@ func (a *App) panelControlEl(row settingsRow, scope string, overridden bool) {
 		a.panelUpdateControl(row)
 		return
 	}
+	if row.ManualSearchHistory {
+		a.panelSearchHistoryControl()
+		return
+	}
 	switch row.Field.Kind {
 	case settingsKindBool:
 		a.panelBoolControl(row, scope, overridden)
@@ -658,6 +685,17 @@ func (a *App) panelUpdateControl(row settingsRow) {
 		btn.Disabled(true)
 	}
 	btn.OnClick(func() { a.checkForUpdatesNow() })
+}
+func (a *App) panelSearchHistoryControl() {
+	btn := ui.Button(locales.SettingsClearSearchHistory()).Style(styleBoxButton).
+		Label(locales.SettingsRowSearchHistory())
+	if len(a.settings.SearchHistory) == 0 {
+		btn.Disabled(true)
+	}
+	btn.OnClick(func() {
+		a.clearSearchHistory()
+		a.panelBump()
+	})
 }
 
 // panelBoolControl is the framework Switch bound to a persistent

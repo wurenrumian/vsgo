@@ -53,6 +53,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 		"editorStickyScroll", "editorMinimap",
 		"formatOnSave", "organizeImportsOnSave", "fixAllOnSave",
 		"confirmBeforeQuit", "restoreLastProject", "explorerAutoReveal", "scmAllBranches", "autoSave",
+		"searchHistory",
 	}
 	structKeys := keySet(settingsJSONKeys())
 	seen := map[string]bool{}
@@ -102,6 +103,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 		"editorFontFeatures", "previewMermaid", "editorMinimap", "confirmBeforeQuit",
 		"restoreLastProject", "explorerAutoReveal", "scmAllBranches", "autoSave",
 		"updatesAutoCheck", "updatesAutoDownload",
+		"searchHistory",
 	} {
 		if isFolderKey(k) {
 			t.Errorf("isFolderKey(%q) = true, want false (window/user-level only)", k)

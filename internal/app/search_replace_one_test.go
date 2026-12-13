@@ -137,7 +137,7 @@ func TestSearchReplacementPreviewShownInView(t *testing.T) {
 	a.search.sel.Set("h2")
 	a.setActivity("search")
 	tt.Advance(200 * time.Millisecond)
-	if !tt.HasText("Preview: bar two") {
+	if !pollUntil(tt, func() bool { return tt.HasText("+ bar two") && tt.HasText("− foo two") }) {
 		t.Fatalf("replacement preview missing; texts=%q", strings.Join(tt.Texts(), "|"))
 	}
 }

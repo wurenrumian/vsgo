@@ -213,7 +213,7 @@ func TestPickerMRUOrder(t *testing.T) {
 
 // Search results highlight the hit (the row's match text is its own
 // node, in the accent, and differs in case from the typed query), and
-// Down moves into the results, Enter opens the chosen match.
+// Alt+Down moves into the results, Enter opens the chosen match.
 func TestSearchHighlightAndKeyboardOpen(t *testing.T) {
 	skipIfNoRg(t)
 	a, tt := openTreeApp(t)
@@ -228,7 +228,7 @@ func TestSearchHighlightAndKeyboardOpen(t *testing.T) {
 		t.Fatalf("highlighted hit node %q missing; texts=%q", "Deep", tt.Texts())
 	}
 
-	tt.Key(0, ui.KeyDown)
+	tt.Key(ui.Alt, ui.KeyDown)
 	tt.Advance(100 * time.Millisecond)
 	if a.search.sel.Peek() == "" {
 		t.Fatal("Down did not select a result row")
@@ -250,7 +250,7 @@ func TestSearchHighlightAndKeyboardOpen(t *testing.T) {
 	// Esc in the list returns the keyboard to the query.
 	tt.Key(ui.Cmd|ui.Shift, ui.KeyF)
 	tt.Advance(100 * time.Millisecond)
-	tt.Key(0, ui.KeyDown)
+	tt.Key(ui.Alt, ui.KeyDown)
 	tt.Advance(50 * time.Millisecond)
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(50 * time.Millisecond)
