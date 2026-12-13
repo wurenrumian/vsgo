@@ -3,6 +3,7 @@ package app
 import (
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -62,5 +63,64 @@ func TestNextZoomLevel(t *testing.T) {
 	}
 	if got := zoomPercent(1.25); got != "125%" {
 		t.Errorf("zoomPercent(1.25) = %q, want 125%%", got)
+	}
+}
+
+// Zoom set in one hub window reaches the other window's settings
+// and view context through its own UI thread.
+func TestZoomBroadcastToPeerWindow(t *testing.T) {
+	_, a1, a2, tt1, tt2, _ := newSharedHubApps(t)
+	a1.setZoomLevel(1.1)
+	tt1.Advance(100 * time.Millisecond)
+	pumpBoth(tt1, tt2)
+	if a1.settings.Zoom != 1.1 {
+		t.Fatalf("source zoom = %v, want 1.1", a1.settings.Zoom)
+	}
+	if a2.settings.Zoom != 1.1 {
+		t.Fatalf("peer settings.Zoom = %v, want 1.1", a2.settings.Zoom)
+	}
+	if a2.viewCtx == nil || a2.viewCtx.Zoom() != 1.1 {
+		t.Fatalf("peer viewCtx zoom = %v, want 1.1", a2.viewCtx.Zoom())
+	}
+}
+
+// A newly opened workbench window inherits the source window's zoom
+// before its first View applies it.
+func TestZoomNewWindowInheritsLevel(t *testing.T) {
+	tempSettingsFile(t)
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.settings.Zoom = 1.1
+	e := a.Orchestrator().openWindow(a)
+	closeAppOnCleanup(t, e.app)
+	if e.app.settings.Zoom != 1.1 {
+		t.Fatalf("new window zoom = %v, want inherited 1.1", e.app.settings.Zoom)
+	}
+	nt := ui.NewTester(e.app.View, 1200, 800)
+	defer nt.Close()
+	nt.Advance(150 * time.Millisecond)
+	if e.app.viewCtx == nil || e.app.viewCtx.Zoom() != 1.1 {
+		t.Fatalf("new window viewCtx zoom = %v, want 1.1", e.app.viewCtx.Zoom())
+	}
+	a.Orchestrator().closeWindow(e.id)
+}
+
+// An editor-only window applies its owner's zoom on mount and
+// follows later owner zoom changes.
+func TestEditorWindowAppliesOwnerZoom(t *testing.T) {
+	a, _ := openTreeApp(t)
+	a.settings.Zoom = 1.1
+	ew := a.getOrCreateEditorWindow()
+	if ew == nil {
+		t.Fatal("no editor window record")
+	}
+	ttEW := mountEditorWindowTester(t, a, ew)
+	if ew.ctx == nil || ew.ctx.Zoom() != 1.1 {
+		t.Fatalf("editor window zoom on mount = %v, want owner 1.1", ew.ctx.Zoom())
+	}
+	a.setZoomLevel(1.25)
+	ttEW.Advance(100 * time.Millisecond)
+	if ew.ctx.Zoom() != 1.25 {
+		t.Fatalf("editor window zoom after owner change = %v, want 1.25", ew.ctx.Zoom())
 	}
 }

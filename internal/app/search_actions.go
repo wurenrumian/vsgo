@@ -61,7 +61,11 @@ func buildSearchRows(hits []searchHit, collapsed map[string]bool) []searchRow {
 }
 
 // showSearch pops the search view up with the keyboard in its query
+// box, revealing the sidebar first when it is hidden.
 func (a *App) showSearch() {
+	if a.sidebarVisible != nil && !a.sidebarVisible.Peek() {
+		a.setSidebarVisible(true)
+	}
 	if d := a.activeDoc(); d != nil {
 		st := a.focusedEditorStateFor(d)
 		if st == nil {

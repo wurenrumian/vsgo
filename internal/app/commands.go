@@ -79,7 +79,7 @@ func (a *App) buildCommandList() []Command {
 			DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyN,
 			Run: func() { a.openNewWindow() }},
 		{ID: "workbench.action.findInFiles", Title: locales.CommandWorkbenchActionFindInFiles(), Category: "Search",
-			Run: func() { a.setActivity("search") }},
+			Run: func() { a.revealActivity("search") }},
 		{ID: "workbench.action.files.openFolder", Title: locales.CommandWorkbenchActionFilesOpenFolder(), Category: "File",
 			Run: func() { a.openFolder() }},
 		{ID: "workbench.action.openRecentProject", Title: locales.CommandWorkbenchActionOpenRecentProject(), Category: "File",
@@ -103,11 +103,11 @@ func (a *App) buildCommandList() []Command {
 		{ID: "workbench.action.remote.closeRemote", Title: locales.CommandWorkbenchActionRemoteCloseRemote(), Category: "Remote",
 			Run: func() { a.clearRemoteProject() }},
 		{ID: "workbench.view.explorer", Title: locales.CommandWorkbenchViewExplorer(), Category: "View", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyE,
-			Run: func() { a.setActivity("explorer") }},
+			Run: func() { a.revealActivity("explorer") }},
 		{ID: "workbench.view.search", Title: locales.CommandWorkbenchViewSearch(), Category: "View", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyF,
-			Run: func() { a.setActivity("search") }},
+			Run: func() { a.revealActivity("search") }},
 		{ID: "workbench.view.scm", Title: locales.CommandWorkbenchViewScm(), Category: "View", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyG,
-			Run: func() { a.setActivity("git") }},
+			Run: func() { a.revealActivity("git") }},
 		{ID: "workbench.action.trustProject", Title: locales.CommandWorkbenchActionTrustProject(), Category: "Workbench",
 			Run: func() { a.trustActiveProject() }},
 		{ID: "workbench.action.restrictProject", Title: locales.CommandWorkbenchActionRestrictProject(), Category: "Workbench",
@@ -311,6 +311,17 @@ func (a *App) runCommandByID(id string) bool {
 // toggleSidebarManual is the manual primary-sidebar toggle behind
 func (a *App) toggleSidebarManual() {
 	a.setSidebarVisible(!a.sidebarVisible.Peek())
+}
+
+// revealActivity shows the sidebar when hidden, then switches to id.
+// Command/keybinding entry only: the activity bar keeps its toggle
+// semantics in activateActivityFromBar. setSidebarVisible clears the
+// narrow auto-hide mark via noteManualSidebar.
+func (a *App) revealActivity(id string) {
+	if a.sidebarVisible != nil && !a.sidebarVisible.Peek() {
+		a.setSidebarVisible(true)
+	}
+	a.setActivity(id)
 }
 
 // saveAllDocs saves every modified open doc through saveDoc (the
