@@ -139,6 +139,111 @@ func (s *Service) Checkout(ctx context.Context, branch string) error {
 	return err
 }
 
+// validBranchName rejects names git would read as an option or that
+// check-ref-format would refuse; the git check itself runs under lock.
+func validBranchName(name string) bool {
+	if name == "" || strings.HasPrefix(name, "-") || strings.TrimSpace(name) != name {
+		return false
+	}
+	for _, r := range name {
+		if r <= ' ' || r == 0x7f {
+			return false
+		}
+	}
+	return true
+}
+
+// CreateBranch creates name at start ("" = HEAD); checkout switches to it.
+// The whole operation holds s.cmd so a concurrent index op cannot race it.
+func (s *Service) CreateBranch(ctx context.Context, name, start string, checkout bool) error {
+	if !validBranchName(name) || strings.HasPrefix(start, "-") {
+		return errors.New("invalid branch name")
+	}
+	s.cmd.Lock()
+	defer s.cmd.Unlock()
+	if _, err := s.t.Run(ctx, ".", "git", safeReadArgs("check-ref-format", "refs/heads/"+name)...); err != nil {
+		return err
+	}
+	var args []string
+	switch {
+	case checkout && start != "":
+		args = []string{"checkout", "-b", name, start}
+	case checkout:
+		args = []string{"checkout", "-b", name}
+	case start != "":
+		args = []string{"branch", name, start}
+	default:
+		args = []string{"branch", name}
+	}
+	_, err := s.t.Run(ctx, ".", "git", safeGitArgs(args...)...)
+	return err
+}
+
+// DeleteBranch deletes a local branch (-d, or -D when force). The
+// current branch is refused here as well as in the UI.
+func (s *Service) DeleteBranch(ctx context.Context, name string, force bool) error {
+	if !validBranchName(name) {
+		return errors.New("invalid branch name")
+	}
+	s.cmd.Lock()
+	defer s.cmd.Unlock()
+	if out, err := s.t.Run(ctx, ".", "git", safeReadArgs("symbolic-ref", "--short", "-q", "HEAD")...); err == nil {
+		if strings.TrimSpace(string(out)) == name {
+			return errors.New("cannot delete the current branch")
+		}
+	}
+	flag := "-d"
+	if force {
+		flag = "-D"
+	}
+	_, err := s.t.Run(ctx, ".", "git", safeGitArgs("branch", flag, name)...)
+	return err
+}
+
+// BranchMerged reports whether name is an ancestor of HEAD. Transport
+// errors drop the exit code, so both refs are verified first: after
+// that, a silent merge-base failure can only be exit 1 (not merged).
+func (s *Service) BranchMerged(ctx context.Context, name string) (bool, error) {
+	if !validBranchName(name) {
+		return false, errors.New("invalid branch name")
+	}
+	for _, ref := range []string{name + "^{commit}", "HEAD^{commit}"} {
+		if _, err := s.t.Run(ctx, ".", "git", safeReadArgs("rev-parse", "--verify", "-q", ref)...); err != nil {
+			return false, err
+		}
+	}
+	if _, err := s.t.Run(ctx, ".", "git", safeReadArgs("merge-base", "--is-ancestor", name, "HEAD")...); err != nil {
+		if ctx.Err() != nil || strings.Contains(err.Error(), "fatal:") {
+			return false, err
+		}
+		return false, nil
+	}
+	return true, nil
+}
+
+// SplitRemoteBranch splits "origin/feature/x" at the first slash.
+func SplitRemoteBranch(name string) (remote, branch string, ok bool) {
+	i := strings.IndexByte(name, '/')
+	if i <= 0 || i == len(name)-1 {
+		return "", "", false
+	}
+	return name[:i], name[i+1:], true
+}
+
+// DeleteRemoteBranch deletes branch on remote via `push --delete`.
+func (s *Service) DeleteRemoteBranch(ctx context.Context, remote, branch string) error {
+	if !validBranchName(remote) || !validBranchName(branch) {
+		return errors.New("invalid branch name")
+	}
+	s.cmd.Lock()
+	defer s.cmd.Unlock()
+	if _, err := s.t.Run(ctx, ".", "git", safeReadArgs("check-ref-format", "refs/heads/"+branch)...); err != nil {
+		return err
+	}
+	_, err := s.t.Run(ctx, ".", "git", safeNetworkArgs("push", remote, "--delete", branch)...)
+	return err
+}
+
 func (s *Service) remotes(ctx context.Context) ([]string, error) {
 	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("remote")...)
 	if err != nil {

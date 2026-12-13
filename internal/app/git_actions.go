@@ -243,7 +243,7 @@ func (a *App) gitOp(busy string, fn func(context.Context, *gitsvc.Service) error
 	ctx := a.gitCtx()
 	var cancel context.CancelFunc
 	switch busy {
-	case "Fetching", "Pulling", "Pushing":
+	case "Fetching", "Pulling", "Pushing", "Deleting remote branch":
 		ctx, cancel = a.gitNetworkCtx()
 	}
 	start := time.Now()
@@ -356,6 +356,87 @@ func (a *App) gitCheckout(branch string) {
 		a.gitState.branchPanel.Set(false)
 		a.invalidateTree()
 		a.toastMsg(locales.ToastGitSwitchedTo(branch))
+	})
+}
+
+// newBranch prompts for a branch name and creates it from start
+// ("" = HEAD), switching to it. Service validation surfaces via toast.
+func (a *App) newBranch(start string) {
+	title := locales.DialogNewBranch()
+	if start != "" {
+		title = locales.DialogNewBranchFrom(start)
+	}
+	a.openPrompt(title, "", func(name string) {
+		if name = strings.TrimSpace(name); name != "" {
+			a.createBranch(name, start)
+		}
+	})
+}
+
+func (a *App) createBranch(name, start string) {
+	a.gitOp("Creating branch", func(ctx context.Context, svc *gitsvc.Service) error {
+		return svc.CreateBranch(ctx, name, start, true)
+	}, func() {
+		a.gitState.branchPanel.Set(false)
+		a.invalidateTree()
+		a.toastMsg(locales.ToastGitBranchCreated(name))
+	})
+}
+
+// deleteBranch confirms then deletes b; an unmerged local branch
+// needs a second explicit force confirmation, never a silent -D.
+func (a *App) deleteBranch(b gitsvc.Branch) {
+	if b.Remote {
+		a.deleteRemoteBranch(b)
+		return
+	}
+	if b.Current || b.Name == "" || a.git == nil {
+		return
+	}
+	if !confirmAction(a, locales.DialogDeleteBranchConfirm(b.Name), locales.DialogDeleteBranch()) {
+		return
+	}
+	git := a.git
+	bundle := a.activeBundle
+	ctx := a.gitCtx()
+	bg.Go(func() {
+		merged, err := git.BranchMerged(ctx, b.Name)
+		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
+			if err != nil {
+				a.toastError(firstLine(gitErrorText(err)))
+				return
+			}
+			force := false
+			if !merged {
+				if !confirmAction(a, locales.DialogForceDeleteBranchConfirm(b.Name), locales.DialogForceDeleteBranch()) {
+					return
+				}
+				force = true
+			}
+			a.gitOp("Deleting branch", func(ctx context.Context, svc *gitsvc.Service) error {
+				return svc.DeleteBranch(ctx, b.Name, force)
+			}, func() {
+				a.toastMsg(locales.ToastGitBranchDeleted(b.Name))
+			})
+		})
+	})
+}
+
+func (a *App) deleteRemoteBranch(b gitsvc.Branch) {
+	remote, branch, ok := gitsvc.SplitRemoteBranch(b.Name)
+	if !ok || a.git == nil {
+		return
+	}
+	if !confirmAction(a, locales.DialogDeleteRemoteBranchConfirm(remote, branch), locales.DialogDeleteRemoteBranch()) {
+		return
+	}
+	a.gitOp("Deleting remote branch", func(ctx context.Context, svc *gitsvc.Service) error {
+		return svc.DeleteRemoteBranch(ctx, remote, branch)
+	}, func() {
+		a.toastMsg(locales.ToastGitRemoteBranchDeleted(remote, branch))
 	})
 }
 

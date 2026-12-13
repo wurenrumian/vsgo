@@ -4798,6 +4798,42 @@ func (msgs Messages) ToastGitSwitchedTo(branch string) string {
 	return Catalog.Format(msgs.locale, "toast_git_switched_to", map[string]any{"branch": branch})
 }
 
+// ToastGitBranchCreated says "Created branch {branch} and switched to it"
+// in the language the app shows.
+func ToastGitBranchCreated(branch string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitBranchCreated(branch) })
+}
+
+// ToastGitBranchCreated says "Created branch {branch} and switched to it"
+// in the language of msgs.
+func (msgs Messages) ToastGitBranchCreated(branch string) string {
+	return Catalog.Format(msgs.locale, "toast_git_branch_created", map[string]any{"branch": branch})
+}
+
+// ToastGitBranchDeleted says "Deleted branch {branch}"
+// in the language the app shows.
+func ToastGitBranchDeleted(branch string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitBranchDeleted(branch) })
+}
+
+// ToastGitBranchDeleted says "Deleted branch {branch}"
+// in the language of msgs.
+func (msgs Messages) ToastGitBranchDeleted(branch string) string {
+	return Catalog.Format(msgs.locale, "toast_git_branch_deleted", map[string]any{"branch": branch})
+}
+
+// ToastGitRemoteBranchDeleted says "Deleted remote branch {remote}/{branch}"
+// in the language the app shows.
+func ToastGitRemoteBranchDeleted(remote string, branch string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastGitRemoteBranchDeleted(remote, branch) })
+}
+
+// ToastGitRemoteBranchDeleted says "Deleted remote branch {remote}/{branch}"
+// in the language of msgs.
+func (msgs Messages) ToastGitRemoteBranchDeleted(remote string, branch string) string {
+	return Catalog.Format(msgs.locale, "toast_git_remote_branch_deleted", map[string]any{"remote": remote, "branch": branch})
+}
+
 // ToastGitNoStashes says "No stashes"
 // in the language the app shows.
 func ToastGitNoStashes() string {
@@ -4952,6 +4988,54 @@ func ScmSwitchBranch() string {
 // in the language of msgs.
 func (msgs Messages) ScmSwitchBranch() string {
 	return Catalog.Format(msgs.locale, "scm_switch_branch", nil)
+}
+
+// ScmNewBranch says "New Branch…"
+// in the language the app shows.
+func ScmNewBranch() string {
+	return i18n.Say(func(l string) string { return In(l).ScmNewBranch() })
+}
+
+// ScmNewBranch says "New Branch…"
+// in the language of msgs.
+func (msgs Messages) ScmNewBranch() string {
+	return Catalog.Format(msgs.locale, "scm_new_branch", nil)
+}
+
+// ScmNewBranchFrom says "New Branch from {branch}…"
+// in the language the app shows.
+func ScmNewBranchFrom(branch string) string {
+	return i18n.Say(func(l string) string { return In(l).ScmNewBranchFrom(branch) })
+}
+
+// ScmNewBranchFrom says "New Branch from {branch}…"
+// in the language of msgs.
+func (msgs Messages) ScmNewBranchFrom(branch string) string {
+	return Catalog.Format(msgs.locale, "scm_new_branch_from", map[string]any{"branch": branch})
+}
+
+// ScmDeleteBranch says "Delete Branch…"
+// in the language the app shows.
+func ScmDeleteBranch() string {
+	return i18n.Say(func(l string) string { return In(l).ScmDeleteBranch() })
+}
+
+// ScmDeleteBranch says "Delete Branch…"
+// in the language of msgs.
+func (msgs Messages) ScmDeleteBranch() string {
+	return Catalog.Format(msgs.locale, "scm_delete_branch", nil)
+}
+
+// ScmDeleteRemoteBranch says "Delete Remote Branch…"
+// in the language the app shows.
+func ScmDeleteRemoteBranch() string {
+	return i18n.Say(func(l string) string { return In(l).ScmDeleteRemoteBranch() })
+}
+
+// ScmDeleteRemoteBranch says "Delete Remote Branch…"
+// in the language of msgs.
+func (msgs Messages) ScmDeleteRemoteBranch() string {
+	return Catalog.Format(msgs.locale, "scm_delete_remote_branch", nil)
 }
 
 // ScmFetch says "Fetch"
@@ -5300,6 +5384,102 @@ func DialogRemoveWorktree() string {
 // in the language of msgs.
 func (msgs Messages) DialogRemoveWorktree() string {
 	return Catalog.Format(msgs.locale, "dialog_remove_worktree", nil)
+}
+
+// DialogNewBranch says "New Branch"
+// in the language the app shows.
+func DialogNewBranch() string {
+	return i18n.Say(func(l string) string { return In(l).DialogNewBranch() })
+}
+
+// DialogNewBranch says "New Branch"
+// in the language of msgs.
+func (msgs Messages) DialogNewBranch() string {
+	return Catalog.Format(msgs.locale, "dialog_new_branch", nil)
+}
+
+// DialogNewBranchFrom says "New Branch from {branch}"
+// in the language the app shows.
+func DialogNewBranchFrom(branch string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogNewBranchFrom(branch) })
+}
+
+// DialogNewBranchFrom says "New Branch from {branch}"
+// in the language of msgs.
+func (msgs Messages) DialogNewBranchFrom(branch string) string {
+	return Catalog.Format(msgs.locale, "dialog_new_branch_from", map[string]any{"branch": branch})
+}
+
+// DialogDeleteBranch says "Delete Branch"
+// in the language the app shows.
+func DialogDeleteBranch() string {
+	return i18n.Say(func(l string) string { return In(l).DialogDeleteBranch() })
+}
+
+// DialogDeleteBranch says "Delete Branch"
+// in the language of msgs.
+func (msgs Messages) DialogDeleteBranch() string {
+	return Catalog.Format(msgs.locale, "dialog_delete_branch", nil)
+}
+
+// DialogDeleteBranchConfirm says "Delete branch {branch}?"
+// in the language the app shows.
+func DialogDeleteBranchConfirm(branch string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogDeleteBranchConfirm(branch) })
+}
+
+// DialogDeleteBranchConfirm says "Delete branch {branch}?"
+// in the language of msgs.
+func (msgs Messages) DialogDeleteBranchConfirm(branch string) string {
+	return Catalog.Format(msgs.locale, "dialog_delete_branch_confirm", map[string]any{"branch": branch})
+}
+
+// DialogForceDeleteBranch says "Force Delete"
+// in the language the app shows.
+func DialogForceDeleteBranch() string {
+	return i18n.Say(func(l string) string { return In(l).DialogForceDeleteBranch() })
+}
+
+// DialogForceDeleteBranch says "Force Delete"
+// in the language of msgs.
+func (msgs Messages) DialogForceDeleteBranch() string {
+	return Catalog.Format(msgs.locale, "dialog_force_delete_branch", nil)
+}
+
+// DialogForceDeleteBranchConfirm says "Branch {branch} is not merged into HEAD. Force delete it?"
+// in the language the app shows.
+func DialogForceDeleteBranchConfirm(branch string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogForceDeleteBranchConfirm(branch) })
+}
+
+// DialogForceDeleteBranchConfirm says "Branch {branch} is not merged into HEAD. Force delete it?"
+// in the language of msgs.
+func (msgs Messages) DialogForceDeleteBranchConfirm(branch string) string {
+	return Catalog.Format(msgs.locale, "dialog_force_delete_branch_confirm", map[string]any{"branch": branch})
+}
+
+// DialogDeleteRemoteBranch says "Delete Remote Branch"
+// in the language the app shows.
+func DialogDeleteRemoteBranch() string {
+	return i18n.Say(func(l string) string { return In(l).DialogDeleteRemoteBranch() })
+}
+
+// DialogDeleteRemoteBranch says "Delete Remote Branch"
+// in the language of msgs.
+func (msgs Messages) DialogDeleteRemoteBranch() string {
+	return Catalog.Format(msgs.locale, "dialog_delete_remote_branch", nil)
+}
+
+// DialogDeleteRemoteBranchConfirm says "Delete remote branch {remote}/{branch}?"
+// in the language the app shows.
+func DialogDeleteRemoteBranchConfirm(remote string, branch string) string {
+	return i18n.Say(func(l string) string { return In(l).DialogDeleteRemoteBranchConfirm(remote, branch) })
+}
+
+// DialogDeleteRemoteBranchConfirm says "Delete remote branch {remote}/{branch}?"
+// in the language of msgs.
+func (msgs Messages) DialogDeleteRemoteBranchConfirm(remote string, branch string) string {
+	return Catalog.Format(msgs.locale, "dialog_delete_remote_branch_confirm", map[string]any{"remote": remote, "branch": branch})
 }
 
 // DialogDeletePermanently says "Delete Permanently"

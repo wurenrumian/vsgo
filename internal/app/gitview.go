@@ -584,11 +584,24 @@ func (a *App) gitWorktreeList() {
 func (a *App) branchList() {
 	ui.Column().Style(s.Width(s.Fill), s.Padding(4), s.Gap(1),
 		s.Background(colInputBG), s.Radius(radiusControl)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
+			ui.Text("Branches").Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+			a.scmAction(locales.ScmNewBranch(), locales.ScmNewBranch(), func() { a.newBranch("") })
+		})
 		ui.List(func() []gitsvc.Branch { return a.gitState.branches.Get() },
 			func(b gitsvc.Branch) string { return b.Name },
 			func(b gitsvc.Branch, r ui.ListRow) {
 				a.armRowReclick(r.Element(), nil, func() bool { return a.gitState.branchSel.Peek() == b.Name }, func() { a.selectBranch(b) })
-				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
+				row := ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
+				row.ContextMenu(func(m *ui.Menu) {
+					m.Item(locales.ScmNewBranchFrom(b.Name)).OnClick(func() { a.newBranch(b.Name) })
+					if b.Remote {
+						m.Item(locales.ScmDeleteRemoteBranch()).OnClick(func() { a.deleteBranch(b) })
+					} else if !b.Current {
+						m.Item(locales.ScmDeleteBranch()).OnClick(func() { a.deleteBranch(b) })
+					}
+				})
+				row.Children(func() {
 					ui.Text(b.Name).Style(s.FontSize(12), s.SingleLine(true), s.Grow(1), s.MinWidth(0),
 						s.TextColor(func() s.Color {
 							if b.Remote {
