@@ -286,11 +286,21 @@ func (a *App) projectShortcutIndex(key string) int {
 	return -1
 }
 
-// pinProjectShortcut puts desc at the front of the shortcut row and
-// publishes it: other windows see the chip right away.
+// pinProjectShortcut records desc in the shortcut row and publishes
+// it: other windows see the chip right away. A project already in
+// the row keeps its index (its fields may have changed); only a
+// genuinely new project prepends, subject to the row cap.
 func (a *App) pinProjectShortcut(desc RecentProject) {
 	key := sessionKeyForDesc(desc)
 	if key == "" {
+		return
+	}
+	if idx := a.projectShortcutIndex(key); idx >= 0 {
+		list := append([]RecentProject(nil), a.settings.ProjectShortcuts...)
+		list[idx] = desc
+		a.settings.ProjectShortcuts = list
+		a.saveSettings()
+		a.bumpBundlesVer()
 		return
 	}
 	list := make([]RecentProject, 0, len(a.settings.ProjectShortcuts)+1)
@@ -307,6 +317,36 @@ func (a *App) pinProjectShortcut(desc RecentProject) {
 	a.settings.ProjectShortcuts = list
 	a.saveSettings()
 	a.bumpBundlesVer()
+}
+
+// moveProjectShortcut moves the entry at from to final index to,
+// clamping both into range, then persists and publishes the new
+// order so every window shows the same row. It reports whether
+// the order changed.
+func (a *App) moveProjectShortcut(from, to int) bool {
+	n := len(a.settings.ProjectShortcuts)
+	if n == 0 || from < 0 || from >= n {
+		return false
+	}
+	if to < 0 {
+		to = 0
+	}
+	if to > n-1 {
+		to = n - 1
+	}
+	if from == to {
+		return false
+	}
+	list := append([]RecentProject(nil), a.settings.ProjectShortcuts...)
+	entry := list[from]
+	list = append(list[:from], list[from+1:]...)
+	list = append(list, RecentProject{})
+	copy(list[to+1:], list[to:])
+	list[to] = entry
+	a.settings.ProjectShortcuts = list
+	a.saveSettings()
+	a.bumpBundlesVer()
+	return true
 }
 
 // unpinProjectShortcut drops key from the row; the caller decides

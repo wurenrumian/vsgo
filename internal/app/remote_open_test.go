@@ -104,7 +104,7 @@ func waitForRemoteOpen(t *testing.T, tt *ui.Tester, what string, cond func() boo
 }
 
 // TestOpenFolderDispatchRemote: with a remote session marker the
-// title button reads "Open Remote Folder…" and openFolder opens
+// title button reads "Open Remote" and openFolder opens
 // the remote browser (never the local dialog). Without a marker
 // the title stays "Open Folder…" and the browser stays shut —
 // the local branch itself is not invoked here because it would
@@ -115,7 +115,7 @@ func TestOpenFolderDispatchRemote(t *testing.T) {
 	tt := ui.NewTester(a.View, 1280, 800)
 	connectRemoteOpenApp(t, a, tt, h, "")
 
-	if !tt.HasText("Open Remote Folder…") {
+	if !tt.HasText("Open Remote") {
 		t.Fatalf("title button not relabeled for remote session; texts=%q", tt.Texts())
 	}
 	if cmd, ok := a.commandByID("workbench.action.files.openLocalFolder"); !ok || !strings.Contains(cmd.Title, "Open Local Folder") {
@@ -135,7 +135,7 @@ func TestOpenFolderDispatchRemote(t *testing.T) {
 	a2, _ := newRemoteTestApp(t)
 	tt2 := ui.NewTester(a2.View, 1280, 800)
 	tt2.Advance(100 * time.Millisecond)
-	if tt2.HasText("Open Remote Folder…") {
+	if tt2.HasText("Open Remote") {
 		t.Fatalf("title relabeled without a remote session; texts=%q", tt2.Texts())
 	}
 	if !tt2.HasText("Open Folder…") {

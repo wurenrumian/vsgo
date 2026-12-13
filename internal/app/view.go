@@ -363,6 +363,7 @@ func (a *App) View() {
 			a.keybindingsPanel()
 		})
 		a.tabDragOverlay()
+		a.capsuleDragOverlay()
 	})
 }
 
@@ -387,6 +388,7 @@ func (a *App) activityBar() {
 			a.activityButton("search", iconSearch, "Search")
 			a.activityButton("git", iconBranch, "Source Control")
 			ui.Box().Style(s.Grow(1))
+			a.settingsRailButton()
 			a.themeToggleButton()
 		})
 	})
@@ -430,6 +432,23 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 	})
 	el.Checked(active)
 	el.Label(label).Tooltip(label).OnClick(func() { a.activateActivityFromBar(id) })
+}
+
+// settingsRailButton is the activity rail's bottom-group Settings
+// entry: a 40x40 icon button in activityButton's style, but it opens
+// the settings panel instead of switching the sidebar activity.
+func (a *App) settingsRailButton() {
+	el := ui.Button("").Style(
+		s.Width(40), s.Height(40), s.Radius(10), s.BorderWidth(0), s.Padding(0), s.Cursor(s.CursorPointer),
+		s.Justify(s.Center), s.Align(s.Center),
+		s.Background(s.Transparent),
+		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.08))),
+		s.Pressed(s.Background(s.RGBA(255, 255, 255, 0.18))),
+	)
+	el.Children(func() {
+		ui.Icon(iconSliders).Style(s.Width(24), s.Height(24), s.TextColor(s.Hex("#a8a8a8")))
+	})
+	el.Label("Settings").Tooltip(fmt.Sprintf("Settings (%s)", a.commandKeyText("workbench.action.openSettings"))).OnClick(func() { a.openSettings() })
 }
 
 func (a *App) mainArea() {

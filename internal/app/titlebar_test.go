@@ -21,10 +21,12 @@ func TestTitleActionsVisibleBand(t *testing.T) {
 }
 
 // The title bar's right-side buttons exist at a wide-enough window
-// and each one reaches its existing entry point: Commands opens the
-// command palette, Settings opens the settings panel, Theme cycles
-// the theme mode (the rail toggle's function). The centered title
-// and the left pill buttons keep rendering alongside them.
+// and New Window/Commands reach their existing entry points:
+// Commands opens the command palette. Settings and the theme
+// toggle live in the activity rail's bottom group, not the title
+// bar; the rail Settings button opens the settings panel and
+// the rail theme toggle cycles the theme mode. The centered
+// title and the left pill buttons keep rendering alongside them.
 func TestTitleBarRightButtonsClickThrough(t *testing.T) {
 	a := New()
 	closeAppOnCleanup(t, a)
@@ -34,9 +36,24 @@ func TestTitleBarRightButtonsClickThrough(t *testing.T) {
 	tt := ui.NewTester(a.View, 1280, 800)
 	tt.Advance(100 * time.Millisecond)
 
-	for _, want := range []string{"Open Folder…", "Connect SSH…", "New Window", "Commands", "Settings", "Theme"} {
+	for _, want := range []string{"Open Folder…", "Connect SSH…", "New Window", "Commands"} {
 		if !tt.HasText(want) {
 			t.Errorf("title bar missing %q; texts=%q", want, tt.Texts())
+		}
+	}
+	// Settings lives in the rail now: its rect sits in the left
+	// rail below the title bar, next to (above) the theme toggle,
+	// and no exact "Theme" title button remains.
+	setRect, ok := tt.Find("Settings")
+	if !ok {
+		t.Fatalf("rail Settings button missing; texts=%q", tt.Texts())
+	}
+	if setRect.X > 80 || setRect.Y < 100 {
+		t.Fatalf("Settings not in the activity rail; rect=%v texts=%q", setRect, tt.Texts())
+	}
+	for _, got := range tt.Texts() {
+		if got == "Theme" {
+			t.Fatalf("title-bar Theme button still present; texts=%q", tt.Texts())
 		}
 	}
 	// The centered title carries the focused document only: the project
@@ -68,22 +85,24 @@ func TestTitleBarRightButtonsClickThrough(t *testing.T) {
 	tt.Advance(100 * time.Millisecond)
 
 	before := a.themeMode.Peek()
-	if err := tt.Click("Theme"); err != nil {
+	if err := tt.Click("Toggle Theme"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(100 * time.Millisecond)
 	if got := a.themeMode.Peek(); got == before {
-		t.Fatalf("Theme button did not cycle themeMode (still %q)", got)
+		t.Fatalf("rail theme toggle did not cycle themeMode (still %q)", got)
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("untracked reads: %v", u)
 	}
 }
 
-// Below the narrow threshold the right-side group is gone while the
-// left actions and the shell keep rendering. Exact-text matching:
-// the welcome hint line contains the word "Settings" as a substring,
-// which HasText would mistake for the button.
+// Below the narrow threshold the title bar's right-side group
+// (New Window/Commands) is gone while the left actions and the
+// shell keep rendering; the rail's Settings button is not part
+// of that group and stays. Exact-text matching: the welcome
+// hint line contains the word "Settings" as a substring, which
+// HasText would mistake for a button.
 func TestTitleBarRightButtonsFoldNarrow(t *testing.T) {
 	a := New()
 	closeAppOnCleanup(t, a)
@@ -97,10 +116,13 @@ func TestTitleBarRightButtonsFoldNarrow(t *testing.T) {
 		}
 		return false
 	}
-	for _, gone := range []string{"Commands", "Settings", "Theme"} {
+	for _, gone := range []string{"Commands", "Theme"} {
 		if hasExact(gone) {
 			t.Fatalf("right-side action %q should fold at 800px; texts=%q", gone, tt.Texts())
 		}
+	}
+	if r, ok := tt.Find("Settings"); !ok || r.X > 80 || r.Y < 100 {
+		t.Fatalf("rail Settings missing at narrow width; rect=%v ok=%v texts=%q", r, ok, tt.Texts())
 	}
 	if !tt.HasText("Open Folder…") {
 		t.Fatalf("left actions missing at narrow width; texts=%q", tt.Texts())
@@ -155,8 +177,9 @@ func TestTitleBarLogoCentersOnActivityColumn(t *testing.T) {
 // T-0068: while a remote session is active the Open Local icon
 // button stays present and clickable below the 900px fold
 // threshold (it is exempt from titleActionsVisible — the only
-// visible way back to the local host), while Commands,
-// Settings and Theme still fold away.
+// visible way back to the local host), while the title bar's
+// Commands still folds away. Settings lives in the rail and
+// stays at any width.
 func TestTitleBarOpenLocalVisibleNarrowRemote(t *testing.T) {
 	a := New()
 	closeAppOnCleanup(t, a)
@@ -171,7 +194,7 @@ func TestTitleBarOpenLocalVisibleNarrowRemote(t *testing.T) {
 	if r.X < 0 || r.Y < 0 || float64(r.X)+float64(r.W) > 800 {
 		t.Fatalf("Open Local button rect %v escapes the 800px window", r)
 	}
-	for _, gone := range []string{"Commands", "Settings", "Theme"} {
+	for _, gone := range []string{"Commands", "Theme"} {
 		for _, got := range tt.Texts() {
 			if got == gone {
 				t.Fatalf("%q should still fold at 800px even in a remote session; texts=%q", gone, tt.Texts())

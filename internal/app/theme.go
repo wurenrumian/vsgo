@@ -212,17 +212,6 @@ func themeModeIcon(mode string) *ui.SVG {
 	}
 }
 
-func themeShortLabel(mode string) string {
-	switch mode {
-	case "dark":
-		return "Dark"
-	case "light":
-		return "Light"
-	default:
-		return "System"
-	}
-}
-
 // themeButtonTip is the theme buttons' tooltip for one state: the
 // mode line (themeModeTip, which already names the current
 func themeButtonTip(mode string, darkNow, folderOverride bool) string {

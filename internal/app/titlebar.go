@@ -114,7 +114,14 @@ func (a *App) capsuleChip(v projectCapsuleView, compact bool) {
 	})
 	el.Label(v.name()).
 		Tooltip(func() string { return a.capsuleTooltip(v) }).
-		OnClick(func() { a.activateShortcut(v) })
+		OnClick(func() {
+			if a.capsuleDragConsumesClick() {
+				return
+			}
+			a.activateShortcut(v)
+		})
+	el.OnPointer(func(ev ui.PointerEvent) { a.capsuleChipPointer(v, ev) })
+	a.cacheCapsuleChip(sessionKeyForDesc(v.desc), el)
 	el.ContextMenu(func(m *ui.Menu) { a.projectCapsuleMenu(m, v) })
 }
 
@@ -404,7 +411,7 @@ func (a *App) titleBar(c *ui.Context) {
 			// session controls on the right so it never crowds the
 			// project capsules on the left.
 			ui.Show(func() bool { return a.remoteHost.Get() != "" }, func() {
-				titleBarButton(iconFolder, func() string { return "Open Remote Folder…" },
+				titleBarButton(iconGlobe, func() string { return "Open Remote" },
 					"Browse folders on the connected remote", func() { a.openFolder() })
 			})
 			ui.Show(func() bool { return a.remoteHost.Get() != "" }, func() {
@@ -420,8 +427,6 @@ func (a *App) titleBar(c *ui.Context) {
 				ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
 					titleBarButton(iconWindow, func() string { return "New Window" }, "New Window ("+a.commandKeyText("workbench.action.newWindow")+")", func() { a.openNewWindow() })
 					titleBarButton(iconTerminal, func() string { return "Commands" }, fmt.Sprintf("Command Palette (%s)", a.commandKeyText("workbench.action.showCommands")), func() { a.openCommandsPicker() })
-					titleBarButton(iconSliders, func() string { return "Settings" }, fmt.Sprintf("Settings (%s)", a.commandKeyText("workbench.action.openSettings")), func() { a.openSettings() })
-					a.titleThemeButton()
 				})
 			})
 		})
@@ -438,25 +443,6 @@ func (a *App) titleTrustButton() {
 		})
 	})
 	el.Label("Trust").Tooltip("Project not trusted: language servers are off, folder settings are not applied, and git write commands are blocked. Click to trust this project.").OnClick(func() { a.trustActiveProject() })
-}
-
-// titleThemeButton is the title-bar twin of the rail's theme toggle:
-// same state icon by effective appearance, same
-func (a *App) titleThemeButton() {
-	el := ui.Button("").Style(styleFlatButton, s.Padding(0, 10))
-	el.Children(func() {
-		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			ui.Icon(func() *ui.SVG {
-				return themeModeIcon(a.effectiveThemeModeBound())
-			}).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
-			ui.Text(func() string {
-				return themeShortLabel(a.effectiveThemeModeBound())
-			}).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
-		})
-	})
-	el.Label("Theme").Tooltip(func() string {
-		return themeButtonTip(a.effectiveThemeModeBound(), a.effectiveDarkBound(), a.folderHas("themeMode"))
-	}).OnClick(func() { a.cycleThemeSetting() })
 }
 
 // openLocalFolder is the pre-existing local folder dialog (the

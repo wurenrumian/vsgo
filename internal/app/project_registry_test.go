@@ -1,10 +1,14 @@
 package app
 
 import (
+	"fmt"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	isettings "vsgo/internal/settings"
 )
 
 func TestProjectRegistryUnionDedupCleanup(t *testing.T) {
@@ -199,6 +203,137 @@ func TestSharedProjectCapsulesNarrowFoldAndPanel(t *testing.T) {
 	if r, ok := ttA.Find("×"); ok {
 		t.Fatalf("panel shows a close button (rect=%v); foreign rows must not offer Close", r)
 	}
+
+	if u := ttA.Untracked(); len(u) > 0 {
+		t.Errorf("a untracked reads: %v", u)
+	}
+}
+
+func shortcutTestDesc(name string) RecentProject {
+	return RecentProject{Kind: "local", Path: filepath.Join("root", name)}
+}
+
+func shortcutNames(list []RecentProject) []string {
+	names := make([]string, 0, len(list))
+	for _, r := range list {
+		names = append(names, recentProjectName(r))
+	}
+	return names
+}
+
+func TestPinProjectShortcutKeepsIndex(t *testing.T) {
+	p := tempSettingsFile(t)
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.settings.ProjectShortcuts = []RecentProject{
+		shortcutTestDesc("alpha"), shortcutTestDesc("beta"), shortcutTestDesc("gamma"),
+	}
+	updated := shortcutTestDesc("beta")
+	updated.LastOpened = 42
+	a.pinProjectShortcut(updated)
+	if got, want := shortcutNames(a.settings.ProjectShortcuts), []string{"alpha", "beta", "gamma"}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("pinning existing shortcut reordered row: got %v, want %v", got, want)
+	}
+	if idx := a.projectShortcutIndex(sessionKeyForDesc(updated)); idx != 1 {
+		t.Fatalf("beta index = %d, want 1", idx)
+	}
+	if got := a.settings.ProjectShortcuts[1].LastOpened; got != 42 {
+		t.Fatalf("beta entry not updated in place: %+v", a.settings.ProjectShortcuts[1])
+	}
+	if got, want := shortcutNames(loadSettings(p).ProjectShortcuts), []string{"alpha", "beta", "gamma"}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("persisted order = %v, want %v", got, want)
+	}
+}
+
+func TestPinProjectShortcutNewPrependsAndCaps(t *testing.T) {
+	tempSettingsFile(t)
+	a := New()
+	closeAppOnCleanup(t, a)
+	for i := range isettings.MaxProjectShortcuts {
+		a.pinProjectShortcut(shortcutTestDesc(fmt.Sprintf("p%02d", i)))
+	}
+	if len(a.settings.ProjectShortcuts) != isettings.MaxProjectShortcuts {
+		t.Fatalf("row len = %d, want cap %d", len(a.settings.ProjectShortcuts), isettings.MaxProjectShortcuts)
+	}
+	a.pinProjectShortcut(shortcutTestDesc("fresh"))
+	if len(a.settings.ProjectShortcuts) != isettings.MaxProjectShortcuts {
+		t.Fatalf("row len after new pin = %d, want cap %d", len(a.settings.ProjectShortcuts), isettings.MaxProjectShortcuts)
+	}
+	if got := recentProjectName(a.settings.ProjectShortcuts[0]); got != "fresh" {
+		t.Fatalf("new shortcut not at front: %q", got)
+	}
+	if a.projectShortcutIndex(sessionKeyForDesc(shortcutTestDesc("p00"))) >= 0 {
+		t.Fatal("oldest shortcut should have been capped out")
+	}
+}
+
+func TestMoveProjectShortcutClampsAndPersists(t *testing.T) {
+	p := tempSettingsFile(t)
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.settings.ProjectShortcuts = []RecentProject{
+		shortcutTestDesc("alpha"), shortcutTestDesc("beta"),
+		shortcutTestDesc("gamma"), shortcutTestDesc("delta"),
+	}
+	if !a.moveProjectShortcut(0, 2) {
+		t.Fatal("move(0, 2) reported no change")
+	}
+	if got, want := shortcutNames(a.settings.ProjectShortcuts), []string{"beta", "gamma", "alpha", "delta"}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("after move(0,2) = %v, want %v", got, want)
+	}
+	if !a.moveProjectShortcut(3, -5) {
+		t.Fatal("move(3, -5) reported no change")
+	}
+	if got, want := shortcutNames(a.settings.ProjectShortcuts), []string{"delta", "beta", "gamma", "alpha"}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("after clamped move = %v, want %v", got, want)
+	}
+	if !a.moveProjectShortcut(0, 99) {
+		t.Fatal("move(0, 99) should clamp to the end and move")
+	}
+	if got, want := shortcutNames(a.settings.ProjectShortcuts), []string{"beta", "gamma", "alpha", "delta"}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("after move(0,99) = %v, want %v", got, want)
+	}
+	for _, bad := range [][2]int{{-1, 0}, {99, 0}, {1, 1}} {
+		if a.moveProjectShortcut(bad[0], bad[1]) {
+			t.Fatalf("move(%d, %d) reported a change", bad[0], bad[1])
+		}
+	}
+	if got, want := shortcutNames(loadSettings(p).ProjectShortcuts), []string{"beta", "gamma", "alpha", "delta"}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("persisted order = %v, want %v", got, want)
+	}
+}
+
+func TestProjectChipDragReordersRow(t *testing.T) {
+	a, ttA := newBundleTesterApp(t, 1280)
+	alpha := openBundleDir(t, a, bundleProjDir(t, "alpha", map[string]string{"a.txt": "a\n"}))
+	openBundleDir(t, a, bundleProjDir(t, "beta", map[string]string{"b.txt": "b\n"}))
+	gamma := openBundleDir(t, a, bundleProjDir(t, "gamma", map[string]string{"g.txt": "g\n"}))
+	ttA.Advance(150 * time.Millisecond)
+	if got, want := shortcutNames(a.settings.ProjectShortcuts), []string{"gamma", "beta", "alpha"}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("precondition shortcuts = %v, want %v", got, want)
+	}
+	alphaRect, ok := ttA.Find("alpha")
+	if !ok {
+		t.Fatalf("alpha chip missing; texts=%q", ttA.Texts())
+	}
+	gammaRect, ok := ttA.Find("gamma")
+	if !ok {
+		t.Fatalf("gamma chip missing; texts=%q", ttA.Texts())
+	}
+	from := ui.Point{X: alphaRect.X + alphaRect.W/2, Y: alphaRect.Y + alphaRect.H/2}
+	to := ui.Point{X: gammaRect.X + 2, Y: gammaRect.Y + gammaRect.H/2}
+	ttA.Drag(from, to)
+	ttA.Advance(150 * time.Millisecond)
+	if got, want := shortcutNames(a.settings.ProjectShortcuts), []string{"alpha", "gamma", "beta"}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("shortcuts after chip drag = %v, want %v", got, want)
+	}
+	if a.capsuleDrag != nil && a.capsuleDrag.Active {
+		t.Fatal("chip drag still active after release")
+	}
+	if a.activeBundle != gamma {
+		t.Fatalf("chip drag leaked a click: active = %v, want gamma bundle", a.activeBundle)
+	}
+	_ = alpha
 	if u := ttA.Untracked(); len(u) > 0 {
 		t.Errorf("a untracked reads: %v", u)
 	}

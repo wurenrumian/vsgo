@@ -140,6 +140,12 @@ type App struct {
 	tabDragVer    *ui.Signal[int]
 	tabDragLayer  ui.Element
 	tabDragGhost  ui.Element
+	// Project shortcut chip drag: cached chip elements by session
+	// key and the drag state signal driving the insertion line.
+	capsuleChipEls   map[string]ui.Element
+	capsuleDrag      *capsuleDragState
+	capsuleDragVer   *ui.Signal[int]
+	capsuleDragLayer ui.Element
 	// Split panes: left pane activeRel, right pane pane2Rel.
 	// Invariant: activeRel != pane2Rel when both non-empty.
 	pane2Rel          *ui.Signal[string]
@@ -545,6 +551,8 @@ func newApp(hub *runtimeHub) *App {
 	a.tabChips = map[int]map[string]ui.Element{}
 	a.tabTitles = map[int]map[string]ui.Element{}
 	a.tabDragVer = ui.NewSignal(0)
+	a.capsuleChipEls = map[string]ui.Element{}
+	a.capsuleDragVer = ui.NewSignal(0)
 	a.resetLayout()
 	a.settingsMod = settingsFileModTime(settingsFile)
 	a.refreshLSPUserSnapshot()
