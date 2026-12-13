@@ -14,8 +14,9 @@ import (
 	"vsgo/internal/locales"
 )
 
-// gitView is the classic VS Code Source Control panel: branch row with
-// fetch/pull/push, commit box, Staged / Changes / Untracked groups,
+// gitView is the classic VS Code Source Control panel: branch row,
+// commit box with a fetch/pull/push footer, then Staged / Changes /
+// Untracked groups,
 func (a *App) gitView() {
 	// one pass over st.Files fills all four groups and sorts each;
 	var memoStatus *gitsvc.Status
@@ -63,7 +64,7 @@ func (a *App) gitView() {
 			a.scmIconAction(iconRefresh, locales.ScmRefreshGitStatus(), func() { a.refreshGit() })
 		})
 		a.sidebarOfflineBanner()
-		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
+		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Height(24), s.Padding(0, 4)).Children(func() {
 			ui.Icon(iconBranch).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
 			ui.Button(func() string {
 				st := a.gitState.status.Get()
@@ -96,17 +97,6 @@ func (a *App) gitView() {
 				}
 				return ab
 			}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
-		})
-		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
-			ui.Text(func() string {
-				if b := a.gitState.busy.Get(); b != "" {
-					return b + "…"
-				}
-				return ""
-			}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
-			a.scmAction(locales.ScmFetch(), locales.ScmFetchTip(), a.gitFetch)
-			a.scmAction(locales.ScmPull(), locales.ScmPullTip(), a.gitPull)
-			a.scmAction(locales.ScmPush(), locales.ScmPushTip(), a.gitPush)
 		})
 		ui.Show(func() bool { return a.gitState.branchPanel.Get() }, func() { a.branchList() })
 		ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Padding(8), s.Radius(radiusCard), s.Background(colInputBG)).Children(func() {
@@ -142,6 +132,17 @@ func (a *App) gitView() {
 					Disabled(func() bool { return a.gitState.busy.Get() != "" || (!a.gitState.amend.Get() && len(stagedOf()) == 0) }).
 					OnClick(func() { a.gitCommitMessage() })
 			})
+		})
+		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Width(s.Fill), s.Padding(0, 4)).Children(func() {
+			ui.Text(func() string {
+				if b := a.gitState.busy.Get(); b != "" {
+					return b + "…"
+				}
+				return ""
+			}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
+			a.scmActionHeight(locales.ScmFetch(), locales.ScmFetchTip(), a.gitFetch, 26)
+			a.scmActionHeight(locales.ScmPull(), locales.ScmPullTip(), a.gitPull, 26)
+			a.scmActionHeight(locales.ScmPush(), locales.ScmPushTip(), a.gitPush, 26)
 		})
 		// The change groups and history scroll together: with three
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
@@ -285,11 +286,17 @@ func (a *App) blamePanel() {
 	})
 }
 
-// scmAction is a compact flat button in the SCM branch row; while a
-// git operation runs every one of them is disabled.
+// scmAction is a compact flat SCM button; while a git operation runs
+// every one of them is disabled.
 func (a *App) scmAction(label, tip string, onClick func()) {
+	a.scmActionHeight(label, tip, onClick, 22)
+}
+
+// scmActionHeight is scmAction at an explicit height (the commit
+// card footer matches its 26px buttons).
+func (a *App) scmActionHeight(label, tip string, onClick func(), height float32) {
 	ui.Button(label).Style(
-		s.Height(22), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0),
+		s.Height(height), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0),
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 		s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), s.NoShrink(true),
 	).Tooltip(tip).

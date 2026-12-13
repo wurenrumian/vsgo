@@ -159,9 +159,9 @@ func TestExplorerToolbar(t *testing.T) {
 	}
 }
 
-// The branch row exposes Fetch/Pull/Push; with no remote, Pull reports
-// the configuration problem as a toast and leaves the repository as it
-// was (no panic, status kept).
+// Fetch/Pull/Push sit in a footer below the commit card, not in the
+// branch row; with no remote, Pull reports the configuration problem
+// as a toast and leaves the repository as it was (no panic, status kept).
 func TestSCMBranchButtonsNoRemote(t *testing.T) {
 	skipIfShort(t)
 	a, tt := openGitFixture(t)
@@ -182,6 +182,17 @@ func TestSCMBranchButtonsNoRemote(t *testing.T) {
 		if !tt.HasText(label) {
 			t.Fatalf("branch button %q missing; texts=%q", label, tt.Texts())
 		}
+	}
+	// Order in the panel: branch name, then the commit card's Commit
+	// button, then the Fetch/Pull/Push footer under the card.
+	texts := tt.Texts()
+	branchIdx := indexOfText(texts, a.gitState.status.Peek().Branch)
+	commitIdx := indexOfText(texts, "Commit")
+	fetchIdx := indexOfText(texts, "Fetch")
+	pullIdx := indexOfText(texts, "Pull")
+	pushIdx := indexOfText(texts, "Push")
+	if !(branchIdx >= 0 && commitIdx > branchIdx && fetchIdx > commitIdx && pullIdx > fetchIdx && pushIdx > pullIdx) {
+		t.Fatalf("Fetch/Pull/Push not below commit card: branch=%d commit=%d fetch=%d pull=%d push=%d texts=%q", branchIdx, commitIdx, fetchIdx, pullIdx, pushIdx, texts)
 	}
 	before := a.gitState.status.Peek()
 	if err := tt.Click("Pull"); err != nil {
