@@ -134,9 +134,12 @@ func TestSCMAmendEnabledWithoutStagedAndPrefillsLastCommit(t *testing.T) {
 		Branch: "main",
 		Files:  map[string]gitsvc.FileStatus{"README.md": {Staged: ' ', Worktree: 'M'}},
 	})
-	a.gitState.commits.Set([]gitsvc.LogCommit{{Hash: "abc1234", Short: "abc1234", Subject: "fix typo"}})
 	a.setActivity("git")
 	tt.Advance(150 * time.Millisecond)
+	// Seed the history after the panel's own refresh landed: an
+	// in-flight refreshCommits would otherwise overwrite it.
+	a.gitState.commits.Set([]gitsvc.LogCommit{{Hash: "abc1234", Short: "abc1234", Subject: "fix typo"}})
+	tt.Advance(50 * time.Millisecond)
 
 	commit := accessByRole(t, tt, ui.RoleButton, "Commit")
 	if !commit.Disabled {
@@ -381,8 +384,9 @@ func TestExplorerOSRevealMenuInvokesRevealCmd(t *testing.T) {
 		t.Fatalf("choose %q: %v (menu=%q)", label, err, tt.Menu())
 	}
 	tt.Advance(50 * time.Millisecond)
-	if gotName == "" || !strings.Contains(strings.Join(gotArgs, " "), "README.md") {
-		t.Fatalf("reveal cmd = %q %q, want README.md target", gotName, gotArgs)
+	wantName, wantArgs := revealCommandFor(runtime.GOOS, filepath.Join(a.projectName.Peek(), "README.md"))
+	if gotName != wantName || strings.Join(gotArgs, " ") != strings.Join(wantArgs, " ") {
+		t.Fatalf("reveal cmd = %q %q, want %q %q", gotName, gotArgs, wantName, wantArgs)
 	}
 	_ = a
 }
