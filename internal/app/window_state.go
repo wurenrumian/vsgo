@@ -27,6 +27,30 @@ func cloneWindowStates(in []isettings.WindowState) []isettings.WindowState {
 	return out
 }
 
+// activeProjectFirst moves the window's active project to the front so
+// a one-project-per-window restore lands on the project last in use.
+func activeProjectFirst(descs []RecentProject, active string) []RecentProject {
+	if active == "" || len(descs) < 2 {
+		return descs
+	}
+	out := make([]RecentProject, 0, len(descs))
+	for _, d := range descs {
+		if sessionKeyForDesc(d) == active {
+			out = append(out, d)
+			break
+		}
+	}
+	if len(out) == 0 {
+		return descs
+	}
+	for _, d := range descs {
+		if sessionKeyForDesc(d) != active {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
 // slotID is a's stable window slot; unregistered apps are "main".
 func (a *App) slotID() string {
 	if a == nil {

@@ -164,9 +164,10 @@ func TestSSHDialCancelledByRootCtx(t *testing.T) {
 	}
 }
 
-// TestBundleSwitchCancelsOnlyClosedBundleCtx: switching parks (keeps
-// the old bundle alive); closing the parked bundle cancels only it.
-func TestBundleSwitchCancelsOnlyClosedBundleCtx(t *testing.T) {
+// TestOpenProjectRetiresPreviousBundle: a window holds one project, so
+// opening B cancels A's context while the new bundle and the app root
+// stay live.
+func TestOpenProjectRetiresPreviousBundle(t *testing.T) {
 	a := New()
 	closeAppOnCleanup(t, a)
 	dirA := t.TempDir()
@@ -178,34 +179,25 @@ func TestBundleSwitchCancelsOnlyClosedBundleCtx(t *testing.T) {
 	a.OpenProjectSoon(lt)
 	tt := ui.NewTester(a.View, 1200, 800)
 	tt.Advance(200 * time.Millisecond)
+	old := a.activeBundle
+	if old == nil || !old.built || old.ctx == nil {
+		t.Fatal("first project never built")
+	}
 	a.openProjectLocal(dirB)
 	if !pollUntil(tt, func() bool {
-		return a.activeBundle != nil && a.activeBundle.built && a.activeBundle.ctx != nil
+		return a.activeBundle != nil && a.activeBundle != old && a.activeBundle.built
 	}) {
 		t.Fatal("second project never built")
 	}
 	newBundle := a.activeBundle
-	var oldBundle *projectBundle
-	for _, b := range a.bundles {
-		if b != newBundle && b.ctx != nil {
-			oldBundle = b
-		}
-	}
-	if oldBundle == nil {
-		t.Fatal("parked first bundle not found")
-	}
 	root := a.rootContext()
-	if ctxDone(oldBundle.ctx) || ctxDone(newBundle.ctx) || ctxDone(root) {
-		t.Fatal("switching projects cancelled a live ctx (park must keep old bundle alive)")
+	if len(a.bundles) != 1 {
+		t.Fatalf("bundles = %d, want 1", len(a.bundles))
 	}
-	a.closeBundle(oldBundle)
-	if !ctxDone(oldBundle.ctx) {
-		t.Fatal("closed bundle ctx alive")
+	if !ctxDone(old.ctx) {
+		t.Fatal("retired bundle ctx still alive")
 	}
 	if ctxDone(newBundle.ctx) || ctxDone(root) {
-		t.Fatal("closing old bundle cancelled the new bundle or root")
-	}
-	if a.activeBundle != newBundle {
-		t.Fatal("active bundle changed by closing the parked bundle")
+		t.Fatal("opening the replacement cancelled the new bundle or root")
 	}
 }

@@ -213,10 +213,12 @@ func TestSplitSessionPersistenceRoundTrip(t *testing.T) {
 	}
 }
 
-func TestSplitBundleParkActivateRetains(t *testing.T) {
+// The split layout belongs to the project's session: switching away
+// and back rebuilds the split from the restored layout.
+func TestSplitLayoutRestoredOnProjectReopen(t *testing.T) {
 	a, tt := newBundleTesterApp(t, 1200)
-	// No-LSP fixture (.txt/.md): a parked gopls would hold the
-	// TempDir open on Windows cleanup.
+	// No-LSP fixture (.txt/.md): a gopls would hold the TempDir open on
+	// Windows cleanup.
 	dirA := bundleProjDir(t, "alpha25", map[string]string{"a.txt": "alpha\n", "note.md": "# HelloTitle\n"})
 	openBundleDir(t, a, dirA)
 	a.openRel("a.txt", nil, false)
@@ -225,27 +227,21 @@ func TestSplitBundleParkActivateRetains(t *testing.T) {
 	a.runCommandByID("workbench.action.splitEditorRight")
 	a.splitPct.Set(40)
 	tt.Advance(100 * time.Millisecond)
-	bA := a.activeBundle
+	keyA := a.activeBundle.key
 
-	runInApp := func(fn func()) {
-		a.postRun(fn)
-		tt.Advance(80 * time.Millisecond)
-	}
 	dirB := bundleProjDir(t, "beta25", map[string]string{"b.txt": "b\n"})
-	runInApp(func() { openBundleDir(t, a, dirB) })
-	if a.activeBundle == bA {
-		t.Fatal("B did not become active")
-	}
-	runInApp(func() { a.activateBundleByKey(bA.key) })
+	a.openProjectLocal(dirB)
 	tt.Advance(150 * time.Millisecond)
-	if !a.splitOpen.Peek() || a.pane2Rel.Peek() != "a.txt" {
-		t.Fatalf("after park/activate: splitOpen=%v pane2=%q", a.splitOpen.Peek(), a.pane2Rel.Peek())
+	if a.bundleByKey(keyA) != nil {
+		t.Fatal("outgoing project was not retired")
 	}
-	if a.groupAt(1).States["a.txt"] == nil {
-		t.Fatal("parked bundle lost a.txt's secondary view state")
+	a.openProjectLocal(dirA)
+	tt.Advance(250 * time.Millisecond)
+	if !a.splitOpen.Peek() || a.pane2Rel.Peek() != "a.txt" {
+		t.Fatalf("after reopen: splitOpen=%v pane2=%q", a.splitOpen.Peek(), a.pane2Rel.Peek())
 	}
 	if got := a.splitPct.Peek(); got < 39 || got > 41 {
-		t.Fatalf("splitPct after park/activate = %v, want ~40", got)
+		t.Fatalf("splitPct after reopen = %v, want ~40", got)
 	}
 }
 

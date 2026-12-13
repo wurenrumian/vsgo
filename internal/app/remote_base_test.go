@@ -384,11 +384,12 @@ func TestRemoteBaseLateLandingAfterDestroyDropped(t *testing.T) {
 	if d == nil {
 		t.Fatal("openRel nil")
 	}
-	// Park by activating a local project, then destroy the remote.
+	// Opening a local project retires the remote bundle (one project per
+	// window); the in-flight fetch is cancelled with it.
 	dirLocal := bundleProjDir(t, "local2", map[string]string{"l.txt": "l\n"})
 	a.openProjectLocal(dirLocal)
-	if !a.destroyBundle(b) {
-		t.Fatal("destroy refused")
+	if !b.destroyed {
+		t.Fatal("remote bundle survived the local open")
 	}
 	wrapped.delayMs.Store(0) // doesn't affect the in-flight fetch
 	// Run #1 was the bounded sync attempt (timed out). Wait until

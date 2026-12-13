@@ -475,29 +475,6 @@ func (a *App) closeActiveBundle(b *projectBundle, after func()) {
 	}
 }
 
-// closeOtherBundles closes every bundle except keep, settling each;
-// a refusal keeps that bundle (earlier closes stand) and toasts.
-func (a *App) closeOtherBundles(keep *projectBundle) {
-	kept := 0
-	for _, o := range append([]*projectBundle(nil), a.bundles...) {
-		if o == keep {
-			continue
-		}
-		if a.settleBundle(o) {
-			if a.activeBundle == o {
-				a.closeActiveBundle(o, nil)
-			} else {
-				a.destroyBundle(o)
-			}
-		} else {
-			kept++
-		}
-	}
-	if kept > 0 {
-		a.toastMsg(locales.ToastKeptProjectsUnsaved(kept))
-	}
-}
-
 // enforceBundleLimit is the LRU checkpoint after a NEW bundle's
 func (a *App) enforceBundleLimit() {
 	for len(a.bundles) > maxBundles {

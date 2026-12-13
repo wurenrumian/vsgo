@@ -1,8 +1,6 @@
 package app
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -11,11 +9,9 @@ import (
 	"vsgo/internal/transport"
 )
 
-// T-0061 ruling (superseding the T-0059 switch-settle): switching
-// projects via the dialog entry only parks the outgoing bundle —
-// no discard confirm, dirty text retained. Confirmations remain
-// only on destroy paths (remote root switch, bundle close,
-// Close Remote), covered by their own tests.
+// Project switching is a replacement: the outgoing bundle is settled
+// (dirty docs confirm) and destroyed, and its session snapshot carries
+// the layout to the next open.
 
 // dirtyREADME opens README.md in the tree fixture and edits it.
 func dirtyREADME(t *testing.T, a *App) string {
@@ -29,51 +25,6 @@ func dirtyREADME(t *testing.T, a *App) string {
 		t.Fatal("buffer not modified after edit")
 	}
 	return d.Buffer.String()
-}
-
-func TestProjectSwitchParksDirtyWithoutConfirm(t *testing.T) {
-	a, _ := openTreeApp(t)
-	oldKey := a.projectKey
-	text := dirtyREADME(t, a)
-	oldBufs := a.bufs
-
-	other := tempDirRetry(t)
-	if err := os.WriteFile(filepath.Join(other, "other.txt"), []byte("other\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-
-	// The switch must not ask at all: the confirm seam records
-	// every call and refuses — a settle here would abort the switch.
-	var calls []string
-	a.confirmDialog = func(msg, label string) bool {
-		calls = append(calls, msg+"|"+label)
-		return false
-	}
-	a.openProjectLocal(other)
-	if len(calls) != 0 {
-		t.Fatalf("park-only switch asked confirms: %v", calls)
-	}
-	if got, want := a.projectName.Peek(), filepath.Clean(other); got != want {
-		t.Fatalf("root after switch = %q, want %q", got, want)
-	}
-	if _, ok := a.bufs.Get("README.md"); ok {
-		t.Fatal("old project's README.md open in the new project")
-	}
-	oldBundle := a.bundleByKey(oldKey)
-	if oldBundle == nil {
-		t.Fatal("outgoing bundle was destroyed instead of parked")
-	}
-
-	// Switching back restores the parked bundle verbatim, dirty
-	// text included — the retention the pre-bundle confirm denied.
-	a.activateBundleByKey(oldKey)
-	if a.bufs != oldBufs {
-		t.Fatal("reactivation replaced the parked buffers manager")
-	}
-	d, ok := a.bufs.Get("README.md")
-	if !ok || d.Buffer.String() != text || !d.Buffer.Modified() {
-		t.Fatalf("dirty doc lost across park: ok=%v text=%q", ok, d.Buffer.String())
-	}
 }
 
 // The forced snapshot inside openProject (the missed-entry fallback)

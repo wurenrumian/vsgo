@@ -33,47 +33,10 @@ func (a *App) focusProjectOwner(key string) bool {
 	return true
 }
 
+// slotForOwner returns the orchestrator slot owning ownerApp.
 func (a *App) slotForOwner(ownerApp *App) string {
 	if ownerApp.slot != "" {
 		return ownerApp.slot
 	}
 	return ownerApp.ensureHub().slotFor(ownerApp)
-}
-
-// moveBundleToNewWindow moves b to a fresh window via its persisted
-// session snapshot; live buffers/LSP/SSH state never crosses over.
-func (a *App) moveBundleToNewWindow(b *projectBundle) {
-	if b == nil || b.destroyed {
-		return
-	}
-	if !a.settleBundle(b) {
-		return
-	}
-	wasActive := a.activeBundle == b
-	desc := b.desc
-	if wasActive {
-		a.saveSessionSoon()
-	}
-	a.flushSessionAndSettings()
-	if desc.Kind == "ssh" {
-		a.toastMsg(locales.ToastMovingRemoteProjectNewWindow())
-	}
-	if wasActive {
-		a.closeActiveBundle(b, nil)
-	} else {
-		a.destroyBundle(b)
-	}
-	a.saveSettings()
-	na := a.Orchestrator().openWindow(a).app
-	if desc.Kind == "ssh" {
-		na.openRecentSSH(desc)
-		return
-	}
-	dir := desc.Path
-	if dir == "" && b.t != nil {
-		dir = b.t.RootAbs()
-	}
-	if dir != "" {
-		na.openProjectLocal(dir)
-	}
 }

@@ -24,7 +24,7 @@ func TestProjectRegistryUnionDedupCleanup(t *testing.T) {
 		{Key: "k3", Name: "gamma", OwnerSlot: "main-2", Remote: true},
 	}
 	h.setWindowProjects("main-2", b)
-	all := h.sharedProjects("")
+	all := h.allProjects()
 	if len(all) != 3 {
 		t.Fatalf("union = %+v, want 3 entries", all)
 	}
@@ -33,16 +33,15 @@ func TestProjectRegistryUnionDedupCleanup(t *testing.T) {
 			t.Fatalf("duplicate key owner = %q, want first owner main", p.OwnerSlot)
 		}
 	}
-	foreign := h.sharedProjects("main")
-	if len(foreign) != 1 || foreign[0].Key != "k3" {
-		t.Fatalf("sharedProjects(main) = %+v, want only k3", foreign)
+	if all[0].Name != "alpha" || all[1].Name != "beta" || all[2].Name != "gamma" {
+		t.Fatalf("allProjects order = %+v, want name order alpha/beta/gamma", all)
 	}
 	h.setWindowProjects("main-2", nil)
-	if got := h.sharedProjects(""); len(got) != 2 {
+	if got := h.allProjects(); len(got) != 2 {
 		t.Fatalf("after owner cleanup = %+v, want 2", got)
 	}
 	h.clearWindowProjects("main")
-	if got := h.sharedProjects(""); len(got) != 0 {
+	if got := h.allProjects(); len(got) != 0 {
 		t.Fatalf("after clear = %+v, want empty", got)
 	}
 }
@@ -55,7 +54,7 @@ func TestProjectRegistryNilHubSafe(t *testing.T) {
 	if h.clearWindowProjects("main") {
 		t.Fatal("nil hub clear reported change")
 	}
-	if got := h.sharedProjects(""); len(got) != 0 {
+	if got := h.allProjects(); len(got) != 0 {
 		t.Fatalf("nil hub projects = %+v", got)
 	}
 	(&App{}).syncProjectRegistry()
@@ -131,20 +130,16 @@ func TestSharedProjectCapsulesBothWindows(t *testing.T) {
 func TestSharedProjectCapsuleClickFocusesOwner(t *testing.T) {
 	_, a, b, ttA, ttB := newSharedProjectApps(t, 1280)
 	bA := openBundleDir(t, a, bundleProjDir(t, "alpha", map[string]string{"a.txt": "a\n"}))
-	openBundleDir(t, a, bundleProjDir(t, "beta", map[string]string{"b.txt": "b\n"}))
 	bB := openBundleDir(t, b, bundleProjDir(t, "delta", map[string]string{"d.txt": "d\n"}))
 	ttA.Advance(150 * time.Millisecond)
 	ttB.Advance(150 * time.Millisecond)
-	if a.activeBundle == bA {
-		t.Fatal("precondition: alpha should be parked in a")
-	}
 	if err := ttB.Click("alpha"); err != nil {
 		t.Fatalf("foreign capsule click: %v; texts=%q", err, ttB.Texts())
 	}
 	ttA.Advance(150 * time.Millisecond)
 	ttB.Advance(150 * time.Millisecond)
 	if a.activeBundle != bA {
-		t.Fatalf("owner active bundle did not switch to alpha: %v", a.activeBundle)
+		t.Fatalf("owner active bundle changed: %v", a.activeBundle)
 	}
 	if b.activeBundle != bB {
 		t.Fatal("click changed b active bundle; foreign capsule must not activate locally")

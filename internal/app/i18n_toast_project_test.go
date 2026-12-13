@@ -43,26 +43,6 @@ func TestToastProjectZhHansRemoteOpenAndSave(t *testing.T) {
 	}
 }
 
-func TestToastKeptProjectsPluralZhEn(t *testing.T) {
-	en := locales.In("en")
-	if got := en.ToastKeptProjectsUnsaved(1); got != "Kept 1 project(s) with unsaved changes." {
-		t.Errorf("en kept 1 = %q, want %q", got, "Kept 1 project(s) with unsaved changes.")
-	}
-	if got := en.ToastKeptProjectsUnsaved(3); got != "Kept 3 project(s) with unsaved changes." {
-		t.Errorf("en kept 3 = %q, want %q", got, "Kept 3 project(s) with unsaved changes.")
-	}
-	zh := locales.In("zh-Hans")
-	if got := zh.ToastKeptProjectsUnsaved(1); got != "已保留 1 个含未保存更改的项目。" {
-		t.Errorf("zh kept 1 = %q, want %q", got, "已保留 1 个含未保存更改的项目。")
-	}
-	if got := zh.ToastKeptProjectsUnsaved(3); got != "已保留 3 个含未保存更改的项目。" {
-		t.Errorf("zh kept 3 = %q, want %q", got, "已保留 3 个含未保存更改的项目。")
-	}
-	if got := locales.In("xx-YY").ToastKeptProjectsUnsaved(3); got != "Kept 3 project(s) with unsaved changes." {
-		t.Errorf("unknown-locale fallback = %q, want en", got)
-	}
-}
-
 func TestDialogCloseRemoteZhHans(t *testing.T) {
 	en := locales.In("en")
 	if got := en.DialogCloseRemote(); got != "Close Remote" {

@@ -94,19 +94,29 @@ func (h *runtimeHub) clearWindowProjects(slot string) bool {
 	}
 	return changed
 }
-func (h *runtimeHub) sharedProjects(excludeSlot string) []sharedProject {
+
+// allProjects returns every open project in the process in the order
+// shared by all windows: name, then key. Window choice never reorders
+// the row, so every window shows the same capsules.
+func (h *runtimeHub) allProjects() []sharedProject {
 	if h == nil {
 		return nil
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	var out []sharedProject
+	out := make([]sharedProject, 0, len(h.projects))
 	for _, p := range h.projects {
-		if p.OwnerSlot != excludeSlot {
-			out = append(out, p)
-		}
+		out = append(out, p)
 	}
-	sortSharedProjects(out)
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Name != out[j].Name {
+			return out[i].Name < out[j].Name
+		}
+		if out[i].Key != out[j].Key {
+			return out[i].Key < out[j].Key
+		}
+		return out[i].OwnerSlot < out[j].OwnerSlot
+	})
 	return out
 }
 
@@ -171,13 +181,37 @@ type projectCapsuleView struct {
 	foreign *sharedProject
 }
 
-// sharedProjectCapsules merges local bundles with other windows'
-// registry projects, deduplicated by project key (local wins).
+// sharedProjectCapsules is the process-wide project row: every open
+// project, in one order for all windows. The entry owned by this
+// window carries its live bundle (for the dirty dot and activation);
+// the rest are foreign and only route to their owning window.
 func (a *App) sharedProjectCapsules() []projectCapsuleView {
+	if a == nil {
+		return nil
+	}
 	var out []projectCapsuleView
 	seen := map[string]bool{}
+	slot := a.slotID()
+	if a.hub != nil {
+		for _, p := range a.hub.allProjects() {
+			if p.Key == "" || seen[p.Key] {
+				continue
+			}
+			seen[p.Key] = true
+			if p.OwnerSlot == slot {
+				if b := a.ownBundleByKey(p.Key); b != nil {
+					out = append(out, projectCapsuleView{bundle: b})
+					continue
+				}
+			}
+			p := p
+			out = append(out, projectCapsuleView{foreign: &p})
+		}
+	}
+	// Bundles not yet published to the registry (startup, hub-less
+	// tests) still need a capsule of their own.
 	for _, b := range a.bundles {
-		if b == nil || b.destroyed {
+		if b == nil || b.destroyed || b.editorRoot {
 			continue
 		}
 		key := b.key
@@ -192,18 +226,24 @@ func (a *App) sharedProjectCapsules() []projectCapsuleView {
 		}
 		out = append(out, projectCapsuleView{bundle: b})
 	}
-	if a == nil || a.hub == nil {
-		return out
+	return out
+}
+
+// ownBundleByKey is bundleByKey restricted to bundles a title-bar
+// capsule may represent (editor-only roots are never projects).
+func (a *App) ownBundleByKey(key string) *projectBundle {
+	if key == "" {
+		return nil
 	}
-	for _, p := range a.hub.sharedProjects(a.slotID()) {
-		if seen[p.Key] {
+	for _, b := range a.bundles {
+		if b == nil || b.destroyed || b.editorRoot {
 			continue
 		}
-		seen[p.Key] = true
-		p := p
-		out = append(out, projectCapsuleView{foreign: &p})
+		if b.key == key || sessionKeyForDesc(b.desc) == key {
+			return b
+		}
 	}
-	return out
+	return nil
 }
 
 func (v projectCapsuleView) name() string {

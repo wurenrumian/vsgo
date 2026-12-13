@@ -45,9 +45,39 @@ func (a *App) openProjectIntent(t transport.Transport, intent trustIntent) {
 		a.activateBundle(existing)
 		return
 	}
+	// One project per window: the incoming project takes the window,
+	// so the current bundle is settled and retired first.
+	if !a.retireBundlesForOpen() {
+		a.ensureHub().releaseProject(a.slotID(), key)
+		_ = t.Close()
+		return
+	}
 	b := a.buildBundleIntent(t, descForTransport(t), intent)
 	a.activateBundle(b)
 	a.enforceBundleLimit()
+}
+
+// retireBundlesForOpen closes the window's current project before a new
+// one opens, settling dirty docs. A refused settle keeps the window as
+// it is and reports false.
+func (a *App) retireBundlesForOpen() bool {
+	if a.isEditorOnly() {
+		return true
+	}
+	for _, old := range append([]*projectBundle(nil), a.bundles...) {
+		if old == nil || old.destroyed || old.editorRoot {
+			continue
+		}
+		if !a.settleBundle(old) {
+			return false
+		}
+		if a.activeBundle == old {
+			a.closeActiveBundle(old, nil)
+			continue
+		}
+		a.destroyBundle(old)
+	}
+	return true
 }
 
 // remoteHostLabel is the persistent status identity: "user@host".

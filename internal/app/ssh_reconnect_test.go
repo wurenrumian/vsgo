@@ -50,7 +50,9 @@ func TestOnRemoteTransportDisconnectedAutoReconnects(t *testing.T) {
 // marks the bundle (snapshot disconnected + autoLost) without
 // touching the active project's signals; activating it restarts
 // the chain.
-func TestOnRemoteTransportDisconnectedInactiveBundle(t *testing.T) {
+// A keepalive loss reported for an already-retired bundle is dropped:
+// the active project's signals stay untouched and nothing dials.
+func TestOnRemoteTransportDisconnectedRetiredBundleDropped(t *testing.T) {
 	a, dir := newRemoteTestApp(t)
 	a.reconnectBackoff = fastBackoff(5 * time.Millisecond)
 	var dials atomic.Int32
@@ -64,31 +66,19 @@ func TestOnRemoteTransportDisconnectedInactiveBundle(t *testing.T) {
 
 	other := bundleProjDir(t, "localproj", map[string]string{"b.txt": "b\n"})
 	a.openProjectLocal(other)
-	if a.activeBundle == b {
-		t.Fatal("remote bundle still active after local open")
+	if !b.destroyed {
+		t.Fatal("remote bundle survived the local open")
 	}
 	stateBefore := a.remoteState.Peek()
 
 	a.onRemoteTransportDisconnected(b, errors.New("keepalive failed"))
-	if !b.disconnected {
-		t.Error("inactive bundle not marked disconnected")
-	}
-	if !b.autoLost {
-		t.Error("inactive bundle not marked autoLost (passwordless profile)")
-	}
-	if b.snap == nil || b.snap.remoteState != remoteStateDisconnected {
-		t.Errorf("snapshot remoteState = %+v, want disconnected", b.snap)
-	}
 	if got := a.remoteState.Peek(); got != stateBefore {
-		t.Errorf("active project's remoteState changed by inactive hook: %q -> %q", stateBefore, got)
+		t.Errorf("active project's remoteState changed by retired-bundle hook: %q -> %q", stateBefore, got)
 	}
-
-	dialsBefore := dials.Load()
-	a.activateBundle(b)
-	if !pollUntil(tt, func() bool {
-		return dials.Load() > dialsBefore && a.remoteState.Peek() == remoteStateConnected
-	}) {
-		t.Fatalf("activation never restarted reconnect chain: dials=%d state=%q", dials.Load(), a.remoteState.Peek())
+	tt.Advance(200 * time.Millisecond)
+	time.Sleep(80 * time.Millisecond)
+	if got := dials.Load(); got != 1 {
+		t.Fatalf("dials = %d, want 1 (retired bundle dialed)", got)
 	}
 }
 
@@ -222,9 +212,8 @@ func TestPasswordPromptKeepsLiveConnectedState(t *testing.T) {
 	}
 }
 
-// Item 6 Bug 3: switching the root back to an already-resident
-// bundle activates THAT bundle (fresh transport swapped in) — no
-// duplicate bundle for the same session key.
+// Item 6 Bug 3: switching the root back to an earlier root reopens one
+// bundle for it — no duplicate bundle for the same session key.
 func TestRedialToResidentRootReusesBundle(t *testing.T) {
 	a, dirA := newRemoteTestApp(t)
 	dirB := t.TempDir()
@@ -238,32 +227,28 @@ func TestRedialToResidentRootReusesBundle(t *testing.T) {
 	tt.Advance(100 * time.Millisecond)
 
 	connectForAutoReconnectTest(t, a, tt, transport.SSHConfig{Host: "rumian", User: "wuren", Root: dirA})
-	bundleA := a.activeBundle
+	keyA := a.projectKey
 
-	// Panel-connect root B (bundle A stays resident, parked).
+	// Panel-connect root B: the new project takes the window, A retires.
 	a.dialPanelSSH(transport.SSHConfig{Host: "rumian", User: "wuren", Root: dirB}, "rumian")
 	waitRemoteState(t, tt, a, remoteStateConnected)
-	if a.activeBundle == bundleA {
-		t.Fatal("root B connect did not activate a new bundle")
+	if a.projectKey == keyA {
+		t.Fatal("root B connect did not replace the project")
 	}
-	if len(a.bundles) != 2 {
-		t.Fatalf("bundles = %d, want 2 after B connect", len(a.bundles))
+	if len(a.bundles) != 1 {
+		t.Fatalf("bundles = %d, want 1 after B connect", len(a.bundles))
 	}
 
-	// Switch back to A: must reuse bundleA, not build a duplicate.
+	// Switch back to A: exactly one bundle for A, no duplicate key.
 	a.switchRemoteFolder(filepath.ToSlash(dirA))
-	if !pollUntil(tt, func() bool { return a.activeBundle == bundleA }) {
-		t.Fatalf("switch to resident root A did not activate its bundle (active=%p want %p, bundles=%d)",
-			a.activeBundle, bundleA, len(a.bundles))
+	if !pollUntil(tt, func() bool {
+		return a.projectKey == keyA && len(a.bundles) == 1
+	}) {
+		t.Fatalf("switch back to A: key=%q want %q, bundles=%d", a.projectKey, keyA, len(a.bundles))
 	}
 	waitRemoteState(t, tt, a, remoteStateConnected)
-	// B (the settled outgoing root) is destroyed; A is the only
-	// resident bundle — no duplicate A was built.
-	if len(a.bundles) != 1 {
-		t.Fatalf("bundles = %d after switch-back, want 1 (dedup + old root destroyed)", len(a.bundles))
-	}
-	if a.bundles[0] != bundleA {
-		t.Fatal("resident bundle after switch-back is not the original A bundle")
+	if a.bundles[0].key != keyA {
+		t.Fatalf("resident bundle key = %q, want %q", a.bundles[0].key, keyA)
 	}
 }
 

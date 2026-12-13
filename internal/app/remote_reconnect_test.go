@@ -215,17 +215,17 @@ func TestManualDisconnectCancelsAutoReconnect(t *testing.T) {
 		t.Fatal("autoLost set after manual disconnect")
 	}
 
-	// Park + activate must not resurrect a manual disconnect.
+	// Opening another project retires this disconnected bundle too; no
+	// dial may follow and no stale session may survive it.
 	other := bundleProjDir(t, "localproj", map[string]string{"b.txt": "b\n"})
 	a.openProjectLocal(other)
-	a.activateBundle(b)
 	tt.Advance(300 * time.Millisecond)
 	time.Sleep(150 * time.Millisecond)
 	if got := dials.Load(); got != 1 {
-		t.Fatalf("dials after activate = %d, want 1 (manual disconnect resurrected)", got)
+		t.Fatalf("dials after project replace = %d, want 1 (manual disconnect resurrected)", got)
 	}
-	if a.remoteState.Peek() != remoteStateDisconnected {
-		t.Fatalf("state = %q, want disconnected", a.remoteState.Peek())
+	if a.remoteHost.Peek() != "" || a.remoteState.Peek() != "" {
+		t.Fatalf("stale remote session: host=%q state=%q", a.remoteHost.Peek(), a.remoteState.Peek())
 	}
 }
 
@@ -260,9 +260,9 @@ func TestAutoReconnectSkipsPasswordProfile(t *testing.T) {
 	}
 }
 
-// Park cancels the chain (no background dial while parked); activate
-// restarts a fresh chain that reconnects and keeps the dirty doc.
-func TestAutoReconnectParkCancelsActivateRestarts(t *testing.T) {
+// Switching projects cancels a pending chain: the retiring bundle never
+// dials in the background, and its session keeps the dirty doc.
+func TestAutoReconnectCancelledByProjectSwitch(t *testing.T) {
 	a, dir := newRemoteTestApp(t)
 	a.reconnectBackoff = fastBackoff(120 * time.Millisecond)
 	var dials atomic.Int32
@@ -276,28 +276,26 @@ func TestAutoReconnectParkCancelsActivateRestarts(t *testing.T) {
 	dirtyRemoteDoc(t, a, "draft")
 
 	a.noteRemoteConnectionLost(b)
+	a.confirmDialog = func(string, string) bool { return true }
 	other := bundleProjDir(t, "localproj", map[string]string{"b.txt": "b\n"})
-	a.openProjectLocal(other) // parks the remote bundle mid-chain
+	a.openProjectLocal(other) // retires the remote bundle mid-chain
 	tt.Advance(400 * time.Millisecond)
 	time.Sleep(200 * time.Millisecond) // past the 120ms attempt delay
 	if got := dials.Load(); got != 1 {
-		t.Fatalf("dials while parked = %d, want 1 (parked bundle dialed)", got)
+		t.Fatalf("dials after switch = %d, want 1 (retired bundle dialed)", got)
 	}
-
-	a.activateBundle(b) // fresh chain, budget reset
-	waitRemoteState(t, tt, a, remoteStateConnected)
-	if got := dials.Load(); got != 2 {
-		t.Fatalf("dials after activate = %d, want 2", got)
+	if !b.destroyed {
+		t.Fatal("remote bundle survived the switch")
 	}
-	assertDirtyDocKept(t, a, "draft")
+	if a.remoteState.Peek() != "" || a.remoteHost.Peek() != "" {
+		t.Fatalf("stale remote session: state=%q host=%q", a.remoteState.Peek(), a.remoteHost.Peek())
+	}
 }
 
-// T-0021 T7 (batch-30 W2): a connection that dies while its bundle
-// is parked (keepalive paused, no probes) is discovered only on
-// activate — activate's git probe fails NotRepo+Stat, feeds
-// noteRemoteConnectionLost, and the auto-reconnect chain dials
-// exactly once. While parked nothing dials in the background.
-func TestAutoReconnectParkedDeadDiscoveredOnActivate(t *testing.T) {
+// T-0021 T7 (batch-30 W2): a connection that dies while the window is
+// busy elsewhere is discovered by the next git probe, which feeds
+// noteRemoteConnectionLost and runs one auto-reconnect dial.
+func TestAutoReconnectDeadConnectionDiscoveredByProbe(t *testing.T) {
 	a, dir := newRemoteTestApp(t)
 	a.reconnectBackoff = fastBackoff(5 * time.Millisecond)
 	flaky := &flakyTransport{}
@@ -315,23 +313,15 @@ func TestAutoReconnectParkedDeadDiscoveredOnActivate(t *testing.T) {
 	}
 	tt := ui.NewTester(a.View, 1280, 800)
 	tt.Advance(100 * time.Millisecond)
-	b := connectForAutoReconnectTest(t, a, tt, transport.SSHConfig{Host: "rumian", User: "wuren", Root: dir})
+	connectForAutoReconnectTest(t, a, tt, transport.SSHConfig{Host: "rumian", User: "wuren", Root: dir})
 	dirtyRemoteDoc(t, a, "draft")
 
-	other := bundleProjDir(t, "localproj", map[string]string{"b.txt": "b\n"})
-	a.openProjectLocal(other) // parks the remote bundle
-	flaky.fail.Store(true)    // server kills the parked connection
-	tt.Advance(400 * time.Millisecond)
-	time.Sleep(150 * time.Millisecond)
-	if got := dials.Load(); got != 1 {
-		t.Fatalf("dials while parked = %d, want 1 (parked bundle dialed in background)", got)
-	}
-
-	a.activateBundle(b) // git probe discovers the dead connection
+	flaky.fail.Store(true) // server kills the connection
+	a.refreshGit()
 	if !pollUntil(tt, func() bool {
 		return dials.Load() >= 2 && a.remoteState.Peek() == remoteStateConnected
 	}) {
-		t.Fatalf("auto reconnect never landed after activate: dials=%d state=%q", dials.Load(), a.remoteState.Peek())
+		t.Fatalf("auto reconnect never landed after the probe: dials=%d state=%q", dials.Load(), a.remoteState.Peek())
 	}
 	tt.Advance(200 * time.Millisecond)
 	time.Sleep(100 * time.Millisecond)
@@ -391,9 +381,9 @@ func TestAutoReconnectDestroyedBundleNeverDials(t *testing.T) {
 
 	a.noteRemoteConnectionLost(b)
 	other := bundleProjDir(t, "localproj", map[string]string{"b.txt": "b\n"})
-	a.openProjectLocal(other) // park (chain cancelled, bundle retained)
-	if !a.destroyBundle(b) {
-		t.Fatal("destroyBundle refused the parked bundle")
+	a.openProjectLocal(other) // retires the pending remote bundle
+	if !b.destroyed {
+		t.Fatal("remote bundle survived the local open")
 	}
 	tt.Advance(300 * time.Millisecond)
 	time.Sleep(200 * time.Millisecond)

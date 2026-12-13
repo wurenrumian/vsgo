@@ -40,95 +40,71 @@ func s1HasExact(tt *ui.Tester, s string) bool {
 
 func s1TextsJoin(tt *ui.Tester) string { return strings.Join(tt.Texts(), "\n") }
 
-// Fix 1: multi-project capsules must follow 2 -> 3 -> 4 opens and
-// 3 -> 2 closes (a ui.Show(bool) predicate never flips on those).
-func TestMultiProjectCapsulesTransitions(t *testing.T) {
-	a, tt := newBundleTesterApp(t, 1200)
+// The capsule row follows projects opening and closing in other
+// windows: the count-changing DynamicOn key must re-render both sides.
+func TestSharedCapsulesFollowOtherWindows(t *testing.T) {
+	_, a, b, ttA, ttB := newSharedProjectApps(t, 1200)
 	openBundleDir(t, a, bundleProjDir(t, "alpha", map[string]string{"a.txt": "a\n"}))
-	openBundleDir(t, a, bundleProjDir(t, "beta", map[string]string{"b.txt": "b\n"}))
-	tt.Advance(150 * time.Millisecond)
-	if !s1HasExact(tt, "alpha") || !s1HasExact(tt, "beta") {
-		t.Fatalf("2-project capsules missing; texts=%q", tt.Texts())
+	ttA.Advance(150 * time.Millisecond)
+	ttB.Advance(150 * time.Millisecond)
+	if !s1HasExact(ttB, "alpha") {
+		t.Fatalf("b lacks the foreign alpha capsule; texts=%q", ttB.Texts())
 	}
-	// 2 -> 3 -> 4: the predicate stays true the whole time.
-	openBundleDir(t, a, bundleProjDir(t, "gamma", map[string]string{"g.txt": "g\n"}))
-	tt.Advance(150 * time.Millisecond)
-	if !s1HasExact(tt, "gamma") {
-		t.Fatalf("project #3 capsule never appeared; texts=%q", tt.Texts())
+	openBundleDir(t, b, bundleProjDir(t, "beta", map[string]string{"b.txt": "b\n"}))
+	ttA.Advance(150 * time.Millisecond)
+	ttB.Advance(150 * time.Millisecond)
+	if !s1HasExact(ttA, "alpha") || !s1HasExact(ttA, "beta") {
+		t.Fatalf("a lacks the merged capsules; texts=%q", ttA.Texts())
 	}
-	openBundleDir(t, a, bundleProjDir(t, "delta", map[string]string{"d.txt": "d\n"}))
-	tt.Advance(150 * time.Millisecond)
-	if !s1HasExact(tt, "delta") {
-		t.Fatalf("project #4 capsule never appeared; texts=%q", tt.Texts())
+	bB := b.activeBundle
+	b.closeBundle(bB)
+	ttA.Advance(150 * time.Millisecond)
+	ttB.Advance(150 * time.Millisecond)
+	if s1HasExact(ttA, "beta") {
+		t.Fatalf("closed beta left a ghost capsule in a; texts=%q", ttA.Texts())
 	}
-	// 4 -> 3: closing a non-active project removes exactly its capsule.
-	var beta *projectBundle
-	for _, b := range a.bundles {
-		if bundleDisplayName(b) == "beta" {
-			beta = b
-		}
-	}
-	if beta == nil {
-		t.Fatal("beta bundle not found")
-	}
-	a.closeBundle(beta)
-	tt.Advance(150 * time.Millisecond)
-	if len(a.bundles) != 3 {
-		t.Fatalf("bundles = %d after close, want 3", len(a.bundles))
-	}
-	if s1HasExact(tt, "beta") {
-		t.Fatalf("closed beta left a ghost capsule; texts=%q", tt.Texts())
-	}
-	for _, want := range []string{"alpha", "gamma", "delta"} {
-		if !s1HasExact(tt, want) {
-			t.Fatalf("capsule %q missing after close; texts=%q", want, tt.Texts())
-		}
+	if !s1HasExact(ttA, "alpha") {
+		t.Fatalf("alpha capsule lost after the close; texts=%q", ttA.Texts())
 	}
 	// Crossing the 1050px compact tier while staying >=900 rebuilds.
-	tt.Resize(1000, 800)
-	tt.Advance(150 * time.Millisecond)
-	if !s1HasExact(tt, "alpha") || !s1HasExact(tt, "delta") {
-		t.Fatalf("capsules lost across compact tier; texts=%q", tt.Texts())
+	ttA.Resize(1000, 800)
+	ttA.Advance(150 * time.Millisecond)
+	if !s1HasExact(ttA, "alpha") {
+		t.Fatalf("capsules lost across compact tier; texts=%q", ttA.Texts())
 	}
-	s1AssertClean(t, tt)
+	s1AssertClean(t, ttA)
 }
 
-// Fix 1b: the narrow projects dropdown must drop a closed project's
-// row while staying open (Show(open) bool never flips on close).
+// Fix 1b: the narrow projects dropdown must drop a project another
+// window closed while staying open.
 func TestProjectsPanelRowRemoval(t *testing.T) {
-	a, tt := newBundleTesterApp(t, 800)
+	_, a, b, ttA, ttB := newSharedProjectApps(t, 800)
 	openBundleDir(t, a, bundleProjDir(t, "alpha", map[string]string{"a.txt": "a\n"}))
-	openBundleDir(t, a, bundleProjDir(t, "beta", map[string]string{"b.txt": "b\n"}))
-	openBundleDir(t, a, bundleProjDir(t, "gamma", map[string]string{"g.txt": "g\n"}))
-	tt.Advance(150 * time.Millisecond)
-	a.projectsOpen.Set(true)
-	tt.Advance(150 * time.Millisecond)
-	if !a.projectsOpen.Peek() {
+	openBundleDir(t, b, bundleProjDir(t, "beta", map[string]string{"b.txt": "b\n"}))
+	ttA.Advance(150 * time.Millisecond)
+	ttB.Advance(150 * time.Millisecond)
+	b.projectsOpen.Set(true)
+	ttB.Advance(150 * time.Millisecond)
+	if !b.projectsOpen.Peek() {
 		t.Fatal("projects panel did not open")
 	}
-	for _, want := range []string{"alpha", "beta", "gamma"} {
-		if !s1HasExact(tt, want) {
-			t.Fatalf("panel row %q missing; texts=%q", want, tt.Texts())
+	for _, want := range []string{"alpha", "beta"} {
+		if !s1HasExact(ttB, want) {
+			t.Fatalf("panel row %q missing; texts=%q", want, ttB.Texts())
 		}
 	}
-	var beta *projectBundle
-	for _, b := range a.bundles {
-		if bundleDisplayName(b) == "beta" {
-			beta = b
-		}
+	a.closeBundle(a.activeBundle)
+	ttB.Advance(150 * time.Millisecond)
+	if !b.projectsOpen.Peek() {
+		t.Fatal("panel closed when the other window closed its project")
 	}
-	a.closeBundle(beta)
-	tt.Advance(150 * time.Millisecond)
-	if !a.projectsOpen.Peek() {
-		t.Fatal("panel closed when one of three projects closed")
+	if s1HasExact(ttB, "alpha") {
+		t.Fatalf("closed alpha row stayed in the open panel; texts=%q", ttB.Texts())
 	}
-	if s1HasExact(tt, "beta") {
-		t.Fatalf("closed beta row stayed in the open panel; texts=%q", tt.Texts())
+	if !s1HasExact(ttB, "beta") {
+		t.Fatalf("own row missing after the close; texts=%q", ttB.Texts())
 	}
-	if !s1HasExact(tt, "alpha") || !s1HasExact(tt, "gamma") {
-		t.Fatalf("surviving rows missing after close; texts=%q", tt.Texts())
-	}
-	s1AssertClean(t, tt)
+	s1AssertClean(t, ttB)
 }
 
 // Fix 2a: pixel window resizes must not destroy/remount the split

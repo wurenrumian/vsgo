@@ -3730,18 +3730,6 @@ func (msgs Messages) TitlebarFocusWindow() string {
 	return Catalog.Format(msgs.locale, "titlebar_focus_window", nil)
 }
 
-// ToastMovingRemoteProjectNewWindow says "Moving remote project to a new window; it will reconnect."
-// in the language the app shows.
-func ToastMovingRemoteProjectNewWindow() string {
-	return i18n.Say(func(l string) string { return In(l).ToastMovingRemoteProjectNewWindow() })
-}
-
-// ToastMovingRemoteProjectNewWindow says "Moving remote project to a new window; it will reconnect."
-// in the language of msgs.
-func (msgs Messages) ToastMovingRemoteProjectNewWindow() string {
-	return Catalog.Format(msgs.locale, "toast_moving_remote_project_new_window", nil)
-}
-
 // ToastPrefixError says "{prefix}: {error}"
 // in the language the app shows.
 func ToastPrefixError(prefix string, error string) string {
@@ -3752,18 +3740,6 @@ func ToastPrefixError(prefix string, error string) string {
 // in the language of msgs.
 func (msgs Messages) ToastPrefixError(prefix string, error string) string {
 	return Catalog.Format(msgs.locale, "toast_prefix_error", map[string]any{"prefix": prefix, "error": error})
-}
-
-// ToastKeptProjectsUnsaved says "{count, plural, one {Kept # project(s) with unsaved changes.} other {Kept # project(s) with unsaved changes.}}"
-// in the language the app shows.
-func ToastKeptProjectsUnsaved(count int) string {
-	return i18n.Say(func(l string) string { return In(l).ToastKeptProjectsUnsaved(count) })
-}
-
-// ToastKeptProjectsUnsaved says "{count, plural, one {Kept # project(s) with unsaved changes.} other {Kept # project(s) with unsaved changes.}}"
-// in the language of msgs.
-func (msgs Messages) ToastKeptProjectsUnsaved(count int) string {
-	return Catalog.Format(msgs.locale, "toast_kept_projects_unsaved", map[string]any{"count": count})
 }
 
 // ToastKeptLruProject says "Kept the least recently used project with unsaved changes; too many projects are open."

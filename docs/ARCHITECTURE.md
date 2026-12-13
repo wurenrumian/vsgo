@@ -123,9 +123,13 @@ identifier 为 `io.github.wurenrumian.vsgo`。
 
 项目切换的正确性由 `projectBundle` 守卫（`project_bundle.go`）：
 
-- 每个打开的项目是一个 bundle（buffers、LSP、git、transport 的集合），
-  `App` 只认 `bundleIsActive(b) && !b.destroyed` 为当前 bundle；
-  切换/关闭时旧 bundle 先标记 `destroyed` 并取消其 context。
+- **一个窗口只承载一个项目**（`maxBundles = 1`）：每个打开的项目是一个 bundle
+  （buffers、LSP、git、transport 的集合），打开另一个项目会先 settle 当前 bundle
+  的脏文档，再标记 `destroyed`、取消其 context，然后在同一窗口打开新项目；
+  `App` 只认 `bundleIsActive(b) && !b.destroyed` 为当前 bundle。
+- 标题栏的项目胶囊是跨窗口的项目清单（`project_registry.go`）：所有窗口看到同一组、
+  同一顺序；点击本窗口的项目即切换，点击别的窗口的项目聚焦其 owning window，
+  项目 key 在进程内只有一个 owner 窗口（`claimProject`）。
 - 后台任务在回写前必须自检 `bundleIsActive` 且未销毁，否则丢弃结果；
   任务内阻塞的 IO/RPC 必须挂 bundle 的 `context.Context`，切换时被取消。
 - 单飞与代数（generation）模式用于请求竞态收敛：SSH 拨号（`dialSeq` 单飞）、

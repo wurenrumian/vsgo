@@ -72,7 +72,9 @@ func TestProjectOwnershipReleaseAllowsReopen(t *testing.T) {
 	o.closeWindow(e.id)
 }
 
-func TestMoveProjectRestoresOpenFiles(t *testing.T) {
+// A project reopens from its session snapshot in a fresh window once
+// the owning window closes it; open files come back.
+func TestReopenProjectRestoresOpenFiles(t *testing.T) {
 	tempSettingsFile(t)
 	a := New()
 	closeAppOnCleanup(t, a)
@@ -90,19 +92,25 @@ func TestMoveProjectRestoresOpenFiles(t *testing.T) {
 		t.Fatal("precondition: no active bundle")
 	}
 
-	a.moveBundleToNewWindow(a.activeBundle)
-	na := a.Orchestrator().active()
-	if na == a {
-		t.Fatal("move did not activate a new window")
-	}
+	// The project's window is its home: a fresh window opens the same
+	// project only after the owner releases it (Close Project).
+	key := a.activeBundle.key
+	a.closeBundle(a.activeBundle)
+	e := a.Orchestrator().openWindow(a)
+	na := e.app
 	closeAppOnCleanup(t, na)
 	nt := ui.NewTester(na.View, 1200, 800)
 	nt.Advance(200 * time.Millisecond)
+	na.openProjectLocal(dir)
+	nt.Advance(200 * time.Millisecond)
 	if na.bufs == nil {
-		t.Fatal("moved window has no buffers")
+		t.Fatal("reopened window has no buffers")
+	}
+	if na.activeBundle == nil || na.activeBundle.key != key {
+		t.Fatalf("reopened bundle = %+v, want key %q", na.activeBundle, key)
 	}
 	if _, ok := na.bufs.Get("x.txt"); !ok {
-		t.Fatalf("moved window did not restore open file x.txt: %v", na.bufs.Docs())
+		t.Fatalf("reopened window did not restore open file x.txt: %v", na.bufs.Docs())
 	}
-	a.Orchestrator().closeWindow(a.Orchestrator().activeID)
+	a.Orchestrator().closeWindow(e.id)
 }

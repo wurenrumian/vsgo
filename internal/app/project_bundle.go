@@ -19,9 +19,9 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// project. Switching projects parks the outgoing bundle (its signal
-// values are copied into its snapshot, its services keep running)
-const maxBundles = 4
+// maxBundles caps how many projects one window holds: the window is
+// the project's home, so opening another project retires this one.
+const maxBundles = 1
 
 // projectBundle is one project's resident state. The service
 type projectBundle struct {
@@ -667,9 +667,11 @@ func (a *App) closeTransientPrompts() {
 	a.renameDoc = nil
 }
 
-// seedStubsFromSettings creates stub bundles (desc + key only) for
-// every persisted OpenProjects entry, in persisted order. Runs once.
-func (a *App) seedStubsFromSettings() { a.seedStubsFrom(a.settings.OpenProjects) }
+// seedStubsFromSettings creates the stub for the project this window
+// had open. A window holds one project, so only the active one returns.
+func (a *App) seedStubsFromSettings() {
+	a.seedStubsFrom(activeProjectFirst(a.settings.OpenProjects, a.settings.ActiveProject))
+}
 
 func (a *App) seedStubsFrom(descs []RecentProject) {
 	if a.seedStubsDone {
@@ -678,6 +680,9 @@ func (a *App) seedStubsFrom(descs []RecentProject) {
 	a.seedStubsDone = true
 	hub := a.ensureHub()
 	for _, r := range descs {
+		if len(a.bundles) > 0 {
+			break // one project per window
+		}
 		key := sessionKeyForDesc(r)
 		if a.bundleByKey(key) != nil {
 			continue

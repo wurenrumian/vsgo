@@ -355,7 +355,7 @@ func (o *windowOrchestrator) openWindowWithState(from *App, state isettings.Wind
 	if from != nil && from.settings.Zoom != 0 {
 		na.settings.Zoom = from.settings.Zoom
 	}
-	na.seedStubsFrom(state.OpenProjects)
+	na.seedStubsFrom(activeProjectFirst(state.OpenProjects, state.ActiveProject))
 	if na.restoreLastEnabled() {
 		target := na.bundleByKey(state.ActiveProject)
 		if target == nil && len(na.bundles) > 0 {

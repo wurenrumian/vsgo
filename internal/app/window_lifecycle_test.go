@@ -23,27 +23,13 @@ import (
 // project list and dropping the timer.
 func TestWindowClosePreservesOpenProjectsAndFlushes(t *testing.T) {
 	p := tempSettingsFile(t)
-	a, tt := newBundleTesterApp(t, 1200)
+	a, _ := newBundleTesterApp(t, 1200)
 	dirA := bundleProjDir(t, "alpha", map[string]string{"a.txt": "a\n"})
-	dirB := bundleProjDir(t, "beta", map[string]string{"b.txt": "b\n"})
 
 	bA := openBundleDir(t, a, dirA)
 	da := a.openRel("a.txt", nil, false)
 	if da == nil {
 		t.Fatal("a.txt did not open")
-	}
-	da.Buffer.Set("dirty a\n")
-
-	// Switch to B (A parks with its dirty doc).
-	a.postRun(func() { openBundleDir(t, a, dirB) })
-	tt.Advance(100 * time.Millisecond)
-	bB := a.activeBundle
-	if bB == nil || bB == bA {
-		t.Fatal("B did not become the active bundle")
-	}
-	db := a.openRel("b.txt", nil, false)
-	if db == nil {
-		t.Fatal("b.txt did not open")
 	}
 	// Pending debounced write that a bare stopSettingsWatch would drop.
 	a.settings.EditorFontSize = 20
@@ -51,8 +37,8 @@ func TestWindowClosePreservesOpenProjectsAndFlushes(t *testing.T) {
 	if !a.hub.hasPendingSave(a) {
 		t.Fatal("saveSettingsSoon left no pending timer to flush")
 	}
-	if len(a.settings.OpenProjects) != 2 {
-		t.Fatalf("precondition: in-memory OpenProjects = %v, want 2 entries", a.settings.OpenProjects)
+	if len(a.settings.OpenProjects) != 1 {
+		t.Fatalf("precondition: in-memory OpenProjects = %v, want the one project", a.settings.OpenProjects)
 	}
 
 	o := a.Orchestrator()
@@ -69,67 +55,41 @@ func TestWindowClosePreservesOpenProjectsAndFlushes(t *testing.T) {
 	}
 
 	got := loadSettings(p)
-	if len(got.OpenProjects) != 2 {
-		t.Fatalf("persisted OpenProjects = %v, want both projects preserved", got.OpenProjects)
+	if len(got.OpenProjects) != 1 || got.OpenProjects[0].Path != dirA {
+		t.Fatalf("persisted OpenProjects = %v, want the project preserved", got.OpenProjects)
 	}
-	if got.ActiveProject != bB.key {
-		t.Fatalf("persisted ActiveProject = %q, want %q (B)", got.ActiveProject, bB.key)
+	if got.ActiveProject != bA.key {
+		t.Fatalf("persisted ActiveProject = %q, want %q", got.ActiveProject, bA.key)
 	}
 	if got.EditorFontSize != 20 {
 		t.Fatalf("pending pref flush lost: EditorFontSize = %d, want 20", got.EditorFontSize)
 	}
-	ses, ok := got.Sessions[bB.key]
-	if !ok || !strings.Contains(strings.Join(ses.OpenFiles, ","), "b.txt") {
-		t.Fatalf("active session not flushed synchronously: %+v", got.Sessions[bB.key])
+	ses, ok := got.Sessions[bA.key]
+	if !ok || !strings.Contains(strings.Join(ses.OpenFiles, ","), "a.txt") {
+		t.Fatalf("active session not flushed synchronously: %+v", got.Sessions[bA.key])
 	}
 }
 
-// Fix 2: dirtyDocs scans parked bundles, deduped by Doc pointer, so
-// confirmQuit/confirmAllQuit prompt for a parked project's edits.
-func TestDirtyDocsScansParkedBundles(t *testing.T) {
-	a, tt := newBundleTesterApp(t, 1200)
-	dirA := bundleProjDir(t, "alpha", map[string]string{"a.txt": "a\n"})
-	dirB := bundleProjDir(t, "beta", map[string]string{"b.txt": "b\n"})
-
+// dirtyDocs reports each dirty document once; confirmQuit and
+// confirmAllQuit abort on a cancel.
+func TestDirtyDocsPromptsAndAbortsQuit(t *testing.T) {
+	a, _ := newBundleTesterApp(t, 1200)
+	dirA := bundleProjDir(t, "alpha", map[string]string{"a.txt": "a\n", "b.txt": "b\n"})
 	openBundleDir(t, a, dirA)
 	da := a.openRel("a.txt", nil, false)
 	if da == nil {
 		t.Fatal("a.txt did not open")
 	}
 	da.Buffer.Set("dirty a\n")
-
-	a.postRun(func() { openBundleDir(t, a, dirB) })
-	tt.Advance(100 * time.Millisecond)
-	// B is active and clean; the only dirty doc lives in parked A.
-	dirty := a.dirtyDocs()
-	if len(dirty) != 1 || dirty[0] != da {
-		t.Fatalf("dirtyDocs = %v, want exactly the parked A doc", dirty)
-	}
-
-	// confirmQuit must prompt for the parked doc (previously: 0 prompts).
-	var asked []string
-	a.confirmDialog = func(msg, _ string) bool { asked = append(asked, msg); return true }
-	if !a.confirmQuit() {
-		t.Fatal("confirmQuit = false, want true (parked doc discarded)")
-	}
-	if len(asked) != 1 || !strings.Contains(asked[0], "a.txt") {
-		t.Fatalf("confirmQuit dialogs = %v, want one for a.txt", asked)
-	}
-	// A cancel on the parked doc must abort the quit.
-	a.confirmDialog = func(string, string) bool { return false }
-	if a.confirmQuit() {
-		t.Fatal("confirmQuit = true, want false (parked doc cancel aborts)")
-	}
-
-	// Dedup: dirtying the active doc adds it once, never twice.
 	db := a.openRel("b.txt", nil, false)
 	if db == nil {
 		t.Fatal("b.txt did not open")
 	}
 	db.Buffer.Set("dirty b\n")
-	dirty = a.dirtyDocs()
+
+	dirty := a.dirtyDocs()
 	if len(dirty) != 2 {
-		t.Fatalf("dirtyDocs = %d docs, want 2 (active + parked, deduped)", len(dirty))
+		t.Fatalf("dirtyDocs = %d docs, want 2", len(dirty))
 	}
 	counts := map[string]int{}
 	for _, d := range dirty {
@@ -139,12 +99,23 @@ func TestDirtyDocsScansParkedBundles(t *testing.T) {
 		t.Fatalf("dirtyDocs rels = %v, want a.txt and b.txt exactly once", counts)
 	}
 
-	// confirmAllQuit inherits the scan: a parked-doc cancel aborts all-quit.
+	var asked []string
+	a.confirmDialog = func(msg, _ string) bool { asked = append(asked, msg); return true }
+	if !a.confirmQuit() {
+		t.Fatal("confirmQuit = false, want true (docs discarded)")
+	}
+	if len(asked) != 2 {
+		t.Fatalf("confirmQuit dialogs = %v, want one per dirty doc", asked)
+	}
+	a.confirmDialog = func(string, string) bool { return false }
+	if a.confirmQuit() {
+		t.Fatal("confirmQuit = true, want false (cancel aborts)")
+	}
+
 	o := newWindowOrchestrator()
 	o.ensureRegistered(a)
-	a.confirmDialog = func(string, string) bool { return false }
 	if o.confirmAllQuit() {
-		t.Fatal("confirmAllQuit = true, want false (parked dirty doc cancels)")
+		t.Fatal("confirmAllQuit = true, want false (dirty doc cancels)")
 	}
 }
 

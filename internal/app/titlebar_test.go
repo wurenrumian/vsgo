@@ -39,11 +39,12 @@ func TestTitleBarRightButtonsClickThrough(t *testing.T) {
 			t.Errorf("title bar missing %q; texts=%q", want, tt.Texts())
 		}
 	}
-	// Centered title still renders (project name, no active doc).
+	// The centered title carries the focused document only: the project
+	// name already lives in the capsule row and must not repeat here.
 	a.projectName.Set(filepath.Join("work", "myproj"))
 	tt.Advance(100 * time.Millisecond)
-	if !tt.HasText("myproj - vsgo") {
-		t.Fatalf("centered title missing; texts=%q", tt.Texts())
+	if tt.HasText("myproj - vsgo") {
+		t.Fatalf("centered title duplicated the project name; texts=%q", tt.Texts())
 	}
 
 	if err := tt.Click("Commands"); err != nil {
@@ -205,16 +206,41 @@ func TestTitleBarSingleProjectCapsuleWide(t *testing.T) {
 	if !tt.HasText("Add Project") {
 		t.Fatalf("single-project capsule row lacks Add Project; texts=%q", tt.Texts())
 	}
-	if !tt.HasText("alpha - vsgo") {
-		t.Fatalf("centered title missing; texts=%q", tt.Texts())
+	if tt.HasText("alpha - vsgo") {
+		t.Fatalf("centered title duplicated the project name; texts=%q", tt.Texts())
 	}
 	if r, ok := tt.Find("alpha"); !ok || r.X < 0 || float64(r.X)+float64(r.W) > 1280 {
 		t.Fatalf("alpha capsule rect %v ok=%v escapes 1280px", r, ok)
 	}
 	openBundleDir(t, a, bundleProjDir(t, "beta", map[string]string{"b.txt": "b\n"}))
 	tt.Advance(150 * time.Millisecond)
-	if !s1HasExact(tt, "alpha") || !s1HasExact(tt, "beta") {
-		t.Fatalf("multi-project capsules missing; texts=%q", tt.Texts())
+	// One project per window: the second open replaces the first.
+	if s1HasExact(tt, "alpha") {
+		t.Fatalf("retired project still has a capsule; texts=%q", tt.Texts())
+	}
+	if !s1HasExact(tt, "beta") {
+		t.Fatalf("replacement capsule missing; texts=%q", tt.Texts())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked reads: %v", u)
+	}
+}
+
+// The centered title is the focused document's name only; the project
+// name lives in the capsule row.
+func TestTitleBarCenteredTitleShowsDocOnly(t *testing.T) {
+	a, tt := newBundleTesterApp(t, 1280)
+	openBundleDir(t, a, bundleProjDir(t, "alpha", map[string]string{"a.txt": "a\n"}))
+	tt.Advance(150 * time.Millisecond)
+	if err := tt.Click("a.txt"); err != nil {
+		t.Fatalf("open a.txt: %v; texts=%q", err, tt.Texts())
+	}
+	tt.Advance(150 * time.Millisecond)
+	if !tt.HasText("a.txt - vsgo") {
+		t.Fatalf("centered title lacks the document name; texts=%q", tt.Texts())
+	}
+	if tt.HasText("alpha - vsgo") {
+		t.Fatalf("centered title still repeats the project name; texts=%q", tt.Texts())
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("untracked reads: %v", u)

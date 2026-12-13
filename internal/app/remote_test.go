@@ -121,9 +121,10 @@ func TestRemoteSessionDisconnectReconnect(t *testing.T) {
 		t.Fatalf("unsaved edits lost: text=%q modified=%v", got, d2.Buffer.Modified())
 	}
 
-	// Opening a local project clears host identity and state.
-	// The reconnected doc is still dirty ("draft"): the switch
-	// parks the remote bundle (T-0061) with no confirm to drive.
+	// Opening a local project retires the remote bundle. The reconnected
+	// doc is still dirty ("draft"), so the switch asks first; discarding
+	// clears the remote identity and state.
+	a.confirmDialog = func(string, string) bool { return true }
 	a.openProjectLocal(t.TempDir())
 	tt.Advance(100 * time.Millisecond)
 	if got := a.remoteHost.Peek(); got != "" {

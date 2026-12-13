@@ -203,47 +203,6 @@ func TestSecondaryWindowPromotesOnProjectOpen(t *testing.T) {
 	o.closeWindow(e.id)
 }
 
-// "Move Project to New Window" reopens the project from its session
-// snapshot in a fresh App; the source window no longer holds it.
-func TestMoveProjectToNewWindowReopensProject(t *testing.T) {
-	a, _ := openTreeApp(t)
-	if a.activeBundle == nil {
-		t.Fatal("precondition: no active bundle")
-	}
-	key := a.activeBundle.key
-	srcBufs := a.bufs
-	o := a.Orchestrator()
-	o.ensureRegistered(a)
-	before := o.len()
-	a.moveBundleToNewWindow(a.activeBundle)
-	if o.len() != before+1 {
-		t.Fatalf("window count = %d, want %d", o.len(), before+1)
-	}
-	na := o.active()
-	if na == a {
-		t.Fatal("active window did not move to the new window")
-	}
-	closeAppOnCleanup(t, na)
-	nt := ui.NewTester(na.View, 1200, 800)
-	nt.Advance(150 * time.Millisecond)
-	if !na.hasProject.Peek() || na.projectKey == "" {
-		t.Fatalf("moved project did not open: hasProject=%v key=%q", na.hasProject.Peek(), na.projectKey)
-	}
-	if na.sessionKey != key {
-		t.Fatalf("moved sessionKey = %q, want %q", na.sessionKey, key)
-	}
-	if na.bufs == nil || na.bufs == srcBufs {
-		t.Fatal("moved window shares the source buffer manager")
-	}
-	if na.slot != "main-2" {
-		t.Fatalf("moved window slot = %q, want main-2", na.slot)
-	}
-	if a.bundleByKey(key) != nil {
-		t.Fatal("source window still holds the moved project")
-	}
-	o.closeWindow(o.activeID)
-}
-
 // Exit-confirm aggregation across windows (confirmAllQuit): dirty
 // docs in ANY window run the per-document flow and any cancel
 // aborts; a fully clean tree with the setting on asks exactly once.

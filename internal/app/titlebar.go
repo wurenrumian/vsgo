@@ -2,7 +2,6 @@ package app
 
 import (
 	"fmt"
-	"path/filepath"
 
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
@@ -58,10 +57,8 @@ func (a *App) projectCapsuleMenu(m *ui.Menu, b *projectBundle) {
 	if b != a.activeBundle {
 		m.Item("Activate").OnClick(func() { a.activateBundleByKey(b.key) })
 	}
-	m.Item("Move Project to New Window").OnClick(func() { a.moveBundleToNewWindow(b) })
 	m.Separator()
 	m.Item("Close Project").OnClick(func() { a.closeBundle(b) })
-	m.Item("Close Other Projects").OnClick(func() { a.closeOtherBundles(b) })
 	m.Item("Copy Path").OnClick(func() { a.copyText(a.bundlePathLabel(b)) })
 }
 
@@ -118,13 +115,13 @@ func (a *App) foreignProjectCapsule(p sharedProject, compact bool) {
 	el.Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			if p.Remote {
-				ui.Icon(iconGlobe).Style(s.Width(16), s.Height(16), s.TextColor(colChromeMuted))
+				ui.Icon(iconGlobe).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
 			}
 			if !p.Trusted {
-				ui.Icon(iconLock).Style(s.Width(14), s.Height(14), s.TextColor(colChromeMuted))
+				ui.Icon(iconLock).Style(s.Width(14), s.Height(14), s.TextColor(colChromeText))
 			}
 			ui.Text(p.Name).Style(
-				s.FontSize(13), s.TextColor(colChromeMuted), s.SingleLine(true),
+				s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true),
 				s.MinWidth(minW), s.MaxWidth(maxW))
 		})
 	})
@@ -197,45 +194,44 @@ func (a *App) projectsPanel() {
 			Role(ui.RoleDialog).Label("Open Projects").
 			OverlayShortcut(0, ui.KeyEscape, func() { a.closeProjectsPanel() }).Children(func() {
 			ui.Text("Open Projects").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Padding(0, 4))
-			for _, b := range a.bundles {
-				b := b
-				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Height(32), s.Padding(0, 6)).Children(func() {
-					name := ui.Button(bundleDisplayName(b)).Style(styleFlatButton, s.Padding(0, 8))
-					name.Label(bundleDisplayName(b)).OnClick(func() {
-						a.closeProjectsPanel()
-						if a.activeBundle != b {
-							a.activateBundleByKey(b.key)
-						}
-					})
-					ui.Text(func() string { return a.bundleStatusText(b) }).Style(
-						s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-					if b == a.activeBundle {
-						ui.Text("Active").Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
-					} else {
-						x := ui.Button("×").Style(styleFlatButton, s.Padding(0, 8))
-						x.Label("Close " + bundleDisplayName(b)).Tooltip("Close Project").
-							OnClick(func() {
-								a.closeBundle(b)
-								if len(a.bundles) < 2 {
-									a.projectsOpen.Set(false)
-								}
-							})
-					}
-				})
-			}
 			for _, v := range a.sharedProjectCapsules() {
-				if v.bundle != nil || v.foreign == nil {
-					continue
-				}
-				p := *v.foreign
+				v := v
+				own := v.bundle
 				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Height(32), s.Padding(0, 6)).Children(func() {
-					name := ui.Button(p.Name).Style(styleFlatButton, s.Padding(0, 8))
-					name.Label(p.Name).OnClick(func() {
+					name := ui.Button(v.name()).Style(styleFlatButton, s.Padding(0, 8))
+					name.Label(v.name()).OnClick(func() {
 						a.closeProjectsPanel()
-						a.focusProjectOwner(p.Key)
+						if own != nil {
+							if a.activeBundle != own {
+								a.activateBundle(own)
+							}
+							return
+						}
+						a.focusProjectOwner(v.foreign.Key)
 					})
-					ui.Text(locales.TitlebarProjectInAnotherWindow()).Style(
+					status := ""
+					if own != nil {
+						status = a.bundleStatusText(own)
+					} else {
+						status = locales.TitlebarProjectInAnotherWindow()
+					}
+					ui.Text(status).Style(
 						s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+					if own == nil {
+						return
+					}
+					if own == a.activeBundle {
+						ui.Text("Active").Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
+						return
+					}
+					x := ui.Button("×").Style(styleFlatButton, s.Padding(0, 8))
+					x.Label("Close " + v.name()).Tooltip("Close Project").
+						OnClick(func() {
+							a.closeBundle(own)
+							if len(a.bundles) < 2 {
+								a.projectsOpen.Set(false)
+							}
+						})
 				})
 			}
 			ui.Row().Style(s.Gap(2), s.Align(s.Center), s.Padding(4, 0, 0)).Children(func() {
@@ -303,14 +299,10 @@ func (a *App) titleBar(c *ui.Context) {
 		})
 		ui.Show(func() bool {
 			_ = a.bundlesVer.Get()
-			return len(a.sharedProjectCapsules()) == 0 || a.remoteHost.Get() != ""
+			return len(a.sharedProjectCapsules()) == 0 && a.remoteHost.Get() == ""
 		}, func() {
-			titleBarButton(iconFolder, func() string {
-				if a.remoteHost.Get() != "" {
-					return "Open Remote Folder…"
-				}
-				return "Open Folder…"
-			}, "Open a folder on this machine or the connected remote", func() { a.openFolder() })
+			titleBarButton(iconFolder, func() string { return "Open Folder…" },
+				"Open a folder on this machine", func() { a.openFolder() })
 		})
 		ui.Show(func() bool {
 			_ = a.bundlesVer.Get()
@@ -348,22 +340,21 @@ func (a *App) titleBar(c *ui.Context) {
 			a.projectCapsulesRow(int(size.Peek().Width))
 		})
 		ui.Text(func() string {
-			proj := a.projectName.Get()
-			base := ""
-			if proj != "" {
-				base = filepath.Base(proj)
-			}
 			if rel := a.focusedDocRel(); rel != "" && a.bufs != nil {
-				if d, ok := a.bufs.Get(rel); ok && base != "" {
-					return d.Name() + " - " + base + " - vsgo"
+				if d, ok := a.bufs.Get(rel); ok {
+					return d.Name() + " - vsgo"
 				}
-			}
-			if base != "" {
-				return base + " - vsgo"
 			}
 			return ""
 		}).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextAlign(s.Center), s.FontSize(13), s.TextColor(colChromeMuted)).TooltipTruncated()
 		ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
+			// The remote-session folder switch lives with the other
+			// session controls on the right so it never crowds the
+			// project capsules on the left.
+			ui.Show(func() bool { return a.remoteHost.Get() != "" }, func() {
+				titleBarButton(iconFolder, func() string { return "Open Remote Folder…" },
+					"Browse folders on the connected remote", func() { a.openFolder() })
+			})
 			ui.Show(func() bool { return a.remoteHost.Get() != "" }, func() {
 				a.openLocalIconButton()
 			})
