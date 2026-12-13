@@ -596,6 +596,18 @@ func (a *App) resetToWelcome() {
 	a.bumpBundlesVer()
 }
 
+// promoteEditorRoot turns a window's synthetic file-parent root into a
+// real project: it stops being editor-only and joins the shortcut row,
+// which a file-only launch deliberately skipped.
+func (a *App) promoteEditorRoot() {
+	b := a.activeBundle
+	if b == nil || !b.editorRoot {
+		return
+	}
+	b.editorRoot = false
+	a.pinProjectShortcut(b.desc)
+}
+
 // openProjectLocal opens a local directory (used by the folder dialog and
 // the VSGO_PROJECT env var for smoke runs). Switching only parks the
 func (a *App) openProjectLocal(dir string) {
@@ -610,9 +622,7 @@ func (a *App) openProjectLocal(dir string) {
 		if rootAbs != "" && sameLocalRootPath(rootAbs, dir) {
 			// The synthetic root itself is chosen as the project:
 			// promote it in place instead of building a second bundle.
-			if a.activeBundle != nil && a.activeBundle.editorRoot {
-				a.activeBundle.editorRoot = false
-			}
+			a.promoteEditorRoot()
 			a.pendingEditorRoot = false
 			if a.atLocalRoot(dir) && a.activeBundle != nil && !a.activeBundle.trusted {
 				a.trustBundle(a.activeBundle)
@@ -629,9 +639,7 @@ func (a *App) openProjectLocal(dir string) {
 			a.trustBundle(a.activeBundle)
 		}
 		if a.isEditorOnly() {
-			if a.activeBundle != nil {
-				a.activeBundle.editorRoot = false
-			}
+			a.promoteEditorRoot()
 			a.setEditorOnly(false)
 			a.recordOpenProjects()
 		}
@@ -661,9 +669,7 @@ func (a *App) openProjectLocal(dir string) {
 			a.pendingRootIntent = trustIntentRestore
 		}
 		a.pendingEditorRoot = false
-		if a.activeBundle != nil {
-			a.activeBundle.editorRoot = false
-		}
+		a.promoteEditorRoot()
 		a.setEditorOnly(false)
 		a.recordOpenProjects()
 	}

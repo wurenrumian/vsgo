@@ -297,7 +297,12 @@ func (a *App) buildBundleIntent(t transport.Transport, desc RecentProject, inten
 		a.bundles = append(a.bundles, b)
 	}
 	a.bumpBundlesVer()
-	a.pinProjectShortcut(desc)
+	if !b.editorRoot {
+		// A file-only launch roots its window at the file's parent
+		// without claiming it as a project, so it must not add a
+		// shortcut chip either.
+		a.pinProjectShortcut(desc)
+	}
 	return b
 }
 

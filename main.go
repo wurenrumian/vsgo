@@ -380,7 +380,10 @@ func main() {
 		})
 		// Register main window (quit-confirm/focus funnel; idempotent race).
 		a.AttachWindow(w)
-		if os.Getenv("VSGO_SHOT") == "" {
+		if os.Getenv("VSGO_SHOT") == "" && !target.FileOnly {
+			// A file-only launch opens just that file: restoring the
+			// previous session's windows on top of it would make a
+			// double-clicked file cost a whole workspace.
 			a.RestoreAdditionalWindows()
 		}
 	})

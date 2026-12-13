@@ -71,6 +71,27 @@ func TestOpenFileOnlyLaunchFreshWindow(t *testing.T) {
 	if _, ok := a.settings.Sessions[localSessionKey(dir)]; ok {
 		t.Fatal("editor parent got a persisted session")
 	}
+	// ...and never joins the project shortcut row.
+	for _, r := range a.settings.ProjectShortcuts {
+		if r.Kind == "local" && sameLocalRootPath(r.Path, dir) {
+			t.Fatalf("file-only launch pinned its parent as a shortcut: %+v", a.settings.ProjectShortcuts)
+		}
+	}
+	// Choosing the parent folder as the project promotes it: now it does
+	// join the row.
+	a.openProjectLocal(dir)
+	if !a.atLocalRoot(dir) || a.isEditorOnly() {
+		t.Fatalf("same-root promotion failed: editorOnly=%v root=%q", a.isEditorOnly(), a.projectName.Peek())
+	}
+	found := false
+	for _, r := range a.settings.ProjectShortcuts {
+		if r.Kind == "local" && sameLocalRootPath(r.Path, dir) {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("promoted project missing from shortcuts: %+v", a.settings.ProjectShortcuts)
+	}
 }
 
 // Running instance with an empty (mounted) window converts it in
