@@ -1,4 +1,4 @@
-<p align="center"><img src="assets/icon.png" width="120" alt="VSGO"></p>
+<p align="center"><img src="resources/icon.png" width="120" alt="VSGO"></p>
 
 <h1 align="center">VSGO</h1>
 
