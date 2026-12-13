@@ -1858,6 +1858,18 @@ func (msgs Messages) SettingsRowEditorStickyScroll() string {
 	return Catalog.Format(msgs.locale, "settings_row_editorStickyScroll", nil)
 }
 
+// SettingsRowEditorMinimap says "Editor Minimap"
+// in the language the app shows.
+func SettingsRowEditorMinimap() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowEditorMinimap() })
+}
+
+// SettingsRowEditorMinimap says "Editor Minimap"
+// in the language of msgs.
+func (msgs Messages) SettingsRowEditorMinimap() string {
+	return Catalog.Format(msgs.locale, "settings_row_editorMinimap", nil)
+}
+
 // SettingsRowFormatOnSave says "Format on Save"
 // in the language the app shows.
 func SettingsRowFormatOnSave() string {
@@ -2156,6 +2168,18 @@ func SettingsRowHintEditorStickyScroll() string {
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintEditorStickyScroll() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_editorStickyScroll", nil)
+}
+
+// SettingsRowHintEditorMinimap says "Show a per-line minimap at the right edge of the editor; absent = off. Window-level, no folder override."
+// in the language the app shows.
+func SettingsRowHintEditorMinimap() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorMinimap() })
+}
+
+// SettingsRowHintEditorMinimap says "Show a per-line minimap at the right edge of the editor; absent = off. Window-level, no folder override."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintEditorMinimap() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_editorMinimap", nil)
 }
 
 // SettingsRowHintFormatOnSave says "Run Format Document as part of saving a file; absent means off."

@@ -271,6 +271,12 @@ func (a *App) effectiveEditorStickyScroll() bool {
 	return a.settings.EditorStickyScroll == nil || *a.settings.EditorStickyScroll
 }
 
+// effectiveEditorMinimap reports whether the minimap strip shows;
+// absent/nil means off.
+func (a *App) effectiveEditorMinimap() bool {
+	return a.settings.EditorMinimap != nil && *a.settings.EditorMinimap
+}
+
 // folderOrUserBool resolves a *bool save-chain pref: the folder's
 func folderOrUserBool(has bool, folderVal bool, user *bool) bool {
 	if has {
@@ -536,6 +542,12 @@ func (a *App) setUserPref(key string, raw json.RawMessage) error {
 			return err
 		}
 		a.settings.EditorStickyScroll = v
+	case "editorMinimap":
+		v, err := decodePrefJSON[*bool](raw)
+		if err != nil {
+			return err
+		}
+		a.settings.EditorMinimap = v
 	case "formatOnSave":
 		v, err := decodePrefJSON[*bool](raw)
 		if err != nil {
@@ -630,6 +642,8 @@ func (a *App) applySettingsKey(key string) {
 		if a.sidebarVisible != nil {
 			a.sidebarVisible.Set(!a.settings.SidebarHidden)
 		}
+	case "editorMinimap":
+		a.bumpLayoutVersion()
 	case "autoSave":
 		if a.effectiveAutoSave() != "afterDelay" {
 			a.cancelAutoSaveTimer()

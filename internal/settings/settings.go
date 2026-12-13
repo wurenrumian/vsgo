@@ -85,6 +85,7 @@ type Settings struct {
 	ColumnGuides          []int   `json:"columnGuides,omitempty"`          // column ruler positions; empty hides
 	PreviewMermaid        *bool   `json:"previewMermaid,omitempty"`        // nil = render enabled (framework behaviour)
 	EditorStickyScroll    *bool   `json:"editorStickyScroll,omitempty"`    // nil = sticky scroll on
+	EditorMinimap         *bool   `json:"editorMinimap,omitempty"`         // nil = off; window-level, no folder override
 	FormatOnSave          *bool   `json:"formatOnSave,omitempty"`          // nil = off; save-chain format step
 	OrganizeImportsOnSave *bool   `json:"organizeImportsOnSave,omitempty"` // nil = off; save-chain organize-imports step
 	FixAllOnSave          *bool   `json:"fixAllOnSave,omitempty"`          // nil = off; save-chain fix-all step

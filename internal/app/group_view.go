@@ -178,14 +178,26 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 		}
 		ctrl := a.stickyFor(g.ID)
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			el := editor.View(st).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
-			attachEditorSmoothScroll(el, st, a.zoomBy, func() { ctrl.publish(a) })
-			a.editorEls[g.ID] = el
-			switch groupIndex(a.layout, g.ID) {
-			case 0:
-				a.editorEl = el
-			case 1:
-				a.editorEl2 = el
+			var el ui.Element
+			mount := func() {
+				el = editor.View(st).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
+				attachEditorSmoothScroll(el, st, a.zoomBy, func() { ctrl.publish(a) })
+				a.editorEls[g.ID] = el
+				switch groupIndex(a.layout, g.ID) {
+				case 0:
+					a.editorEl = el
+				case 1:
+					a.editorEl2 = el
+				}
+			}
+			showMinimap := a.effectiveEditorMinimap() && doc.Buffer != nil && minimapBuildVisible(doc.Buffer.LineCount(), a.minimapStateFor(g).lastHeight)
+			if showMinimap {
+				ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Gap(4)).Children(func() {
+					mount()
+					a.minimapView(g, doc, st)
+				})
+			} else {
+				mount()
 			}
 			if pos, selLen, ok := a.takePendingGotoSelect(g, doc.Rel); ok {
 				st.GoTo(pos)

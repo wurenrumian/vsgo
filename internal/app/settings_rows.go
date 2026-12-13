@@ -75,6 +75,8 @@ func settingsRowTitle(key string) string {
 		return locales.SettingsRowPreviewMermaid()
 	case "editorStickyScroll":
 		return locales.SettingsRowEditorStickyScroll()
+	case "editorMinimap":
+		return locales.SettingsRowEditorMinimap()
 	case "formatOnSave":
 		return locales.SettingsRowFormatOnSave()
 	case "organizeImportsOnSave":
@@ -145,6 +147,8 @@ func settingsRowEnglishTitle(key string) string {
 		return en.SettingsRowPreviewMermaid()
 	case "editorStickyScroll":
 		return en.SettingsRowEditorStickyScroll()
+	case "editorMinimap":
+		return en.SettingsRowEditorMinimap()
 	case "formatOnSave":
 		return en.SettingsRowFormatOnSave()
 	case "organizeImportsOnSave":
@@ -214,6 +218,8 @@ func settingsRowHint(key string) string {
 		return locales.SettingsRowHintPreviewMermaid()
 	case "editorStickyScroll":
 		return locales.SettingsRowHintEditorStickyScroll()
+	case "editorMinimap":
+		return locales.SettingsRowHintEditorMinimap()
 	case "formatOnSave":
 		return locales.SettingsRowHintFormatOnSave()
 	case "organizeImportsOnSave":
@@ -282,6 +288,8 @@ func settingsRowEnglishHint(key string) string {
 		return en.SettingsRowHintPreviewMermaid()
 	case "editorStickyScroll":
 		return en.SettingsRowHintEditorStickyScroll()
+	case "editorMinimap":
+		return en.SettingsRowHintEditorMinimap()
 	case "formatOnSave":
 		return en.SettingsRowHintFormatOnSave()
 	case "organizeImportsOnSave":

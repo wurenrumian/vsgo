@@ -62,6 +62,11 @@ func (a *App) applySharedPrefs(loaded Settings) {
 	a.settings.ColumnGuides = slices.Clone(loaded.ColumnGuides)
 	a.settings.PreviewMermaid = loaded.PreviewMermaid
 	a.settings.EditorStickyScroll = loaded.EditorStickyScroll
+	minimapWas := a.effectiveEditorMinimap()
+	a.settings.EditorMinimap = loaded.EditorMinimap
+	if a.effectiveEditorMinimap() != minimapWas {
+		a.bumpLayoutVersion()
+	}
 	a.settings.FormatOnSave = loaded.FormatOnSave
 	a.settings.OrganizeImportsOnSave = loaded.OrganizeImportsOnSave
 	a.settings.FixAllOnSave = loaded.FixAllOnSave

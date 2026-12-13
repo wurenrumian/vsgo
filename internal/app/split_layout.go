@@ -107,7 +107,9 @@ type editorGroup struct {
 	shownRel string
 	// focusPending asks the next editor mount to take keyboard focus.
 	focusPending bool
-	Ver          *ui.Signal[int]
+	// minimap caches aggregated rows + drag state for this group's strip.
+	minimap *minimapCache
+	Ver     *ui.Signal[int]
 }
 
 func newEditorGroup(id int, active, preview *ui.Signal[string]) *editorGroup {

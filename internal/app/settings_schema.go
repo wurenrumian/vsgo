@@ -113,6 +113,10 @@ var settingsSchema = []settingsField{
 		Folder: true,
 	},
 	{
+		Key: "editorMinimap", Category: settingsCategoryEditor, Kind: settingsKindBool,
+		Folder: false,
+	},
+	{
 		Key: "formatOnSave", Category: settingsCategoryEditor, Kind: settingsKindBool,
 		Folder: true,
 	},
