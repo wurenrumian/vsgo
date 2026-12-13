@@ -70,6 +70,9 @@
 - `FolderPrefs`（文件夹级 `.vsgo/settings.json`）：仅白名单键可覆盖（`folderKeysSet`）；窗口级字段
   （缩放/侧栏/最近/会话）永不来自文件夹。`Has*` 区分「未设置」与「显式设为默认」。单字段非法仅丢该字段。
 - 原子写：同目录临时文件 + rename；崩溃不留下半写文件。
+- 搜索历史：`searchHistory` 为最近 20 条查询（`MaxSearchHistory`），加载时 `NormalizeSearchHistory` 去空、去重、截断；`PushSearchHistory` 把新查询折到队首。仅用户级。
+- 界面字体：`uiFontFamily` 为可选字符串；加载时 `NormalizeUIFontFamily` 去空白，`NormalizeUIFontFamilyAllowed` 丢弃 `ui.FontFamilies()` 之外的家族；空串 = 系统默认。仅用户级。
+- 更新偏好：`updatesAutoCheck`/`updatesAutoDownload` 为用户级布尔；`lastRunVersion` 存 State，用于升级后一次性 What's New。自动检查关闭时不得发起后台网络请求。
 
 ## 3. `internal/buffers`：打开文档
 
@@ -122,6 +125,11 @@
 - `projectPrefix`：项目根在仓库内的相对前缀（根相同时 `""`）。仅在结果「落定」（rev-parse 成功或确为非仓库）
   后缓存；瞬时失败保持未落定，下次调用重试，不把 `""` 锁死。本地路径做符号链接/8.3 规范化后比较；
   大小写折叠仅本地 Windows。
+- 分支：`CreateBranch(ctx, name, start, checkout)` 先 `check-ref-format refs/heads/<name>`，再
+  `checkout -b` 或 `branch`；`DeleteBranch` 拒绝当前分支，`-d`/`-D` 由 `force` 决定；
+  `BranchMerged` 先验证两个 ref 再 `merge-base --is-ancestor`（传输层丢退出码时，非 fatal 失败按未合并处理）；
+  `DeleteRemoteBranch` 用 `push <remote> --delete <branch>`，`SplitRemoteBranch` 以首个 `/` 拆分远程跟踪名。
+  这些写操作都持 `cmd` 锁；网络删除走 `safeNetworkArgs`。
 
 ## 6. `internal/lsp`：语言服务器
 
@@ -173,6 +181,8 @@
 - 环境变量（用户面）：`VSGO_PROJECT`（启动打开目录）、`VSGO_THEME`（`system|dark|light`）、
   `VSGO_SETTINGS`（设置文件路径，测试隔离用）、`VSGO_SHOT`（截图运行：跳过单实例锁）、
   `VSGO_NEW_INSTANCE=1`（第二进程逃生口）、`VSGO_KEYBINDINGS`（键位文件路径，优先于默认位置）。
+  开发截图另认 `VSGO_GALLERY`（目录，批量状态图）、`VSGO_REPO_DIR`（真实仓库）、
+  `VSGO_VIEW`（`editor|search|picker|settings|keybindings`）、`VSGO_MINIMAP=1`。
   启动旗标 `-project`/`-theme` 优先于同名环境变量；位置参数后旗标不再解析（flag 包语义）。
   `VSGO_DELETE_PATH`/`VSGO_DELETE_ISDIR` 是删除到回收站时传给子进程的内部变量，非用户契约。
 - 启动分类（`main.go`）：显式 `-project`/`VSGO_PROJECT` 原样取用（存在性交由 transport）；否则首个现存目录

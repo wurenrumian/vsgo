@@ -96,6 +96,23 @@ Picker 200 条纯数据 fixture 连打 5 键（每键 ≤ 50、总量 < 开 pick
 - `benchmark`（`bench_test.go`）测墙钟吞吐，与门禁互补：数量变了先看
   benchmark 的输入规模常量，不要混改两处口径。
 
+## 截图回归
+
+`TestScreenshotUI` 在 headless `ui.Tester` 上渲染真实 View，不需要窗口：
+
+```sh
+VSGO_REPO_DIR=$PWD VSGO_VIEW=editor VSGO_MINIMAP=1 \
+  VSGO_SHOT=assets/readme/editor.png go test ./internal/app -run TestScreenshotUI -count=1
+VSGO_GALLERY=gallery go test ./internal/app -run TestScreenshotUI -count=1
+```
+
+- `VSGO_REPO_DIR` + `VSGO_SHOT`：单图；`VSGO_VIEW` 取 `editor`、`search`、`picker`、
+  `settings`、`keybindings`，默认是真实仓库的 Source Control 视图。
+- `VSGO_GALLERY`：一次输出 welcome/explorer/search-empty/source-control/problems/errors/
+  ssh-panel/settings/commands/keybindings 十张状态图。
+- 截图只读真实仓库代码，不写设置；README 的 `assets/readme/*.png` 由上述命令生成。
+  生成含 SSH 主机列表等本机配置的截图时不得提交（隐私）。
+
 ## CI
 
 - Linux：`go test -race . ./internal/...`

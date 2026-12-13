@@ -3,6 +3,30 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 格式，版本号见
 `mygo.json` 的 `version`。
 
+## [Unreleased]
+
+### 新增
+
+- **单文件打开**：`vsgo <file>` / 双击每次都有可见结果；路径去重改为 2s TTL，只压同一次启动的重复投递；文件不属于已打开项目、也不属于现有轻量窗口目录时，新开轻量窗口并置前。
+- **分支创建/删除**：SCM 分支行右键 `New Branch from <name>…` / `Delete Branch…` / `Delete Remote Branch…`，标题行 `New Branch…`；未合并分支需二次 `Force Delete`，当前分支不可删。
+- **更新控制**：默认手动检查；设置页自动检查/自动下载开关、`Last Checked`、`Check for Updates Now`；状态栏 `↑ vX.Y.Z` 角标；升级后首启提示 What's New。
+- **sticky scroll**：`editorStickyScroll` 默认开，最多两层作用域钉在编辑区顶部，点击跳回；folder 可覆盖。
+- **minimap**：`editorMinimap` 默认关，右侧 12px 按行聚合色块 + 视口框，点击/拖动跳转，<200 行或 <100px 自动隐藏。
+- **面包屑同级菜单**：符号链尾 `▾` 列出同层兄弟符号（名称 + 行号），选中跳转。
+- **快捷键页**：By Command / By Key 两视图、按键排序与 Unassigned、冲突标红、双视图搜索、Reset All。
+- **搜索**：最近 20 条查询历史（↑/↓ 循环，设置页清除）；替换时每条结果显示 `− 原行 / + 新行` 预览；搜索与替换统一 RE2，非法正则行内报错。
+- **界面字体**：`uiFontFamily` 选择菜单/侧栏/标签等界面字体，System default 为首项，不影响编辑器字体。
+
+### 变更
+
+- 设置页搜索框不再在打开时弹出 tooltip，快捷键移入 placeholder。
+- README 全面重写，补充真实界面截图与开发/截图说明。
+
+### 修复
+
+- 同一终端反复打开同一文件只有第一次生效。
+- 跨目录单文件启动只提示 “outside editor window folder” 而不开窗。
+
 ## [1.1.0] - 2026-12-13
 
 ### 新增

@@ -98,14 +98,18 @@ identifier 为 `io.github.wurenrumian.vsgo`。
   （单实例）、`project.go`、`project_bundle.go`（bundle 表与切换）、`lifecycle.go`（启动恢复/关闭/欢迎页）、`session.go`、`resize.go`、`zoom.go`。
 - **视图**：`explorer_view.go`、`search_view.go`、`gitview.go`、`tabs.go`、`tabs_view.go`、
   `statusbar.go`、`titlebar.go`、`picker.go`、`split.go`、`theme.go`、`icons.go`、`fileicons.go`。
+- **阅读面**：`editor_sticky_scroll.go`（作用域索引与覆盖层）、`editor_minimap.go`（按行聚合色块）、
+  `search_history.go`（最近 20 条查询与逐结果替换预览）、`updater.go`（手动优先的更新接线）。
 - **设置/键位**：`settings.go`、`settings_schema.go`、`settings_merge.go`、`settings_watch.go`、
   `settings_ui.go`（面板生命周期/容器）、`settings_rows.go`（schema 行与控件）、
-  `keybindings.go`、`keybindings_ui.go`。
+  `keybindings.go`、`keybindings_ui.go`、`keybindings_rows.go`（按键视图排序/冲突纯函数）。
 - **编辑/LSP 接线**：`editorwire.go`、`edits.go`、`search_actions.go`、`lsp_actions.go`、`commands.go`、`editor_cmds_table.go`、
   `problems.go`、`docsymbols.go`、`blame_inlay.go`、`lsp_configuration.go`、`language.go`。
 - **编辑器窗（卫星窗）**：`editor_window.go`（窗/标签模型与生命周期）、`editor_window_actions.go`（打开/分离/关闭/归位）、`editor_window_view.go`（窗 chrome 与标签条渲染）、`editor_window_drag.go`（拖回宿主的指针/落点判定）。
 - **Git/远程**：`git_actions.go`、`git_diff_actions.go`、`sshpanel.go`（状态/拨号编排）、`sshpanel_view.go`
   （overlay 渲染）、`remote_open.go`、`remote_reconnect.go`、`trust.go`、`watcher.go`。
+
+阅读面的实现约束：sticky scroll 按缓冲版本缓存缩进/Go 声明索引，滚动时二分首个可见行，只算最多两层钉住行；minimap 在缓冲版本或尺寸变化时把行聚合到地图像素行，`Draw` 为 O(地图高度)，不做逐帧全文扫描；两者默认值不同（sticky 开、minimap 关），开关都在 schema 里。面包屑的同级菜单复用 LSP 文档符号的 `Depth` 与父级行范围，不额外请求服务器。搜索历史与替换预览共用一个 150ms 防抖，预览与实际写入走同一 RE2 编译结果。更新器默认 `DisableAutomaticChecks`，所有插件调用都经 `updater.go` 的 recover 守卫，headless 测试不依赖插件存在。
 
 单文件规模保持在 ~990 行以内；拆分必须是纯文件级搬迁（符号集不变、行为不变）。
 
