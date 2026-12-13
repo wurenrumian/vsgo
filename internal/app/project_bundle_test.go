@@ -118,7 +118,7 @@ func TestBundleReplaceSettleRejectAndAccept(t *testing.T) {
 }
 
 // 4. Close semantics: closing the window's project resets to the
-// welcome page; the capsule goes with it.
+// welcome page; its shortcut chip stays for reopening.
 func TestBundleCloseLastReturnsToWelcome(t *testing.T) {
 	a, tt := newBundleTesterApp(t, 1200)
 	bA := openBundleDir(t, a, bundleProjDir(t, "alpha", map[string]string{"a.txt": "a\n"}))
@@ -140,8 +140,16 @@ func TestBundleCloseLastReturnsToWelcome(t *testing.T) {
 	if !tt.HasText("No project open.") {
 		t.Fatalf("welcome text missing; texts=%q", tt.Texts())
 	}
-	if s1HasExact(tt, "alpha") {
-		t.Fatalf("closed project still has a capsule; texts=%q", tt.Texts())
+	if !s1HasExact(tt, "alpha") {
+		t.Fatalf("shortcut chip dropped with the project; texts=%q", tt.Texts())
+	}
+	// Clicking the chip reopens the project.
+	if err := tt.Click("alpha"); err != nil {
+		t.Fatalf("reopen chip click: %v; texts=%q", err, tt.Texts())
+	}
+	tt.Advance(200 * time.Millisecond)
+	if a.activeBundle == nil || bundleDisplayName(a.activeBundle) != "alpha" {
+		t.Fatalf("chip click did not reopen the project: %+v", a.activeBundle)
 	}
 }
 

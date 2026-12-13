@@ -1,8 +1,12 @@
 package app
 
 import (
+	"path"
+	"path/filepath"
 	"slices"
 	"sort"
+
+	isettings "vsgo/internal/settings"
 )
 
 // sharedProject is one window's open project as seen by other
@@ -174,17 +178,20 @@ func (a *App) clearProjectRegistry() {
 	}
 }
 
-// projectCapsuleView is one title-bar capsule: a local bundle or a
-// foreign registry entry, never both.
+// projectCapsuleView is one title-bar shortcut chip: the pinned
+// project, plus the live bundle (this window) or the owning window's
+// registry entry when it is open right now.
 type projectCapsuleView struct {
+	desc    RecentProject
 	bundle  *projectBundle
 	foreign *sharedProject
 }
 
-// sharedProjectCapsules is the process-wide project row: every open
-// project, in one order for all windows. The entry owned by this
-// window carries its live bundle (for the dirty dot and activation);
-// the rest are foreign and only route to their owning window.
+// sharedProjectCapsules is the process-wide shortcut row: the pinned
+// projects in user order, identical in every window. A chip resolves
+// to this window's bundle while open here (dirty dot, highlight), to
+// the owning window's entry while open elsewhere, and to the bare
+// shortcut otherwise.
 func (a *App) sharedProjectCapsules() []projectCapsuleView {
 	if a == nil {
 		return nil
@@ -192,24 +199,34 @@ func (a *App) sharedProjectCapsules() []projectCapsuleView {
 	var out []projectCapsuleView
 	seen := map[string]bool{}
 	slot := a.slotID()
-	if a.hub != nil {
-		for _, p := range a.hub.allProjects() {
-			if p.Key == "" || seen[p.Key] {
-				continue
-			}
-			seen[p.Key] = true
-			if p.OwnerSlot == slot {
-				if b := a.ownBundleByKey(p.Key); b != nil {
-					out = append(out, projectCapsuleView{bundle: b})
-					continue
+	for _, r := range a.settings.ProjectShortcuts {
+		key := sessionKeyForDesc(r)
+		if key == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		v := projectCapsuleView{desc: r}
+		if b := a.ownBundleByKey(key); b != nil {
+			v.bundle = b
+			out = append(out, v)
+			continue
+		}
+		if a.hub != nil {
+			if owner, ok := a.hub.projectOwnerSlot(key); ok && owner != slot {
+				for _, p := range a.hub.allProjects() {
+					if p.Key != key {
+						continue
+					}
+					p := p
+					v.foreign = &p
+					break
 				}
 			}
-			p := p
-			out = append(out, projectCapsuleView{foreign: &p})
 		}
+		out = append(out, v)
 	}
-	// Bundles not yet published to the registry (startup, hub-less
-	// tests) still need a capsule of their own.
+	// A project opened before its shortcut was recorded (legacy
+	// session, hub-less tests) still needs a chip.
 	for _, b := range a.bundles {
 		if b == nil || b.destroyed || b.editorRoot {
 			continue
@@ -224,7 +241,7 @@ func (a *App) sharedProjectCapsules() []projectCapsuleView {
 			}
 			seen[key] = true
 		}
-		out = append(out, projectCapsuleView{bundle: b})
+		out = append(out, projectCapsuleView{desc: b.desc, bundle: b})
 	}
 	return out
 }
@@ -253,5 +270,71 @@ func (v projectCapsuleView) name() string {
 	if v.foreign != nil {
 		return v.foreign.Name
 	}
-	return ""
+	return recentProjectName(v.desc)
+}
+
+// openNow reports whether the chip's project is open in any window.
+func (v projectCapsuleView) openNow() bool { return v.bundle != nil || v.foreign != nil }
+
+// projectShortcutIndex returns the settings index of key, or -1.
+func (a *App) projectShortcutIndex(key string) int {
+	for i, r := range a.settings.ProjectShortcuts {
+		if sessionKeyForDesc(r) == key {
+			return i
+		}
+	}
+	return -1
+}
+
+// pinProjectShortcut puts desc at the front of the shortcut row and
+// publishes it: other windows see the chip right away.
+func (a *App) pinProjectShortcut(desc RecentProject) {
+	key := sessionKeyForDesc(desc)
+	if key == "" {
+		return
+	}
+	list := make([]RecentProject, 0, len(a.settings.ProjectShortcuts)+1)
+	list = append(list, desc)
+	for _, r := range a.settings.ProjectShortcuts {
+		if sessionKeyForDesc(r) == key {
+			continue
+		}
+		list = append(list, r)
+	}
+	if len(list) > isettings.MaxProjectShortcuts {
+		list = list[:isettings.MaxProjectShortcuts]
+	}
+	a.settings.ProjectShortcuts = list
+	a.saveSettings()
+	a.bumpBundlesVer()
+}
+
+// unpinProjectShortcut drops key from the row; the caller decides
+// whether the project stays open.
+func (a *App) unpinProjectShortcut(key string) {
+	idx := a.projectShortcutIndex(key)
+	if idx < 0 {
+		return
+	}
+	a.settings.ProjectShortcuts = append(
+		append([]RecentProject(nil), a.settings.ProjectShortcuts[:idx]...),
+		a.settings.ProjectShortcuts[idx+1:]...)
+	a.saveSettings()
+	a.bumpBundlesVer()
+}
+
+// recentProjectName is a shortcut chip's label: the folder base for a
+// local project, the host/root label for an SSH one.
+func recentProjectName(r RecentProject) string {
+	if r.Kind == "ssh" {
+		if base := path.Base(r.Root); base != "" && base != "." && base != "/" {
+			return base
+		}
+		return r.Host
+	}
+	base := filepath.Base(filepath.Clean(r.Path))
+	if base == "." || base == string(filepath.Separator) || base == "" {
+		return r.Path
+	}
+	return base
 }

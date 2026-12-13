@@ -37,4 +37,9 @@ var (
 		Pose:         true,
 		ExitDuration: motionExit,
 	}
+	// motionChevron turns tree chevrons; pose only, no layout change.
+	motionChevron = &ui.Transition{
+		Animation: ui.Animation{Duration: motionFast, Ease: ui.EaseOut},
+		Pose:      true,
+	}
 )

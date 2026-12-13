@@ -357,7 +357,61 @@ func MergePartitions(diskPrefs, diskState, curPrefs, curState, snapPrefs, snapSt
 	if err := mergeOpenProjectsInto(state, diskState, curState, snapState); err != nil {
 		return nil, nil, err
 	}
+	if err := mergeShortcutsInto(state, diskState, curState, snapState); err != nil {
+		return nil, nil, err
+	}
 	return prefs, state, nil
+}
+
+// mergeShortcutsInto: both changed => union by IdentityKey, cur order
+// first, then disk-only. One-sided handled by scalar splice.
+func mergeShortcutsInto(out, disk, cur, snap map[string]json.RawMessage) error {
+	const key = "projectShortcuts"
+	curChanged := !MapKeyEqual(cur, snap, key)
+	diskChanged := !MapKeyEqual(disk, snap, key)
+	if !curChanged || !diskChanged {
+		return nil
+	}
+	decode := func(part map[string]json.RawMessage) ([]RecentProject, error) {
+		raw, ok := part[key]
+		if !ok {
+			return nil, nil
+		}
+		var list []RecentProject
+		if err := json.Unmarshal(raw, &list); err != nil {
+			return nil, fmt.Errorf("%s: %w", key, err)
+		}
+		return list, nil
+	}
+	curList, err := decode(cur)
+	if err != nil {
+		return err
+	}
+	diskList, err := decode(disk)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	merged := make([]RecentProject, 0, len(curList)+len(diskList))
+	for _, r := range append(append([]RecentProject{}, curList...), diskList...) {
+		if k := r.IdentityKey(); !seen[k] {
+			seen[k] = true
+			merged = append(merged, r)
+		}
+	}
+	if len(merged) > MaxProjectShortcuts {
+		merged = merged[:MaxProjectShortcuts]
+	}
+	if len(merged) == 0 {
+		delete(out, key)
+		return nil
+	}
+	raw, err := json.Marshal(merged)
+	if err != nil {
+		return err
+	}
+	out[key] = raw
+	return nil
 }
 
 // readPartitionFile: missing = empty map, exists=false; other errors propagate.

@@ -53,84 +53,143 @@ func titleBarButton(icon *ui.SVG, label func() string, tip string, onClick func(
 	el.Label(label).Tooltip(tip).OnClick(onClick)
 }
 
-func (a *App) projectCapsuleMenu(m *ui.Menu, b *projectBundle) {
-	if b != a.activeBundle {
-		m.Item("Activate").OnClick(func() { a.activateBundleByKey(b.key) })
+func (a *App) projectCapsuleMenu(m *ui.Menu, v projectCapsuleView) {
+	key := sessionKeyForDesc(v.desc)
+	if v.bundle != nil && v.bundle != a.activeBundle {
+		m.Item("Activate").OnClick(func() { a.activateBundleByKey(v.bundle.key) })
+	}
+	if v.bundle != nil {
+		m.Item("Close Project").OnClick(func() { a.closeBundle(v.bundle) })
+	}
+	if !v.openNow() {
+		m.Item("Open").OnClick(func() { a.openShortcutProject(v.desc) })
 	}
 	m.Separator()
-	m.Item("Close Project").OnClick(func() { a.closeBundle(b) })
-	m.Item("Copy Path").OnClick(func() { a.copyText(a.bundlePathLabel(b)) })
+	m.Item("Remove from Shortcuts").OnClick(func() { a.removeProjectShortcut(key) })
+	m.Item("Copy Path").OnClick(func() {
+		if v.bundle != nil {
+			a.copyText(a.bundlePathLabel(v.bundle))
+			return
+		}
+		a.copyText(v.desc.Label())
+	})
 }
 
-func (a *App) projectCapsule(b *projectBundle, compact bool) {
+// capsuleChip renders one shortcut chip regardless of whether its
+// project is open here, open elsewhere, or closed.
+func (a *App) capsuleChip(v projectCapsuleView, compact bool) {
 	minW, maxW := float32(0), float32(240)
 	if compact {
 		minW, maxW = 56, 120
 	}
+	b := v.bundle
+	active := func() bool {
+		_ = a.bundlesVer.Get()
+		return b != nil && a.activeBundle == b
+	}
 	el := ui.Button("").Style(styleFlatButton, s.Padding(0, 10),
 		s.Background(func() s.Color {
-			_ = a.bundlesVer.Get()
-			if a.activeBundle == b {
+			if active() {
 				return colEditorBG
 			}
 			return s.Transparent
 		}),
 		s.Checked(s.Background(colEditorBG), s.TextColor(colChromeText)))
-	el.Checked(func() bool {
-		_ = a.bundlesVer.Get()
-		return a.activeBundle == b
-	})
+	el.Checked(active)
 	el.Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			if a.bundleIsRemote(b) {
+			if a.shortcutIsRemote(v) {
 				ui.Icon(iconGlobe).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
 			}
-			ui.Show(func() bool { return !bundleTrustedOf(b) }, func() {
+			if a.shortcutUntrusted(v) {
 				ui.Icon(iconLock).Style(s.Width(14), s.Height(14), s.TextColor(colChromeText))
-			})
-			ui.Text(func() string { return bundleDisplayName(b) }).Style(
+			}
+			ui.Text(v.name()).Style(
 				s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true),
 				s.MinWidth(minW), s.MaxWidth(maxW))
-			ui.Show(func() bool { return bundleDirtyCount(b) > 0 }, func() {
+			ui.Show(func() bool { return b != nil && bundleDirtyCount(b) > 0 }, func() {
 				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(s.Palette.Accent))
 			})
 		})
 	})
-	el.Label(func() string { return bundleDisplayName(b) }).
-		Tooltip(func() string { return a.bundleTooltip(b) }).
-		OnClick(func() {
-			if a.activeBundle != b {
-				a.activateBundleByKey(b.key)
-			}
-		})
-	el.ContextMenu(func(m *ui.Menu) { a.projectCapsuleMenu(m, b) })
+	el.Label(v.name()).
+		Tooltip(func() string { return a.capsuleTooltip(v) }).
+		OnClick(func() { a.activateShortcut(v) })
+	el.ContextMenu(func(m *ui.Menu) { a.projectCapsuleMenu(m, v) })
 }
 
-func (a *App) foreignProjectCapsule(p sharedProject, compact bool) {
-	minW, maxW := float32(0), float32(240)
-	if compact {
-		minW, maxW = 56, 120
+// activateShortcut routes a chip click: open here, or jump to the
+// window that already holds the project.
+func (a *App) activateShortcut(v projectCapsuleView) {
+	switch {
+	case v.bundle != nil:
+		if a.activeBundle != v.bundle {
+			a.activateBundle(v.bundle)
+		}
+	case v.foreign != nil:
+		a.focusProjectOwner(v.foreign.Key)
+	default:
+		a.openShortcutProject(v.desc)
 	}
-	el := ui.Button("").Style(styleFlatButton, s.Padding(0, 10), s.Background(s.Transparent))
-	el.Children(func() {
-		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			if p.Remote {
-				ui.Icon(iconGlobe).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
-			}
-			if !p.Trusted {
-				ui.Icon(iconLock).Style(s.Width(14), s.Height(14), s.TextColor(colChromeText))
-			}
-			ui.Text(p.Name).Style(
-				s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true),
-				s.MinWidth(minW), s.MaxWidth(maxW))
-		})
-	})
-	el.Label(p.Name).
-		Tooltip(p.Name + "\n" + locales.TitlebarProjectOpenInAnotherWindow()).
-		OnClick(func() { a.focusProjectOwner(p.Key) })
-	el.ContextMenu(func(m *ui.Menu) {
-		m.Item(locales.TitlebarFocusWindow()).OnClick(func() { a.focusProjectOwner(p.Key) })
-	})
+}
+
+// shortcutIsRemote/Untrusted describe a chip; an open project answers
+// from its live bundle, a closed one from the descriptor and trust map.
+func (a *App) shortcutIsRemote(v projectCapsuleView) bool {
+	switch {
+	case v.bundle != nil:
+		return a.bundleIsRemote(v.bundle)
+	case v.foreign != nil:
+		return v.foreign.Remote
+	default:
+		return v.desc.Kind == "ssh"
+	}
+}
+
+func (a *App) shortcutUntrusted(v projectCapsuleView) bool {
+	switch {
+	case v.bundle != nil:
+		return !bundleTrustedOf(v.bundle)
+	case v.foreign != nil:
+		return !v.foreign.Trusted
+	default:
+		_, ok := a.settings.TrustedProjects[sessionKeyForDesc(v.desc)]
+		return !ok
+	}
+}
+
+func (a *App) capsuleTooltip(v projectCapsuleView) string {
+	switch {
+	case v.bundle != nil:
+		return a.bundleTooltip(v.bundle)
+	case v.foreign != nil:
+		return v.foreign.Name + "\n" + locales.TitlebarProjectOpenInAnotherWindow()
+	default:
+		return v.name() + "\n" + v.desc.Label() + "\n" + locales.TitlebarShortcutClosed()
+	}
+}
+
+// openShortcutProject opens a pinned project's chip in this window.
+func (a *App) openShortcutProject(desc RecentProject) {
+	if desc.Kind == "ssh" {
+		a.openRecentSSH(desc)
+		return
+	}
+	if desc.Path != "" {
+		a.openProjectLocal(desc.Path)
+	}
+}
+
+// removeProjectShortcut drops a chip. Removing the project this window
+// has open closes it too, so the row and the window stay in sync.
+func (a *App) removeProjectShortcut(key string) {
+	if key == "" {
+		return
+	}
+	if a.activeBundle != nil && sessionKeyForDesc(a.activeBundle.desc) == key {
+		a.closeBundle(a.activeBundle)
+	}
+	a.unpinProjectShortcut(key)
 }
 
 func (a *App) projectCapsulesRow(width int) {
@@ -138,14 +197,10 @@ func (a *App) projectCapsulesRow(width int) {
 	// the parent DynamicOn key drives re-render on bundle changes.
 	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MaxWidth(float32(width*45/100))).Children(func() {
 		for _, v := range a.sharedProjectCapsules() {
-			if v.bundle != nil {
-				a.projectCapsule(v.bundle, width < 1050)
-			} else if v.foreign != nil {
-				a.foreignProjectCapsule(*v.foreign, width < 1050)
-			}
+			a.capsuleChip(v, width < 1050)
 		}
 		plus := ui.Button("+").Style(styleFlatButton, s.Padding(0, 8))
-		plus.Label("Add Project").Tooltip("Open Local Folder or Connect SSH").
+		plus.Label("Add Project Shortcut").Tooltip(locales.TitlebarAddShortcut()).
 			OnClick(func() { a.openAddProjectPicker() })
 	})
 }
@@ -201,19 +256,16 @@ func (a *App) projectsPanel() {
 					name := ui.Button(v.name()).Style(styleFlatButton, s.Padding(0, 8))
 					name.Label(v.name()).OnClick(func() {
 						a.closeProjectsPanel()
-						if own != nil {
-							if a.activeBundle != own {
-								a.activateBundle(own)
-							}
-							return
-						}
-						a.focusProjectOwner(v.foreign.Key)
+						a.activateShortcut(v)
 					})
 					status := ""
-					if own != nil {
+					switch {
+					case own != nil:
 						status = a.bundleStatusText(own)
-					} else {
+					case v.foreign != nil:
 						status = locales.TitlebarProjectInAnotherWindow()
+					default:
+						status = locales.TitlebarShortcutClosed()
 					}
 					ui.Text(status).Style(
 						s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))

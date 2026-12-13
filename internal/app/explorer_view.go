@@ -264,12 +264,16 @@ func (a *App) explorerView() {
 			)
 			toggle.Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-					ui.Text(func() string {
-						if a.treeRootOpen.Get() {
-							return "▾"
-						}
-						return "▸"
-					}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
+					ui.Icon(iconChevronRight).Style(
+						ui.Animate(motionChevron),
+						s.Width(12), s.Height(12), s.TextColor(colChromeMuted), s.NoShrink(true),
+						s.Dynamic(func() s.Attr {
+							if a.treeRootOpen.Get() {
+								return s.Rotate(90)
+							}
+							return s.Rotate(0)
+						}),
+					)
 					ui.Text(func() string {
 						if p := a.projectName.Get(); p != "" {
 							return filepath.Base(p)
@@ -609,15 +613,20 @@ func (a *App) fileTree() {
 					ui.Text("↳").Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
 				}
 				r.Arrow().Style(s.Width(16), s.Height(16), s.NoShrink(true)).Children(func() {
-					ui.Text(func() string {
-						if !r.HasChildren() {
-							return ""
-						}
-						if r.Expanded() {
-							return "▾"
-						}
-						return "▸"
-					}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Width(16), s.TextAlign(s.Center))
+					if !r.HasChildren() {
+						ui.Box().Style(s.Width(16), s.Height(16))
+						return
+					}
+					ui.Icon(iconChevronRight).Style(
+						ui.Animate(motionChevron),
+						s.Width(12), s.Height(12), s.TextColor(colChromeMuted),
+						s.Dynamic(func() s.Attr {
+							if r.Expanded() {
+								return s.Rotate(90)
+							}
+							return s.Rotate(0)
+						}),
+					)
 				})
 			})
 		}).

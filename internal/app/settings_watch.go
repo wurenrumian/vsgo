@@ -108,6 +108,9 @@ func (a *App) applySharedState(loaded Settings) {
 	if loaded.Recent != nil {
 		a.settings.Recent = slices.Clone(loaded.Recent)
 	}
+	if loaded.ProjectShortcuts != nil {
+		a.settings.ProjectShortcuts = slices.Clone(loaded.ProjectShortcuts)
+	}
 	if loaded.Last == nil {
 		a.settings.Last = nil
 	} else {
@@ -179,6 +182,9 @@ func cloneIntMap(m map[string]int) map[string]int {
 func (a *App) applyBroadcast(loaded Settings) {
 	a.applySharedPrefs(loaded)
 	a.applySharedState(loaded)
+	// The shortcut row is settings-driven: bump so each window rebuilds
+	// its chips when another window pins or unpins a project.
+	a.bumpBundlesVer()
 	a.settingsMod = settingsFileModTime(a.settingsFile)
 	if a.settingsOpen != nil && a.settingsOpen.Peek() {
 		a.panelSyncSignals()

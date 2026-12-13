@@ -27,6 +27,9 @@ const (
 	defaultAppIconID         = "a3"
 )
 
+// MaxProjectShortcuts bounds the title-bar shortcut row.
+const MaxProjectShortcuts = 12
+
 var validAppIconIDs = map[string]bool{
 	"a1": true, "a2": true, "a3": true, "a4": true, "a5": true,
 	"b1": true, "b2": true, "b3": true, "b4": true, "b5": true,
@@ -105,6 +108,9 @@ type Settings struct {
 	// OpenProjects/ActiveProject: resident bundles in first-open order; absent = empty.
 	OpenProjects  []RecentProject `json:"openProjects,omitempty"`
 	ActiveProject string          `json:"activeProject,omitempty"`
+	// ProjectShortcuts: the title-bar shortcut chips, in user order. A chip
+	// is a project the user pinned; it stays after the project closes.
+	ProjectShortcuts []RecentProject `json:"projectShortcuts,omitempty"`
 	// TrustedProjects: trusted project keys; absent = never decided.
 	TrustedProjects map[string]bool `json:"trustedProjects,omitempty"`
 	Windows         []WindowState   `json:"windows,omitempty"` // v4 multi-window snapshots; "main" mirrors top-level window fields

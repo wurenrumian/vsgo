@@ -308,6 +308,8 @@
   "titlebar_project_in_another_window": "在另一个窗口中",
   "titlebar_project_open_in_another_window": "在另一个窗口中打开 — 点击聚焦",
   "titlebar_focus_window": "聚焦窗口",
+  "titlebar_add_shortcut": "添加项目快捷标签（本地文件夹或 SSH）",
+  "titlebar_shortcut_closed": "未打开 — 点击在此窗口打开该项目",
   "toast_prefix_error": "{prefix}：{error}",
   "toast_kept_lru_project": "已保留最近最少使用的含未保存更改的项目；打开的项目过多。",
   "toast_keybindings_error": "keybindings.json：{error}",

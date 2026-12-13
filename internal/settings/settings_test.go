@@ -391,6 +391,29 @@ func TestMergePartitionsSessionsAndTrustedPerKey(t *testing.T) {
 	}
 }
 
+func TestMergePartitionsShortcutsUnion(t *testing.T) {
+	snap := rawPart(t, `{"projectShortcuts":[{"kind":"local","path":"/a"}]}`)
+	disk := rawPart(t, `{"projectShortcuts":[{"kind":"local","path":"/b"},{"kind":"local","path":"/a"}]}`)
+	cur := rawPart(t, `{"projectShortcuts":[{"kind":"local","path":"/c"},{"kind":"local","path":"/a"}]}`)
+	_, outState, err := MergePartitions(rawPart(t, ""), disk, rawPart(t, ""), cur, rawPart(t, ""), snap)
+	if err != nil {
+		t.Fatalf("MergePartitions: %v", err)
+	}
+	var merged []RecentProject
+	if err := json.Unmarshal(outState["projectShortcuts"], &merged); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"/c", "/a", "/b"}
+	if len(merged) != len(want) {
+		t.Fatalf("merged = %+v, want %v", merged, want)
+	}
+	for i, p := range want {
+		if merged[i].Path != p {
+			t.Fatalf("merged[%d] = %q, want %q (cur order first, then disk-only)", i, merged[i].Path, p)
+		}
+	}
+}
+
 func TestReadDiskPartitionsFutureVersion(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "settings.json")

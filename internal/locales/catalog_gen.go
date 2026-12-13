@@ -3730,6 +3730,30 @@ func (msgs Messages) TitlebarFocusWindow() string {
 	return Catalog.Format(msgs.locale, "titlebar_focus_window", nil)
 }
 
+// TitlebarAddShortcut says "Add a project shortcut (local folder or SSH)"
+// in the language the app shows.
+func TitlebarAddShortcut() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarAddShortcut() })
+}
+
+// TitlebarAddShortcut says "Add a project shortcut (local folder or SSH)"
+// in the language of msgs.
+func (msgs Messages) TitlebarAddShortcut() string {
+	return Catalog.Format(msgs.locale, "titlebar_add_shortcut", nil)
+}
+
+// TitlebarShortcutClosed says "Not open — click to open this project here"
+// in the language the app shows.
+func TitlebarShortcutClosed() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarShortcutClosed() })
+}
+
+// TitlebarShortcutClosed says "Not open — click to open this project here"
+// in the language of msgs.
+func (msgs Messages) TitlebarShortcutClosed() string {
+	return Catalog.Format(msgs.locale, "titlebar_shortcut_closed", nil)
+}
+
 // ToastPrefixError says "{prefix}: {error}"
 // in the language the app shows.
 func ToastPrefixError(prefix string, error string) string {

@@ -214,12 +214,17 @@ func TestTitleBarSingleProjectCapsuleWide(t *testing.T) {
 	}
 	openBundleDir(t, a, bundleProjDir(t, "beta", map[string]string{"b.txt": "b\n"}))
 	tt.Advance(150 * time.Millisecond)
-	// One project per window: the second open replaces the first.
-	if s1HasExact(tt, "alpha") {
-		t.Fatalf("retired project still has a capsule; texts=%q", tt.Texts())
+	// One project per window: beta replaced alpha, but alpha's shortcut
+	// chip stays pinned (newest first) for reopening.
+	if !s1HasExact(tt, "alpha") || !s1HasExact(tt, "beta") {
+		t.Fatalf("shortcut chips missing; texts=%q", tt.Texts())
 	}
-	if !s1HasExact(tt, "beta") {
-		t.Fatalf("replacement capsule missing; texts=%q", tt.Texts())
+	if err := tt.Click("alpha"); err != nil {
+		t.Fatalf("chip click: %v; texts=%q", err, tt.Texts())
+	}
+	tt.Advance(200 * time.Millisecond)
+	if a.activeBundle == nil || bundleDisplayName(a.activeBundle) != "alpha" {
+		t.Fatalf("chip click did not switch back to alpha: %+v", a.activeBundle)
 	}
 	if u := tt.Untracked(); len(u) > 0 {
 		t.Errorf("untracked reads: %v", u)

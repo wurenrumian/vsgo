@@ -146,6 +146,32 @@ func TestSharedProjectCapsuleClickFocusesOwner(t *testing.T) {
 	}
 }
 
+// A pinned project stays on the row after it closes; clicking its chip
+// in another window opens it there.
+func TestSharedShortcutOpensClosedProject(t *testing.T) {
+	hub, a, b, ttA, ttB := newSharedProjectApps(t, 1280)
+	bA := openBundleDir(t, a, bundleProjDir(t, "alpha", map[string]string{"a.txt": "a\n"}))
+	a.closeBundle(bA)
+	ttA.Advance(150 * time.Millisecond)
+	ttB.Advance(150 * time.Millisecond)
+	if a.activeBundle != nil {
+		t.Fatal("precondition: a still holds the project")
+	}
+	if !s1HasExact(ttB, "alpha") {
+		t.Fatalf("shortcut chip missing in b; texts=%q", ttB.Texts())
+	}
+	if err := ttB.Click("alpha"); err != nil {
+		t.Fatalf("chip click: %v; texts=%q", err, ttB.Texts())
+	}
+	ttB.Advance(300 * time.Millisecond)
+	if b.activeBundle == nil || bundleDisplayName(b.activeBundle) != "alpha" {
+		t.Fatalf("b did not open the pinned project: %+v", b.activeBundle)
+	}
+	if owner, ok := hub.projectOwnerSlot(bA.key); !ok || owner != b.slotID() {
+		t.Fatalf("project owner = %q (ok=%v), want b slot %q", owner, ok, b.slotID())
+	}
+}
+
 func TestSharedProjectCapsulesNarrowFoldAndPanel(t *testing.T) {
 	_, a, b, ttA, ttB := newSharedProjectApps(t, 800)
 	openBundleDir(t, a, bundleProjDir(t, "alpha", map[string]string{"a.txt": "a\n"}))

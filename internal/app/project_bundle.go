@@ -297,6 +297,7 @@ func (a *App) buildBundleIntent(t transport.Transport, desc RecentProject, inten
 		a.bundles = append(a.bundles, b)
 	}
 	a.bumpBundlesVer()
+	a.pinProjectShortcut(desc)
 	return b
 }
 

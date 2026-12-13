@@ -60,11 +60,18 @@ func TestSharedCapsulesFollowOtherWindows(t *testing.T) {
 	b.closeBundle(bB)
 	ttA.Advance(150 * time.Millisecond)
 	ttB.Advance(150 * time.Millisecond)
+	// Closing a project keeps its chip pinned; removing the shortcut
+	// drops it in every window.
+	if !s1HasExact(ttA, "beta") {
+		t.Fatalf("chip dropped when the project closed; texts=%q", ttA.Texts())
+	}
+	b.removeProjectShortcut(sessionKeyForDesc(bB.desc))
+	ttA.Advance(150 * time.Millisecond)
 	if s1HasExact(ttA, "beta") {
-		t.Fatalf("closed beta left a ghost capsule in a; texts=%q", ttA.Texts())
+		t.Fatalf("removed shortcut still shown in a; texts=%q", ttA.Texts())
 	}
 	if !s1HasExact(ttA, "alpha") {
-		t.Fatalf("alpha capsule lost after the close; texts=%q", ttA.Texts())
+		t.Fatalf("alpha chip lost after the removal; texts=%q", ttA.Texts())
 	}
 	// Crossing the 1050px compact tier while staying >=900 rebuilds.
 	ttA.Resize(1000, 800)
@@ -75,8 +82,8 @@ func TestSharedCapsulesFollowOtherWindows(t *testing.T) {
 	s1AssertClean(t, ttA)
 }
 
-// Fix 1b: the narrow projects dropdown must drop a project another
-// window closed while staying open.
+// Fix 1b: the narrow project panel follows a shortcut removed in
+// another window while staying open.
 func TestProjectsPanelRowRemoval(t *testing.T) {
 	_, a, b, ttA, ttB := newSharedProjectApps(t, 800)
 	openBundleDir(t, a, bundleProjDir(t, "alpha", map[string]string{"a.txt": "a\n"}))
@@ -93,16 +100,16 @@ func TestProjectsPanelRowRemoval(t *testing.T) {
 			t.Fatalf("panel row %q missing; texts=%q", want, ttB.Texts())
 		}
 	}
-	a.closeBundle(a.activeBundle)
+	a.removeProjectShortcut(sessionKeyForDesc(a.activeBundle.desc))
 	ttB.Advance(150 * time.Millisecond)
 	if !b.projectsOpen.Peek() {
-		t.Fatal("panel closed when the other window closed its project")
+		t.Fatal("panel closed when the other window removed a shortcut")
 	}
 	if s1HasExact(ttB, "alpha") {
-		t.Fatalf("closed alpha row stayed in the open panel; texts=%q", ttB.Texts())
+		t.Fatalf("removed alpha row stayed in the open panel; texts=%q", ttB.Texts())
 	}
 	if !s1HasExact(ttB, "beta") {
-		t.Fatalf("own row missing after the close; texts=%q", ttB.Texts())
+		t.Fatalf("own row missing after the removal; texts=%q", ttB.Texts())
 	}
 	s1AssertClean(t, ttB)
 }

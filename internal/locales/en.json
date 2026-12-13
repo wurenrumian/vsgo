@@ -308,6 +308,8 @@
   "titlebar_project_in_another_window": "In another window",
   "titlebar_project_open_in_another_window": "Open in another window — click to focus",
   "titlebar_focus_window": "Focus Window",
+  "titlebar_add_shortcut": "Add a project shortcut (local folder or SSH)",
+  "titlebar_shortcut_closed": "Not open — click to open this project here",
   "toast_prefix_error": "{prefix}: {error}",
   "toast_kept_lru_project": "Kept the least recently used project with unsaved changes; too many projects are open.",
   "toast_keybindings_error": "keybindings.json: {error}",
