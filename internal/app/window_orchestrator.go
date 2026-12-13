@@ -64,6 +64,7 @@ func (o *windowOrchestrator) ensureRegistered(a *App) *windowEntry {
 		o.hub.register(a)
 		o.hub.setSlot(a, slot)
 	}
+	a.syncProjectRegistry()
 	return e
 }
 
@@ -250,6 +251,9 @@ func (o *windowOrchestrator) openWindowPrepared(from *App, prepare func(*App)) *
 	o.ensureRegistered(from)
 	na := o.newApp()
 	na.restoredLast = true // blank window: startup restore is per-state, not Last-based
+	if from != nil {
+		na.settings.Zoom = from.settings.Zoom
+	}
 	if prepare != nil {
 		prepare(na)
 	}
@@ -346,6 +350,11 @@ func (o *windowOrchestrator) openWindowWithState(from *App, state isettings.Wind
 	e := o.openWindow(from)
 	na := e.app
 	na.applyWindowState(state)
+	// Zoom is process-global: a live source window's level wins over a
+	// stale persisted per-window value; unset (0) keeps the restored one.
+	if from != nil && from.settings.Zoom != 0 {
+		na.settings.Zoom = from.settings.Zoom
+	}
 	na.seedStubsFrom(state.OpenProjects)
 	if na.restoreLastEnabled() {
 		target := na.bundleByKey(state.ActiveProject)
@@ -415,6 +424,10 @@ func (o *windowOrchestrator) wireWindow(w *mygo.Window, a *App) {
 	o.wired[w] = true
 	e := o.ensureRegistered(a)
 	e.win = w
+	if a != nil {
+		a.applyWindowButtonsTheme(w)
+		a.syncProjectRegistry()
+	}
 	w.OnClose(func(ev *mygo.CloseEvent) {
 		if o.hub != nil && o.hub.isQuitting() {
 			return
@@ -542,7 +555,9 @@ func (o *windowOrchestrator) removeEntry(id int) bool {
 		e.app.disposeForClose()
 		if e.app.hub != nil {
 			e.app.hub.releaseAllProjects(e.slot)
+			e.app.hub.clearWindowProjects(e.slot)
 			e.app.hub.unregister(e.app)
+			e.app.hub.notifyProjectRegistryChanged(e.app)
 		}
 		if o.activeID == id {
 			o.activeID = 0

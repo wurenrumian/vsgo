@@ -191,6 +191,7 @@ func (a *App) getOrCreateEditorWindow() *editorWindow {
 	if ew.win != nil {
 		// No OnClose veto: closing the window returns the tabs to the host.
 		ew.win.OnClosed(func() { a.closeEditorWindow(ew, true) })
+		a.applyWindowButtonsTheme(ew.win)
 		ew.win.OnFocus(func() { a.activeEditorWindow = ew })
 		ew.win.OnBlur(func() {
 			if a.activeEditorWindow == ew {

@@ -7,6 +7,8 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"vsgo/internal/locales"
 )
 
 // themeToggleButton cycles the theme mode system -> dark/light
@@ -107,12 +109,43 @@ func (a *App) projectCapsule(b *projectBundle, compact bool) {
 	el.ContextMenu(func(m *ui.Menu) { a.projectCapsuleMenu(m, b) })
 }
 
+func (a *App) foreignProjectCapsule(p sharedProject, compact bool) {
+	minW, maxW := float32(0), float32(240)
+	if compact {
+		minW, maxW = 56, 120
+	}
+	el := ui.Button("").Style(styleFlatButton, s.Padding(0, 10), s.Background(s.Transparent))
+	el.Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+			if p.Remote {
+				ui.Icon(iconGlobe).Style(s.Width(16), s.Height(16), s.TextColor(colChromeMuted))
+			}
+			if !p.Trusted {
+				ui.Icon(iconLock).Style(s.Width(14), s.Height(14), s.TextColor(colChromeMuted))
+			}
+			ui.Text(p.Name).Style(
+				s.FontSize(13), s.TextColor(colChromeMuted), s.SingleLine(true),
+				s.MinWidth(minW), s.MaxWidth(maxW))
+		})
+	})
+	el.Label(p.Name).
+		Tooltip(p.Name + "\n" + locales.TitlebarProjectOpenInAnotherWindow()).
+		OnClick(func() { a.focusProjectOwner(p.Key) })
+	el.ContextMenu(func(m *ui.Menu) {
+		m.Item(locales.TitlebarFocusWindow()).OnClick(func() { a.focusProjectOwner(p.Key) })
+	})
+}
+
 func (a *App) projectCapsulesRow(width int) {
 	// No bundlesVer read here: untracked signal reads in a view body are banned;
 	// the parent DynamicOn key drives re-render on bundle changes.
 	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MaxWidth(float32(width*45/100))).Children(func() {
-		for _, b := range a.bundles {
-			a.projectCapsule(b, width < 1050)
+		for _, v := range a.sharedProjectCapsules() {
+			if v.bundle != nil {
+				a.projectCapsule(v.bundle, width < 1050)
+			} else if v.foreign != nil {
+				a.foreignProjectCapsule(*v.foreign, width < 1050)
+			}
 		}
 		plus := ui.Button("+").Style(styleFlatButton, s.Padding(0, 8))
 		plus.Label("Add Project").Tooltip("Open Local Folder or Connect SSH").
@@ -120,20 +153,27 @@ func (a *App) projectCapsulesRow(width int) {
 	})
 }
 
-// projectFoldCapsule is the <900px collapsed form: "[n ▾]" plus
+// projectFoldCapsule is the <900px collapsed form: one project shows
+// its name, several show "[n ▾]"; either opens the project panel.
 func (a *App) projectFoldCapsule() {
-	label := func() string { return fmt.Sprintf("%d ▾", len(a.bundles)) }
+	label := func() string {
+		shared := a.sharedProjectCapsules()
+		if len(shared) == 1 {
+			return shared[0].name()
+		}
+		return fmt.Sprintf("%d ▾", len(shared))
+	}
 	el := ui.Button("").Style(styleFlatButton, s.Padding(0, 10))
 	el.Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			ui.Text(label).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
+			ui.Text(label).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.MaxWidth(140))
 			ui.Show(func() bool {
 				for _, b := range a.bundles {
 					if b != a.activeBundle && bundleDirtyCount(b) > 0 {
 						return true
 					}
 				}
-				return false
+				return len(a.bundles) == 1 && bundleDirtyCount(a.bundles[0]) > 0
 			}, func() {
 				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(s.Palette.Accent))
 			})
@@ -181,6 +221,21 @@ func (a *App) projectsPanel() {
 								}
 							})
 					}
+				})
+			}
+			for _, v := range a.sharedProjectCapsules() {
+				if v.bundle != nil || v.foreign == nil {
+					continue
+				}
+				p := *v.foreign
+				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Height(32), s.Padding(0, 6)).Children(func() {
+					name := ui.Button(p.Name).Style(styleFlatButton, s.Padding(0, 8))
+					name.Label(p.Name).OnClick(func() {
+						a.closeProjectsPanel()
+						a.focusProjectOwner(p.Key)
+					})
+					ui.Text(locales.TitlebarProjectInAnotherWindow()).Style(
+						s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 				})
 			}
 			ui.Row().Style(s.Gap(2), s.Align(s.Center), s.Padding(4, 0, 0)).Children(func() {
@@ -248,7 +303,7 @@ func (a *App) titleBar(c *ui.Context) {
 		})
 		ui.Show(func() bool {
 			_ = a.bundlesVer.Get()
-			return len(a.bundles) < 2
+			return len(a.sharedProjectCapsules()) == 0 || a.remoteHost.Get() != ""
 		}, func() {
 			titleBarButton(iconFolder, func() string {
 				if a.remoteHost.Get() != "" {
@@ -256,9 +311,14 @@ func (a *App) titleBar(c *ui.Context) {
 				}
 				return "Open Folder…"
 			}, "Open a folder on this machine or the connected remote", func() { a.openFolder() })
+		})
+		ui.Show(func() bool {
+			_ = a.bundlesVer.Get()
+			return len(a.sharedProjectCapsules()) == 0
+		}, func() {
 			titleBarButton(iconGlobe, func() string { return "Connect SSH…" }, "Connect via SSH", func() { a.sshOpen.Set(!a.sshOpen.Peek()) })
 		})
-		// DynamicOn, not Show(bool): Show misses count changes that keep len>=2 true.
+		// DynamicOn, not Show(bool): Show misses count changes that keep len>=1 true.
 		type capsuleKey struct {
 			ver     int
 			tabsLen int
@@ -272,13 +332,13 @@ func (a *App) titleBar(c *ui.Context) {
 			return capsuleKey{
 				ver:     a.bundlesVer.Get(),
 				tabsLen: len(a.tabs.Get()),
-				n:       len(a.bundles),
+				n:       len(a.sharedProjectCapsules()),
 				fold:    w < 900,
 				compact: w < 1050,
 				bucketW: (w / 40) * 40,
 			}
 		}, func(k capsuleKey) {
-			if len(a.bundles) < 2 {
+			if len(a.sharedProjectCapsules()) == 0 {
 				return
 			}
 			if k.fold {
@@ -313,12 +373,6 @@ func (a *App) titleBar(c *ui.Context) {
 			}, func() {
 				a.titleTrustButton()
 			})
-			titleBarButton(iconSidebar, func() string {
-				if a.sidebarVisible.Get() {
-					return "Hide Side Bar"
-				}
-				return "Show Side Bar"
-			}, "Toggle Primary Side Bar ("+a.commandKeyText("workbench.action.toggleSidebarVisibility")+")", func() { a.toggleSidebarManual() })
 			ui.Show(func() bool { return titleActionsVisible(int(size.Get().Width)) }, func() {
 				ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
 					titleBarButton(iconWindow, func() string { return "New Window" }, "New Window ("+a.commandKeyText("workbench.action.newWindow")+")", func() { a.openNewWindow() })

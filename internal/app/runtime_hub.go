@@ -37,7 +37,8 @@ type runtimeHub struct {
 	saveTimer    *bg.Timer
 	saveSrc      *App
 	appSlot      map[*App]string
-	projectOwner map[string]string // projectKey -> owning slot
+	projectOwner map[string]string        // projectKey -> owning slot
+	projects     map[string]sharedProject // projectKey -> registry entry
 	winStates    []isettings.WindowState
 }
 type hubBasis struct {
@@ -59,6 +60,7 @@ func newRuntimeHub(file string) *runtimeHub {
 		basis:        map[*App]hubBasis{},
 		appSlot:      map[*App]string{},
 		projectOwner: map[string]string{},
+		projects:     map[string]sharedProject{},
 	}
 	if file != "" {
 		loaded := loadSettings(file)
@@ -133,6 +135,18 @@ func (h *runtimeHub) unregister(a *App) {
 		return
 	}
 	h.mu.Lock()
+	slot := a.slot
+	if slot == "" {
+		slot = h.appSlot[a]
+	}
+	if slot == "" {
+		slot = "main"
+	}
+	for k, p := range h.projects {
+		if p.OwnerSlot == slot {
+			delete(h.projects, k)
+		}
+	}
 	delete(h.windows, a)
 	h.order = slices.DeleteFunc(h.order, func(x *App) bool { return x == a })
 	delete(h.basis, a)

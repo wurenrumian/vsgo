@@ -312,14 +312,15 @@ type App struct {
 	cmdByID           map[string]Command
 	saveChainInFlight map[*buffers.Doc]bool
 
-	settings       Settings
-	settingsFile   string
-	settingsMod    time.Time // mtime recorded at load/save (external-change check)
-	hub            *runtimeHub
-	autoSaveTimer  *bg.Timer
-	autoSaveDoc    *buffers.Doc
-	autoSaveRel    string
-	autoSaveBundle *projectBundle
+	settings        Settings
+	settingsFile    string
+	settingsMod     time.Time // mtime recorded at load/save (external-change check)
+	hub             *runtimeHub
+	registrySyncing bool
+	autoSaveTimer   *bg.Timer
+	autoSaveDoc     *buffers.Doc
+	autoSaveRel     string
+	autoSaveBundle  *projectBundle
 	// LSP configuration snapshot (lsp_configuration.go): background
 	settingsUserRawMu sync.RWMutex
 	settingsUserRaw   map[string]json.RawMessage

@@ -1258,6 +1258,246 @@ func (msgs Messages) SettingsCategoryGeneral() string {
 	return Catalog.Format(msgs.locale, "settings_category_general", nil)
 }
 
+// SettingsCategoryDescAppearance says "Theme, icon and interface language"
+// in the language the app shows.
+func SettingsCategoryDescAppearance() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCategoryDescAppearance() })
+}
+
+// SettingsCategoryDescAppearance says "Theme, icon and interface language"
+// in the language of msgs.
+func (msgs Messages) SettingsCategoryDescAppearance() string {
+	return Catalog.Format(msgs.locale, "settings_category_desc_appearance", nil)
+}
+
+// SettingsCategoryDescEditor says "Text editing and formatting"
+// in the language the app shows.
+func SettingsCategoryDescEditor() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCategoryDescEditor() })
+}
+
+// SettingsCategoryDescEditor says "Text editing and formatting"
+// in the language of msgs.
+func (msgs Messages) SettingsCategoryDescEditor() string {
+	return Catalog.Format(msgs.locale, "settings_category_desc_editor", nil)
+}
+
+// SettingsCategoryDescWindow says "Window zoom, sidebar and keyboard shortcuts"
+// in the language the app shows.
+func SettingsCategoryDescWindow() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCategoryDescWindow() })
+}
+
+// SettingsCategoryDescWindow says "Window zoom, sidebar and keyboard shortcuts"
+// in the language of msgs.
+func (msgs Messages) SettingsCategoryDescWindow() string {
+	return Catalog.Format(msgs.locale, "settings_category_desc_window", nil)
+}
+
+// SettingsCategoryDescFonts says "Editor font family, weight, size and line height"
+// in the language the app shows.
+func SettingsCategoryDescFonts() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCategoryDescFonts() })
+}
+
+// SettingsCategoryDescFonts says "Editor font family, weight, size and line height"
+// in the language of msgs.
+func (msgs Messages) SettingsCategoryDescFonts() string {
+	return Catalog.Format(msgs.locale, "settings_category_desc_fonts", nil)
+}
+
+// SettingsCategoryDescGit says "Source control behaviour"
+// in the language the app shows.
+func SettingsCategoryDescGit() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCategoryDescGit() })
+}
+
+// SettingsCategoryDescGit says "Source control behaviour"
+// in the language of msgs.
+func (msgs Messages) SettingsCategoryDescGit() string {
+	return Catalog.Format(msgs.locale, "settings_category_desc_git", nil)
+}
+
+// SettingsCategoryDescGeneral says "Quit confirmation and project restore"
+// in the language the app shows.
+func SettingsCategoryDescGeneral() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCategoryDescGeneral() })
+}
+
+// SettingsCategoryDescGeneral says "Quit confirmation and project restore"
+// in the language of msgs.
+func (msgs Messages) SettingsCategoryDescGeneral() string {
+	return Catalog.Format(msgs.locale, "settings_category_desc_general", nil)
+}
+
+// SettingsModified says "Modified"
+// in the language the app shows.
+func SettingsModified() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsModified() })
+}
+
+// SettingsModified says "Modified"
+// in the language of msgs.
+func (msgs Messages) SettingsModified() string {
+	return Catalog.Format(msgs.locale, "settings_modified", nil)
+}
+
+// SettingsModifiedTooltip says "Show only settings changed from their default"
+// in the language the app shows.
+func SettingsModifiedTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsModifiedTooltip() })
+}
+
+// SettingsModifiedTooltip says "Show only settings changed from their default"
+// in the language of msgs.
+func (msgs Messages) SettingsModifiedTooltip() string {
+	return Catalog.Format(msgs.locale, "settings_modified_tooltip", nil)
+}
+
+// SettingsNoModified says "No modified settings"
+// in the language the app shows.
+func SettingsNoModified() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNoModified() })
+}
+
+// SettingsNoModified says "No modified settings"
+// in the language of msgs.
+func (msgs Messages) SettingsNoModified() string {
+	return Catalog.Format(msgs.locale, "settings_no_modified", nil)
+}
+
+// SettingsNoMatching says "No matching settings"
+// in the language the app shows.
+func SettingsNoMatching() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsNoMatching() })
+}
+
+// SettingsNoMatching says "No matching settings"
+// in the language of msgs.
+func (msgs Messages) SettingsNoMatching() string {
+	return Catalog.Format(msgs.locale, "settings_no_matching", nil)
+}
+
+// SettingsClearSearch says "Clear Search"
+// in the language the app shows.
+func SettingsClearSearch() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsClearSearch() })
+}
+
+// SettingsClearSearch says "Clear Search"
+// in the language of msgs.
+func (msgs Messages) SettingsClearSearch() string {
+	return Catalog.Format(msgs.locale, "settings_clear_search", nil)
+}
+
+// SettingsSearchPlaceholder says "Search settings"
+// in the language the app shows.
+func SettingsSearchPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSearchPlaceholder() })
+}
+
+// SettingsSearchPlaceholder says "Search settings"
+// in the language of msgs.
+func (msgs Messages) SettingsSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settings_search_placeholder", nil)
+}
+
+// SettingsSearchTooltip says "Search settings (Ctrl+F or /)"
+// in the language the app shows.
+func SettingsSearchTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSearchTooltip() })
+}
+
+// SettingsSearchTooltip says "Search settings (Ctrl+F or /)"
+// in the language of msgs.
+func (msgs Messages) SettingsSearchTooltip() string {
+	return Catalog.Format(msgs.locale, "settings_search_tooltip", nil)
+}
+
+// SettingsOpenJson says "Open settings.json"
+// in the language the app shows.
+func SettingsOpenJson() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsOpenJson() })
+}
+
+// SettingsOpenJson says "Open settings.json"
+// in the language of msgs.
+func (msgs Messages) SettingsOpenJson() string {
+	return Catalog.Format(msgs.locale, "settings_open_json", nil)
+}
+
+// SettingsSaveUserShort says "User · settings.json"
+// in the language the app shows.
+func SettingsSaveUserShort() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSaveUserShort() })
+}
+
+// SettingsSaveUserShort says "User · settings.json"
+// in the language of msgs.
+func (msgs Messages) SettingsSaveUserShort() string {
+	return Catalog.Format(msgs.locale, "settings_save_user_short", nil)
+}
+
+// SettingsSaveFolderShort says "Folder · .vsgo/settings.json"
+// in the language the app shows.
+func SettingsSaveFolderShort() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSaveFolderShort() })
+}
+
+// SettingsSaveFolderShort says "Folder · .vsgo/settings.json"
+// in the language of msgs.
+func (msgs Messages) SettingsSaveFolderShort() string {
+	return Catalog.Format(msgs.locale, "settings_save_folder_short", nil)
+}
+
+// SettingsSaveUserTooltip says "Changes save to your user settings.json; a folder's .vsgo/settings.json can override Folder-enabled keys."
+// in the language the app shows.
+func SettingsSaveUserTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSaveUserTooltip() })
+}
+
+// SettingsSaveUserTooltip says "Changes save to your user settings.json; a folder's .vsgo/settings.json can override Folder-enabled keys."
+// in the language of msgs.
+func (msgs Messages) SettingsSaveUserTooltip() string {
+	return Catalog.Format(msgs.locale, "settings_save_user_tooltip", nil)
+}
+
+// SettingsSaveFolderTooltip says "Changes save to this project's .vsgo/settings.json via its Transport (a remote project's file stays on the remote mac…"
+// in the language the app shows.
+func SettingsSaveFolderTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSaveFolderTooltip() })
+}
+
+// SettingsSaveFolderTooltip says "Changes save to this project's .vsgo/settings.json via its Transport (a remote project's file stays on the remote mac…"
+// in the language of msgs.
+func (msgs Messages) SettingsSaveFolderTooltip() string {
+	return Catalog.Format(msgs.locale, "settings_save_folder_tooltip", nil)
+}
+
+// SettingsSaveUnavailableTooltip says "Settings file unavailable"
+// in the language the app shows.
+func SettingsSaveUnavailableTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsSaveUnavailableTooltip() })
+}
+
+// SettingsSaveUnavailableTooltip says "Settings file unavailable"
+// in the language of msgs.
+func (msgs Messages) SettingsSaveUnavailableTooltip() string {
+	return Catalog.Format(msgs.locale, "settings_save_unavailable_tooltip", nil)
+}
+
+// SettingsCount says "{count} settings"
+// in the language the app shows.
+func SettingsCount(count string) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsCount(count) })
+}
+
+// SettingsCount says "{count} settings"
+// in the language of msgs.
+func (msgs Messages) SettingsCount(count string) string {
+	return Catalog.Format(msgs.locale, "settings_count", map[string]any{"count": count})
+}
+
 // SettingsRowThemeMode says "Theme"
 // in the language the app shows.
 func SettingsRowThemeMode() string {
@@ -3454,6 +3694,42 @@ func (msgs Messages) ToastProjectAlreadyOpenOtherWindow() string {
 	return Catalog.Format(msgs.locale, "toast_project_already_open_other_window", nil)
 }
 
+// TitlebarProjectInAnotherWindow says "In another window"
+// in the language the app shows.
+func TitlebarProjectInAnotherWindow() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarProjectInAnotherWindow() })
+}
+
+// TitlebarProjectInAnotherWindow says "In another window"
+// in the language of msgs.
+func (msgs Messages) TitlebarProjectInAnotherWindow() string {
+	return Catalog.Format(msgs.locale, "titlebar_project_in_another_window", nil)
+}
+
+// TitlebarProjectOpenInAnotherWindow says "Open in another window — click to focus"
+// in the language the app shows.
+func TitlebarProjectOpenInAnotherWindow() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarProjectOpenInAnotherWindow() })
+}
+
+// TitlebarProjectOpenInAnotherWindow says "Open in another window — click to focus"
+// in the language of msgs.
+func (msgs Messages) TitlebarProjectOpenInAnotherWindow() string {
+	return Catalog.Format(msgs.locale, "titlebar_project_open_in_another_window", nil)
+}
+
+// TitlebarFocusWindow says "Focus Window"
+// in the language the app shows.
+func TitlebarFocusWindow() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarFocusWindow() })
+}
+
+// TitlebarFocusWindow says "Focus Window"
+// in the language of msgs.
+func (msgs Messages) TitlebarFocusWindow() string {
+	return Catalog.Format(msgs.locale, "titlebar_focus_window", nil)
+}
+
 // ToastMovingRemoteProjectNewWindow says "Moving remote project to a new window; it will reconnect."
 // in the language the app shows.
 func ToastMovingRemoteProjectNewWindow() string {
@@ -4652,6 +4928,282 @@ func ToastGitRemoteBranchNoLocal(branch string) string {
 // in the language of msgs.
 func (msgs Messages) ToastGitRemoteBranchNoLocal(branch string) string {
 	return Catalog.Format(msgs.locale, "toast_git_remote_branch_no_local", map[string]any{"branch": branch})
+}
+
+// ScmRefreshGitStatus says "Refresh git status"
+// in the language the app shows.
+func ScmRefreshGitStatus() string {
+	return i18n.Say(func(l string) string { return In(l).ScmRefreshGitStatus() })
+}
+
+// ScmRefreshGitStatus says "Refresh git status"
+// in the language of msgs.
+func (msgs Messages) ScmRefreshGitStatus() string {
+	return Catalog.Format(msgs.locale, "scm_refresh_git_status", nil)
+}
+
+// ScmSwitchBranch says "Switch branch…"
+// in the language the app shows.
+func ScmSwitchBranch() string {
+	return i18n.Say(func(l string) string { return In(l).ScmSwitchBranch() })
+}
+
+// ScmSwitchBranch says "Switch branch…"
+// in the language of msgs.
+func (msgs Messages) ScmSwitchBranch() string {
+	return Catalog.Format(msgs.locale, "scm_switch_branch", nil)
+}
+
+// ScmFetch says "Fetch"
+// in the language the app shows.
+func ScmFetch() string {
+	return i18n.Say(func(l string) string { return In(l).ScmFetch() })
+}
+
+// ScmFetch says "Fetch"
+// in the language of msgs.
+func (msgs Messages) ScmFetch() string {
+	return Catalog.Format(msgs.locale, "scm_fetch", nil)
+}
+
+// ScmFetchTip says "Fetch from all remotes"
+// in the language the app shows.
+func ScmFetchTip() string {
+	return i18n.Say(func(l string) string { return In(l).ScmFetchTip() })
+}
+
+// ScmFetchTip says "Fetch from all remotes"
+// in the language of msgs.
+func (msgs Messages) ScmFetchTip() string {
+	return Catalog.Format(msgs.locale, "scm_fetch_tip", nil)
+}
+
+// ScmPull says "Pull"
+// in the language the app shows.
+func ScmPull() string {
+	return i18n.Say(func(l string) string { return In(l).ScmPull() })
+}
+
+// ScmPull says "Pull"
+// in the language of msgs.
+func (msgs Messages) ScmPull() string {
+	return Catalog.Format(msgs.locale, "scm_pull", nil)
+}
+
+// ScmPullTip says "Pull (fast-forward only) from the upstream"
+// in the language the app shows.
+func ScmPullTip() string {
+	return i18n.Say(func(l string) string { return In(l).ScmPullTip() })
+}
+
+// ScmPullTip says "Pull (fast-forward only) from the upstream"
+// in the language of msgs.
+func (msgs Messages) ScmPullTip() string {
+	return Catalog.Format(msgs.locale, "scm_pull_tip", nil)
+}
+
+// ScmPush says "Push"
+// in the language the app shows.
+func ScmPush() string {
+	return i18n.Say(func(l string) string { return In(l).ScmPush() })
+}
+
+// ScmPush says "Push"
+// in the language of msgs.
+func (msgs Messages) ScmPush() string {
+	return Catalog.Format(msgs.locale, "scm_push", nil)
+}
+
+// ScmPushTip says "Push the current branch to its upstream"
+// in the language the app shows.
+func ScmPushTip() string {
+	return i18n.Say(func(l string) string { return In(l).ScmPushTip() })
+}
+
+// ScmPushTip says "Push the current branch to its upstream"
+// in the language of msgs.
+func (msgs Messages) ScmPushTip() string {
+	return Catalog.Format(msgs.locale, "scm_push_tip", nil)
+}
+
+// ScmCommitMessagePlaceholder says "Message for staged changes"
+// in the language the app shows.
+func ScmCommitMessagePlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).ScmCommitMessagePlaceholder() })
+}
+
+// ScmCommitMessagePlaceholder says "Message for staged changes"
+// in the language of msgs.
+func (msgs Messages) ScmCommitMessagePlaceholder() string {
+	return Catalog.Format(msgs.locale, "scm_commit_message_placeholder", nil)
+}
+
+// ScmAmend says "Amend"
+// in the language the app shows.
+func ScmAmend() string {
+	return i18n.Say(func(l string) string { return In(l).ScmAmend() })
+}
+
+// ScmAmend says "Amend"
+// in the language of msgs.
+func (msgs Messages) ScmAmend() string {
+	return Catalog.Format(msgs.locale, "scm_amend", nil)
+}
+
+// ScmAmendTip says "Replace the last commit with the staged changes and this message"
+// in the language the app shows.
+func ScmAmendTip() string {
+	return i18n.Say(func(l string) string { return In(l).ScmAmendTip() })
+}
+
+// ScmAmendTip says "Replace the last commit with the staged changes and this message"
+// in the language of msgs.
+func (msgs Messages) ScmAmendTip() string {
+	return Catalog.Format(msgs.locale, "scm_amend_tip", nil)
+}
+
+// ScmCommit says "Commit"
+// in the language the app shows.
+func ScmCommit() string {
+	return i18n.Say(func(l string) string { return In(l).ScmCommit() })
+}
+
+// ScmCommit says "Commit"
+// in the language of msgs.
+func (msgs Messages) ScmCommit() string {
+	return Catalog.Format(msgs.locale, "scm_commit", nil)
+}
+
+// ScmCommitCount says "Commit ({count})"
+// in the language the app shows.
+func ScmCommitCount(count string) string {
+	return i18n.Say(func(l string) string { return In(l).ScmCommitCount(count) })
+}
+
+// ScmCommitCount says "Commit ({count})"
+// in the language of msgs.
+func (msgs Messages) ScmCommitCount(count string) string {
+	return Catalog.Format(msgs.locale, "scm_commit_count", map[string]any{"count": count})
+}
+
+// ScmCommitAmend says "Commit (Amend)"
+// in the language the app shows.
+func ScmCommitAmend() string {
+	return i18n.Say(func(l string) string { return In(l).ScmCommitAmend() })
+}
+
+// ScmCommitAmend says "Commit (Amend)"
+// in the language of msgs.
+func (msgs Messages) ScmCommitAmend() string {
+	return Catalog.Format(msgs.locale, "scm_commit_amend", nil)
+}
+
+// ScmMergeConflicts says "Merge Conflicts ({count})"
+// in the language the app shows.
+func ScmMergeConflicts(count string) string {
+	return i18n.Say(func(l string) string { return In(l).ScmMergeConflicts(count) })
+}
+
+// ScmMergeConflicts says "Merge Conflicts ({count})"
+// in the language of msgs.
+func (msgs Messages) ScmMergeConflicts(count string) string {
+	return Catalog.Format(msgs.locale, "scm_merge_conflicts", map[string]any{"count": count})
+}
+
+// ScmStagedChanges says "Staged Changes ({count})"
+// in the language the app shows.
+func ScmStagedChanges(count string) string {
+	return i18n.Say(func(l string) string { return In(l).ScmStagedChanges(count) })
+}
+
+// ScmStagedChanges says "Staged Changes ({count})"
+// in the language of msgs.
+func (msgs Messages) ScmStagedChanges(count string) string {
+	return Catalog.Format(msgs.locale, "scm_staged_changes", map[string]any{"count": count})
+}
+
+// ScmChanges says "Changes ({count})"
+// in the language the app shows.
+func ScmChanges(count string) string {
+	return i18n.Say(func(l string) string { return In(l).ScmChanges(count) })
+}
+
+// ScmChanges says "Changes ({count})"
+// in the language of msgs.
+func (msgs Messages) ScmChanges(count string) string {
+	return Catalog.Format(msgs.locale, "scm_changes", map[string]any{"count": count})
+}
+
+// ScmUntracked says "Untracked ({count})"
+// in the language the app shows.
+func ScmUntracked(count string) string {
+	return i18n.Say(func(l string) string { return In(l).ScmUntracked(count) })
+}
+
+// ScmUntracked says "Untracked ({count})"
+// in the language of msgs.
+func (msgs Messages) ScmUntracked(count string) string {
+	return Catalog.Format(msgs.locale, "scm_untracked", map[string]any{"count": count})
+}
+
+// ScmStageAll says "Stage All"
+// in the language the app shows.
+func ScmStageAll() string {
+	return i18n.Say(func(l string) string { return In(l).ScmStageAll() })
+}
+
+// ScmStageAll says "Stage All"
+// in the language of msgs.
+func (msgs Messages) ScmStageAll() string {
+	return Catalog.Format(msgs.locale, "scm_stage_all", nil)
+}
+
+// ScmUnstageAll says "Unstage All"
+// in the language the app shows.
+func ScmUnstageAll() string {
+	return i18n.Say(func(l string) string { return In(l).ScmUnstageAll() })
+}
+
+// ScmUnstageAll says "Unstage All"
+// in the language of msgs.
+func (msgs Messages) ScmUnstageAll() string {
+	return Catalog.Format(msgs.locale, "scm_unstage_all", nil)
+}
+
+// ScmNoFileSelected says "No file selected"
+// in the language the app shows.
+func ScmNoFileSelected() string {
+	return i18n.Say(func(l string) string { return In(l).ScmNoFileSelected() })
+}
+
+// ScmNoFileSelected says "No file selected"
+// in the language of msgs.
+func (msgs Messages) ScmNoFileSelected() string {
+	return Catalog.Format(msgs.locale, "scm_no_file_selected", nil)
+}
+
+// ScmBlame says "Blame"
+// in the language the app shows.
+func ScmBlame() string {
+	return i18n.Say(func(l string) string { return In(l).ScmBlame() })
+}
+
+// ScmBlame says "Blame"
+// in the language of msgs.
+func (msgs Messages) ScmBlame() string {
+	return Catalog.Format(msgs.locale, "scm_blame", nil)
+}
+
+// ScmBlameTip says "Blame the selected file (committed version)"
+// in the language the app shows.
+func ScmBlameTip() string {
+	return i18n.Say(func(l string) string { return In(l).ScmBlameTip() })
+}
+
+// ScmBlameTip says "Blame the selected file (committed version)"
+// in the language of msgs.
+func (msgs Messages) ScmBlameTip() string {
+	return Catalog.Format(msgs.locale, "scm_blame_tip", nil)
 }
 
 // DialogDeleteUntrackedFile says "Delete untracked file {rel}?"

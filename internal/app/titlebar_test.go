@@ -181,3 +181,69 @@ func TestTitleBarOpenLocalVisibleNarrowRemote(t *testing.T) {
 		t.Errorf("untracked reads: %v", u)
 	}
 }
+
+// One project must still show its capsule (and hide the Open/Connect
+// pair) at wide width; opening a second keeps both capsules.
+func TestTitleBarSingleProjectCapsuleWide(t *testing.T) {
+	a, tt := newBundleTesterApp(t, 1280)
+	if !s1HasExact(tt, "Open Folder…") {
+		t.Fatalf("no-project title bar lacks Open Folder…; texts=%q", tt.Texts())
+	}
+	openBundleDir(t, a, bundleProjDir(t, "alpha", map[string]string{"a.txt": "a\n"}))
+	tt.Advance(150 * time.Millisecond)
+	if !s1HasExact(tt, "alpha") {
+		t.Fatalf("single-project capsule missing at 1280px; texts=%q", tt.Texts())
+	}
+	// The welcome page also offers Open/Connect, so scope the gone
+	// check to the title-bar band (the capsule row's y neighborhood).
+	capsule, _ := tt.Find("Add Project")
+	for _, gone := range []string{"Open Folder…", "Connect SSH…"} {
+		if r, ok := tt.Find(gone); ok && r.Y >= capsule.Y-4 && r.Y <= capsule.Y+40 {
+			t.Fatalf("%q still shown in title bar with one project; rect=%v texts=%q", gone, r, tt.Texts())
+		}
+	}
+	if !tt.HasText("Add Project") {
+		t.Fatalf("single-project capsule row lacks Add Project; texts=%q", tt.Texts())
+	}
+	if !tt.HasText("alpha - vsgo") {
+		t.Fatalf("centered title missing; texts=%q", tt.Texts())
+	}
+	if r, ok := tt.Find("alpha"); !ok || r.X < 0 || float64(r.X)+float64(r.W) > 1280 {
+		t.Fatalf("alpha capsule rect %v ok=%v escapes 1280px", r, ok)
+	}
+	openBundleDir(t, a, bundleProjDir(t, "beta", map[string]string{"b.txt": "b\n"}))
+	tt.Advance(150 * time.Millisecond)
+	if !s1HasExact(tt, "alpha") || !s1HasExact(tt, "beta") {
+		t.Fatalf("multi-project capsules missing; texts=%q", tt.Texts())
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked reads: %v", u)
+	}
+}
+
+// At narrow width one project folds to its name (not "1 ▾") and the
+// fold still opens the projects panel.
+func TestTitleBarSingleProjectCapsuleNarrow(t *testing.T) {
+	a, tt := newBundleTesterApp(t, 800)
+	openBundleDir(t, a, bundleProjDir(t, "alpha", map[string]string{"a.txt": "a\n"}))
+	tt.Advance(150 * time.Millisecond)
+	if !s1HasExact(tt, "alpha") {
+		t.Fatalf("single-project fold capsule missing at 800px; texts=%q", tt.Texts())
+	}
+	if s1HasExact(tt, "1 ▾") {
+		t.Fatalf("single project still folds to count; texts=%q", tt.Texts())
+	}
+	if r, ok := tt.Find("alpha"); !ok || r.X < 0 || float64(r.X)+float64(r.W) > 800 {
+		t.Fatalf("alpha fold rect %v ok=%v escapes 800px", r, ok)
+	}
+	if err := tt.Click("alpha"); err != nil {
+		t.Fatalf("fold capsule click: %v; texts=%q", err, tt.Texts())
+	}
+	tt.Advance(100 * time.Millisecond)
+	if !a.projectsOpen.Peek() {
+		t.Fatal("single-project fold capsule did not open the projects panel")
+	}
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Errorf("untracked reads: %v", u)
+	}
+}

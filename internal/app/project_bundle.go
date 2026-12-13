@@ -277,6 +277,7 @@ func (a *App) bumpBundlesVer() {
 	if a.bundlesVer != nil {
 		a.bundlesVer.Update(func(v int) int { return v + 1 })
 	}
+	a.syncProjectRegistry()
 }
 
 // buildBundle cold-creates a bundle's services around transport t

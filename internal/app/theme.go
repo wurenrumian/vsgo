@@ -1,6 +1,7 @@
 package app
 
 import (
+	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -133,6 +134,56 @@ func (a *App) applyTheme(c *ui.Context) {
 		c.SetTheme(vscodeLightTheme(fs))
 	default:
 		c.SetThemes(vscodeLightTheme(fs), vscodeDarkTheme(fs))
+	}
+	a.syncWindowButtonsTheme()
+}
+
+// setWindowButtonsTheme applies a native caption-button theme; the seam
+// lets tests record calls without a real window (nil-safe no-op).
+var setWindowButtonsTheme = func(w *mygo.Window, src mygo.ThemeSource) {
+	if w != nil {
+		w.SetWindowButtonsTheme(src)
+	}
+}
+
+// windowButtonsThemeSource maps the effective appearance to the native
+// caption-button theme: dark title bars need light glyphs and vice versa.
+func windowButtonsThemeSource(dark bool) mygo.ThemeSource {
+	if dark {
+		return mygo.ThemeDark
+	}
+	return mygo.ThemeLight
+}
+
+func (a *App) applyWindowButtonsTheme(w *mygo.Window) {
+	if w == nil {
+		return
+	}
+	setWindowButtonsTheme(w, windowButtonsThemeSource(a.effectiveDark()))
+}
+
+// syncWindowButtonsTheme re-applies the caption theme to this App's own
+// workspace window and its editor-only satellite windows. Other Apps
+// cover their own windows when their theme re-applies.
+func (a *App) syncWindowButtonsTheme() {
+	if a == nil || a.orchestrator == nil {
+		return
+	}
+	seen := map[*mygo.Window]bool{}
+	apply := func(w *mygo.Window) {
+		if w != nil && !seen[w] {
+			seen[w] = true
+			a.applyWindowButtonsTheme(w)
+		}
+	}
+	if e := a.orchestrator.entryForApp(a); e != nil {
+		apply(e.win)
+	}
+	for _, ew := range a.orchestrator.editorWindows {
+		if ew == nil || (ew.owner != nil && ew.owner != a) {
+			continue
+		}
+		apply(ew.win)
 	}
 }
 
