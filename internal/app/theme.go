@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/locales"
+	isettings "vsgo/internal/settings"
 )
 
 // Classic VS Code chrome colors (Dark Modern / Light Modern of the
@@ -61,6 +62,40 @@ func effectiveWindowFontSize(fontSize int) int {
 		return 13
 	}
 	return fontSize
+}
+
+// uiFontFamilyNames lists framework font families in framework order.
+func uiFontFamilyNames() []string {
+	fams := ui.FontFamilies()
+	names := make([]string, 0, len(fams))
+	for _, fam := range fams {
+		if fam.Name != "" {
+			names = append(names, fam.Name)
+		}
+	}
+	return names
+}
+
+// uiFontFamilyOptions is the enum values: "" (system default) first, then family names.
+func uiFontFamilyOptions() []string {
+	opts := []string{""}
+	seen := map[string]bool{"": true}
+	for _, name := range uiFontFamilyNames() {
+		if !seen[name] {
+			seen[name] = true
+			opts = append(opts, name)
+		}
+	}
+	return opts
+}
+
+// normalizeUIFontFamily validates against installed families; unknown values fall back to system default.
+// Empty values skip enumeration so the common startup path stays cheap.
+func normalizeUIFontFamily(v *string) *string {
+	if isettings.NormalizeUIFontFamily(v) == nil {
+		return nil
+	}
+	return isettings.NormalizeUIFontFamilyAllowed(v, uiFontFamilyNames())
 }
 
 // vscodeDarkTheme is the classic Dark Modern palette mapped onto the
@@ -127,13 +162,22 @@ func vscodeLightTheme(fontSize int) *ui.Theme {
 // "dark" / "light" force one; "system" (and unset "") follows
 func (a *App) applyTheme(c *ui.Context) {
 	fs := a.settings.UiFontSize
+	fam := a.effectiveUIFontFamily()
 	switch a.effectiveThemeMode() {
 	case "dark":
-		c.SetTheme(vscodeDarkTheme(fs))
+		th := vscodeDarkTheme(fs)
+		th.Font = fam
+		c.SetTheme(th)
 	case "light":
-		c.SetTheme(vscodeLightTheme(fs))
+		th := vscodeLightTheme(fs)
+		th.Font = fam
+		c.SetTheme(th)
 	default:
-		c.SetThemes(vscodeLightTheme(fs), vscodeDarkTheme(fs))
+		lt := vscodeLightTheme(fs)
+		lt.Font = fam
+		dt := vscodeDarkTheme(fs)
+		dt.Font = fam
+		c.SetThemes(lt, dt)
 	}
 	a.syncWindowButtonsTheme()
 }

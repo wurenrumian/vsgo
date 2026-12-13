@@ -1786,6 +1786,18 @@ func (msgs Messages) SettingsRowUiFontSize() string {
 	return Catalog.Format(msgs.locale, "settings_row_uiFontSize", nil)
 }
 
+// SettingsRowUiFontFamily says "Interface Font"
+// in the language the app shows.
+func SettingsRowUiFontFamily() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowUiFontFamily() })
+}
+
+// SettingsRowUiFontFamily says "Interface Font"
+// in the language of msgs.
+func (msgs Messages) SettingsRowUiFontFamily() string {
+	return Catalog.Format(msgs.locale, "settings_row_uiFontFamily", nil)
+}
+
 // SettingsRowUiDensity says "UI Density"
 // in the language the app shows.
 func SettingsRowUiDensity() string {
@@ -2096,6 +2108,18 @@ func SettingsRowHintUiFontSize() string {
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintUiFontSize() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_uiFontSize", nil)
+}
+
+// SettingsRowHintUiFontFamily says "Interface font family for menus, sidebar, tabs and other chrome; empty = System default. Does not affect the editor o…"
+// in the language the app shows.
+func SettingsRowHintUiFontFamily() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintUiFontFamily() })
+}
+
+// SettingsRowHintUiFontFamily says "Interface font family for menus, sidebar, tabs and other chrome; empty = System default. Does not affect the editor o…"
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintUiFontFamily() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_uiFontFamily", nil)
 }
 
 // SettingsRowHintUiDensity says "Interface density: \"\"/comfortable is the default row height; compact tightens list rows by 4px. Applies immediately. …"
@@ -3296,6 +3320,18 @@ func SettingsEnumFollowSystem() string {
 // in the language of msgs.
 func (msgs Messages) SettingsEnumFollowSystem() string {
 	return Catalog.Format(msgs.locale, "settings_enum_follow_system", nil)
+}
+
+// SettingsEnumSystemDefault says "System default"
+// in the language the app shows.
+func SettingsEnumSystemDefault() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumSystemDefault() })
+}
+
+// SettingsEnumSystemDefault says "System default"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumSystemDefault() string {
+	return Catalog.Format(msgs.locale, "settings_enum_system_default", nil)
 }
 
 // SettingsEnumEnglish says "English"

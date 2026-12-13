@@ -70,6 +70,10 @@ var settingsSchema = []settingsField{
 		Min: 11, Max: 16, Step: 1, Folder: false,
 	},
 	{
+		Key: "uiFontFamily", Category: settingsCategoryWindow, Kind: settingsKindEnum,
+		Options: uiFontFamilyOptions(), Folder: false,
+	},
+	{
 		Key: "uiDensity", Category: settingsCategoryWindow, Kind: settingsKindEnum,
 		Options: []string{"", "comfortable", "compact"}, Folder: false,
 	},

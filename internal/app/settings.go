@@ -89,9 +89,11 @@ func statePathFor(path string) string { return isettings.StatePathFor(path) }
 
 func readJSONObject(path string) map[string]json.RawMessage { return isettings.ReadJSONObject(path) }
 
-// loadSettings delegates directly to isettings.Load (v1/v2/v3).
+// loadSettings delegates to isettings.Load, then drops unknown UI font families.
 func loadSettings(path string) Settings {
-	return isettings.Load(path, prefsKeys(), stateSettingKeys())
+	s := isettings.Load(path, prefsKeys(), stateSettingKeys())
+	s.UiFontFamily = normalizeUIFontFamily(s.UiFontFamily)
+	return s
 }
 
 func saveSettingsFile(path string, s Settings) error {
@@ -236,6 +238,14 @@ func (a *App) effectiveEditorFontSize() int {
 // effectiveUiFontSize is the user window font size in force: 0 meaning
 func (a *App) effectiveUiFontSize() int {
 	return a.settings.UiFontSize
+}
+
+// effectiveUIFontFamily is the stored interface font family, or "" (system default) when unset.
+func (a *App) effectiveUIFontFamily() string {
+	if a.settings.UiFontFamily == nil {
+		return ""
+	}
+	return strings.TrimSpace(*a.settings.UiFontFamily)
 }
 
 // effectiveColumnGuides is the ruler in force: the folder's value
@@ -426,6 +436,8 @@ func (a *App) normalizeUserPref(key string) {
 		if v := a.settings.UiFontSize; v != 0 && (v < 11 || v > 16) {
 			a.settings.UiFontSize = 0
 		}
+	case "uiFontFamily":
+		a.settings.UiFontFamily = normalizeUIFontFamily(a.settings.UiFontFamily)
 	case "appIcon":
 		a.settings.AppIcon = normalizeAppIcon(a.settings.AppIcon)
 	case "editorFontWeight":
@@ -478,6 +490,12 @@ func (a *App) setUserPref(key string, raw json.RawMessage) error {
 			return err
 		}
 		a.settings.UiFontSize = v
+	case "uiFontFamily":
+		v, err := decodePrefJSON[*string](raw)
+		if err != nil {
+			return err
+		}
+		a.settings.UiFontFamily = v
 	case "appIcon":
 		v, err := decodePrefJSON[string](raw)
 		if err != nil {
@@ -638,7 +656,7 @@ func (a *App) applySettingsKey(key string) {
 		"editorFontFamily", "editorFontWeight", "editorLineHeight",
 		"editorFontFeatures", "columnGuides":
 		a.applyEditorPrefs()
-	case "uiFontSize":
+	case "uiFontSize", "uiFontFamily":
 		a.applyThemeNow()
 	case "appIcon":
 		a.applyAppIcon()

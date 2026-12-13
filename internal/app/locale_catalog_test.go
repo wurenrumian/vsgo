@@ -31,8 +31,8 @@ func TestLocaleCatalogKeysMatch(t *testing.T) {
 	if en["@@locale"] != "en" || zh["@@locale"] != "zh-Hans" {
 		t.Fatalf("@@locale en=%q zh=%q", en["@@locale"], zh["@@locale"])
 	}
-	if len(en) != 546 || len(zh) != 546 {
-		t.Fatalf("catalog sizes en=%d zh=%d, want 546 incl @@locale (545 messages)", len(en), len(zh))
+	if len(en) != 549 || len(zh) != 549 {
+		t.Fatalf("catalog sizes en=%d zh=%d, want 549 incl @@locale (548 messages)", len(en), len(zh))
 	}
 	for k := range en {
 		zv, ok := zh[k]
@@ -187,6 +187,7 @@ var settingsRowTitleCases = []struct{ key, en, zh string }{
 	{"editorTabSize", "Tab Size", "制表符宽度"},
 	{"editorFontSize", "Editor Font Size", "编辑器字体大小"},
 	{"uiFontSize", "UI Font Size", "界面字体大小"},
+	{"uiFontFamily", "Interface Font", "界面字体"},
 	{"uiDensity", "UI Density", "界面密度"},
 	{"sidebarHidden", "Sidebar", "侧边栏"},
 	{"editorFontFamily", "Editor Font Family", "编辑器字体"},
@@ -215,8 +216,8 @@ var settingsRowTitleCases = []struct{ key, en, zh string }{
 }
 
 func TestSettingsRowTitlesEnglishVerbatim(t *testing.T) {
-	if len(settingsRowTitleCases) != 32 {
-		t.Fatalf("settings row title cases = %d, want 32", len(settingsRowTitleCases))
+	if len(settingsRowTitleCases) != 33 {
+		t.Fatalf("settings row title cases = %d, want 33", len(settingsRowTitleCases))
 	}
 	seen := map[string]bool{}
 	for _, tc := range settingsRowTitleCases {
@@ -253,8 +254,8 @@ func TestSettingsRowTitlesZhHansAndFallback(t *testing.T) {
 	for _, r := range a.allSettingsRows() {
 		byKey[r.Key()] = r
 	}
-	if len(byKey) != 32 {
-		t.Fatalf("allSettingsRows = %d rows, want 32", len(byKey))
+	if len(byKey) != 33 {
+		t.Fatalf("allSettingsRows = %d rows, want 33", len(byKey))
 	}
 	for _, tc := range settingsRowTitleCases {
 		if got := settingsRowTitle(tc.key); got != tc.zh {
@@ -309,6 +310,7 @@ var settingsRowHintCases = []struct{ key, en, zh string }{
 	{"editorTabSize", "Tab width 0-32; 0 = unset sentinel, the editor's per-language/auto default applies.", "制表符宽度 0-32；0 表示未设置，使用编辑器的按语言/自动默认值。"},
 	{"editorFontSize", "Editor font size 9-24; 0 = unset sentinel, the framework default (13) applies. User-level only.", "编辑器字体大小 9-24；0 表示未设置，使用框架默认值（13）。仅用户级。"},
 	{"uiFontSize", "Window UI font size 11-16; 0 = unset sentinel, the framework default (13) applies. Window-level, no folder override.", "窗口界面字体大小 11-16；0 表示未设置，使用框架默认值（13）。窗口级，无文件夹覆盖。"},
+	{"uiFontFamily", "Interface font family for menus, sidebar, tabs and other chrome; empty = System default. Does not affect the editor or diff views. Window-level, no folder override.", "界面字体族，影响菜单、侧边栏、标签页等界面元素；为空时使用系统默认。不影响编辑器和 Diff 视图。窗口级，无文件夹覆盖。"},
 	{"uiDensity", "Interface density: \"\"/comfortable is the default row height; compact tightens list rows by 4px. Applies immediately. Window-level, no folder override.", "界面密度：\"\"/comfortable 为默认行高；compact 将列表行收紧 4px。立即生效。窗口级，无文件夹覆盖。"},
 	{"sidebarHidden", "Activity-bar sidebar folded away. Window-level, no folder override.", "收起活动栏侧边栏。窗口级，无文件夹覆盖。"},
 	{"editorFontFamily", "Code font family (comma list allowed); empty = framework default (monospace generic). Stored verbatim; a monospace generic tail is added at apply time.", "代码字体（可用逗号列表）；为空时使用框架默认值（monospace generic）。原样存储；应用时会在末尾追加 monospace generic。"},
@@ -336,8 +338,8 @@ var settingsRowHintCases = []struct{ key, en, zh string }{
 }
 
 func TestSettingsRowHintsEnglishVerbatim(t *testing.T) {
-	if len(settingsRowHintCases) != 31 {
-		t.Fatalf("settings row hint cases = %d, want 31", len(settingsRowHintCases))
+	if len(settingsRowHintCases) != 32 {
+		t.Fatalf("settings row hint cases = %d, want 32", len(settingsRowHintCases))
 	}
 	seen := map[string]bool{}
 	for _, tc := range settingsRowHintCases {
@@ -453,6 +455,7 @@ func TestSettingsRowButtonsAndLabelsLocale(t *testing.T) {
 		{"settings_hidden", "Hidden", "已隐藏", en.SettingsHidden, zh.SettingsHidden},
 		{"settings_default", "Default", "默认", en.SettingsDefault, zh.SettingsDefault},
 		{"settings_font_family_default", "Default (monospace generic)", "默认（monospace generic）", en.SettingsFontFamilyDefault, zh.SettingsFontFamilyDefault},
+		{"settings_enum_system_default", "System default", "系统默认", en.SettingsEnumSystemDefault, zh.SettingsEnumSystemDefault},
 	}
 	for _, tc := range cases {
 		if got := tc.enFn(); got != tc.wantEn {

@@ -14,7 +14,7 @@ import (
 
 var (
 	testPrefsKeys = []string{
-		"themeMode", "editorTabSize", "editorFontSize", "uiFontSize",
+		"themeMode", "editorTabSize", "editorFontSize", "uiFontSize", "uiFontFamily",
 		"appIcon", "sidebarHidden", "editorSoftWrap", "editorFontFamily",
 		"editorFontWeight", "editorLineHeight", "editorFontFeatures",
 		"columnGuides", "previewMermaid", "formatOnSave",
@@ -560,5 +560,44 @@ func TestUIDensityRoundTrip(t *testing.T) {
 	}
 	if got := Load(bad, testPrefsKeys, testStateKeys); got.UiDensity != "" {
 		t.Errorf("Load unknown uiDensity = %q, want \"\" (comfortable)", got.UiDensity)
+	}
+}
+
+func TestUIFontFamilyRoundTrip(t *testing.T) {
+	fam := "Some Sans"
+	if got := NormalizeUIFontFamilyAllowed(&fam, []string{"Some Sans"}); got == nil || *got != fam {
+		t.Errorf("NormalizeUIFontFamilyAllowed(known) = %v, want %q", got, fam)
+	}
+	if got := NormalizeUIFontFamilyAllowed(&fam, []string{"Other Sans"}); got != nil {
+		t.Errorf("NormalizeUIFontFamilyAllowed(unknown) = %v, want nil (system default)", got)
+	}
+	blank := "  "
+	if got := NormalizeUIFontFamily(&blank); got != nil {
+		t.Errorf("NormalizeUIFontFamily(blank) = %q, want nil", *got)
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	if err := SaveFile(path, Settings{UiFontFamily: &fam}, testPrefsKeys, testStateKeys); err != nil {
+		t.Fatalf("SaveFile: %v", err)
+	}
+	prefs := readFileMap(t, path)
+	if string(prefs["uiFontFamily"]) != `"Some Sans"` {
+		t.Errorf("prefs uiFontFamily = %s, want Some Sans", prefs["uiFontFamily"])
+	}
+	if _, ok := readFileMap(t, StatePathFor(path))["uiFontFamily"]; ok {
+		t.Error("state partition contains uiFontFamily")
+	}
+	if got := Load(path, testPrefsKeys, testStateKeys).UiFontFamily; got == nil || *got != fam {
+		t.Errorf("Load uiFontFamily = %v, want %q", got, fam)
+	}
+	// Empty/blank stored values normalize to nil (system default) on load.
+	for _, raw := range []string{`{"uiFontFamily":""}`, `{"uiFontFamily":"  "}`} {
+		bad := filepath.Join(dir, "bad.json")
+		if err := os.WriteFile(bad, []byte(raw), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if got := Load(bad, testPrefsKeys, testStateKeys).UiFontFamily; got != nil {
+			t.Errorf("Load %s uiFontFamily = %q, want nil", raw, *got)
+		}
 	}
 }

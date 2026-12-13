@@ -58,6 +58,8 @@ func settingsRowTitle(key string) string {
 		return locales.SettingsRowEditorFontSize()
 	case "uiFontSize":
 		return locales.SettingsRowUiFontSize()
+	case "uiFontFamily":
+		return locales.SettingsRowUiFontFamily()
 	case "uiDensity":
 		return locales.SettingsRowUiDensity()
 	case "sidebarHidden":
@@ -132,6 +134,8 @@ func settingsRowEnglishTitle(key string) string {
 		return en.SettingsRowEditorFontSize()
 	case "uiFontSize":
 		return en.SettingsRowUiFontSize()
+	case "uiFontFamily":
+		return en.SettingsRowUiFontFamily()
 	case "uiDensity":
 		return en.SettingsRowUiDensity()
 	case "sidebarHidden":
@@ -205,6 +209,8 @@ func settingsRowHint(key string) string {
 		return locales.SettingsRowHintEditorFontSize()
 	case "uiFontSize":
 		return locales.SettingsRowHintUiFontSize()
+	case "uiFontFamily":
+		return locales.SettingsRowHintUiFontFamily()
 	case "uiDensity":
 		return locales.SettingsRowHintUiDensity()
 	case "sidebarHidden":
@@ -277,6 +283,8 @@ func settingsRowEnglishHint(key string) string {
 		return en.SettingsRowHintEditorFontSize()
 	case "uiFontSize":
 		return en.SettingsRowHintUiFontSize()
+	case "uiFontFamily":
+		return en.SettingsRowHintUiFontFamily()
 	case "uiDensity":
 		return en.SettingsRowHintUiDensity()
 	case "sidebarHidden":
@@ -789,6 +797,11 @@ func settingsEnumLabel(key, value string) string {
 		case "zh-Hans":
 			return locales.SettingsEnumZhHans()
 		}
+	case "uiFontFamily":
+		if value == "" {
+			return locales.SettingsEnumSystemDefault()
+		}
+		return value
 	case "uiDensity":
 		switch value {
 		case "":

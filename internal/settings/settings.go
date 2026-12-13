@@ -27,11 +27,11 @@ const (
 	defaultAppIconID         = "a3"
 )
 
-// MaxSearchHistory bounds the search query history (most recent first).
-const MaxSearchHistory = 20
-
 // MaxProjectShortcuts bounds the title-bar shortcut row.
 const MaxProjectShortcuts = 12
+
+// MaxSearchHistory bounds the search query history (most recent first).
+const MaxSearchHistory = 20
 
 var validAppIconIDs = map[string]bool{
 	"a1": true, "a2": true, "a3": true, "a4": true, "a5": true,
@@ -98,6 +98,7 @@ type Settings struct {
 	ExplorerAutoReveal    *bool    `json:"explorerAutoReveal,omitempty"` // nil = auto-reveal active file in Explorer
 	ScmAllBranches        bool     `json:"scmAllBranches,omitempty"`
 	UiFontSize            int      `json:"uiFontSize,omitempty"`          // window UI font size, 0 = framework default (13); window-level like Zoom, no folder override
+	UiFontFamily          *string  `json:"uiFontFamily,omitempty"`        // nil/empty = system default; window-level, no folder override
 	AppIcon               string   `json:"appIcon,omitempty"`             // candidate ID; ""/unknown = default a3; user-level only, no folder override
 	Locale                string   `json:"locale,omitempty"`              // "" follow system | "en" | "zh-Hans"; user-level only, no folder override
 	UiDensity             string   `json:"uiDensity,omitempty"`           // ""/"comfortable" (default) | "compact"; user-level only, no folder override
@@ -241,6 +242,27 @@ func NormalizeUIDensity(v string) string {
 	}
 }
 
+// NormalizeUIFontFamily trims the stored UI font family; nil/empty (system default) stays nil.
+func NormalizeUIFontFamily(v *string) *string {
+	if v == nil {
+		return nil
+	}
+	s := strings.TrimSpace(*v)
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// NormalizeUIFontFamilyAllowed drops a family not in allowed (unknown/removed fonts fall back to system default).
+func NormalizeUIFontFamilyAllowed(v *string, allowed []string) *string {
+	s := NormalizeUIFontFamily(v)
+	if s == nil || slices.Contains(allowed, *s) {
+		return s
+	}
+	return nil
+}
+
 // NormalizeSearchHistory trims, drops empties, dedupes case-sensitively
 // (keeping the first occurrence), and caps at MaxSearchHistory.
 func NormalizeSearchHistory(hist []string) []string {
@@ -348,8 +370,9 @@ func Load(path string, prefsKeys, stateKeys []string) Settings {
 	loaded.AppIcon = normalizeAppIcon(loaded.AppIcon)
 	loaded.Locale = NormalizeLocale(loaded.Locale)
 	loaded.UiDensity = NormalizeUIDensity(loaded.UiDensity)
-	loaded.AutoSave = NormalizeAutoSave(loaded.AutoSave)
+	loaded.UiFontFamily = NormalizeUIFontFamily(loaded.UiFontFamily)
 	loaded.SearchHistory = NormalizeSearchHistory(loaded.SearchHistory)
+	loaded.AutoSave = NormalizeAutoSave(loaded.AutoSave)
 	switch loaded.ThemeMode {
 	case "", "dark", "light", "system":
 	default:
