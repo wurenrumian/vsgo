@@ -443,8 +443,10 @@ func main() {
 	if err := mygo.App.RegisterURLScheme("vsgo"); err != nil {
 		log.Printf("vsgo: registering vsgo:// scheme: %v", err)
 	}
-	// Auto-update window (background checks; dev/keyless builds no-op).
-	mygo.Use(updater.Plugin)
+	// Auto-update window (manual by default; dev/keyless builds no-op).
+	mygo.Use(updater.New(updater.Options{DisableAutomaticChecks: true}))
+	a.SetAppVersion(appVersion)
+	a.InitUpdater()
 	if err := mygo.App.Run(); err != nil {
 		log.Fatal(err)
 	}

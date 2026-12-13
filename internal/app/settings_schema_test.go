@@ -45,6 +45,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 	wantPrefs := []string{
 		"themeMode", "editorSoftWrap", "editorTabSize",
 		"editorFontSize", "uiFontSize", "uiDensity", "sidebarHidden",
+		"updatesAutoCheck", "updatesAutoDownload",
 		"appIcon", "locale",
 		"editorFontFamily", "editorFontWeight", "editorLineHeight",
 		"editorFontFeatures", "columnGuides", "previewMermaid",
@@ -98,6 +99,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 		"editorFontFamily", "editorFontWeight", "editorLineHeight",
 		"editorFontFeatures", "previewMermaid", "confirmBeforeQuit",
 		"restoreLastProject", "explorerAutoReveal", "scmAllBranches", "autoSave",
+		"updatesAutoCheck", "updatesAutoDownload",
 	} {
 		if isFolderKey(k) {
 			t.Errorf("isFolderKey(%q) = true, want false (window/user-level only)", k)
@@ -124,6 +126,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 		"last": true, "sessions": true, "serverOverrides": true,
 		"openProjects": true, "activeProject": true, "projectShortcuts": true,
 		"trustedProjects": true, "windows": true,
+		"lastRunVersion": true,
 	}
 	gotState := stateSettingKeys()
 	if len(gotState) != len(wantState) {
@@ -187,6 +190,7 @@ func TestSettingsSplitRoundTrip(t *testing.T) {
 		"openProjects": [{"kind": "local", "path": "/tmp/proj"}],
 		"projectShortcuts": [{"kind": "local", "path": "/tmp/proj"}],
 		"trustedProjects": {"local|/tmp/proj": true},
+		"lastRunVersion": "1.1.0",
 		"activeProject": "local|/tmp/proj"
 	}`), 0o644); err != nil {
 		t.Fatal(err)
@@ -211,6 +215,9 @@ func TestSettingsSplitRoundTrip(t *testing.T) {
 	}
 	if got.ServerOverrides["gopls"] != "/usr/bin/gopls" {
 		t.Errorf("serverOverrides lost: %+v", got.ServerOverrides)
+	}
+	if got.LastRunVersion != "1.1.0" {
+		t.Errorf("lastRunVersion lost: %q", got.LastRunVersion)
 	}
 
 	if err := saveSettingsFile(p, got); err != nil {

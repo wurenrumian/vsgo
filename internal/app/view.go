@@ -120,6 +120,7 @@ func (a *App) View() {
 	}
 	a.applyAppIcon()
 	a.wireQuitConfirm()
+	a.initUpdater()
 
 	a.applyTheme(c)
 	if a.settings.Zoom != 0 && a.settings.Zoom != 1 {

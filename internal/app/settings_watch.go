@@ -69,6 +69,8 @@ func (a *App) applySharedPrefs(loaded Settings) {
 	a.settings.RestoreLastProject = loaded.RestoreLastProject
 	a.settings.ExplorerAutoReveal = loaded.ExplorerAutoReveal
 	a.settings.ScmAllBranches = loaded.ScmAllBranches
+	a.settings.UpdatesAutoCheck = loaded.UpdatesAutoCheck
+	a.settings.UpdatesAutoDownload = loaded.UpdatesAutoDownload
 	a.settings.UiFontSize = loaded.UiFontSize
 	a.settings.AppIcon = loaded.AppIcon
 	a.settings.Locale = loaded.Locale
@@ -84,6 +86,8 @@ func (a *App) applySharedPrefs(loaded Settings) {
 	a.refreshLSPUserSnapshot()
 	a.markPrefsNotified()
 	a.applySettingsKey("autoSave")
+	a.applySettingsKey("updatesAutoCheck")
+	a.applySettingsKey("updatesAutoDownload")
 	if a.themeMode != nil {
 		a.themeMode.Set(a.settings.ThemeMode)
 	}
@@ -132,6 +136,9 @@ func (a *App) applySharedState(loaded Settings) {
 		for k, v := range loaded.ServerOverrides {
 			a.settings.ServerOverrides[k] = v
 		}
+	}
+	if loaded.LastRunVersion != "" {
+		a.settings.LastRunVersion = loaded.LastRunVersion
 	}
 }
 

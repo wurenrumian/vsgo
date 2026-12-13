@@ -560,6 +560,18 @@ func (a *App) setUserPref(key string, raw json.RawMessage) error {
 			return err
 		}
 		a.settings.ScmAllBranches = v
+	case "updatesAutoCheck":
+		v, err := decodePrefJSON[bool](raw)
+		if err != nil {
+			return err
+		}
+		a.settings.UpdatesAutoCheck = v
+	case "updatesAutoDownload":
+		v, err := decodePrefJSON[bool](raw)
+		if err != nil {
+			return err
+		}
+		a.settings.UpdatesAutoDownload = v
 	case "autoSave":
 		v, err := decodePrefJSON[string](raw)
 		if err != nil {
@@ -604,6 +616,10 @@ func (a *App) applySettingsKey(key string) {
 		if a.effectiveAutoSave() != "afterDelay" {
 			a.cancelAutoSaveTimer()
 		}
+	case "updatesAutoCheck":
+		updaterSetAutomaticChecks(a.settings.UpdatesAutoCheck)
+	case "updatesAutoDownload":
+		updaterSetAutomaticDownloads(a.settings.UpdatesAutoDownload)
 	}
 }
 

@@ -31,8 +31,8 @@ func TestLocaleCatalogKeysMatch(t *testing.T) {
 	if en["@@locale"] != "en" || zh["@@locale"] != "zh-Hans" {
 		t.Fatalf("@@locale en=%q zh=%q", en["@@locale"], zh["@@locale"])
 	}
-	if len(en) != 524 || len(zh) != 524 {
-		t.Fatalf("catalog sizes en=%d zh=%d, want 524 incl @@locale (523 messages)", len(en), len(zh))
+	if len(en) != 538 || len(zh) != 538 {
+		t.Fatalf("catalog sizes en=%d zh=%d, want 538 incl @@locale (537 messages)", len(en), len(zh))
 	}
 	for k := range en {
 		zv, ok := zh[k]
@@ -205,11 +205,15 @@ var settingsRowTitleCases = []struct{ key, en, zh string }{
 	{"explorerAutoReveal", "Explorer: Auto Reveal", "资源管理器：自动定位当前文件"},
 	{zoomRowKey, "Window: Zoom", "窗口：缩放"},
 	{kbRowKey, "Keyboard Shortcuts", "键盘快捷键"},
+	{"updatesAutoCheck", "Check for Updates Automatically", "自动检查更新"},
+	{"updatesAutoDownload", "Download Updates Automatically", "自动下载更新"},
+	{updateLastCheckedRowKey, "Last Checked", "上次检查"},
+	{updateCheckNowRowKey, "Check for Updates", "检查更新"},
 }
 
 func TestSettingsRowTitlesEnglishVerbatim(t *testing.T) {
-	if len(settingsRowTitleCases) != 25 {
-		t.Fatalf("settings row title cases = %d, want 25", len(settingsRowTitleCases))
+	if len(settingsRowTitleCases) != 29 {
+		t.Fatalf("settings row title cases = %d, want 29", len(settingsRowTitleCases))
 	}
 	seen := map[string]bool{}
 	for _, tc := range settingsRowTitleCases {
@@ -226,7 +230,7 @@ func TestSettingsRowTitlesEnglishVerbatim(t *testing.T) {
 			t.Errorf("schema key %q has no settings row title case", f.Key)
 		}
 	}
-	for _, k := range []string{zoomRowKey, kbRowKey} {
+	for _, k := range []string{zoomRowKey, kbRowKey, updateLastCheckedRowKey, updateCheckNowRowKey} {
 		if !seen[k] {
 			t.Errorf("synthetic row %q has no settings row title case", k)
 		}
@@ -246,8 +250,8 @@ func TestSettingsRowTitlesZhHansAndFallback(t *testing.T) {
 	for _, r := range a.allSettingsRows() {
 		byKey[r.Key()] = r
 	}
-	if len(byKey) != 25 {
-		t.Fatalf("allSettingsRows = %d rows, want 25", len(byKey))
+	if len(byKey) != 29 {
+		t.Fatalf("allSettingsRows = %d rows, want 29", len(byKey))
 	}
 	for _, tc := range settingsRowTitleCases {
 		if got := settingsRowTitle(tc.key); got != tc.zh {
@@ -319,11 +323,15 @@ var settingsRowHintCases = []struct{ key, en, zh string }{
 	{"restoreLastProject", "Reopen the last project on startup; absent = on.", "启动时重新打开上次项目；未设置时为开启。"},
 	{"explorerAutoReveal", "Automatically reveal and select the active file in the Explorer; absent = off.", "切换标签时自动在资源管理器中定位并选中当前文件；未设置时为关闭。"},
 	{kbRowKey, "Open the Keyboard Shortcuts page: reassign, reset, and inspect conflicts.", "打开键盘快捷键页面：重新分配、重置并查看冲突。"},
+	{"updatesAutoCheck", "Check for a newer VSGO version in the background. Off (default) makes no network requests until you check manually. User-level only, no folder override.", "在后台检查 VSGO 的新版本。关闭（默认）时不会发出任何网络请求，直到你手动检查。仅用户级，无文件夹覆盖。"},
+	{"updatesAutoDownload", "Download updates found in the background and install them on the next start. Requires automatic checks. User-level only, no folder override.", "下载后台检查到的更新，并于下次启动时安装。需要启用自动检查。仅用户级，无文件夹覆盖。"},
+	{updateLastCheckedRowKey, "When the updater last checked successfully.", "更新程序上次成功检查的时间。"},
+	{updateCheckNowRowKey, "Open the update window and check for a newer VSGO version now.", "打开更新窗口，立即检查 VSGO 的新版本。"},
 }
 
 func TestSettingsRowHintsEnglishVerbatim(t *testing.T) {
-	if len(settingsRowHintCases) != 24 {
-		t.Fatalf("settings row hint cases = %d, want 24", len(settingsRowHintCases))
+	if len(settingsRowHintCases) != 28 {
+		t.Fatalf("settings row hint cases = %d, want 28", len(settingsRowHintCases))
 	}
 	seen := map[string]bool{}
 	for _, tc := range settingsRowHintCases {

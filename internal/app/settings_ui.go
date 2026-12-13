@@ -23,6 +23,8 @@ const zoomRowKey = "zoom"
 
 // kbRowKey is the synthetic (Window, non-schema) Keyboard
 const kbRowKey = "keyboardShortcuts"
+const updateLastCheckedRowKey = "updatesLastChecked"
+const updateCheckNowRowKey = "updatesCheckNow"
 
 // zoomRowHint renders the manual Zoom row's hint from the zoom
 func (a *App) zoomRowHint() string {
@@ -612,7 +614,6 @@ func (a *App) panelSearchFieldEl(grow bool) {
 	} else {
 		search.Style(s.Width(s.Fill))
 	}
-	search.Tooltip(locales.SettingsSearchTooltip())
 	search.Focus()
 	search.OnKey(func(k ui.KeyEvent) bool {
 		if k.Key == ui.KeyEscape {
@@ -924,7 +925,7 @@ func (a *App) panelSearchResultsEl(filtered []settingsRow) {
 // windows stack the control under the text so wide controls (font
 // family) cannot squeeze or overlap the title column.
 func (a *App) settingsRowEl(row settingsRow, scope string) {
-	overridden := scope == panelScopeUser && !row.ManualZoom && !row.ManualKeybindings && a.folderHas(row.Key())
+	overridden := scope == panelScopeUser && !row.ManualZoom && !row.ManualKeybindings && !row.ManualUpdate && a.folderHas(row.Key())
 	hint := row.Hint()
 	if overridden {
 		hint = locales.SettingsOverriddenByFolder() + hint
@@ -959,7 +960,7 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 				ui.Button(locales.SettingsInherit()).Style(styleBoxButton).Label(row.Title + " inherit").
 					Tooltip(locales.SettingsInheritTooltip()).
 					OnClick(func() { a.panelReset(row, scope) })
-			case scope == panelScopeUser && !row.ManualKeybindings && !a.isPrefDefault(row.Key()):
+			case scope == panelScopeUser && !row.ManualKeybindings && !row.ManualUpdate && !a.isPrefDefault(row.Key()):
 				ui.Button(locales.SettingsReset()).Style(styleBoxButton).Label(row.Title + " reset").
 					Tooltip(locales.SettingsResetTooltip()).OnClick(func() { a.panelReset(row, scope) })
 			}

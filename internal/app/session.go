@@ -60,6 +60,7 @@ func (a *App) restoreLastProject() {
 	}
 	a.restoredLast = true
 	a.consumeCrashNotice()
+	a.consumeUpdateNotice()
 	if !(a.isEditorOnly() && a.pendingRoot != nil) {
 		a.seedStubsFromSettings()
 	}

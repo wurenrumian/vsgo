@@ -19,6 +19,7 @@ type settingsRow struct {
 	Title             string
 	ManualZoom        bool
 	ManualKeybindings bool
+	ManualUpdate      bool
 	manualHint        string
 	manualHintEn      string
 }
@@ -88,6 +89,14 @@ func settingsRowTitle(key string) string {
 		return locales.SettingsRowRestoreLastProject()
 	case "explorerAutoReveal":
 		return locales.SettingsRowExplorerAutoReveal()
+	case "updatesAutoCheck":
+		return locales.SettingsRowUpdatesAutoCheck()
+	case "updatesAutoDownload":
+		return locales.SettingsRowUpdatesAutoDownload()
+	case updateLastCheckedRowKey:
+		return locales.SettingsRowUpdatesLastChecked()
+	case updateCheckNowRowKey:
+		return locales.SettingsRowUpdatesCheckNow()
 	case zoomRowKey:
 		return locales.SettingsRowZoom()
 	case kbRowKey:
@@ -148,6 +157,14 @@ func settingsRowEnglishTitle(key string) string {
 		return en.SettingsRowRestoreLastProject()
 	case "explorerAutoReveal":
 		return en.SettingsRowExplorerAutoReveal()
+	case "updatesAutoCheck":
+		return en.SettingsRowUpdatesAutoCheck()
+	case "updatesAutoDownload":
+		return en.SettingsRowUpdatesAutoDownload()
+	case updateLastCheckedRowKey:
+		return en.SettingsRowUpdatesLastChecked()
+	case updateCheckNowRowKey:
+		return en.SettingsRowUpdatesCheckNow()
 	case zoomRowKey:
 		return en.SettingsRowZoom()
 	case kbRowKey:
@@ -209,6 +226,14 @@ func settingsRowHint(key string) string {
 		return locales.SettingsRowHintExplorerAutoReveal()
 	case kbRowKey:
 		return locales.SettingsRowHintKeyboardShortcuts()
+	case "updatesAutoCheck":
+		return locales.SettingsRowHintUpdatesAutoCheck()
+	case "updatesAutoDownload":
+		return locales.SettingsRowHintUpdatesAutoDownload()
+	case updateLastCheckedRowKey:
+		return locales.SettingsRowHintUpdatesLastChecked()
+	case updateCheckNowRowKey:
+		return locales.SettingsRowHintUpdatesCheckNow()
 	default:
 		return ""
 	}
@@ -267,6 +292,14 @@ func settingsRowEnglishHint(key string) string {
 		return en.SettingsRowHintExplorerAutoReveal()
 	case kbRowKey:
 		return en.SettingsRowHintKeyboardShortcuts()
+	case "updatesAutoCheck":
+		return en.SettingsRowHintUpdatesAutoCheck()
+	case "updatesAutoDownload":
+		return en.SettingsRowHintUpdatesAutoDownload()
+	case updateLastCheckedRowKey:
+		return en.SettingsRowHintUpdatesLastChecked()
+	case updateCheckNowRowKey:
+		return en.SettingsRowHintUpdatesCheckNow()
 	default:
 		return ""
 	}
@@ -314,6 +347,22 @@ func (a *App) allSettingsRows() []settingsRow {
 		Title:             settingsRowTitle(kbRowKey),
 		ManualKeybindings: true,
 	})
+	rows = append(rows, settingsRow{
+		Field: settingsField{
+			Key: updateLastCheckedRowKey, Category: settingsCategoryWindow,
+			Kind: settingsKindText,
+		},
+		Title:        settingsRowTitle(updateLastCheckedRowKey),
+		ManualUpdate: true,
+	})
+	rows = append(rows, settingsRow{
+		Field: settingsField{
+			Key: updateCheckNowRowKey, Category: settingsCategoryWindow,
+			Kind: settingsKindText,
+		},
+		Title:        settingsRowTitle(updateCheckNowRowKey),
+		ManualUpdate: true,
+	})
 	return rows
 }
 
@@ -354,7 +403,7 @@ func panelCategoryLabel(cat string) string {
 func (a *App) rowsForScope(scope string) []settingsRow {
 	var out []settingsRow
 	for _, r := range a.allSettingsRows() {
-		if scope == panelScopeFolder && (r.ManualZoom || r.ManualKeybindings || !r.Field.Folder) {
+		if scope == panelScopeFolder && (r.ManualZoom || r.ManualKeybindings || r.ManualUpdate || !r.Field.Folder) {
 			continue
 		}
 		out = append(out, r)
@@ -395,6 +444,9 @@ func (a *App) panelRowModified(row settingsRow, scope string) bool {
 	}
 	if row.ManualKeybindings {
 		return scope == panelScopeUser && len(a.kbModel.Rows) > 0
+	}
+	if row.ManualUpdate {
+		return false
 	}
 	if scope == panelScopeFolder {
 		return a.folderHas(row.Key())
@@ -545,6 +597,10 @@ func (a *App) panelControlEl(row settingsRow, scope string, overridden bool) {
 			OnClick(func() { a.openKeybindingsPage() })
 		return
 	}
+	if row.ManualUpdate {
+		a.panelUpdateControl(row)
+		return
+	}
 	switch row.Field.Kind {
 	case settingsKindBool:
 		a.panelBoolControl(row, scope, overridden)
@@ -570,6 +626,24 @@ func (a *App) panelControlEl(row settingsRow, scope string, overridden bool) {
 	}
 }
 
+func (a *App) panelUpdateControl(row settingsRow) {
+	if row.Key() == updateLastCheckedRowKey {
+		ui.Text(func() string { return a.lastCheckedText() }).
+			Style(s.FontSize(13), s.TextColor(colChromeText))
+		return
+	}
+	btn := ui.Button(func() string {
+		if a.updateCheckingSig().Get() {
+			return locales.SettingsUpdateChecking()
+		}
+		return locales.SettingsUpdateCheckNow()
+	}).Style(styleBoxButton).Label(locales.SettingsUpdateCheckNow())
+	if a.updateCheckingSig().Peek() {
+		btn.Disabled(true)
+	}
+	btn.OnClick(func() { a.checkForUpdatesNow() })
+}
+
 // panelBoolControl is the framework Switch bound to a persistent
 func (a *App) panelBoolControl(row settingsRow, scope string, overridden bool) {
 	key := row.Key()
@@ -581,7 +655,7 @@ func (a *App) panelBoolControl(row settingsRow, scope string, overridden bool) {
 			first = false
 			return
 		}
-		if overridden || v == decodeBoolRaw(a.panelScopeRaw(key, scope), key) {
+		if overridden || (key == "updatesAutoDownload" && !a.settings.UpdatesAutoCheck) || v == decodeBoolRaw(a.panelScopeRaw(key, scope), key) {
 			return
 		}
 		_ = a.panelWriteScoped(key, jsonBoolRaw(v), scope)
@@ -590,6 +664,8 @@ func (a *App) panelBoolControl(row settingsRow, scope string, overridden bool) {
 		sw := ui.Switch(sig, "").Label(row.Title + " toggle")
 		if overridden {
 			sw.Disabled(true).Tooltip(locales.SettingsOverriddenTooltip())
+		} else if key == "updatesAutoDownload" && !a.settings.UpdatesAutoCheck {
+			sw.Disabled(true)
 		}
 		ui.Text(func() string {
 			if key == "sidebarHidden" {

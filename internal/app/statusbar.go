@@ -203,6 +203,17 @@ func (a *App) statusBar() {
 			})
 		})
 		ui.Row().Style(s.Gap(16)).Children(func() {
+			ui.Show(func() bool { return a.updateAvailableSig().Get() != "" }, func() {
+				ui.Button(func() string {
+					return "↑ " + formatUpdateVersion(a.updateAvailableSig().Get())
+				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+					s.FontSize(12), s.TextColor(colChromeText)).
+					Tooltip(func() string {
+						return locales.StatusUpdateAvailable(formatUpdateVersion(a.updateAvailableSig().Get()))
+					}).
+					OnClick(func() { a.checkForUpdatesNow() })
+			})
 			ui.Show(func() bool {
 				return a.remoteHost.Get() != "" || (a.remoteDialTarget != nil && a.remoteDialTarget.Get() != "")
 			}, func() {

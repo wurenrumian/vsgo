@@ -7,7 +7,6 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/egoist/mygo/plugins/updater"
 	"github.com/egoist/mygo/ui"
 
 	"vsgo/internal/bg"
@@ -286,7 +285,7 @@ func (a *App) buildCommandList() []Command {
 		{ID: "workbench.action.openCrashLogFolder", Title: locales.CommandWorkbenchActionOpenCrashLogFolder(), Category: "Help",
 			Run: func() { a.openCrashLogFolder() }},
 		{ID: "help.checkForUpdates", Title: locales.CommandHelpCheckForUpdates(), Category: "Help",
-			Run: func() { updater.CheckForUpdates() }},
+			Run: func() { a.checkForUpdatesNow() }},
 		// B1 gap-fill: these chords were registered in View without
 		{ID: "workbench.action.navigateBack", Title: locales.CommandWorkbenchActionNavigateBack(), Category: "Editor", DefaultMods: ui.Alt, DefaultKey: ui.KeyLeft,
 			Run: func() { a.jumpBy(-1) }},

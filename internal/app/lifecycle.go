@@ -358,6 +358,7 @@ func (a *App) destroyAllBundles() {
 	}
 	a.proj, a.bufs, a.git, a.lspm, a.watcher = nil, nil, nil, nil, nil
 	a.cancelRoot()
+	a.teardownUpdater()
 }
 
 // disposeForClose is the window-close teardown for this App
@@ -388,6 +389,7 @@ func (a *App) disposeForClose() {
 	}
 	a.destroyAllBundles()
 	a.stopSettingsWatch()
+	a.teardownUpdater()
 }
 
 // settleDocs asks the per-document discard confirm for every

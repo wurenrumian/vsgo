@@ -92,11 +92,13 @@ type Settings struct {
 	RestoreLastProject    *bool   `json:"restoreLastProject,omitempty"` // nil = restore last project on startup
 	ExplorerAutoReveal    *bool   `json:"explorerAutoReveal,omitempty"` // nil = auto-reveal active file in Explorer
 	ScmAllBranches        bool    `json:"scmAllBranches,omitempty"`
-	UiFontSize            int     `json:"uiFontSize,omitempty"`    // window UI font size, 0 = framework default (13); window-level like Zoom, no folder override
-	AppIcon               string  `json:"appIcon,omitempty"`       // candidate ID; ""/unknown = default a3; user-level only, no folder override
-	Locale                string  `json:"locale,omitempty"`        // "" follow system | "en" | "zh-Hans"; user-level only, no folder override
-	UiDensity             string  `json:"uiDensity,omitempty"`     // ""/"comfortable" (default) | "compact"; user-level only, no folder override
-	SidebarHidden         bool    `json:"sidebarHidden,omitempty"` // activity-bar sidebar folded away
+	UiFontSize            int     `json:"uiFontSize,omitempty"`          // window UI font size, 0 = framework default (13); window-level like Zoom, no folder override
+	AppIcon               string  `json:"appIcon,omitempty"`             // candidate ID; ""/unknown = default a3; user-level only, no folder override
+	Locale                string  `json:"locale,omitempty"`              // "" follow system | "en" | "zh-Hans"; user-level only, no folder override
+	UiDensity             string  `json:"uiDensity,omitempty"`           // ""/"comfortable" (default) | "compact"; user-level only, no folder override
+	SidebarHidden         bool    `json:"sidebarHidden,omitempty"`       // activity-bar sidebar folded away
+	UpdatesAutoCheck      bool    `json:"updatesAutoCheck,omitempty"`    // background update checks; off = no network until manual check
+	UpdatesAutoDownload   bool    `json:"updatesAutoDownload,omitempty"` // install found updates without asking; needs UpdatesAutoCheck
 
 	SidebarWidth      float32            `json:"sidebarWidth,omitempty"`
 	BottomPanelHeight float32            `json:"bottomPanelHeight,omitempty"` // bottom panel area height, 0 = default (180)
@@ -113,7 +115,8 @@ type Settings struct {
 	ProjectShortcuts []RecentProject `json:"projectShortcuts,omitempty"`
 	// TrustedProjects: trusted project keys; absent = never decided.
 	TrustedProjects map[string]bool `json:"trustedProjects,omitempty"`
-	Windows         []WindowState   `json:"windows,omitempty"` // v4 multi-window snapshots; "main" mirrors top-level window fields
+	Windows         []WindowState   `json:"windows,omitempty"`        // v4 multi-window snapshots; "main" mirrors top-level window fields
+	LastRunVersion  string          `json:"lastRunVersion,omitempty"` // version last launched on; drives the one-time updated notice
 }
 
 // Session is per-folder reopen state (open files, active, expanded, view).

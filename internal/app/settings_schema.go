@@ -77,6 +77,14 @@ var settingsSchema = []settingsField{
 		Folder: false,
 	},
 	{
+		Key: "updatesAutoCheck", Category: settingsCategoryWindow, Kind: settingsKindBool,
+		Folder: false,
+	},
+	{
+		Key: "updatesAutoDownload", Category: settingsCategoryWindow, Kind: settingsKindBool,
+		Folder: false,
+	},
+	{
 		Key: "editorFontFamily", Category: settingsCategoryFonts, Kind: settingsKindText,
 		Folder: false,
 	},

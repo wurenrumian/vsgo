@@ -369,6 +369,12 @@ type App struct {
 	revealSkipRel          string
 	appIconSig             *ui.Signal[string]
 	panelSt                *settingsPanelState
+	appVersion             string
+	updateAvailable        *ui.Signal[string]
+	updateChecking         *ui.Signal[bool]
+	updaterInit            bool
+	updaterOffs            []func()
+	updateNoticeDone       bool
 	orchestrator           *windowOrchestrator
 }
 

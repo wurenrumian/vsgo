@@ -1390,28 +1390,196 @@ func (msgs Messages) SettingsClearSearch() string {
 	return Catalog.Format(msgs.locale, "settings_clear_search", nil)
 }
 
-// SettingsSearchPlaceholder says "Search settings"
+// SettingsSearchPlaceholder says "Search settings (Ctrl+F or /)"
 // in the language the app shows.
 func SettingsSearchPlaceholder() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsSearchPlaceholder() })
 }
 
-// SettingsSearchPlaceholder says "Search settings"
+// SettingsSearchPlaceholder says "Search settings (Ctrl+F or /)"
 // in the language of msgs.
 func (msgs Messages) SettingsSearchPlaceholder() string {
 	return Catalog.Format(msgs.locale, "settings_search_placeholder", nil)
 }
 
-// SettingsSearchTooltip says "Search settings (Ctrl+F or /)"
+// SettingsRowUpdatesAutoCheck says "Check for Updates Automatically"
 // in the language the app shows.
-func SettingsSearchTooltip() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSearchTooltip() })
+func SettingsRowUpdatesAutoCheck() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowUpdatesAutoCheck() })
 }
 
-// SettingsSearchTooltip says "Search settings (Ctrl+F or /)"
+// SettingsRowUpdatesAutoCheck says "Check for Updates Automatically"
 // in the language of msgs.
-func (msgs Messages) SettingsSearchTooltip() string {
-	return Catalog.Format(msgs.locale, "settings_search_tooltip", nil)
+func (msgs Messages) SettingsRowUpdatesAutoCheck() string {
+	return Catalog.Format(msgs.locale, "settings_row_updatesAutoCheck", nil)
+}
+
+// SettingsRowUpdatesAutoDownload says "Download Updates Automatically"
+// in the language the app shows.
+func SettingsRowUpdatesAutoDownload() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowUpdatesAutoDownload() })
+}
+
+// SettingsRowUpdatesAutoDownload says "Download Updates Automatically"
+// in the language of msgs.
+func (msgs Messages) SettingsRowUpdatesAutoDownload() string {
+	return Catalog.Format(msgs.locale, "settings_row_updatesAutoDownload", nil)
+}
+
+// SettingsRowUpdatesLastChecked says "Last Checked"
+// in the language the app shows.
+func SettingsRowUpdatesLastChecked() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowUpdatesLastChecked() })
+}
+
+// SettingsRowUpdatesLastChecked says "Last Checked"
+// in the language of msgs.
+func (msgs Messages) SettingsRowUpdatesLastChecked() string {
+	return Catalog.Format(msgs.locale, "settings_row_updatesLastChecked", nil)
+}
+
+// SettingsRowUpdatesCheckNow says "Check for Updates"
+// in the language the app shows.
+func SettingsRowUpdatesCheckNow() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowUpdatesCheckNow() })
+}
+
+// SettingsRowUpdatesCheckNow says "Check for Updates"
+// in the language of msgs.
+func (msgs Messages) SettingsRowUpdatesCheckNow() string {
+	return Catalog.Format(msgs.locale, "settings_row_updatesCheckNow", nil)
+}
+
+// SettingsRowHintUpdatesAutoCheck says "Check for a newer VSGO version in the background. Off (default) makes no network requests until you check manually. U…"
+// in the language the app shows.
+func SettingsRowHintUpdatesAutoCheck() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintUpdatesAutoCheck() })
+}
+
+// SettingsRowHintUpdatesAutoCheck says "Check for a newer VSGO version in the background. Off (default) makes no network requests until you check manually. U…"
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintUpdatesAutoCheck() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_updatesAutoCheck", nil)
+}
+
+// SettingsRowHintUpdatesAutoDownload says "Download updates found in the background and install them on the next start. Requires automatic checks. User-level on…"
+// in the language the app shows.
+func SettingsRowHintUpdatesAutoDownload() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintUpdatesAutoDownload() })
+}
+
+// SettingsRowHintUpdatesAutoDownload says "Download updates found in the background and install them on the next start. Requires automatic checks. User-level on…"
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintUpdatesAutoDownload() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_updatesAutoDownload", nil)
+}
+
+// SettingsRowHintUpdatesLastChecked says "When the updater last checked successfully."
+// in the language the app shows.
+func SettingsRowHintUpdatesLastChecked() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintUpdatesLastChecked() })
+}
+
+// SettingsRowHintUpdatesLastChecked says "When the updater last checked successfully."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintUpdatesLastChecked() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_updatesLastChecked", nil)
+}
+
+// SettingsRowHintUpdatesCheckNow says "Open the update window and check for a newer VSGO version now."
+// in the language the app shows.
+func SettingsRowHintUpdatesCheckNow() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintUpdatesCheckNow() })
+}
+
+// SettingsRowHintUpdatesCheckNow says "Open the update window and check for a newer VSGO version now."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintUpdatesCheckNow() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_updatesCheckNow", nil)
+}
+
+// SettingsUpdateCheckNow says "Check for Updates Now"
+// in the language the app shows.
+func SettingsUpdateCheckNow() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateCheckNow() })
+}
+
+// SettingsUpdateCheckNow says "Check for Updates Now"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateCheckNow() string {
+	return Catalog.Format(msgs.locale, "settings_update_check_now", nil)
+}
+
+// SettingsUpdateChecking says "Checking…"
+// in the language the app shows.
+func SettingsUpdateChecking() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateChecking() })
+}
+
+// SettingsUpdateChecking says "Checking…"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateChecking() string {
+	return Catalog.Format(msgs.locale, "settings_update_checking", nil)
+}
+
+// SettingsUpdateLastCheckedNever says "Last checked: Never"
+// in the language the app shows.
+func SettingsUpdateLastCheckedNever() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateLastCheckedNever() })
+}
+
+// SettingsUpdateLastCheckedNever says "Last checked: Never"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateLastCheckedNever() string {
+	return Catalog.Format(msgs.locale, "settings_update_last_checked_never", nil)
+}
+
+// SettingsUpdateLastCheckedAt says "Last checked: {time}"
+// in the language the app shows.
+func SettingsUpdateLastCheckedAt(time_ string) string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateLastCheckedAt(time_) })
+}
+
+// SettingsUpdateLastCheckedAt says "Last checked: {time}"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateLastCheckedAt(time_ string) string {
+	return Catalog.Format(msgs.locale, "settings_update_last_checked_at", map[string]any{"time": time_})
+}
+
+// StatusUpdateAvailable says "Update available: {version}"
+// in the language the app shows.
+func StatusUpdateAvailable(version string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusUpdateAvailable(version) })
+}
+
+// StatusUpdateAvailable says "Update available: {version}"
+// in the language of msgs.
+func (msgs Messages) StatusUpdateAvailable(version string) string {
+	return Catalog.Format(msgs.locale, "status_update_available", map[string]any{"version": version})
+}
+
+// ToastUpdatedTo says "Updated to {version}"
+// in the language the app shows.
+func ToastUpdatedTo(version string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastUpdatedTo(version) })
+}
+
+// ToastUpdatedTo says "Updated to {version}"
+// in the language of msgs.
+func (msgs Messages) ToastUpdatedTo(version string) string {
+	return Catalog.Format(msgs.locale, "toast_updated_to", map[string]any{"version": version})
+}
+
+// ToastWhatsNew says "What's New"
+// in the language the app shows.
+func ToastWhatsNew() string {
+	return i18n.Say(func(l string) string { return In(l).ToastWhatsNew() })
+}
+
+// ToastWhatsNew says "What's New"
+// in the language of msgs.
+func (msgs Messages) ToastWhatsNew() string {
+	return Catalog.Format(msgs.locale, "toast_whats_new", nil)
 }
 
 // SettingsOpenJson says "Open settings.json"
