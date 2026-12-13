@@ -540,5 +540,6 @@
   "settings_row_hint_explorerAutoReveal": "切换标签时自动在资源管理器中定位并选中当前文件；未设置时为关闭。",
   "dialog_stage_all_and_commit": "当前没有已暂存的更改。是否暂存全部更改并提交？",
   "dialog_stage_and_commit": "全部暂存并提交",
-  "toast_git_nothing_to_commit": "没有可提交的更改。"
+  "toast_git_nothing_to_commit": "没有可提交的更改。",
+  "breadcrumb_sibling_symbol": "{name}  ·  第 {line} 行"
 }

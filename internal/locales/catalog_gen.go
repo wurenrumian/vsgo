@@ -6525,3 +6525,15 @@ func ToastGitNothingToCommit() string {
 func (msgs Messages) ToastGitNothingToCommit() string {
 	return Catalog.Format(msgs.locale, "toast_git_nothing_to_commit", nil)
 }
+
+// BreadcrumbSiblingSymbol says "{name}  ·  line {line}"
+// in the language the app shows.
+func BreadcrumbSiblingSymbol(name string, line string) string {
+	return i18n.Say(func(l string) string { return In(l).BreadcrumbSiblingSymbol(name, line) })
+}
+
+// BreadcrumbSiblingSymbol says "{name}  ·  line {line}"
+// in the language of msgs.
+func (msgs Messages) BreadcrumbSiblingSymbol(name string, line string) string {
+	return Catalog.Format(msgs.locale, "breadcrumb_sibling_symbol", map[string]any{"name": name, "line": line})
+}

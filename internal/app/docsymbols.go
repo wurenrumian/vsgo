@@ -85,6 +85,43 @@ func symbolChainAt(syms []lsp.Symbol, line int) []lsp.Symbol {
 	return best
 }
 
+// symbolSiblings lists chain[idx] and its siblings in document order:
+// same Depth, and when chain has a parent above idx, starting within
+// the parent's [Line, EndLine] range (parent itself excluded).
+func symbolSiblings(syms []lsp.Symbol, chain []lsp.Symbol, idx int) []lsp.Symbol {
+	if idx < 0 || idx >= len(chain) || len(syms) == 0 {
+		return nil
+	}
+	cur := chain[idx]
+	hasParent := idx > 0
+	var parent lsp.Symbol
+	lo, hi := 0, 0
+	if hasParent {
+		parent = chain[idx-1]
+		lo = parent.Line
+		hi = parent.EndLine
+		if hi < lo {
+			hi = lo
+		}
+	}
+	var out []lsp.Symbol
+	for _, sy := range syms {
+		if sy.Depth != cur.Depth {
+			continue
+		}
+		if hasParent {
+			if sy == parent {
+				continue
+			}
+			if sy.Line < lo || sy.Line > hi {
+				continue
+			}
+		}
+		out = append(out, sy)
+	}
+	return out
+}
+
 // breadcrumbSymbolChain resolves the symbol segments for rel's
 func (a *App) breadcrumbSymbolChain(rel string) []lsp.Symbol {
 	if a.bufs == nil {

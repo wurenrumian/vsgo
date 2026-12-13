@@ -540,5 +540,6 @@
   "settings_row_hint_explorerAutoReveal": "Automatically reveal and select the active file in the Explorer; absent = off.",
   "dialog_stage_all_and_commit": "There are no staged changes to commit. Stage all changes and commit?",
   "dialog_stage_and_commit": "Stage All & Commit",
-  "toast_git_nothing_to_commit": "Nothing to commit."
+  "toast_git_nothing_to_commit": "Nothing to commit.",
+  "breadcrumb_sibling_symbol": "{name}  ·  line {line}"
 }

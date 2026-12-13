@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown"
 
 	"vsgo/internal/buffers"
+	"vsgo/internal/locales"
 )
 
 // tabTooltip is the tab hover text; truncated previews name the cap.
@@ -285,7 +286,8 @@ func (a *App) breadcrumbs(rel string) {
 				if !ok {
 					return struct{}{}
 				}
-				for _, sy := range a.breadcrumbSymbolChain(rel) {
+				chain := a.breadcrumbSymbolChain(rel)
+				for _, sy := range chain {
 					ui.Text("›").Style(s.FontSize(13), s.TextColor(colChromeMuted))
 					seg := sy
 					ui.Button(seg.Name).Style(s.Height(20), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
@@ -294,6 +296,32 @@ func (a *App) breadcrumbs(rel string) {
 						s.Justify(s.Center), s.Align(s.Center)).FocusRing(false).
 						Label("crumbsym:" + seg.Name).
 						OnClick(func() { a.jumpToSymbolSeg(d, seg) })
+				}
+				if len(chain) > 0 {
+					if sibs := symbolSiblings(a.docSyms[rel], chain, len(chain)-1); len(sibs) > 1 {
+						ui.Button("▾").Style(s.Height(20), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
+							s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+							s.FontSize(13), s.TextColor(colChromeText), s.Cursor(s.CursorPointer),
+							s.Justify(s.Center), s.Align(s.Center)).FocusRing(false).
+							Label("crumbsym:siblings").
+							Menu(func(m *ui.Menu) {
+								curChain := a.breadcrumbSymbolChain(rel)
+								if len(curChain) == 0 {
+									return
+								}
+								cur := curChain[len(curChain)-1]
+								for _, sy := range symbolSiblings(a.docSyms[rel], curChain, len(curChain)-1) {
+									seg := sy
+									isCur := seg == cur
+									m.Item(locales.BreadcrumbSiblingSymbol(seg.Name, fmt.Sprintf("%d", seg.Line+1))).Checked(isCur).
+										OnClick(func() {
+											if !isCur {
+												a.jumpToSymbolSeg(d, seg)
+											}
+										})
+								}
+							})
+					}
 				}
 				return struct{}{}
 			})
