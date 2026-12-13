@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -57,9 +58,11 @@ func (a *App) gitView() {
 	untrackedOf := func() []string { groups(); return mUntracked }
 
 	ui.Column().Style(fill, s.Padding(8), s.Gap(8)).Role(ui.RoleRegion).Label("Source Control").Children(func() {
-		ui.Text("SOURCE CONTROL").Style(sectionHead)
+		ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Padding(8, 12, 4)).Children(func() {
+			ui.Text("SOURCE CONTROL").Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+			a.scmIconAction(iconRefresh, locales.ScmRefreshGitStatus(), func() { a.refreshGit() })
+		})
 		a.sidebarOfflineBanner()
-		// Branch row: clickable name (branch panel) + ahead/behind. A
 		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
 			ui.Icon(iconBranch).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
 			ui.Button(func() string {
@@ -69,11 +72,11 @@ func (a *App) gitView() {
 				}
 				return st.Branch
 			}).Style(
-				s.Grow(1), s.MinWidth(0), s.Height(22), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
+				s.Grow(1), s.MinWidth(0), s.Height(24), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText),
 				s.Justify(s.Start), s.SingleLine(true), s.Cursor(s.CursorPointer),
-			).Tooltip("Switch branch…").
+			).Tooltip(locales.ScmSwitchBranch()).
 				Disabled(func() bool { return a.gitState.busy.Get() != "" }).
 				OnClick(func() { a.toggleBranchPanel() })
 			ui.Text(func() string {
@@ -101,28 +104,36 @@ func (a *App) gitView() {
 				}
 				return ""
 			}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
-			a.scmAction("Fetch", "Fetch from all remotes", a.gitFetch)
-			a.scmAction("Pull", "Pull (fast-forward only) from the upstream", a.gitPull)
-			a.scmAction("Push", "Push the current branch to its upstream", a.gitPush)
+			a.scmAction(locales.ScmFetch(), locales.ScmFetchTip(), a.gitFetch)
+			a.scmAction(locales.ScmPull(), locales.ScmPullTip(), a.gitPull)
+			a.scmAction(locales.ScmPush(), locales.ScmPushTip(), a.gitPush)
 		})
 		ui.Show(func() bool { return a.gitState.branchPanel.Get() }, func() { a.branchList() })
-		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			msg := ui.TextArea(a.gitState.msg).Lines(2, 4)
+		ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Padding(8), s.Radius(radiusCard), s.Background(colInputBG)).Children(func() {
+			msg := ui.TextArea(a.gitState.msg).Lines(3, 4)
 			msg.Label("Commit message")
-			msg.Placeholder("Message for staged changes")
-			msg.Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+			msg.Placeholder(locales.ScmCommitMessagePlaceholder())
+			msg.Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Radius(radiusControl), s.BorderWidth(0), s.Background(s.Transparent))
 			msg.OnSubmit(func() { a.gitCommitMessage() })
-			ui.Button("Amend").Style(styleBoxButton, s.Height(26), s.Checked(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))).
-				Checked(func() bool { return a.gitState.amend.Get() }).
-				Tooltip("Replace the last commit with the staged changes and this message").
-				Disabled(func() bool { return a.gitState.busy.Get() != "" }).
-				OnClick(func() { a.gitState.amend.Set(!a.gitState.amend.Peek()) })
-			ui.Button(func() string {
-				if a.gitState.amend.Get() {
-					return "Commit (Amend)"
-				}
-				return "Commit"
-			}).Style(styleBoxButton, s.Height(26)).OnClick(func() { a.gitCommitMessage() })
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Width(s.Fill), s.Justify(s.SpaceBetween)).Children(func() {
+				ui.Button(locales.ScmAmend()).Style(styleBoxButton, s.Height(26), s.NoShrink(true), s.Checked(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))).
+					Checked(func() bool { return a.gitState.amend.Get() }).
+					Tooltip(locales.ScmAmendTip()).
+					Disabled(func() bool { return a.gitState.busy.Get() != "" }).
+					OnClick(func() { a.gitState.amend.Set(!a.gitState.amend.Peek()) })
+				ui.PrimaryButton(func() string {
+					n := len(stagedOf())
+					if a.gitState.amend.Get() {
+						return locales.ScmCommitAmend()
+					}
+					if n > 0 {
+						return locales.ScmCommitCount(strconv.Itoa(n))
+					}
+					return locales.ScmCommit()
+				}).Style(s.Height(26), s.Padding(0, 12), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.NoShrink(true)).
+					Disabled(func() bool { return a.gitState.busy.Get() != "" || len(stagedOf()) == 0 }).
+					OnClick(func() { a.gitCommitMessage() })
+			})
 		})
 		// The change groups and history scroll together: with three
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
@@ -136,31 +147,25 @@ func (a *App) gitView() {
 					return !(a.gitState.loading != nil && a.gitState.loading.Get()) && (st == nil || st.NotRepo)
 				}, func() { emptyPane("Not a git repository") })
 				ui.Show(func() bool { return len(conflictsOf()) > 0 }, func() {
-					ui.Text(func() string {
-						return fmt.Sprintf("Merge Conflicts (%d)", len(conflictsOf()))
-					}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colorDeleted), s.Padding(4, 4, 0))
+					a.scmGroupHeader(func() string {
+						return locales.ScmMergeConflicts(strconv.Itoa(len(conflictsOf())))
+					}, colorDeleted, "", "", nil)
 					a.gitChangeList(conflictsOf, "conflicts", 132)
 				})
 				ui.Show(func() bool { return len(stagedOf()) > 0 }, func() {
-					ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(4, 4, 0)).Children(func() {
-						ui.Text(func() string {
-							return fmt.Sprintf("Staged Changes (%d)", len(stagedOf()))
-						}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Grow(1), s.MinWidth(0))
-						a.scmRowAction("-", "Unstage All", func() { a.gitUnstageAll() })
-					})
+					a.scmGroupHeader(func() string {
+						return locales.ScmStagedChanges(strconv.Itoa(len(stagedOf())))
+					}, colChromeText, "-", locales.ScmUnstageAll(), func() { a.gitUnstageAll() })
 					a.gitChangeList(stagedOf, "staged", 132)
 				})
-				ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(4, 4, 0)).Children(func() {
-					ui.Text(func() string {
-						return fmt.Sprintf("Changes (%d)", len(changesOf()))
-					}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Grow(1), s.MinWidth(0))
-					a.scmRowAction("+", "Stage All", func() { a.gitStageAll() })
-				})
+				a.scmGroupHeader(func() string {
+					return locales.ScmChanges(strconv.Itoa(len(changesOf())))
+				}, colChromeText, "+", locales.ScmStageAll(), func() { a.gitStageAll() })
 				a.gitChangeList(changesOf, "changes", 176)
 				ui.Show(func() bool { return len(untrackedOf()) > 0 }, func() {
-					ui.Text(func() string {
-						return fmt.Sprintf("Untracked (%d)", len(untrackedOf()))
-					}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Padding(4, 4, 0))
+					a.scmGroupHeader(func() string {
+						return locales.ScmUntracked(strconv.Itoa(len(untrackedOf())))
+					}, colChromeText, "+", locales.ScmStageAll(), func() { a.gitStageAll() })
 					a.gitChangeList(untrackedOf, "untracked", 132)
 				})
 				ui.Show(func() bool {
@@ -205,18 +210,17 @@ func (a *App) gitView() {
 				})
 			})
 		})
-		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
 			ui.Text(func() string {
 				if rel := a.gitState.sel.Get(); rel != "" {
 					return rel
 				}
-				return "No file selected"
+				return locales.ScmNoFileSelected()
 			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-			ui.Button("Blame").Style(styleBoxButton, s.Height(24)).
-				Tooltip("Blame the selected file (committed version)").Disabled(func() bool { return a.gitState.sel.Get() == "" }).
+			ui.Button(locales.ScmBlame()).Style(styleBoxButton, s.Height(24), s.NoShrink(true)).
+				Tooltip(locales.ScmBlameTip()).Disabled(func() bool { return a.gitState.sel.Get() == "" }).
 				OnClick(func() { a.blameFile(a.gitState.sel.Peek()) })
 		})
-		ui.Text("Click files for diffs · commits for stats.").Style(mutedText)
 	})
 }
 
@@ -270,7 +274,7 @@ func (a *App) blamePanel() {
 // git operation runs every one of them is disabled.
 func (a *App) scmAction(label, tip string, onClick func()) {
 	ui.Button(label).Style(
-		s.Height(20), s.Padding(0, 5), s.Radius(radiusControl), s.BorderWidth(0),
+		s.Height(22), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0),
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 		s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), s.NoShrink(true),
 	).Tooltip(tip).
@@ -288,6 +292,32 @@ func (a *App) scmRowAction(glyph, tip string, onClick func()) {
 	).Label(tip).Tooltip(tip).FocusRing(false).
 		Disabled(func() bool { return a.gitState.busy.Get() != "" }).
 		OnClick(onClick)
+}
+
+// scmIconAction is one flat icon-only SCM header button.
+func (a *App) scmIconAction(icon *ui.SVG, tip string, onClick func()) {
+	el := ui.Button("").Style(
+		s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0),
+		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+		s.Cursor(s.CursorPointer), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true),
+	)
+	el.Children(func() {
+		ui.Icon(icon).Style(s.Width(16), s.Height(16), s.TextColor(colChromeMuted))
+	})
+	el.Label(tip).Tooltip(tip).FocusRing(false).
+		Disabled(func() bool { return a.gitState.busy.Get() != "" }).
+		OnClick(onClick)
+}
+
+// scmGroupHeader is one SCM section title with its count and, when
+// glyph is set, the group's bulk action.
+func (a *App) scmGroupHeader(title func() string, ink s.Color, glyph, tip string, onClick func()) {
+	ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Padding(8, 4, 2)).Children(func() {
+		ui.Text(title).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(ink), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+		if glyph != "" {
+			a.scmRowAction(glyph, tip, onClick)
+		}
+	})
 }
 
 // gitChangeList is one SCM group list (group: staged, changes,

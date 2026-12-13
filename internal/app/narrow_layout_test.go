@@ -168,8 +168,11 @@ func TestGitViewNarrow720RowActionsInSidebar(t *testing.T) {
 	if !pollUntil(tt, func() bool { return tt.HasText(long) }) {
 		t.Fatalf("long SCM row never rendered; texts=%q", tt.Texts())
 	}
-	head := narrowRect(t, tt, "SOURCE CONTROL")
-	sideRight := head.X + head.W
+	// The sidebar's own right edge: the SCM title row no longer spans
+	// the full width (the refresh button shares it), so the title text
+	// rect would understate the sidebar.
+	side := narrowRect(t, tt, "Sidebar")
+	sideRight := side.X + side.W
 	for _, label := range []string{"Stage " + long, "Discard " + long} {
 		assertWithinRight(t, label, narrowRect(t, tt, label), sideRight)
 	}
