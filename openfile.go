@@ -7,23 +7,29 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"vsgo/internal/app"
 )
+
+// openClaimTTL bounds duplicate suppression to one launch's
+// redelivery: a re-run seconds later must claim (and open) again.
+const openClaimTTL = 2 * time.Second
 
 // openClaimSet deduplicates paths delivered through more than one
 // channel in the same process: argv (parsed in main), OnOpenFile
 // (framework launch args, macOS open events, Dock drops) and
 // OnSecondInstance forwarding, which the framework follows with a
-// deliverArgs pass over the same argv. Whoever claims a path first is
-// the only channel that opens it.
+// deliverArgs pass over the same argv. Claims expire after
+// openClaimTTL, so only that redelivery is suppressed.
 type openClaimSet struct {
 	mu   sync.Mutex
-	seen map[string]struct{}
+	seen map[string]time.Time // normalized path -> claim expiry
+	now  func() time.Time
 }
 
 func newOpenClaimSet() *openClaimSet {
-	return &openClaimSet{seen: map[string]struct{}{}}
+	return &openClaimSet{seen: map[string]time.Time{}, now: time.Now}
 }
 
 // openClaims is the process-wide set behind claimOpenPath.
@@ -43,18 +49,33 @@ func normalizeOpenPath(abs string) string {
 }
 
 // claimOpenPath records abs and reports whether this caller claimed it
-// first; later claims of the same normalized path report false.
+// first; claims inside openClaimTTL report false, later claims win
+// again. Expired entries are pruned here; a rejected duplicate does
+// not extend its claim.
 func (c *openClaimSet) claimOpenPath(abs string) bool {
 	key := normalizeOpenPath(abs)
 	if key == "" || key == "." {
 		return false
 	}
+	nowFn := c.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	now := nowFn()
+	if c.seen == nil {
+		c.seen = map[string]time.Time{}
+	}
+	for k, expiry := range c.seen {
+		if !now.Before(expiry) {
+			delete(c.seen, k)
+		}
+	}
 	if _, dup := c.seen[key]; dup {
 		return false
 	}
-	c.seen[key] = struct{}{}
+	c.seen[key] = now.Add(openClaimTTL)
 	return true
 }
 

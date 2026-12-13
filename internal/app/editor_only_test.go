@@ -207,6 +207,76 @@ func TestOpenFileOnlyLaunchNewWindowAndReuse(t *testing.T) {
 	}
 }
 
+// A file launch from another directory while an editor-only window
+// is open mints a new editor-only window at that file's parent
+// (queued before its first View) and activates it, instead of
+// only toasting that the file is outside the editor folder.
+func TestOpenFileOnlyLaunchCrossDirCreatesNewWindow(t *testing.T) {
+	tempSettingsFile(t)
+	a := New()
+	closeAppOnCleanup(t, a)
+	at := ui.NewTester(a.View, 1200, 800)
+	at.Advance(150 * time.Millisecond)
+	projDir := t.TempDir()
+	a.openProjectLocal(projDir)
+	at.Advance(150 * time.Millisecond)
+	o := a.Orchestrator()
+	o.ensureRegistered(a)
+	before := o.len()
+
+	edDir := t.TempDir()
+	edFile := writeLaunchFile(t, edDir, "solo.txt")
+	a.OpenFileOnlyLaunch([]string{edFile}, false)
+	if o.len() != before+1 {
+		t.Fatalf("windows = %d, want %d after first file-only launch", o.len(), before+1)
+	}
+	ea := o.active()
+	if ea == a || ea == nil || !ea.isEditorOnly() {
+		t.Fatal("first file-only launch did not activate a new editor-only window")
+	}
+	closeAppOnCleanup(t, ea)
+	et := ui.NewTester(ea.View, 1100, 750)
+	et.Advance(200 * time.Millisecond)
+	if got := ea.activeRel.Peek(); got != "solo.txt" {
+		t.Fatalf("editor activeRel = %q, want solo.txt", got)
+	}
+
+	// Same-directory file appends to the existing editor window.
+	second := writeLaunchFile(t, edDir, "second.txt")
+	a.OpenFileOnlyLaunch([]string{second}, false)
+	if o.len() != before+1 {
+		t.Fatalf("same-dir launch spawned a window: windows = %d", o.len())
+	}
+	if _, ok := ea.bufs.Get("second.txt"); !ok {
+		t.Fatalf("second file not opened in existing editor window: %v", ea.bufs.Docs())
+	}
+
+	// Cross-directory file creates and activates a new editor-only
+	// window rooted at its parent instead of being dropped.
+	otherDir := t.TempDir()
+	other := writeLaunchFile(t, otherDir, "other.txt")
+	a.OpenFileOnlyLaunch([]string{other}, false)
+	if o.len() != before+2 {
+		t.Fatalf("cross-dir launch windows = %d, want %d (new editor-only window)", o.len(), before+2)
+	}
+	na := o.active()
+	if na == ea || na == a || na == nil || !na.isEditorOnly() {
+		t.Fatal("cross-dir launch did not activate a fresh editor-only window")
+	}
+	closeAppOnCleanup(t, na)
+	if got := na.editorWindowTitle(); got != "other.txt" {
+		t.Fatalf("new editor window title = %q, want other.txt", got)
+	}
+	nt := ui.NewTester(na.View, 1100, 750)
+	nt.Advance(200 * time.Millisecond)
+	if got := na.activeRel.Peek(); got != "other.txt" {
+		t.Fatalf("new editor activeRel = %q, want other.txt", got)
+	}
+	if _, ok := ea.bufs.Get("other.txt"); ok {
+		t.Fatal("cross-dir file opened in the first editor window")
+	}
+}
+
 // Multiple files from different folders: the first folder roots the
 // editor window, in-root files join, the rest are reported+skipped.
 func TestOpenFileOnlyLaunchMultiDirSkipsOutOfRoot(t *testing.T) {

@@ -187,6 +187,7 @@ func (a *App) OpenFileOnlyLaunchAt(files []string, newWindow bool, pos map[strin
 	// -n forces a new editor window: owner-focus and reuse below are
 	// skipped. Owned by an open project (a synthetic editor root
 	// counts as its window's own) otherwise focuses the owner.
+	reuseMissed := false
 	if !newWindow {
 		for _, f := range files {
 			owner := target.ownerForAbsFile(f)
@@ -208,7 +209,8 @@ func (a *App) OpenFileOnlyLaunchAt(files []string, newWindow bool, pos map[strin
 			return
 		}
 		// Reuse an existing editor-only window when the files fit its
-		// root; otherwise say so instead of spawning another window.
+		// root; when none fit, fall through to a fresh editor-only
+		// window rooted at the file's parent directory.
 		if eo := target.findEditorOnlyWindow(); eo != nil {
 			var root transport.Transport
 			if eo.proj != nil {
@@ -218,20 +220,20 @@ func (a *App) OpenFileOnlyLaunchAt(files []string, newWindow bool, pos map[strin
 			}
 			opened, skipped := splitRelativizable(root, files)
 			if len(opened) == 0 {
-				target.toastMsg(locales.ToastFileOutsideEditorWindowFolder(filepath.Base(files[0])))
+				reuseMissed = true
+			} else {
+				if eo != target {
+					target.Orchestrator().activateSlot(eo.slotID())
+				}
+				eo.seedPendingFilePos(pos)
+				if eo.proj != nil {
+					eo.openLaunchFiles(opened)
+				} else {
+					eo.pendingFiles = append(eo.pendingFiles, opened...)
+				}
+				eo.toastSkippedLaunchFiles(skipped)
 				return
 			}
-			if eo != target {
-				target.Orchestrator().activateSlot(eo.slotID())
-			}
-			eo.seedPendingFilePos(pos)
-			if eo.proj != nil {
-				eo.openLaunchFiles(opened)
-			} else {
-				eo.pendingFiles = append(eo.pendingFiles, opened...)
-			}
-			eo.toastSkippedLaunchFiles(skipped)
-			return
 		}
 	}
 	rootDir := filepath.Dir(files[0])
@@ -247,7 +249,10 @@ func (a *App) OpenFileOnlyLaunchAt(files []string, newWindow bool, pos map[strin
 		return
 	}
 	hasEntries := a.orchestrator != nil && a.orchestrator.len() > 0
-	if target.proj == nil && (!newWindow || !hasEntries) {
+	// A reuse miss must mint a new window, not convert target in
+	// place: queuing the new root on target would close the existing
+	// editor-only window's pending root.
+	if !reuseMissed && target.proj == nil && (!newWindow || !hasEntries) {
 		target.setEditorOnly(true)
 		target.pendingEditorRoot = true
 		target.queuePendingRoot(lt, trustIntentExplicitLocal)
@@ -270,6 +275,7 @@ func (a *App) OpenFileOnlyLaunchAt(files []string, newWindow bool, pos map[strin
 	}
 	if e := target.Orchestrator().openEditorOnlyWindow(target, lt, opened); e != nil && e.app != nil {
 		e.app.seedPendingFilePos(pos)
+		target.Orchestrator().activateSlot(e.app.slotID())
 	}
 	target.toastSkippedLaunchFiles(skipped)
 }

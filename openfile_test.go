@@ -7,30 +7,47 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestClaimOpenPathOnceWithCleanNormalization(t *testing.T) {
 	c := newOpenClaimSet()
+	now := time.Unix(1_700_000_000, 0)
+	c.now = func() time.Time { return now }
 	p := filepath.Join(t.TempDir(), "sub", "..", "a.go")
 	if !c.claimOpenPath(p) {
 		t.Fatal("first claim = false, want true")
 	}
 	if c.claimOpenPath(p) {
-		t.Error("second claim of same path = true, want false")
+		t.Error("second claim inside TTL = true, want false")
 	}
 	clean := filepath.Clean(p)
 	if c.claimOpenPath(clean) {
-		t.Error("claim of Clean-equivalent path = true, want false")
+		t.Error("claim of Clean-equivalent path inside TTL = true, want false")
 	}
 	unclean := filepath.Join(filepath.Dir(clean), ".", "a.go")
 	if c.claimOpenPath(unclean) {
-		t.Error("claim of dot-segment path = true, want false")
+		t.Error("claim of dot-segment path inside TTL = true, want false")
 	}
 	if c.claimOpenPath("") {
 		t.Error("claim of empty path = true, want false")
 	}
 	if c.claimOpenPath(".") {
 		t.Error("claim of \".\" = true, want false")
+	}
+	// A distinct path is independent of the claim above.
+	other := filepath.Join(filepath.Dir(clean), "b.go")
+	if !c.claimOpenPath(other) {
+		t.Error("claim of distinct path inside TTL = false, want true")
+	}
+	// After the TTL the same file may be claimed (and opened) again;
+	// the in-TTL duplicate attempts above must not have extended it.
+	now = now.Add(openClaimTTL)
+	if !c.claimOpenPath(p) {
+		t.Error("claim after TTL = false, want true")
+	}
+	if c.claimOpenPath(p) {
+		t.Error("re-claim inside renewed TTL = true, want false")
 	}
 }
 
