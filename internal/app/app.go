@@ -108,18 +108,19 @@ type App struct {
 
 	pendingCrashLog string
 
-	hasProject      *ui.Signal[bool]
-	projectName     *ui.Signal[string]
-	treeSel         *ui.Signal[string]
-	treeMulti       *ui.Set[string]
-	treeAnchor      string
-	treeClipRels    []string
-	treeRenameRel   *ui.Signal[string]
-	treeRenameInput *ui.Signal[string]
-	treeOpen        *ui.Set[string]
-	rootsVersion    *ui.Signal[int]
-	tabs            *ui.Signal[[]*buffers.Doc]
-	activeRel       *ui.Signal[string]
+	hasProject        *ui.Signal[bool]
+	projectName       *ui.Signal[string]
+	treeSel           *ui.Signal[string]
+	treeMulti         *ui.Set[string]
+	treeAnchor        string
+	treeMouseActivate bool // a mouse press is waiting on the row's activate (second click)
+	treeClipRels      []string
+	treeRenameRel     *ui.Signal[string]
+	treeRenameInput   *ui.Signal[string]
+	treeOpen          *ui.Set[string]
+	rootsVersion      *ui.Signal[int]
+	tabs              *ui.Signal[[]*buffers.Doc]
+	activeRel         *ui.Signal[string]
 	// Editor groups (D-09/D-11). The legacy split signals below are
 	// compatibility mirrors kept in sync by syncLayoutSignals.
 	layout               *splitNode

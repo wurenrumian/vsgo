@@ -21,6 +21,15 @@ func (a *App) collapseTree() {
 	a.saveSessionSoon()
 }
 
+// toggleTreeFolder flips a folder's expansion with every side effect the
+// tree needs: selection pruning, watchers for newly shown dirs, session.
+func (a *App) toggleTreeFolder(rel string) {
+	a.treeOpen.Toggle(rel)
+	a.pruneTreeMulti()
+	a.syncWatches()
+	a.saveSessionSoon()
+}
+
 // refreshExplorer re-reads the whole tree from disk and refreshes git
 func (a *App) refreshExplorer() {
 	a.invalidateTree()
@@ -497,6 +506,10 @@ func (a *App) fileTree() {
 				}
 				a.clearTreeDragState()
 				pressMulti = ev.Mods&(ui.Cmd|ui.Shift) != 0
+				// A click opens or closes once per click, so the second
+				// press of a double click must not toggle through activate
+				// on top of the two clicks.
+				a.treeMouseActivate = true
 				if ev.Mods&ui.Shift == 0 {
 					a.treeAnchor = n.Rel
 				}
@@ -513,6 +526,7 @@ func (a *App) fileTree() {
 			if n.IsDir {
 				// the row lands on the list's row node (the
 				r.Element().OnClick(func() {
+					a.treeMouseActivate = false
 					if pressMulti {
 						return
 					}
@@ -522,14 +536,12 @@ func (a *App) fileTree() {
 					if a.treeRenameRel != nil && a.treeRenameRel.Peek() == n.Rel {
 						return
 					}
-					a.treeOpen.Toggle(n.Rel)
-					a.pruneTreeMulti()
-					a.syncWatches() // watch the newly expanded dir (no-op remote)
-					a.saveSessionSoon()
+					a.toggleTreeFolder(n.Rel)
 				})
 			} else {
 				// Re-clicking the already-selected file re-previews
 				r.Element().OnClick(func() {
+					a.treeMouseActivate = false
 					if !wasSel || pressMulti {
 						return
 					}
@@ -612,7 +624,18 @@ func (a *App) fileTree() {
 				if depth > treeMaxIndentDepth {
 					ui.Text("↳").Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
 				}
-				r.Arrow().Style(s.Width(16), s.Height(16), s.NoShrink(true)).Children(func() {
+				arrow := r.Arrow()
+				if r.HasChildren() {
+					// Last OnClick wins over the framework arrow toggle so the
+					// tree side effects always run; each click toggles once.
+					arrow.OnClick(func() {
+						r.Toggle()
+						a.pruneTreeMulti()
+						a.syncWatches()
+						a.saveSessionSoon()
+					})
+				}
+				arrow.Style(s.Width(16), s.Height(16), s.NoShrink(true)).Children(func() {
 					if !r.HasChildren() {
 						ui.Box().Style(s.Width(16), s.Height(16))
 						return
@@ -633,12 +656,16 @@ func (a *App) fileTree() {
 		RowLabel(func(n workspace.Node) string { return n.Name }).
 		OnActivate(func(n workspace.Node) {
 			if n.IsDir {
-				a.treeOpen.Toggle(n.Rel)
-				a.pruneTreeMulti()
-				a.syncWatches()
-				a.saveSessionSoon()
+				// The row's own click already toggled this folder; activate
+				// only matters for a keyboard Enter, which has no press.
+				if a.treeMouseActivate {
+					a.treeMouseActivate = false
+					return
+				}
+				a.toggleTreeFolder(n.Rel)
 				return
 			}
+			a.treeMouseActivate = false
 			a.openRel(n.Rel, nil, false)
 		})
 	tree.OnKey(func(k ui.KeyEvent) bool {
