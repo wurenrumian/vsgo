@@ -205,6 +205,10 @@ func (a *App) openFilesPicker() {
 	if a.proj == nil {
 		return
 	}
+	if a.pickerShowsMode("files") {
+		a.closePicker()
+		return
+	}
 	a.pickerFromFiles = false
 	a.pickerMode.Set("files")
 	a.pickerQuery.Set("")
@@ -373,6 +377,10 @@ func uriAbsSlash(uri string) string {
 // openCommandsPicker shows the command palette (Ctrl+Shift+P, or
 // ">" typed in the files picker): the registry as pickable rows.
 func (a *App) openCommandsPicker() {
+	if a.pickerShowsMode("commands") {
+		a.closePicker()
+		return
+	}
 	a.pickerFromFiles = false
 	a.pickerMode.Set("commands")
 	a.pickerQuery.Set("")
@@ -383,6 +391,10 @@ func (a *App) openCommandsPicker() {
 
 // persisted recents as pickable rows, most recent first. The
 func (a *App) openRecentPicker() {
+	if a.pickerShowsMode("recent") {
+		a.closePicker()
+		return
+	}
 	a.pickerMode.Set("recent")
 	a.pickerQuery.Set("")
 	a.showPicker()
@@ -400,6 +412,10 @@ func addProjectPickItems() []pickItem {
 
 // openAddProjectPicker shows the [+] two-choice picker.
 func (a *App) openAddProjectPicker() {
+	if a.pickerShowsMode("addproject") {
+		a.closePicker()
+		return
+	}
 	a.pickerMode.Set("addproject")
 	a.pickerQuery.Set("")
 	a.showPicker()
@@ -519,6 +535,12 @@ func (a *App) focusPickerInput() {
 	if a.pickerInputEl.Valid() && !a.pickerInputEl.Focused() {
 		a.pickerInputEl.Focus()
 	}
+}
+
+// pickerShowsMode reports whether the picker is open on mode, so a
+// command pressed twice opens it and closes it again.
+func (a *App) pickerShowsMode(mode string) bool {
+	return a.pickerOpen.Peek() && a.pickerMode.Peek() == mode
 }
 
 // showPicker claims the picker for the window that currently holds
@@ -949,6 +971,10 @@ func (a *App) openLinePicker() {
 	if a.activeDoc() == nil {
 		return
 	}
+	if a.pickerShowsMode("line") {
+		a.closePicker()
+		return
+	}
 	a.pickerFromFiles = false
 	a.pickerMode.Set("line")
 	a.pickerQuery.Set("")
@@ -975,6 +1001,10 @@ func (a *App) openSymbolsPicker() {
 	}
 	if d.IsImage {
 		a.toastMsg("binary file, read-only preview")
+		return
+	}
+	if a.pickerShowsMode("symbols") {
+		a.closePicker()
 		return
 	}
 	a.pickerFromFiles = false
