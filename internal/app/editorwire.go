@@ -19,7 +19,7 @@ import (
 // Interactive LSP bounds: hover/completion popups are transient,
 // navigation is an explicit command. Vars so tests can shrink them.
 var (
-	lspHoverTimeout      = 1500 * time.Millisecond
+	lspHoverTimeout      = 3 * time.Second
 	lspCompletionTimeout = 2 * time.Second
 	lspNavigationTimeout = 5 * time.Second
 )
@@ -167,9 +167,11 @@ func (a *App) wireEditor(d *buffers.Doc) {
 	a.applyFontPrefsToState(d.State)
 	if d.External() || d.Truncated {
 		d.State.ReadOnly = true
+		a.bindStickyTopBarGuards(d.State)
 		return
 	}
 	a.wired[d.Rel] = true
+	a.bindStickyTopBarGuards(d.State)
 	a.wireEditorState(d, d.State)
 	a.fetchDocSymbols(d)
 }

@@ -202,6 +202,7 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 			// column: spanning the row would paint its opaque rows
 			// over the minimap's top, flickering it while scrolling.
 			editorColumn := func() {
+				a.bindStickyTopBarGuards(st)
 				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 					mount()
 					a.stickyOverlay(ctrl, st, doc)

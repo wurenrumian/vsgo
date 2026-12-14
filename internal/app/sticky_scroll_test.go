@@ -365,3 +365,33 @@ func TestStickyScrollFlushTop(t *testing.T) {
 		t.Fatalf("sticky rect=%+v editor=%+v, want flush top (editor.Y-2) and full editor width", r, eb)
 	}
 }
+
+func TestStickyScrollHidesWhileFindBarOpen(t *testing.T) {
+	a, tt, cx, cy := openStickyDoc(t, false)
+	doc := a.activeDoc()
+	if doc == nil || doc.State == nil {
+		t.Fatal("active doc/state nil")
+	}
+	st := doc.State
+	if !pollUntil(tt, func() bool {
+		return st.ViewportHeight() > 0 && st.LineTop(112) > 2*st.ViewportHeight()
+	}) {
+		t.Fatalf("layout not ready: vh=%.1f total=%.1f", st.ViewportHeight(), st.LineTop(112))
+	}
+	st.GoTo(editor.Pos{Line: 10, Col: 4})
+	dy := float32(st.LineTop(10) - st.ScrollY())
+	tt.Wheel(ui.Point{X: cx, Y: cy}, 0, dy, true, 0)
+	if !pollUntil(tt, func() bool { return tt.HasExactText("func Alpha() {") }) {
+		t.Fatalf("pinned row missing before Find; texts=%q", tt.Texts())
+	}
+
+	st.Run(editor.Find)
+	if !pollUntil(tt, func() bool { return a.editorTopBarOpen(st) && !tt.HasExactText("func Alpha() {") }) {
+		t.Fatalf("sticky pin still visible while Find bar is open; topBar=%v texts=%q", a.editorTopBarOpen(st), tt.Texts())
+	}
+
+	tt.Key(0, ui.KeyEscape)
+	if !pollUntil(tt, func() bool { return !a.editorTopBarOpen(st) && tt.HasExactText("func Alpha() {") }) {
+		t.Fatalf("sticky pin did not auto-return after closing Find bar; topBar=%v scrollY=%.1f texts=%q", a.editorTopBarOpen(st), st.ScrollY(), tt.Texts())
+	}
+}

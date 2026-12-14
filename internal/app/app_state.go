@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
@@ -23,6 +24,7 @@ type editorGroupsState struct {
 	primaryGroup         map[string]int
 	editorEls            map[int]ui.Element
 	stickyControllers    map[int]*stickyController
+	editorTopBars        map[*editor.State]int
 	groupTabBars         map[int]ui.Element
 	groupContents        map[int]ui.Element
 	tabChips             map[int]map[string]ui.Element

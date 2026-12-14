@@ -230,6 +230,44 @@ func (a *App) stickyFor(groupID int) *stickyController {
 	return c
 }
 
+func (a *App) editorTopBarOpen(st *editor.State) bool {
+	return st != nil && a.editorTopBars[st] > 0
+}
+
+func (a *App) adjustEditorTopBar(st *editor.State, delta int) {
+	if st == nil {
+		return
+	}
+	if a.editorTopBars == nil {
+		a.editorTopBars = map[*editor.State]int{}
+	}
+	next := a.editorTopBars[st] + delta
+	if next <= 0 {
+		delete(a.editorTopBars, st)
+	} else {
+		a.editorTopBars[st] = next
+	}
+	a.postRun(func() { a.publishStickyScroll() })
+}
+
+// bindStickyTopBarGuards tracks editor-internal top overlays (Find / Go to Line)
+// so sticky scroll yields the top edge while they are open.
+func (a *App) bindStickyTopBarGuards(st *editor.State) {
+	if st == nil || st.RenderFindBar != nil || st.RenderGoToLine != nil {
+		return
+	}
+	st.RenderFindBar = func(bar ui.Element, f *editor.FindBar) {
+		a.adjustEditorTopBar(st, 1)
+		ui.OnCleanup(func() { a.adjustEditorTopBar(st, -1) })
+		editor.DefaultFindBar(bar, f)
+	}
+	st.RenderGoToLine = func(bar ui.Element, g *editor.GoToLineBar) {
+		a.adjustEditorTopBar(st, 1)
+		ui.OnCleanup(func() { a.adjustEditorTopBar(st, -1) })
+		editor.DefaultGoToLine(bar, g)
+	}
+}
+
 func (a *App) publishStickyScroll() {
 	for _, c := range a.stickyControllers {
 		c.publish(a)
@@ -245,7 +283,7 @@ func (c *stickyController) publish(a *App) {
 
 func (c *stickyController) compute(a *App) ([]stickyPin, string) {
 	st, doc := c.st, c.doc
-	if st == nil || doc == nil || doc.Buffer == nil || !a.effectiveEditorStickyScroll() {
+	if st == nil || doc == nil || doc.Buffer == nil || !a.effectiveEditorStickyScroll() || a.editorTopBarOpen(st) {
 		c.pins = nil
 		c.memoOK = false
 		return nil, ""
