@@ -342,6 +342,58 @@ func (a *App) scmGroupHeader(title func() string, ink s.Color, glyph, tip string
 	})
 }
 
+// changeNumstat reads the cached per-file numstat for a row group
+// (stagedNumstat for "staged", unstagedNumstat for "changes");
+// reactive inside a binding. ok=false for other groups and paths
+// with no entry (untracked, renamed). Binary entries are recorded
+// 0/0 by gitsvc, so ok can be true with both counts zero — callers
+// gate each side on >0.
+func (a *App) changeNumstat(group, rel string) (gitsvc.DiffStat, bool) {
+	if a.gitState == nil {
+		return gitsvc.DiffStat{}, false
+	}
+	var sig *ui.Signal[map[string]gitsvc.DiffStat]
+	switch group {
+	case "staged":
+		sig = a.gitState.stagedNumstat
+	case "changes":
+		sig = a.gitState.unstagedNumstat
+	default:
+		return gitsvc.DiffStat{}, false
+	}
+	if sig == nil {
+		return gitsvc.DiffStat{}, false
+	}
+	st, ok := sig.Get()[rel]
+	return st, ok
+}
+
+// scmNumstatCells renders a staged/changes row's +n/-n counts right
+// before its row actions: green additions, red deletions, a zero
+// side omitted. NoShrink keeps the counts whole in a narrow
+// sidebar while the filename/path texts beside them truncate
+// (MinWidth(0)). Reactive closures let a refresh that only changes
+// counts repaint the row without a list rebuild.
+func (a *App) scmNumstatCells(group, rel string) {
+	if group != "staged" && group != "changes" {
+		return
+	}
+	ui.Text(func() string {
+		st, ok := a.changeNumstat(group, rel)
+		if ok && st.Additions > 0 {
+			return fmt.Sprintf("+%d", st.Additions)
+		}
+		return ""
+	}).Style(s.FontSize(11), s.TextColor(colorAdded), s.NoShrink(true), s.SingleLine(true))
+	ui.Text(func() string {
+		st, ok := a.changeNumstat(group, rel)
+		if ok && st.Deletions > 0 {
+			return fmt.Sprintf("-%d", st.Deletions)
+		}
+		return ""
+	}).Style(s.FontSize(11), s.TextColor(colorDeleted), s.NoShrink(true), s.SingleLine(true))
+}
+
 // gitChangeList is one SCM group list (group: staged, changes,
 // untracked or conflicts). Rows lead with the status letter badge
 func (a *App) gitChangeList(items func() []string, group string, cap int) {
@@ -385,6 +437,7 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 					return d
 				}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true),
 					s.Grow(1), s.MinWidth(0))
+				a.scmNumstatCells(group, rel)
 				switch group {
 				case "staged":
 					a.scmRowAction("-", "Unstage "+rel, func() { a.gitStageRel(rel, false) })

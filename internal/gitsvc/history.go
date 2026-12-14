@@ -270,6 +270,38 @@ func parseNumstatCounts(add, del string) (DiffStat, bool) {
 	return DiffStat{Additions: a, Deletions: d}, true
 }
 
+// toProjectNumstat remaps repo-relative numstat keys to project-relative
+// paths, dropping outside-project files. Callers settle the prefix first
+// via projectPrefix.
+func (s *Service) toProjectNumstat(raw map[string]DiffStat) map[string]DiffStat {
+	stats := make(map[string]DiffStat, len(raw))
+	for repoRel, st := range raw {
+		if proj, ok := s.toProject(repoRel); ok {
+			stats[proj] = st
+		}
+	}
+	return stats
+}
+
+// WorktreeNumstat returns per-file added/deleted counts for the index
+// (staged: cached diff vs HEAD) and the worktree (unstaged: diff vs
+// index), keyed by project-relative path. Binary files parse as 0/0
+// via ParseNumstat, indistinguishable from a content-free (mode-only)
+// change — callers render a side only when its count is positive.
+// Renamed paths are dropped by ParseNumstat's -z format handling.
+func (s *Service) WorktreeNumstat(ctx context.Context) (staged, unstaged map[string]DiffStat, err error) {
+	_ = s.projectPrefix(ctx)
+	stagedOut, err := s.t.Run(ctx, ".", "git", safeReadArgs("diff", "--no-ext-diff", "--no-textconv", "--cached", "--numstat", "-z")...)
+	if err != nil {
+		return nil, nil, err
+	}
+	unstagedOut, err := s.t.Run(ctx, ".", "git", safeReadArgs("diff", "--no-ext-diff", "--no-textconv", "--numstat", "-z")...)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s.toProjectNumstat(ParseNumstat(stagedOut)), s.toProjectNumstat(ParseNumstat(unstagedOut)), nil
+}
+
 // CommitNumstat returns per-file added/deleted counts for rev, keyed by
 // project-relative path; outside-project files are dropped.
 func (s *Service) CommitNumstat(ctx context.Context, rev string) (map[string]DiffStat, error) {
@@ -281,14 +313,7 @@ func (s *Service) CommitNumstat(ctx context.Context, rev string) (map[string]Dif
 		return nil, err
 	}
 	_ = s.projectPrefix(ctx)
-	raw := ParseNumstat(out)
-	stats := make(map[string]DiffStat, len(raw))
-	for repoRel, st := range raw {
-		if proj, ok := s.toProject(repoRel); ok {
-			stats[proj] = st
-		}
-	}
-	return stats, nil
+	return s.toProjectNumstat(ParseNumstat(out)), nil
 }
 
 // CommitTextPair: (parent, commit) text; "" for added/deleted side; binary = ErrBinaryFile.

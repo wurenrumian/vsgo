@@ -600,6 +600,18 @@ func (a *App) gitNetworkCtx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(a.gitCtx(), 60*time.Second)
 }
 
+// statusHasTrackedChanges reports whether st holds any file worth a
+// numstat pass: tracked (staged/worktree) and not conflicted.
+// Untracked files never appear in a diff --numstat.
+func statusHasTrackedChanges(st *gitsvc.Status) bool {
+	for _, f := range st.Files {
+		if !f.Untracked && !f.Conflict {
+			return true
+		}
+	}
+	return false
+}
+
 // refreshGit re-reads git status in the background and publishes it.
 func (a *App) refreshGit() {
 	if a.git == nil {
@@ -626,6 +638,22 @@ func (a *App) refreshGit() {
 				lost = true
 			}
 		}
+		// Per-file numstat rides along with this refresh: two
+		// read-only diff processes, fetched here off the UI thread
+		// and published together with st below, so rows never pair
+		// a fresh status with stale counts. Skipped when nothing
+		// tracked changed; failures degrade to empty maps (no
+		// numbers), never failing the refresh itself.
+		var stagedNS, unstagedNS map[string]gitsvc.DiffStat
+		if st.Err == nil && !st.NotRepo && statusHasTrackedChanges(st) {
+			stagedNS, unstagedNS, _ = git.WorktreeNumstat(ctx)
+			if stagedNS == nil {
+				stagedNS = map[string]gitsvc.DiffStat{}
+			}
+			if unstagedNS == nil {
+				unstagedNS = map[string]gitsvc.DiffStat{}
+			}
+		}
 		if ctx.Err() != nil {
 			cancelErr := ctx.Err()
 			a.postRun(func() { a.recordOpErrorLimited("git status", "exec", start, cancelErr) })
@@ -649,6 +677,10 @@ func (a *App) refreshGit() {
 				return // transient refresh failure: keep previous status intact
 			}
 			a.gitState.status.Set(st)
+			if a.gitState.stagedNumstat != nil {
+				a.gitState.stagedNumstat.Set(stagedNS)
+				a.gitState.unstagedNumstat.Set(unstagedNS)
+			}
 			if a.activity.Peek() == "git" {
 				a.loadSubmodules(bundle, git, ctx)
 				a.loadWorktrees(bundle, git, ctx)
@@ -857,6 +889,8 @@ type gitState struct {
 	commitStatGen     int
 	commitFiles       *ui.Signal[[]gitsvc.CommitFile]
 	commitNumstat     *ui.Signal[map[string]gitsvc.DiffStat]
+	stagedNumstat     *ui.Signal[map[string]gitsvc.DiffStat]
+	unstagedNumstat   *ui.Signal[map[string]gitsvc.DiffStat]
 	submodules        *ui.Signal[[]gitsvc.Submodule]
 	submoduleSel      *ui.Signal[string]
 	submodulesBundle  *projectBundle

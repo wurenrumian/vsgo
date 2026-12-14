@@ -108,3 +108,59 @@ func TestCommitNumstatRejectsBadRev(t *testing.T) {
 		}
 	}
 }
+
+func TestWorktreeNumstat(t *testing.T) {
+	svc, dir := newOpsRepo(t)
+	ctx := context.Background()
+	write := func(name, text string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Commit extra.go (3 lines) and bin.dat so their worktree edits
+	// below are unstaged changes, not new files.
+	write("extra.go", "package main\n\nfunc extra() {}\n")
+	write("bin.dat", "hello\n")
+	gitRun(t, dir, "add", "extra.go", "bin.dat")
+	gitRun(t, dir, "commit", "-qm", "extra")
+
+	// main.go (1-line template): stage the rewrite (+3), then one
+	// more unstaged line on top — the same path must land in both
+	// maps with its own side's counts.
+	write("main.go", "package main\n\n// one\n// two\n")
+	gitRun(t, dir, "add", "main.go")
+	write("main.go", "package main\n\n// one\n// two\n// three\n")
+	write("extra.go", "package main\n\n")   // unstaged -1
+	write("untracked.go", "package main\n") // never in a diff
+	if err := os.WriteFile(filepath.Join(dir, "bin.dat"), []byte{0, 1, 2}, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	staged, unstaged, err := svc.WorktreeNumstat(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if staged["main.go"] != (DiffStat{Additions: 3}) {
+		t.Errorf("staged main.go = %+v (staged %+v)", staged["main.go"], staged)
+	}
+	if unstaged["main.go"] != (DiffStat{Additions: 1}) {
+		t.Errorf("unstaged main.go = %+v (unstaged %+v)", unstaged["main.go"], unstaged)
+	}
+	if unstaged["extra.go"] != (DiffStat{Deletions: 1}) {
+		t.Errorf("unstaged extra.go = %+v (unstaged %+v)", unstaged["extra.go"], unstaged)
+	}
+	if _, ok := staged["extra.go"]; ok {
+		t.Errorf("extra.go leaked into staged: %+v", staged)
+	}
+	// Binary worktree change: recorded as 0/0 (no renderable counts).
+	if st, ok := unstaged["bin.dat"]; !ok || st != (DiffStat{}) {
+		t.Errorf("unstaged bin.dat = %+v, %v; want present 0/0", st, ok)
+	}
+	if _, ok := unstaged["untracked.go"]; ok {
+		t.Errorf("untracked.go in unstaged: %+v", unstaged)
+	}
+	if _, ok := staged["untracked.go"]; ok {
+		t.Errorf("untracked.go in staged: %+v", staged)
+	}
+}
