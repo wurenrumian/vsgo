@@ -145,11 +145,11 @@ type App struct {
 	tabDragGhost ui.Element
 	// Project shortcut chip drag: cached chip elements by session
 	// key and the drag state signal driving the insertion line.
-	capsuleChipEls   map[string]ui.Element
-	capsuleDrag      *capsuleDragState
-	capsuleDragVer   *ui.Signal[int]
-	capsuleDragLayer ui.Element
-	winSize          ui.Reader[ui.Size]
+	capsuleChipEls    map[string]ui.Element
+	capsuleDrag       *capsuleDragState
+	capsuleDragVer    *ui.Signal[int]
+	capsuleDragLayer  ui.Element
+	winSize           ui.Reader[ui.Size]
 	diagCount         *ui.Signal[int]
 	showProblems      *ui.Signal[bool]
 	bottomTab         *ui.Signal[string] // "problems" | "errors" | "blame"
