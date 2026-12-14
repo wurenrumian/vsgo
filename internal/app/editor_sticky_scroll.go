@@ -307,7 +307,7 @@ func (a *App) stickyOverlay(ctrl *stickyController, st *editor.State, doc *buffe
 			fontSize = st.Font.Size
 		}
 		left := st.TextX()
-		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.ZIndex(30)).Children(func() {
+		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.ZIndex(30)).Label("sticky-overlay").Children(func() {
 			for _, pin := range pins {
 				pin := pin
 				ui.Row().Style(s.Height(lineH), s.Padding(0, 8, 0, left), s.Align(s.Center),

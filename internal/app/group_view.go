@@ -192,6 +192,15 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 			// Sync defers its Refresh frame-post and dedupes repeats,
 			// so this build never feeds back through st.Refresh().
 			a.syncMinimapNoScrollbars(g, st, showMinimap)
+			// The sticky overlay is absolute inside the editor's own
+			// column: spanning the row would paint its opaque rows
+			// over the minimap's top, flickering it while scrolling.
+			editorColumn := func() {
+				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+					mount()
+					a.stickyOverlay(ctrl, st, doc)
+				})
+			}
 			if showMinimap {
 				var editorW float32
 				if el0, ok := a.editorEls[g.ID]; ok {
@@ -199,11 +208,11 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 				}
 				a.minimapStateFor(g).width = minimapWidthForEditor(editorW)
 				ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Gap(4)).Children(func() {
-					mount()
+					editorColumn()
 					a.minimapView(g, doc, st)
 				})
 			} else {
-				mount()
+				editorColumn()
 			}
 			if pos, selLen, ok := a.takePendingGotoSelect(g, doc.Rel); ok {
 				st.GoTo(pos)
@@ -227,7 +236,6 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 				}
 				g.focusPending = false
 			}
-			a.stickyOverlay(ctrl, st, doc)
 		})
 	})
 }

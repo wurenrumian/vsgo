@@ -534,6 +534,20 @@ func TestMinimapStableWhileSticky(t *testing.T) {
 	if _, ok := tt.Find("editor-minimap"); !ok {
 		t.Fatal("minimap not mounted with sticky pins showing")
 	}
+	// The sticky overlay must stay inside the editor column: spanning
+	// the row painted its opaque rows over the minimap's top, which
+	// flickered the strip's top-right while scrolling.
+	ov, ok := tt.Find("sticky-overlay")
+	if !ok || ov.W <= 0 {
+		t.Fatalf("sticky overlay not laid out: %+v ok=%v", ov, ok)
+	}
+	mm, ok := tt.Find("editor-minimap")
+	if !ok {
+		t.Fatal("minimap rect missing")
+	}
+	if ov.X+ov.W > mm.X+0.5 {
+		t.Fatalf("sticky overlay covers the minimap: overlay %+v, minimap %+v", ov, mm)
+	}
 	if !st.NoScrollbars {
 		t.Fatal("native scrollbars still on while minimap shows")
 	}
