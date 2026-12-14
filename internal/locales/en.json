@@ -582,5 +582,8 @@
   "dialog_stage_all_and_commit": "There are no staged changes to commit. Stage all changes and commit?",
   "dialog_stage_and_commit": "Stage All & Commit",
   "toast_git_nothing_to_commit": "Nothing to commit.",
-  "breadcrumb_sibling_symbol": "{name}  ·  line {line}"
+  "breadcrumb_sibling_symbol": "{name}  ·  line {line}",
+  "keybindings_col_command": "Command",
+  "keybindings_col_keybinding": "Keybinding",
+  "keybindings_col_source": "Source"
 }

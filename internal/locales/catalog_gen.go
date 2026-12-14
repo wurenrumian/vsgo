@@ -7029,3 +7029,39 @@ func BreadcrumbSiblingSymbol(name string, line string) string {
 func (msgs Messages) BreadcrumbSiblingSymbol(name string, line string) string {
 	return Catalog.Format(msgs.locale, "breadcrumb_sibling_symbol", map[string]any{"name": name, "line": line})
 }
+
+// KeybindingsColCommand says "Command"
+// in the language the app shows.
+func KeybindingsColCommand() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsColCommand() })
+}
+
+// KeybindingsColCommand says "Command"
+// in the language of msgs.
+func (msgs Messages) KeybindingsColCommand() string {
+	return Catalog.Format(msgs.locale, "keybindings_col_command", nil)
+}
+
+// KeybindingsColKeybinding says "Keybinding"
+// in the language the app shows.
+func KeybindingsColKeybinding() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsColKeybinding() })
+}
+
+// KeybindingsColKeybinding says "Keybinding"
+// in the language of msgs.
+func (msgs Messages) KeybindingsColKeybinding() string {
+	return Catalog.Format(msgs.locale, "keybindings_col_keybinding", nil)
+}
+
+// KeybindingsColSource says "Source"
+// in the language the app shows.
+func KeybindingsColSource() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsColSource() })
+}
+
+// KeybindingsColSource says "Source"
+// in the language of msgs.
+func (msgs Messages) KeybindingsColSource() string {
+	return Catalog.Format(msgs.locale, "keybindings_col_source", nil)
+}

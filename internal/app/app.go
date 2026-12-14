@@ -310,13 +310,17 @@ type App struct {
 	settingsInputEl ui.Element
 	// Keyboard Shortcuts page (keybindings_ui.go, B3): overlay state,
 	// signals are invariant-zero between recordings: the field shows
-	kbPageOpen     *ui.Signal[bool]
-	kbPageQuery    *ui.Signal[string]
-	kbPageInputEl  ui.Element
-	kbRecordingID  *ui.Signal[string]
-	kbPageView     *ui.Signal[int] // 0 = By Command, 1 = By Key
-	kbRecSigs      map[string]*ui.Signal[ui.KeyShortcut]
-	sidebarVisible *ui.Signal[bool]
+	kbPageOpen      *ui.Signal[bool]
+	kbPageQuery     *ui.Signal[string]
+	kbPageInputEl   ui.Element
+	kbRecordingID   *ui.Signal[string]
+	kbPageView      *ui.Signal[int] // 0 = By Command, 1 = By Key
+	kbOnlyConflicts *ui.Signal[bool]
+	kbSelID         *ui.Signal[string]
+	kbRecErr        *ui.Signal[string]
+	kbRecEls        map[string]*ui.ShortcutRecorderElement
+	kbRecSigs       map[string]*ui.Signal[ui.KeyShortcut]
+	sidebarVisible  *ui.Signal[bool]
 	// marks a sidebar the narrow rule hid; it is never persisted to
 	sidebarAutoHidden bool
 	sidebarWasNarrow  bool
@@ -506,6 +510,10 @@ func newApp(hub *runtimeHub) *App {
 		kbPageQuery:      ui.NewSignal(""),
 		kbRecordingID:    ui.NewSignal(""),
 		kbPageView:       ui.NewSignal(0),
+		kbOnlyConflicts:  ui.NewSignal(false),
+		kbSelID:          ui.NewSignal(""),
+		kbRecErr:         ui.NewSignal(""),
+		kbRecEls:         map[string]*ui.ShortcutRecorderElement{},
 		kbRecSigs:        map[string]*ui.Signal[ui.KeyShortcut]{},
 		sidebarVisible:   ui.NewSignal(!st.SidebarHidden),
 		editorOnly:       ui.NewSignal(false),

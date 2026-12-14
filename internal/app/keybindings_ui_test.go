@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -337,11 +338,11 @@ func TestKeybindingsPageEmptyStateClearSearch(t *testing.T) {
 	kbOpenPage(t, a, tt)
 	a.kbPageQuery.Set("zzzznope")
 	tt.Advance(150 * time.Millisecond)
-	if !tt.HasText("No shortcuts match") || !tt.HasText("Clear Search") {
+	if !tt.HasText("No shortcuts match") || !tt.HasText("Clear search") {
 		t.Fatalf("empty state missing; texts=%q", tt.Texts())
 	}
-	if err := tt.Click("Clear Search"); err != nil {
-		t.Fatalf("click Clear Search: %v; texts=%q", err, tt.Texts())
+	if err := tt.Click("Clear search"); err != nil {
+		t.Fatalf("click Clear search: %v; texts=%q", err, tt.Texts())
 	}
 	tt.Advance(150 * time.Millisecond)
 	if a.kbPageQuery.Peek() != "" || tt.HasText("No shortcuts match") {
@@ -409,4 +410,171 @@ func TestKeybindingsPageResetAll(t *testing.T) {
 			t.Fatalf("unrecognized row lost by Reset All; rows=%+v", readKBRows(t, path))
 		}
 	})
+}
+
+// Column header, keycap chips, per-row Source, and search by bound key.
+func TestKeybindingsPageColumnsKeycapsAndSearchByKey(t *testing.T) {
+	a, tt, _ := kbSeedApp(t, kbSeed)
+	kbOpenPage(t, a, tt)
+	for _, want := range []string{"Command", "Keybinding", "Source", "Ctrl", "Alt", "S", "Default", "User"} {
+		if !tt.HasText(want) {
+			t.Fatalf("missing %q; texts=%q", want, tt.Texts())
+		}
+	}
+	// ctrl+alt matches save (user), findInFiles/view.search (the
+	// conflict pair), editor.find, and — since the command batch — the
+	// new Save All default.
+	a.kbPageQuery.Set("ctrl+alt")
+	tt.Advance(150 * time.Millisecond)
+	if !tt.HasText("Save File") || !tt.HasText("Find in Files") {
+		t.Fatalf("search by key wrong; texts=%q", tt.Texts())
+	}
+	// A chord only the seed binds narrows to that single row.
+	a.kbPageQuery.Set("ctrl+shift+e")
+	tt.Advance(150 * time.Millisecond)
+	if !tt.HasText("View: Show Explorer") || tt.HasText("Save File") {
+		t.Fatalf("search by chord wrong; texts=%q", tt.Texts())
+	}
+	if want := fmt.Sprintf("%d commands", len(a.kbFilteredUnified())); !tt.HasText(want) {
+		t.Fatalf("header count %q not synced; texts=%q", want, tt.Texts())
+	}
+}
+
+// Recording shows the press-keys hint; Esc cancels the recording
+// only, the page stays open.
+func TestKeybindingsPageRecordingHintAndEsc(t *testing.T) {
+	a, tt, _ := kbSeedApp(t, kbSeed)
+	kbOpenPage(t, a, tt)
+	a.kbPageQuery.Set("save all")
+	tt.Advance(150 * time.Millisecond)
+	if err := tt.Click("Save All shortcut"); err != nil {
+		t.Fatalf("click recorder: %v; texts=%q", err, tt.Texts())
+	}
+	tt.Advance(100 * time.Millisecond)
+	if a.kbRecordingID.Peek() != "workbench.action.files.saveAll" {
+		t.Fatalf("recording id = %q", a.kbRecordingID.Peek())
+	}
+	if !tt.HasText("Press keys… (Esc to cancel)") {
+		t.Fatalf("recording hint missing; texts=%q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(100 * time.Millisecond)
+	if a.kbRecordingID.Peek() != "" || !a.kbPageOpen.Peek() {
+		t.Fatalf("Esc: recording=%q pageOpen=%v", a.kbRecordingID.Peek(), a.kbPageOpen.Peek())
+	}
+}
+
+// Remove on a user row clears it back to the default; Remove on a
+// default row writes a "-cmd" unbind; Reset then restores the default.
+func TestKeybindingsPageRemoveAndReset(t *testing.T) {
+	a, tt, path := kbSeedApp(t, kbSeed)
+	kbOpenPage(t, a, tt)
+	a.kbPageQuery.Set("find in files")
+	tt.Advance(150 * time.Millisecond)
+	if err := tt.Click("Find in Files remove"); err != nil {
+		t.Fatalf("click remove: %v; texts=%q", err, tt.Texts())
+	}
+	ok := pollUntil(tt, func() bool {
+		for _, r := range readKBRows(t, path) {
+			if strings.Contains(r.Command, "workbench.action.findInFiles") {
+				return false
+			}
+		}
+		return true
+	})
+	if !ok {
+		t.Fatalf("remove did not drop the user row; rows=%+v", readKBRows(t, path))
+	}
+	tt.Advance(150 * time.Millisecond)
+	if r := kbFindRow(t, a.buildKbRows(), "workbench.action.findInFiles"); r.Source != kbSrcDefault {
+		t.Errorf("after remove source = %v, want default", r.Source)
+	}
+	// Default-only command: Remove unbinds it, Reset brings it back.
+	cmd, found := a.commandByID("workbench.action.quickOpen")
+	if !found {
+		t.Fatal("quickOpen command missing")
+	}
+	a.kbPageQuery.Set("quick open")
+	tt.Advance(150 * time.Millisecond)
+	if err := tt.Click(cmd.Title + " remove"); err != nil {
+		t.Fatalf("click quickOpen remove: %v; texts=%q", err, tt.Texts())
+	}
+	ok = pollUntil(tt, func() bool {
+		for _, r := range readKBRows(t, path) {
+			if r.Command == "-workbench.action.quickOpen" {
+				return true
+			}
+		}
+		return false
+	})
+	if !ok {
+		t.Fatalf("remove did not write unbind row; rows=%+v", readKBRows(t, path))
+	}
+	tt.Advance(150 * time.Millisecond)
+	if r := kbFindRow(t, a.buildKbRows(), "workbench.action.quickOpen"); r.Source != kbSrcUnbound {
+		t.Fatalf("after unbind source = %v, want unbound", r.Source)
+	}
+	if err := tt.Click(cmd.Title + " reset"); err != nil {
+		t.Fatalf("click quickOpen reset: %v; texts=%q", err, tt.Texts())
+	}
+	tt.Advance(250 * time.Millisecond)
+	if r := kbFindRow(t, a.buildKbRows(), "workbench.action.quickOpen"); r.Source != kbSrcDefault {
+		t.Errorf("after reset source = %v, want default", r.Source)
+	}
+}
+
+// The footer conflict count toggles a conflicts-only filter; the
+// header count follows, and toggling again restores all rows.
+func TestKeybindingsPageConflictFilterToggle(t *testing.T) {
+	a, tt, _ := kbSeedApp(t, kbSeed)
+	kbOpenPage(t, a, tt)
+	label := fmt.Sprintf("%d conflicts", kbCounts(a.kbUnifiedAll()).Conflicts)
+	if err := tt.Click(label); err != nil {
+		t.Fatalf("click conflicts count: %v; texts=%q", err, tt.Texts())
+	}
+	tt.Advance(150 * time.Millisecond)
+	if !a.kbOnlyConflicts.Peek() {
+		t.Fatal("conflicts-only filter not on")
+	}
+	if !tt.HasText("Find in Files") || tt.HasText("View: Show Explorer") {
+		t.Fatalf("conflicts-only filter wrong; texts=%q", tt.Texts())
+	}
+	if err := tt.Click(label); err != nil {
+		t.Fatalf("click conflicts count off: %v; texts=%q", err, tt.Texts())
+	}
+	tt.Advance(150 * time.Millisecond)
+	if a.kbOnlyConflicts.Peek() || !tt.HasText("Save File") {
+		t.Fatalf("filter off failed: on=%v texts=%q", a.kbOnlyConflicts.Peek(), tt.Texts())
+	}
+}
+
+// Arrow keys move the row selection; Enter starts recording there.
+func TestKeybindingsPageKeyboardNavEnterRecords(t *testing.T) {
+	a, tt, _ := kbSeedApp(t, kbSeed)
+	kbOpenPage(t, a, tt)
+	rows := a.kbFilteredUnified()
+	if len(rows) == 0 {
+		t.Fatal("no rows")
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Advance(100 * time.Millisecond)
+	if got := a.kbSelID.Peek(); got != rows[0].ID {
+		t.Fatalf("after Down sel=%q want %q", got, rows[0].ID)
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Advance(100 * time.Millisecond)
+	want := rows[1].ID
+	if got := a.kbSelID.Peek(); got != want {
+		t.Fatalf("after Down x2 sel=%q want %q", got, want)
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Advance(100 * time.Millisecond)
+	if got := a.kbRecordingID.Peek(); got != want {
+		t.Fatalf("Enter recording=%q want %q", got, want)
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(100 * time.Millisecond)
+	if a.kbRecordingID.Peek() != "" || !a.kbPageOpen.Peek() {
+		t.Fatalf("Esc cancel: recording=%q pageOpen=%v", a.kbRecordingID.Peek(), a.kbPageOpen.Peek())
+	}
 }

@@ -582,5 +582,8 @@
   "dialog_stage_all_and_commit": "当前没有已暂存的更改。是否暂存全部更改并提交？",
   "dialog_stage_and_commit": "全部暂存并提交",
   "toast_git_nothing_to_commit": "没有可提交的更改。",
-  "breadcrumb_sibling_symbol": "{name}  ·  第 {line} 行"
+  "breadcrumb_sibling_symbol": "{name}  ·  第 {line} 行",
+  "keybindings_col_command": "命令",
+  "keybindings_col_keybinding": "快捷键",
+  "keybindings_col_source": "来源"
 }

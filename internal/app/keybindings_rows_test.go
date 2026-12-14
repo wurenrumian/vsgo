@@ -85,6 +85,7 @@ func TestKbFilterMatchesTitleIDCategoryAndKey(t *testing.T) {
 		{"workbench.view.search", "workbench.view.search"},
 		{"view", "workbench.view.search"},
 		{"ctrl+alt+s", "workbench.action.files.save"},
+		{"ctrl+shift", "workbench.view.search"},
 	}
 	for _, tc := range cases {
 		got := kbFilterUnified(rows, matchWords(tc.query))
@@ -96,8 +97,27 @@ func TestKbFilterMatchesTitleIDCategoryAndKey(t *testing.T) {
 		t.Fatalf("nomatch query -> %v, want empty", got)
 	}
 }
+func TestKbKeyCapLabels(t *testing.T) {
+	got := kbKeyCapLabels(chordPart{Mods: ui.Ctrl | ui.Shift, Key: ui.KeyV})
+	want := []string{"Ctrl", "Shift", "V"}
+	if len(got) != len(want) {
+		t.Fatalf("labels = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("labels = %v, want %v", got, want)
+		}
+	}
+	if got := kbKeyCapName(ui.KeyF12); got != "F12" {
+		t.Errorf("F12 cap = %q, want F12", got)
+	}
+	if got := kbKeyCapName(ui.KeySpace); got != "Space" {
+		t.Errorf("Space cap = %q, want Space", got)
+	}
+}
 
 func TestKbGroupByCategoryStable(t *testing.T) {
+
 	rows := []kbUnifiedRow{
 		{ID: "a", Category: "File"},
 		{ID: "b", Category: "View"},
