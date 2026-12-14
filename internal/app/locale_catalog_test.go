@@ -31,8 +31,8 @@ func TestLocaleCatalogKeysMatch(t *testing.T) {
 	if en["@@locale"] != "en" || zh["@@locale"] != "zh-Hans" {
 		t.Fatalf("@@locale en=%q zh=%q", en["@@locale"], zh["@@locale"])
 	}
-	if len(en) != 662 || len(zh) != 662 {
-		t.Fatalf("catalog sizes en=%d zh=%d, want 662 incl @@locale (661 messages)", len(en), len(zh))
+	if len(en) != 664 || len(zh) != 664 {
+		t.Fatalf("catalog sizes en=%d zh=%d, want 664 incl @@locale (663 messages)", len(en), len(zh))
 	}
 	for k := range en {
 		zv, ok := zh[k]
@@ -343,7 +343,7 @@ var settingsRowHintCases = []struct{ key, en, zh string }{
 	{"uiFontFamily", "Font family for menus, tabs and sidebars.", "菜单、标签与侧边栏使用的界面字体。"},
 	{"uiDensity", "Row spacing in sidebars and lists.", "侧边栏与列表的行距密度。"},
 	{"sidebarHidden", "Show or hide the primary sidebar.", "显示或隐藏主侧边栏。"},
-	{"editorFontFamily", "Monospace font family for code.", "代码区使用的等宽字体。"},
+	{"editorFontFamily", "Monospace font family for code; fallbacks apply in order.", "代码区使用的等宽字体，后备字体按顺序生效。"},
 	{"editorFontWeight", "Code font weight (default 400).", "代码字重（默认 400）。"},
 	{"editorLineHeight", "Code line height multiplier (default 1.5).", "代码行高倍数（默认 1.5）。"},
 	{"editorFontFeatures", "OpenType font features, e.g. calt=0, liga=0.", "OpenType 字体特性，例如 calt=0, liga=0。"},

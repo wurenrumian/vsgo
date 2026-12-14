@@ -512,17 +512,6 @@ func (a *App) panelRowModified(row settingsRow, scope string) bool {
 	return !a.isPrefDefault(row.Key())
 }
 
-// changedCount is the rail badge: modified rows in the category.
-func (a *App) changedCount(cat, scope string) int {
-	n := 0
-	for _, r := range a.rowsForScope(scope) {
-		if r.Category() == cat && a.panelRowModified(r, scope) {
-			n++
-		}
-	}
-	return n
-}
-
 func jsonStringRaw(v string) json.RawMessage {
 	b, _ := json.Marshal(v)
 	return b

@@ -1618,6 +1618,18 @@ func (msgs Messages) SettingsModifiedTooltip() string {
 	return Catalog.Format(msgs.locale, "settings_modified_tooltip", nil)
 }
 
+// SettingsModifiedDotTooltip says "Settings with a blue dot are modified from their default"
+// in the language the app shows.
+func SettingsModifiedDotTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsModifiedDotTooltip() })
+}
+
+// SettingsModifiedDotTooltip says "Settings with a blue dot are modified from their default"
+// in the language of msgs.
+func (msgs Messages) SettingsModifiedDotTooltip() string {
+	return Catalog.Format(msgs.locale, "settings_modified_dot_tooltip", nil)
+}
+
 // SettingsNoModified says "No modified settings"
 // in the language the app shows.
 func SettingsNoModified() string {
@@ -2434,13 +2446,13 @@ func (msgs Messages) SettingsRowHintSidebarHidden() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_sidebarHidden", nil)
 }
 
-// SettingsRowHintEditorFontFamily says "Monospace font family for code."
+// SettingsRowHintEditorFontFamily says "Monospace font family for code; fallbacks apply in order."
 // in the language the app shows.
 func SettingsRowHintEditorFontFamily() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorFontFamily() })
 }
 
-// SettingsRowHintEditorFontFamily says "Monospace font family for code."
+// SettingsRowHintEditorFontFamily says "Monospace font family for code; fallbacks apply in order."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintEditorFontFamily() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_editorFontFamily", nil)
@@ -2828,6 +2840,18 @@ func SettingsFontFamilyDefault() string {
 // in the language of msgs.
 func (msgs Messages) SettingsFontFamilyDefault() string {
 	return Catalog.Format(msgs.locale, "settings_font_family_default", nil)
+}
+
+// SettingsFontFamilyFallback says "Fallback fonts (comma-separated)"
+// in the language the app shows.
+func SettingsFontFamilyFallback() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsFontFamilyFallback() })
+}
+
+// SettingsFontFamilyFallback says "Fallback fonts (comma-separated)"
+// in the language of msgs.
+func (msgs Messages) SettingsFontFamilyFallback() string {
+	return Catalog.Format(msgs.locale, "settings_font_family_fallback", nil)
 }
 
 // StatusLnCol says "Ln {line}, Col {col}"
@@ -7018,18 +7042,6 @@ func (msgs Messages) ToastGitNothingToCommit() string {
 	return Catalog.Format(msgs.locale, "toast_git_nothing_to_commit", nil)
 }
 
-// BreadcrumbSiblingSymbol says "{name}  ·  line {line}"
-// in the language the app shows.
-func BreadcrumbSiblingSymbol(name string, line string) string {
-	return i18n.Say(func(l string) string { return In(l).BreadcrumbSiblingSymbol(name, line) })
-}
-
-// BreadcrumbSiblingSymbol says "{name}  ·  line {line}"
-// in the language of msgs.
-func (msgs Messages) BreadcrumbSiblingSymbol(name string, line string) string {
-	return Catalog.Format(msgs.locale, "breadcrumb_sibling_symbol", map[string]any{"name": name, "line": line})
-}
-
 // KeybindingsColCommand says "Command"
 // in the language the app shows.
 func KeybindingsColCommand() string {
@@ -7952,6 +7964,18 @@ func SshPlaceholderPassword() string {
 // in the language of msgs.
 func (msgs Messages) SshPlaceholderPassword() string {
 	return Catalog.Format(msgs.locale, "ssh_placeholder_password", nil)
+}
+
+// SshBrowserClose says "Close folder browser"
+// in the language the app shows.
+func SshBrowserClose() string {
+	return i18n.Say(func(l string) string { return In(l).SshBrowserClose() })
+}
+
+// SshBrowserClose says "Close folder browser"
+// in the language of msgs.
+func (msgs Messages) SshBrowserClose() string {
+	return Catalog.Format(msgs.locale, "ssh_browser_close", nil)
 }
 
 // RemotePlaceholderAbsPath says "Enter absolute path…"

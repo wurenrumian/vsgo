@@ -234,7 +234,7 @@ func TestSettingsPanelZoomStepper(t *testing.T) {
 }
 
 // The fonts category carries the editorFontFamily select (the
-// specialized text control with dropdown).
+// specialized text control with dropdown) and a separate fallback field.
 func TestSettingsPanelFontFamilySelect(t *testing.T) {
 	_, tt, _, _ := openPanelProjectApp(t, "")
 	panelOpen(t, tt)
@@ -244,6 +244,41 @@ func TestSettingsPanelFontFamilySelect(t *testing.T) {
 	}
 	if !tt.HasText("System monospace") {
 		t.Fatalf("font family default entry missing; texts=%q", tt.Texts())
+	}
+	if !tt.HasText("Editor Font Family fallback fonts") {
+		t.Fatalf("font fallback field missing; texts=%q", tt.Texts())
+	}
+}
+
+// Editor font stack edits: the primary family stays in the select and
+// the fallback field commits the comma-separated tail without duplicating
+// the primary family.
+func TestSettingsPanelFontFamilyFallbackCommits(t *testing.T) {
+	_, tt, p, _ := openPanelProjectAppUser(t, "", &Settings{EditorFontFamily: "Cascadia Mono"})
+	panelOpen(t, tt)
+	panelClick(t, tt, "Fonts category")
+	if err := tt.Focus("Editor Font Family fallback fonts"); err != nil {
+		t.Fatalf("focus fallback field: %v", err)
+	}
+	tt.Type("Consolas, monospace")
+	tt.Key(0, ui.KeyEnter)
+	if !pollUntil(tt, func() bool {
+		return loadSettings(p).EditorFontFamily == "Cascadia Mono, Consolas, monospace"
+	}) {
+		t.Fatalf("stored font stack = %q, want fallback appended", loadSettings(p).EditorFontFamily)
+	}
+}
+
+func TestFontStackSplitJoin(t *testing.T) {
+	primary, fallback := splitFontStack("  Cascadia Mono ,  Consolas , monospace  ")
+	if primary != "Cascadia Mono" || fallback != "Consolas, monospace" {
+		t.Fatalf("splitFontStack = %q / %q", primary, fallback)
+	}
+	if got := joinFontStack(primary, " Consolas ,  monospace , "); got != "Cascadia Mono, Consolas, monospace" {
+		t.Fatalf("joinFontStack = %q", got)
+	}
+	if got := joinFontStack("", "  "); got != "" {
+		t.Fatalf("empty joinFontStack = %q", got)
 	}
 }
 
@@ -315,6 +350,26 @@ func TestSettingsPanelModifiedFilterShowsOnlyModified(t *testing.T) {
 	panelClick(t, tt, "Modified")
 	if !tt.HasText("Word Wrap") || tt.HasText("No modified settings") {
 		t.Fatalf("rows not restored after Modified off; texts=%q", tt.Texts())
+	}
+}
+
+// Modified rows keep the title column aligned: the indicator trails
+// the title, and the rail carries only the visible count.
+func TestSettingsPanelModifiedMarkersKeepTitleAlignment(t *testing.T) {
+	_, tt, _, _ := openPanelProjectApp(t, "")
+	panelOpen(t, tt)
+	panelClick(t, tt, "Editor category")
+	plain, ok := tt.Find("Word Wrap")
+	if !ok {
+		t.Fatalf("Word Wrap title missing; texts=%q", tt.Texts())
+	}
+	panelClick(t, tt, "Tab Size increase")
+	modified, ok := tt.Find("Tab Size")
+	if !ok {
+		t.Fatalf("Tab Size title missing after edit; texts=%q", tt.Texts())
+	}
+	if modified.X != plain.X {
+		t.Fatalf("modified title X=%v != unmodified X=%v; dot must not shift titles", modified.X, plain.X)
 	}
 }
 

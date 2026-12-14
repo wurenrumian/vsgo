@@ -194,7 +194,7 @@ func (a *App) panelChipsEl(scope, cat string, searching bool) {
 			rowCats := cats[start:min(start+half, len(cats))]
 			ui.Row().Style(s.Gap(4)).Children(func() {
 				for _, c := range rowCats {
-					catName, n := c, a.changedCount(c, scope)
+					catName := c
 					selected := catName == cat && !searching
 					btn := ui.Button("").Style(s.Height(28), s.Padding(0, 10), s.Radius(14),
 						s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Align(s.Center),
@@ -211,10 +211,6 @@ func (a *App) panelChipsEl(scope, cat string, searching bool) {
 								lbl.Style(s.TextColor(s.Palette.Accent), s.FontWeight(s.Bold))
 							} else {
 								lbl.Style(s.TextColor(colChromeMuted))
-							}
-							if n > 0 {
-								ui.Text(strconv.Itoa(n)).Style(s.FontSize(11), s.TextColor(s.Palette.Accent),
-									s.Background(colButtonBG), s.Padding(0, 6), s.Radius(radiusControl))
 							}
 						})
 					})
@@ -276,15 +272,33 @@ func (a *App) panelContentHeaderEl(st *settingsPanelState) {
 			sub.TooltipTruncated()
 		})
 		a.panelScopeControlEl(st, 0)
-		ui.Button(locales.SettingsModified()).Style(s.Height(28), s.Padding(0, 10),
+		modBtn := ui.Button("").Style(s.Height(28), s.Padding(0, 10),
 			s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
-			s.NoShrink(true), s.FontSize(12), s.Background(colButtonHover),
-			s.TextColor(colChromeMuted), s.Hover(s.Background(colChromeHover)),
-			s.Checked(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText),
-				s.FontWeight(s.Semibold))).
+			s.NoShrink(true), s.Background(colButtonHover),
+			s.Hover(s.Background(colChromeHover)),
+			s.Checked(s.Background(s.Palette.Accent))).
 			Checked(func() bool { return a.panelModifiedOnly() }).
 			Label(locales.SettingsModified()).Tooltip(locales.SettingsModifiedTooltip()).
 			OnClick(func() { st.modifiedOnly.Set(!st.modifiedOnly.Peek()) })
+		modBtn.Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Text(locales.SettingsModified()).Style(s.FontSize(12), s.NoShrink(true),
+					s.TextColor(func() s.Color {
+						if a.panelModifiedOnly() {
+							return s.Palette.AccentText
+						}
+						return colChromeMuted
+					}))
+				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true),
+					s.Background(func() s.Color {
+						if a.panelModifiedOnly() {
+							return s.Palette.AccentText
+						}
+						return s.Palette.Accent
+					})).
+					Label(locales.SettingsModifiedDotTooltip()).Tooltip(locales.SettingsModifiedDotTooltip())
+			})
+		})
 		ui.Button("×").Style(s.Width(28), s.Height(28), s.Padding(0), s.Radius(radiusControl),
 			s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
 			s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).
@@ -356,15 +370,15 @@ func (a *App) panelContentFooterEl() {
 }
 
 // panelNavEl is the left category rail: visible-row counts (following
-// the search/Modified filter), modified badges, and Up/Down + Enter
-// keyboard navigation between categories.
+// the search/Modified filter) and Up/Down + Enter keyboard navigation
+// between categories.
 func (a *App) panelNavEl(scope, cat string, searching bool) {
 	st := a.panelState()
 	cats := a.categoriesForScope(scope)
 	btns := make([]ui.Element, len(cats))
 	ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
 		for i, c := range cats {
-			catName, n := c, a.changedCount(c, scope)
+			catName := c
 			count := a.panelCategoryCount(catName, scope)
 			selected := catName == cat && !searching
 			btn := ui.Button("").Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 10), s.Radius(radiusControl),
@@ -383,10 +397,6 @@ func (a *App) panelNavEl(scope, cat string, searching bool) {
 						lbl.Style(s.TextColor(s.Palette.Accent), s.FontWeight(s.Bold))
 					} else {
 						lbl.Style(s.TextColor(colChromeText))
-					}
-					if n > 0 {
-						ui.Text(strconv.Itoa(n)).Style(s.FontSize(11), s.TextColor(s.Palette.Accent),
-							s.Background(colButtonBG), s.Padding(0, 6), s.Radius(radiusControl))
 					}
 					ui.Text(strconv.Itoa(count)).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true)).
 						Label(settingsCategoryTitle(catName) + " visible count")
@@ -475,12 +485,14 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 	textCol := func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-				if modified {
-					ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(s.Palette.Accent), s.NoShrink(true))
-				}
 				ui.Text(row.Title).Style(s.FontSize(13), s.TextColor(colChromeText),
 					s.FontWeight(s.Semibold), s.SingleLine(true), s.MinWidth(0)).
 					Tooltip(row.Key())
+				if modified {
+					ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.NoShrink(true),
+						s.Background(s.Palette.Accent)).
+						Label(locales.SettingsModified()).Tooltip(locales.SettingsModified())
+				}
 				if overridden {
 					ui.Text(locales.SettingsFolderBadge()).Style(s.FontSize(11), s.TextColor(s.Palette.Accent)).
 						Tooltip(locales.SettingsOverriddenTooltip())

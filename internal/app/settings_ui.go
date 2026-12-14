@@ -378,20 +378,27 @@ func (a *App) panelSyncSignals() {
 					}
 				}
 			case settingsKindText:
-				if sig, ok := st.texts[id]; ok && st.editing != id {
-					if want := decodeStringRaw(raw); sig.Peek() != want {
-						sig.Set(want)
-					}
-				}
 				if key == "editorFontFamily" {
+					primary, fallback := splitFontStack(decodeStringRaw(raw))
 					if sig, ok := st.enums[id]; ok {
-						want := decodeStringRaw(raw)
+						want := primary
 						if want == "" {
 							want = fontDefaultLabel()
 						}
 						if sig.Peek() != want {
 							sig.Set(want)
 						}
+					}
+					if sig, ok := st.texts[id]; ok && st.editing != id {
+						if sig.Peek() != fallback {
+							sig.Set(fallback)
+						}
+					}
+					continue
+				}
+				if sig, ok := st.texts[id]; ok && st.editing != id {
+					if want := decodeStringRaw(raw); sig.Peek() != want {
+						sig.Set(want)
 					}
 				}
 			case settingsKindList:

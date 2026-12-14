@@ -5,6 +5,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -479,22 +480,52 @@ func (a *App) panelListControl(row settingsRow, scope string, overridden bool) {
 	}
 }
 
+// splitFontStack splits a stored comma-separated font stack into its
+// primary family and fallback tail.
+func splitFontStack(stored string) (primary, fallback string) {
+	var parts []string
+	for _, tok := range strings.Split(stored, ",") {
+		if t := strings.TrimSpace(tok); t != "" {
+			parts = append(parts, t)
+		}
+	}
+	if len(parts) == 0 {
+		return "", ""
+	}
+	return parts[0], strings.Join(parts[1:], ", ")
+}
+
+// joinFontStack joins a primary family with a comma-separated fallback list.
+func joinFontStack(primary, fallback string) string {
+	parts := make([]string, 0, 4)
+	if p := strings.TrimSpace(primary); p != "" {
+		parts = append(parts, p)
+	}
+	for _, tok := range strings.Split(fallback, ",") {
+		if t := strings.TrimSpace(tok); t != "" {
+			parts = append(parts, t)
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
 // panelFontFamilyControl is the editorFontFamily specialization:
-// a ui.Select over the framework's font families (monospaced
+// a ui.Select over monospaced families plus a fallback-stack field.
 func (a *App) panelFontFamilyControl(row settingsRow, scope string, overridden bool) {
 	key := row.Key()
 	st := a.panelState()
 	id := panelSignalID(scope, key)
 	cur := decodeStringRaw(a.panelScopeRaw(key, scope))
-	display := cur
+	primary, fallback := splitFontStack(cur)
+	display := primary
 	if display == "" {
 		display = fontDefaultLabel()
 	}
 	sig := st.enumSig(id, display)
-	textSig := st.textSig(id, cur)
+	fallbackSig := st.textSig(id, fallback)
 	options := []string{}
-	if cur != "" {
-		options = append(options, cur)
+	if primary != "" {
+		options = append(options, primary)
 	}
 	for _, fam := range ui.FontFamilies() {
 		if fam.Monospaced && !slices.Contains(options, fam.Name) {
@@ -512,24 +543,38 @@ func (a *App) panelFontFamilyControl(row settingsRow, scope string, overridden b
 		if overridden {
 			return
 		}
-		stored := v
+		raw := decodeStringRaw(a.panelScopeRaw(key, scope))
+		storedPrimary := v
 		if isFontDefaultLabel(v) {
-			stored = ""
+			storedPrimary = ""
 		}
-		if stored == decodeStringRaw(a.panelScopeRaw(key, scope)) {
+		stored := ""
+		if storedPrimary != "" {
+			_, currentFallback := splitFontStack(raw)
+			stored = joinFontStack(storedPrimary, currentFallback)
+		}
+		if stored == raw {
 			return
 		}
 		_ = a.panelWriteScoped(key, jsonStringRaw(stored), scope)
 	})
-	commitText := func() {
+	commitFallback := func() {
 		if overridden {
 			return
 		}
-		v := textSig.Peek()
-		if v == decodeStringRaw(a.panelScopeRaw(key, scope)) {
+		primaryNow := sig.Peek()
+		if isFontDefaultLabel(primaryNow) {
+			primaryNow = ""
+		}
+		stored := joinFontStack(primaryNow, fallbackSig.Peek())
+		if stored == decodeStringRaw(a.panelScopeRaw(key, scope)) {
 			return
 		}
-		_ = a.panelWriteScoped(key, jsonStringRaw(v), scope)
+		if err := a.panelWriteScoped(key, jsonStringRaw(stored), scope); err == nil {
+			if _, normalized := splitFontStack(stored); fallbackSig.Peek() != normalized {
+				fallbackSig.Set(normalized)
+			}
+		}
 	}
 
 	ui.Column().Style(s.Gap(6), s.Align(s.End)).Children(func() {
@@ -538,9 +583,10 @@ func (a *App) panelFontFamilyControl(row settingsRow, scope string, overridden b
 			sel.Disabled(true).Tooltip(locales.SettingsOverriddenTooltip())
 		}
 		sel.Style(s.Width(220), s.Height(28), s.Radius(radiusControl))
-		input := ui.TextInput(textSig)
-		input.Placeholder("Custom…").Label(row.Title + " custom value")
-		input.OnSubmit(commitText)
+		input := ui.TextInput(fallbackSig)
+		input.Placeholder(locales.SettingsFontFamilyFallback())
+		input.Label(row.Title + " fallback fonts")
+		input.OnSubmit(commitFallback)
 		input.OnFocus(func(on bool) {
 			if on {
 				st.editing = id
@@ -550,7 +596,7 @@ func (a *App) panelFontFamilyControl(row settingsRow, scope string, overridden b
 		})
 		el := input.Style(s.Width(220), s.Height(28), s.Radius(radiusControl),
 			s.BorderWidth(0), s.Background(colInputBG))
-		el.OnFocusLeave(commitText)
+		el.OnFocusLeave(commitFallback)
 		if overridden {
 			el.Disabled(true)
 		}

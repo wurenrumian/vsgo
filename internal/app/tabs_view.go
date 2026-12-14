@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"path"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -318,10 +319,14 @@ func (a *App) breadcrumbs(rel string) {
 									return
 								}
 								cur := curChain[len(curChain)-1]
+								m.MaxWidth(480)
+								m.ItemStyle(s.Padding(5, 8))
 								for _, sy := range symbolSiblings(a.docSyms[rel], curChain, len(curChain)-1) {
 									seg := sy
 									isCur := seg == cur
-									m.Item(locales.BreadcrumbSiblingSymbol(seg.Name, fmt.Sprintf("%d", seg.Line+1))).Checked(isCur).
+									m.Item(seg.Name).
+										Trailing(locales.PickerLn(strconv.Itoa(seg.Line + 1))).
+										Checked(isCur).
 										OnClick(func() {
 											if !isCur {
 												a.jumpToSymbolSeg(d, seg)

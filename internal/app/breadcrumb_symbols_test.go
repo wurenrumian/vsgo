@@ -294,7 +294,7 @@ func TestBreadcrumbSiblingDropdown(t *testing.T) {
 		}, nil
 	}
 	a.OpenProjectSoon(lt)
-	tt := ui.NewTester(a.View, 1200, 800)
+	tt := ui.NewTester(a.ThemedView, 1200, 800)
 	tt.Advance(200 * time.Millisecond)
 
 	d := a.openRel("main.go", nil, false)
@@ -315,7 +315,7 @@ func TestBreadcrumbSiblingDropdown(t *testing.T) {
 		t.Fatalf("sibling caret never rendered: texts=%q", tt.Texts())
 	}
 
-	openMenu := func() []string {
+	openMenu := func() {
 		t.Helper()
 		var clickErr error
 		for range 30 {
@@ -328,37 +328,50 @@ func TestBreadcrumbSiblingDropdown(t *testing.T) {
 			t.Fatalf("click sibling caret: %v (texts=%q)", clickErr, tt.Texts())
 		}
 		tt.Advance(100 * time.Millisecond)
-		return tt.Menu()
-	}
-
-	wantMenu := "Save  ·  line 2,Load  ·  line 7,Close  ·  line 12"
-	if menu := openMenu(); strings.Join(menu, ",") != wantMenu {
-		t.Fatalf("sibling menu = %q, want %q", menu, wantMenu)
-	}
-	sm := tt.SystemMenu()
-	if sm == nil {
-		t.Fatal("no system menu showing")
-	}
-	for _, it := range sm.Items {
-		if wantChecked := strings.HasPrefix(it.Label, "Save"); it.Checked != wantChecked {
-			t.Fatalf("menu item %q checked=%v, want %v", it.Label, it.Checked, wantChecked)
+		if tt.SystemMenu() != nil {
+			t.Fatal("sibling menu should be drawn in-window, not native")
+		}
+		for _, want := range []string{"Save", "Load", "Close", "Ln 2", "Ln 7", "Ln 12"} {
+			if !tt.HasText(want) {
+				t.Fatalf("sibling menu missing %q; texts=%q", want, tt.Texts())
+			}
 		}
 	}
-	// Choosing the current symbol only closes the menu.
-	if err := tt.ChooseMenuItem("Save  ·  line 2"); err != nil {
-		t.Fatal(err)
+	clickMenuItem := func(name string) {
+		t.Helper()
+		for _, info := range tt.AccessAll() {
+			if (info.Role == ui.RoleMenuItem || info.Role == ui.RoleMenuItemCheckBox) && info.Name == name {
+				tt.ClickAt(info.Bounds.Center())
+				tt.Advance(100 * time.Millisecond)
+				return
+			}
+		}
+		t.Fatalf("menu item %q not found; texts=%q", name, tt.Texts())
 	}
-	tt.Advance(100 * time.Millisecond)
+	menuChecked := func(name string) bool {
+		for _, info := range tt.AccessAll() {
+			if (info.Role == ui.RoleMenuItem || info.Role == ui.RoleMenuItemCheckBox) && info.Name == name {
+				return info.Checked
+			}
+		}
+		return false
+	}
+
+	openMenu()
+	if !menuChecked("Save") || menuChecked("Load") {
+		t.Fatal("current sibling should be the only checked menu item")
+	}
+	// Choosing the current symbol only closes the menu.
+	clickMenuItem("Save")
 	if d.State.CursorPos().Line != 3 {
 		t.Fatalf("caret after choosing current = line %d, want 3", d.State.CursorPos().Line)
 	}
+	if tt.HasText("Ln 2") {
+		t.Fatal("menu stayed open after choosing current sibling")
+	}
 
-	if menu := openMenu(); strings.Join(menu, ",") != wantMenu {
-		t.Fatalf("sibling menu reopen = %q, want %q", menu, wantMenu)
-	}
-	if err := tt.ChooseMenuItem("Load  ·  line 7"); err != nil {
-		t.Fatal(err)
-	}
+	openMenu()
+	clickMenuItem("Load")
 	if !pollUntil(tt, func() bool { return d.State.CursorPos().Line == 6 }) {
 		t.Fatalf("caret after sibling choice = line %d, want 6", d.State.CursorPos().Line)
 	}
