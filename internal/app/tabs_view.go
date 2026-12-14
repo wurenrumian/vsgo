@@ -352,7 +352,7 @@ func (a *App) markdownPreviewButtons(rel string) {
 		eyeInk = s.Palette.Accent
 	}
 	btnStyle := func(ink s.Color) s.Attr {
-		return s.Of(s.Width(24), s.Height(20), s.NoShrink(true), s.Radius(radiusControl), s.BorderWidth(0),
+		return s.Of(s.Width(24), s.Height(20), s.Padding(0), s.NoShrink(true), s.Radius(radiusControl), s.BorderWidth(0),
 			s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 			s.TextColor(ink), s.Cursor(s.CursorPointer), s.Justify(s.Center), s.Align(s.Center))
 	}
@@ -360,7 +360,7 @@ func (a *App) markdownPreviewButtons(rel string) {
 		Label("md-eye").
 		Tooltip(locales.MarkdownPreviewTooltip()).
 		Children(func() {
-			ui.Icon(iconEye).Style(s.Width(15), s.Height(15))
+			ui.Icon(iconEye).Style(s.Width(15), s.Height(15)).Label("md-eye-icon")
 		}).
 		OnClick(func() { a.toggleMarkdownPreviewBySetting() })
 	// The mode menu is drawn in the window, not by the platform: it
@@ -370,7 +370,7 @@ func (a *App) markdownPreviewButtons(rel string) {
 		Label("md-eye-menu").
 		Tooltip(locales.MarkdownPreviewTooltip()).
 		Children(func() {
-			ui.Icon(iconChevronDown).Style(s.Width(12), s.Height(12))
+			ui.Icon(iconChevronDown).Style(s.Width(12), s.Height(12)).Label("md-eye-menu-icon")
 		}).
 		PopoverMenuButton(func(m *ui.Menu) {
 			checked := a.markdownPreviewOpenMode(displayRelForMarkdown(rel, a.bufsDoc(rel)))
@@ -399,7 +399,7 @@ func (a *App) markdownPreviewButtons(rel string) {
 		Label("md-split").
 		Tooltip(locales.CommandWorkbenchActionSplitEditorRight()).
 		Children(func() {
-			ui.Icon(iconSplit).Style(s.Width(15), s.Height(15))
+			ui.Icon(iconSplit).Style(s.Width(15), s.Height(15)).Label("md-split-icon")
 		}).
 		OnClick(func() { a.splitEditorRight() })
 }

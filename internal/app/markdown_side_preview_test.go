@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -150,6 +151,26 @@ func TestMarkdownPreviewEyeMenuAndSplitIcon(t *testing.T) {
 			tt.Frame()
 		}
 		t.Fatalf("click %q: %v; texts=%q", label, err, tt.Texts())
+	}
+
+	// Each icon sits in the middle of its button: a button's default
+	// 14 DIP side padding would push a 15 DIP icon off center.
+	for _, pair := range [][2]string{
+		{"md-eye", "md-eye-icon"},
+		{"md-eye-menu", "md-eye-menu-icon"},
+		{"md-split", "md-split-icon"},
+	} {
+		btn, ok := tt.Find(pair[0])
+		ic, okIcon := tt.Find(pair[1])
+		if !ok || !okIcon {
+			t.Fatalf("%s / %s not laid out: btn %+v ok=%v, icon %+v ok=%v", pair[0], pair[1], btn, ok, ic, okIcon)
+		}
+		if dx := (btn.X + btn.W/2) - (ic.X + ic.W/2); math.Abs(float64(dx)) > 1 {
+			t.Errorf("%s icon is %.1f DIP off center horizontally (button %+v, icon %+v)", pair[0], dx, btn, ic)
+		}
+		if dy := (btn.Y + btn.H/2) - (ic.Y + ic.H/2); math.Abs(float64(dy)) > 1 {
+			t.Errorf("%s icon is %.1f DIP off center vertically (button %+v, icon %+v)", pair[0], dy, btn, ic)
+		}
 	}
 
 	// Eye: default mode is tab, so the first click opens a preview tab.
