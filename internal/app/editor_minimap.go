@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -11,12 +12,46 @@ import (
 )
 
 const (
-	minimapWidth     = 12
-	minimapMinLines  = 200
-	minimapMinHeight = 100
-	// minimapColBudget is how many text columns span the strip width.
-	minimapColBudget = 48
+	minimapWidth       = 80
+	minimapWidthMin    = 60
+	minimapWidthMax    = 120
+	minimapMinLines    = 200
+	minimapMinHeight   = 100
+	minimapColBudget   = 48
+	minimapSliderMinH  = 10
+	minimapWindowAlign = 16
 )
+
+// minimapWidthForEditor resolves the strip width: default 80, scaled
+// with the editor width and clamped to [60,120].
+func minimapWidthForEditor(editorW float32) float32 {
+	if editorW <= 0 {
+		return minimapWidth
+	}
+	return max(minimapWidthMin, min(minimapWidthMax, editorW/10))
+}
+
+// minimapRowH is the strip height of one text line: the editor line
+// height over 6, rounded up, at least 2px.
+func minimapRowH(st *editor.State) float32 {
+	fontSize := st.Font.Size
+	if fontSize <= 0 {
+		fontSize = 13
+	}
+	lh := st.LineHeight
+	if lh <= 0 {
+		lh = 1.5
+	}
+	return max(2, float32(math.Ceil(float64(fontSize*lh)/6)))
+}
+
+// minimapSeg is one token run of a visible-slice line, in columns.
+type minimapSeg struct {
+	Line     int
+	StartCol int
+	EndCol   int
+	Kind     editor.TokenKind
+}
 
 // minimapBlock is one pixel row's merged span, in text columns.
 type minimapBlock struct {
@@ -120,20 +155,12 @@ func minimapBuildVisible(lineCount int, lastHeight float32) bool {
 	return lastHeight <= 0 || lastHeight >= minimapMinHeight
 }
 
-// minimapLineAt maps a strip-local y to a line, clamped to the buffer.
+// minimapLineAt maps a y within a span of lineCount lines to an offset.
 func minimapLineAt(y, h float32, lineCount int) int {
-	if lineCount <= 0 {
+	if lineCount <= 0 || h <= 0 {
 		return 0
 	}
-	if h <= 0 {
-		return 0
-	}
-	if y < 0 {
-		y = 0
-	}
-	if y > h {
-		y = h
-	}
+	y = max(0, min(y, h))
 	line := int(float64(y) / float64(h) * float64(lineCount))
 	if line >= lineCount {
 		line = lineCount - 1
@@ -141,7 +168,7 @@ func minimapLineAt(y, h float32, lineCount int) int {
 	return line
 }
 
-// minimapViewportRange maps the editor viewport onto strip pixels.
+// minimapViewportRange maps a content range onto map pixels.
 func minimapViewportRange(scrollY, viewportH, totalH, mapH float32) (top, bottom float32) {
 	if totalH <= 0 || mapH <= 0 {
 		return 0, 0
@@ -154,21 +181,142 @@ func minimapViewportRange(scrollY, viewportH, totalH, mapH float32) (top, bottom
 	return top, bottom
 }
 
-// minimapCache memoizes aggregated rows per group; keyed by buffer
-// version, font size, map height and line count so Draw stays
-// O(map height) with no per-frame buffer scan.
-type minimapCache struct {
-	rel       string
-	buffer    *editor.Buffer
-	version   uint64
-	fontSize  float32
-	height    int
-	lineCount int
-	rows      []minimapBlock
+// minimapWindow returns the strip's line window [start,end): fixed
+// rowH slices of the content height, centered on the editor viewport
+// and clamped to the content; a content that fits shows whole from 0.
+func minimapWindow(first, last, count int, panelH, rowH float32) (start, end int) {
+	if count <= 0 {
+		return 0, 0
+	}
+	first = max(0, min(first, count-1))
+	last = max(first, min(last, count-1))
+	panelLines := int(math.Ceil(float64(panelH) / float64(rowH)))
+	if panelLines < 1 {
+		panelLines = 1
+	}
+	contentH := float32(count) * rowH
+	if contentH <= panelH {
+		return 0, count
+	}
+	viewTop := float32(first) * rowH
+	viewH := float32(last-first+1) * rowH
+	off := viewTop - (panelH-viewH)/2
+	off = max(0, min(off, contentH-panelH))
+	if off >= contentH-panelH {
+		start = count - panelLines
+	} else {
+		start = int(off/rowH) / minimapWindowAlign * minimapWindowAlign
+	}
+	if start > count-1 {
+		start = count - 1
+	}
+	return start, min(count, start+panelLines)
+}
 
-	lastHeight float32
-	dragging   bool
-	el         ui.Element
+func minimapVisualCol(s string) int {
+	col := 0
+	for _, r := range s {
+		if r == '\t' {
+			col += 4 - col%4
+		} else {
+			col++
+		}
+	}
+	return col
+}
+
+// minimapSliceSegs tokenizes only lines [start,end) of buf; tokenizer
+// state starts at 0, so multi-line constructs mid-slice are approximate.
+func minimapSliceSegs(buf *editor.Buffer, start, end int) []minimapSeg {
+	segs := make([]minimapSeg, 0, (end-start)*2)
+	lang := buf.Language()
+	var state uint64
+	for i := start; i < end; i++ {
+		line := buf.Line(i)
+		if lang == nil || lang.Tokenizer == nil {
+			if b, ok := minimapLineBlock(line); ok {
+				segs = append(segs, minimapSeg{Line: i, StartCol: b.StartCol, EndCol: b.EndCol, Kind: editor.TokenText})
+			}
+			continue
+		}
+		toks, next := lang.Tokenizer.Tokenize(line, state, nil)
+		state = next
+		prev := 0
+		for _, tk := range toks {
+			if tk.End < prev || tk.End > len(line) {
+				break
+			}
+			s, e := prev, tk.End
+			for s < e && (line[s] == ' ' || line[s] == '\t') {
+				s++
+			}
+			for e > s && (line[e-1] == ' ' || line[e-1] == '\t' || line[e-1] == '\r') {
+				e--
+			}
+			if e > s {
+				sc, ec := minimapVisualCol(line[:s]), minimapVisualCol(line[:e])
+				if sc < minimapColBudget {
+					segs = append(segs, minimapSeg{Line: i, StartCol: sc, EndCol: min(ec, minimapColBudget), Kind: tk.Kind})
+				}
+			}
+			prev = tk.End
+		}
+	}
+	return segs
+}
+
+// minimapSlider expands a strip range to a clickable minimum height,
+// centered on it and clamped to the strip.
+func minimapSlider(top, bottom, mapH float32) (y, h float32) {
+	if mapH <= 0 {
+		return 0, 0
+	}
+	h = max(minimapSliderMinH, bottom-top)
+	y = (top+bottom)/2 - h/2
+	if y < 0 {
+		y = 0
+	}
+	if y+h > mapH {
+		y = max(0, mapH-h)
+	}
+	return y, min(h, mapH)
+}
+
+// minimapCache memoizes the visible slice per group; keyed by buffer
+// version, width, row height and window start line so Draw costs
+// O(panelH/rowH) lines and never rescans the buffer.
+type minimapCache struct {
+	width     float32
+	lastWidth float32
+
+	sliceRel     string
+	sliceBuf     *editor.Buffer
+	sliceVersion uint64
+	sliceFont    float32
+	sliceLang    *editor.Language
+	sliceWidth   int
+	sliceRowH    float32
+	sliceStart   int
+	sliceEnd     int
+	slice        []minimapSeg
+	sliceBuilds  int
+	sliceLines   int
+
+	lastHeight    float32
+	winStart      int
+	winEnd        int
+	rowH          float32
+	dragging      bool
+	sliderDrag    bool
+	pressY        float32
+	dragFirst     int
+	pressWinStart int
+	pressWinLines int
+	sliderY       float32
+	sliderH       float32
+	hoverY        float32
+	hover         bool
+	el            ui.Element
 }
 
 func (a *App) minimapStateFor(g *editorGroup) *minimapCache {
@@ -178,27 +326,46 @@ func (a *App) minimapStateFor(g *editorGroup) *minimapCache {
 	return g.minimap
 }
 
-func minimapRows(c *minimapCache, doc *buffers.Doc, st *editor.State, h float32) []minimapBlock {
+// minimapSlice returns the cached token segments for the strip window
+// around the editor's visible lines.
+func minimapSlice(c *minimapCache, doc *buffers.Doc, st *editor.State, panelH, rowH, width float32) []minimapSeg {
 	buf := doc.Buffer
 	if st.Buffer != nil {
 		buf = st.Buffer
 	}
 	count := buf.LineCount()
-	key := minimapCache{rel: doc.Rel, buffer: buf, version: buf.Version(), fontSize: st.Font.Size, height: int(h), lineCount: count}
-	if c.rows != nil && c.rel == key.rel && c.buffer == key.buffer && c.version == key.version && c.fontSize == key.fontSize && c.height == key.height && c.lineCount == key.lineCount {
-		return c.rows
+	first, last := st.VisibleLines()
+	start, end := minimapWindow(first, last, count, panelH, rowH)
+	c.winStart, c.winEnd = start, end
+	c.rowH = rowH
+	lang := buf.Language()
+	if c.slice != nil && c.sliceRel == doc.Rel && c.sliceBuf == buf && c.sliceVersion == buf.Version() &&
+		c.sliceFont == st.Font.Size && c.sliceLang == lang && c.sliceWidth == int(width) &&
+		c.sliceRowH == rowH && c.sliceStart == start && c.sliceEnd == end {
+		return c.slice
 	}
-	c.rel, c.buffer, c.version, c.fontSize, c.height, c.lineCount = key.rel, key.buffer, key.version, key.fontSize, key.height, key.lineCount
-	c.rows = minimapAggregateCount(count, func(i int) string { return buf.Line(i) }, int(h))
-	return c.rows
+	c.sliceRel, c.sliceBuf, c.sliceVersion, c.sliceFont, c.sliceLang = doc.Rel, buf, buf.Version(), st.Font.Size, lang
+	c.sliceWidth, c.sliceRowH, c.sliceStart, c.sliceEnd = int(width), rowH, start, end
+	c.slice = minimapSliceSegs(buf, start, end)
+	c.sliceBuilds++
+	c.sliceLines = end - start
+	return c.slice
 }
 
-// minimapNavigate centers the line under strip-local y in the editor.
-func minimapNavigate(st *editor.State, y, h float32, lineCount int) {
+// minimapTokenColor maps a token kind onto the editor theme color.
+func minimapTokenColor(t *ui.Theme, kind editor.TokenKind) s.Color {
+	if col := classicEditorTheme.Tokens[kind].Color; col.IsSet() {
+		return col
+	}
+	return t.Text
+}
+
+// minimapNavigateLine centers a line in the editor viewport.
+func minimapNavigateLine(st *editor.State, line int) {
 	if st == nil || st.Buffer == nil {
 		return
 	}
-	line := minimapLineAt(y, h, lineCount)
+	line = max(0, min(line, st.Buffer.LineCount()-1))
 	target := st.LineTop(line) - st.ViewportHeight()/2
 	if target < 0 {
 		target = 0
@@ -209,6 +376,7 @@ func minimapNavigate(st *editor.State, y, h float32, lineCount int) {
 
 func drawMinimap(p *ui.Painter, r ui.Rect, c *minimapCache, doc *buffers.Doc, st *editor.State) {
 	c.lastHeight = r.H
+	c.lastWidth = r.W
 	if doc.Buffer == nil || st == nil {
 		return
 	}
@@ -216,75 +384,54 @@ func drawMinimap(p *ui.Painter, r ui.Rect, c *minimapCache, doc *buffers.Doc, st
 	if !minimapVisible(count, r.H) {
 		return
 	}
-	rows := minimapRows(c, doc, st, r.H)
-	if len(rows) == 0 {
-		return
-	}
+	rowH := minimapRowH(st)
 	t := p.Theme()
-	rowH := r.H / float32(len(rows))
-	for i, b := range rows {
-		if b.EndCol <= b.StartCol {
-			continue
-		}
-		x0 := r.X + float32(b.StartCol)/minimapColBudget*r.W
-		x1 := r.X + float32(b.EndCol)/minimapColBudget*r.W
+	segH := max(1, rowH-1)
+	first, last := st.VisibleLines()
+	for _, sg := range minimapSlice(c, doc, st, r.H, rowH, r.W) {
+		x0 := r.X + float32(sg.StartCol)/minimapColBudget*r.W
+		x1 := r.X + float32(sg.EndCol)/minimapColBudget*r.W
 		if x1-x0 < 1 {
 			x1 = x0 + 1
 		}
 		if x1 > r.X+r.W {
 			x1 = r.X + r.W
 		}
-		col := t.Text.Alpha(0.55)
-		if b.Comment {
-			col = t.TextMuted.Alpha(0.55)
-		}
-		p.Fill(ui.Rect{X: x0, Y: r.Y + float32(i)*rowH, W: x1 - x0, H: max(1, rowH)}, col, 0)
+		y := r.Y + float32(sg.Line-c.winStart)*rowH
+		p.Fill(ui.Rect{X: x0, Y: y, W: x1 - x0, H: segH}, minimapTokenColor(t, sg.Kind).Alpha(0.85), 0)
 	}
-	total := float32(st.LineTop(count))
-	if total <= 0 {
-		fontSize := st.Font.Size
-		if fontSize <= 0 {
-			fontSize = 13
-		}
-		lh := st.LineHeight
-		if lh <= 0 {
-			lh = 1.5
-		}
-		total = float32(count) * fontSize * lh
+	if c.hover {
+		y := r.Y + max(0, min(c.hoverY, r.H))
+		p.Fill(ui.Rect{X: r.X, Y: y, W: r.W, H: max(segH, 2)}, t.Text.Alpha(0.18), 0)
 	}
-	top, bottom := minimapViewportRange(float32(st.ScrollY()), float32(st.ViewportHeight()), total, r.H)
-	if bottom > top {
-		p.Fill(ui.Rect{X: r.X, Y: r.Y + top, W: r.W, H: max(2, bottom-top)}, t.Accent.Alpha(0.18), 2)
+	top := float32(first-c.winStart) * rowH
+	bottom := float32(last+1-c.winStart) * rowH
+	sy, sh := minimapSlider(top, bottom, r.H)
+	c.sliderY, c.sliderH = sy, sh
+	if sh > 0 {
+		p.Fill(ui.Rect{X: r.X, Y: r.Y + sy, W: r.W, H: sh}, t.Accent.Alpha(0.3), 2)
 	}
 }
 
-// minimapView is the fixed-width strip right of the editor; press and
-// drag map the pointer's strip-local y onto the editor scroll.
+// minimapView is the fixed-width strip right of the editor; press on
+// the slider drags relatively, press elsewhere jumps to that line.
 func (a *App) minimapView(g *editorGroup, doc *buffers.Doc, st *editor.State) ui.Element {
 	c := a.minimapStateFor(g)
+	w := c.width
+	if w <= 0 {
+		w = minimapWidth
+	}
 	el := ui.Box().Style(
-		s.Width(minimapWidth), s.Height(s.Fill),
+		s.Width(w), s.Height(s.Fill),
 		s.Background(colEditorBG), s.Cursor(s.CursorPointer),
 	).Draw(func(p *ui.Painter, r ui.Rect) { drawMinimap(p, r, c, doc, st) })
 	el.Label("editor-minimap")
 	c.el = el
+	el.OnHover(func(in bool) {
+		c.hover = in
+		el.Repaint()
+	})
 	el.OnPointer(func(ev ui.PointerEvent) {
-		switch ev.Kind {
-		case ui.PointerPress:
-			if ev.Button != 0 {
-				return
-			}
-			c.dragging = true
-		case ui.PointerRelease, ui.PointerCancel:
-			c.dragging = false
-			return
-		case ui.PointerMove:
-			if !c.dragging {
-				return
-			}
-		default:
-			return
-		}
 		h := c.lastHeight
 		if b := el.Bounds(); b.H > 0 {
 			h = b.H
@@ -293,7 +440,47 @@ func (a *App) minimapView(g *editorGroup, doc *buffers.Doc, st *editor.State) ui
 		if doc.Buffer != nil {
 			count = doc.Buffer.LineCount()
 		}
-		minimapNavigate(st, ev.Y, h, count)
+		switch ev.Kind {
+		case ui.PointerPress:
+			if ev.Button != 0 {
+				return
+			}
+			c.dragging = true
+			c.pressY = ev.Y
+			c.dragFirst, _ = st.VisibleLines()
+			c.pressWinStart, c.pressWinLines = c.winStart, c.winEnd-c.winStart
+			if c.sliderH > 0 && ev.Y >= c.sliderY && ev.Y <= c.sliderY+c.sliderH {
+				c.sliderDrag = true
+				return
+			}
+			c.sliderDrag = false
+			minimapNavigateLine(st, c.pressWinStart+minimapLineAt(ev.Y, h, c.pressWinLines))
+		case ui.PointerRelease, ui.PointerCancel:
+			c.dragging = false
+			c.sliderDrag = false
+			return
+		case ui.PointerMove:
+			if !c.dragging {
+				c.hover = true
+				c.hoverY = ev.Y
+				el.Repaint()
+				return
+			}
+			if c.sliderDrag {
+				rowH := c.rowH
+				if rowH <= 0 {
+					rowH = minimapRowH(st)
+				}
+				line := max(0, min(c.dragFirst+int((ev.Y-c.pressY)/rowH), max(0, count-1)))
+				st.SetScrollY(st.LineTop(line))
+				st.Refresh()
+			} else {
+				minimapNavigateLine(st, c.pressWinStart+minimapLineAt(ev.Y, h, c.pressWinLines))
+			}
+			el.Repaint()
+		default:
+			return
+		}
 	})
 	return el
 }

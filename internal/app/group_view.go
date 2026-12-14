@@ -192,6 +192,11 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 			}
 			showMinimap := a.effectiveEditorMinimap() && doc.Buffer != nil && minimapBuildVisible(doc.Buffer.LineCount(), a.minimapStateFor(g).lastHeight)
 			if showMinimap {
+				var editorW float32
+				if el0, ok := a.editorEls[g.ID]; ok {
+					editorW = el0.Bounds().W
+				}
+				a.minimapStateFor(g).width = minimapWidthForEditor(editorW)
 				ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Gap(4)).Children(func() {
 					mount()
 					a.minimapView(g, doc, st)

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -247,5 +248,38 @@ func TestFrameBudgetUntrackedAfterInteractions(t *testing.T) {
 	tt.Frame()
 	tt.Resize(900, 700)
 	t.Logf("OwnedWrites=%d StaticEffects=%d", len(tt.OwnedWrites()), len(tt.StaticEffects()))
+	fbAssertUntracked(t, tt)
+}
+
+// Minimap on a long file: settled frames must not remount nodes, and
+// idle frames must reuse the slice cache (no slice rebuild).
+// Measured: repaint delta Made 0, Painted 14; budget 0.
+func TestFrameBudgetMinimapVisibleSlice(t *testing.T) {
+	const budgetMinimapMade = 0
+	a, tt, _, _ := openLongFileForScrollTest(t)
+	if err := a.setUserPref("editorMinimap", json.RawMessage(`true`)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	r, ok := tt.Find("editor-minimap")
+	if !ok {
+		t.Fatal("minimap not mounted")
+	}
+	c := a.minimapStateFor(a.groupAt(0))
+	maxSlice := int(r.H/2) + minimapWindowAlign + 2
+	if c.sliceLines <= 0 || c.sliceLines > maxSlice {
+		t.Fatalf("sliceLines = %d, want within panelH/minRowH+%d (%d) at any file size", c.sliceLines, minimapWindowAlign, maxSlice)
+	}
+	sliceBuilds := c.sliceBuilds
+	before := tt.Stats()
+	c.el.Repaint()
+	tt.Frame()
+	d := fbAssertMade(t, "minimap repaint Frame()", before, tt.Stats(), budgetMinimapMade)
+	if d.Painted <= 0 {
+		t.Errorf("minimap idle painted %d, want > 0 (strip really draws); delta=%+v", d.Painted, d)
+	}
+	if c.sliceBuilds != sliceBuilds {
+		t.Errorf("idle frames rebuilt slice: %d->%d, want reuse", sliceBuilds, c.sliceBuilds)
+	}
 	fbAssertUntracked(t, tt)
 }
