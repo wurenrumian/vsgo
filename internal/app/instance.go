@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"vsgo/internal/buffers"
 	"vsgo/internal/transport"
 )
 
@@ -226,6 +227,22 @@ func (a *App) openLaunchFiles(files []string) {
 		if !ok || rel == "" || rel == "." {
 			continue
 		}
-		a.openRel(rel, a.takePendingFilePos(f), false)
+		a.openRel(existingFoldRel(a.bufs, rel), a.takePendingFilePos(f), false)
 	}
+}
+
+// existingFoldRel returns an open doc's rel when rel spells the same
+// local path in another case on Windows: buffers key docs by rel, so a
+// launch that spells a name differently must land on the open doc
+// instead of opening a twin with its own undo history and saves.
+func existingFoldRel(bufs *buffers.Manager, rel string) string {
+	if runtime.GOOS != "windows" || bufs == nil {
+		return rel
+	}
+	for _, d := range bufs.Docs() {
+		if d.Rel != rel && strings.EqualFold(d.Rel, rel) {
+			return d.Rel
+		}
+	}
+	return rel
 }

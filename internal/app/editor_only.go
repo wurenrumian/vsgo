@@ -2,6 +2,7 @@ package app
 
 import (
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -105,10 +106,15 @@ func normalizeLaunchFiles(files []string) []string {
 			continue
 		}
 		f = filepath.Clean(f)
-		if seen[f] {
+		key := f
+		if runtime.GOOS == "windows" {
+			// One Windows file, however its case is spelled.
+			key = strings.ToLower(f)
+		}
+		if seen[key] {
 			continue
 		}
-		seen[f] = true
+		seen[key] = true
 		out = append(out, f)
 	}
 	return out

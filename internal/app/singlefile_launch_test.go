@@ -44,6 +44,10 @@ func TestNormalizeLaunchFilesPathForms(t *testing.T) {
 		if got := normalizeLaunchFiles([]string{a, slash}); len(got) != 1 || got[0] != a {
 			t.Fatalf("normalizeLaunchFiles slash variants = %v, want [%s]", got, a)
 		}
+		upper := filepath.Join(dir, "A.GO")
+		if got := normalizeLaunchFiles([]string{a, upper}); len(got) != 1 || got[0] != a {
+			t.Fatalf("normalizeLaunchFiles case variants = %v, want [%s]", got, a)
+		}
 	}
 }
 
@@ -85,6 +89,39 @@ func TestSingleFileLaunchRepeatFocusesExistingTab(t *testing.T) {
 		if d3, _ := a.bufs.Get("note.txt"); d3 != d {
 			t.Fatal("slash-variant launch created a new doc, want same *Doc")
 		}
+	}
+}
+
+// A launch that spells an open Windows file in another case lands on
+// that doc: the filesystem treats the two as one file.
+func TestSingleFileLaunchCaseVariantReusesDoc(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("case-insensitive local paths are a Windows behavior")
+	}
+	tempSettingsFile(t)
+	dir := t.TempDir()
+	file := writeLaunchFile(t, dir, "note.txt")
+	upper := filepath.Join(dir, "NOTE.TXT")
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.OpenFileOnlyLaunch([]string{file}, false)
+	tt := ui.NewTester(a.View, 1100, 750)
+	tt.Advance(200 * time.Millisecond)
+	d, ok := a.bufs.Get("note.txt")
+	if !ok {
+		t.Fatal("note.txt not opened on first launch")
+	}
+
+	a.OpenFileOnlyLaunch([]string{upper}, false)
+	tt.Advance(150 * time.Millisecond)
+	if n := len(a.bufs.Docs()); n != 1 {
+		t.Fatalf("case-variant launch docs = %d, want 1 (one file, one tab)", n)
+	}
+	if d2, ok := a.bufs.Get("note.txt"); !ok || d2 != d {
+		t.Fatal("case-variant launch created a new doc, want the open one")
+	}
+	if a.activeRel.Peek() != "note.txt" {
+		t.Fatalf("case-variant launch activeRel = %q, want note.txt", a.activeRel.Peek())
 	}
 }
 
