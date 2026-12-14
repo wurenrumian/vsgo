@@ -26,9 +26,10 @@ const (
 	// minimapScrollbarW is the self-drawn scrollbar at the strip's
 	// right edge; the editor's native bars are hidden while shown.
 	minimapScrollbarW = 8
-	// Two ink classes only: code in theme text, comments muted.
+	// Two ink classes only: code in theme text, comments in the
+	// editor theme's comment token color.
 	minimapCodeAlpha    = 0.45
-	minimapCommentAlpha = 0.45
+	minimapCommentAlpha = 0.42
 )
 
 // minimapWidthForEditor resolves the strip width: default 80, scaled
@@ -406,6 +407,25 @@ func minimapNavigateLine(st *editor.State, line int) {
 	st.Refresh()
 }
 
+// minimapBarColors returns the code and comment bar colors for the
+// current theme: code stays in theme text, while comments take the
+// editor theme's comment token color so comment blocks stand out.
+func minimapBarColors(t *ui.Theme, st *editor.State) (code, comment s.Color) {
+	code = t.Text.Alpha(minimapCodeAlpha)
+	var et *editor.Theme
+	if st != nil {
+		et = st.Theme
+	}
+	if et == nil {
+		et = editor.DefaultTheme(t)
+	}
+	c := t.Resolve(et.TokenColor(editor.TokenComment))
+	if c.A == 0 {
+		c = t.TextMuted
+	}
+	return code, c.Alpha(minimapCommentAlpha)
+}
+
 func drawMinimap(p *ui.Painter, r ui.Rect, c *minimapCache, doc *buffers.Doc, st *editor.State) {
 	c.lastHeight = r.H
 	c.lastWidth = r.W
@@ -425,8 +445,7 @@ func drawMinimap(p *ui.Painter, r ui.Rect, c *minimapCache, doc *buffers.Doc, st
 	barH := max(1, rowH-1)
 	radius := barH / 2
 	first, last := minimapVisibleRange(st, count)
-	codeCol := t.Text.Alpha(minimapCodeAlpha)
-	commentCol := t.TextMuted.Alpha(minimapCommentAlpha)
+	codeCol, commentCol := minimapBarColors(t, st)
 	for _, b := range minimapSlice(c, doc, st, r.H, rowH, mainW) {
 		x0 := r.X + float32(b.StartCol)/minimapColBudget*mainW
 		x1 := r.X + float32(b.EndCol)/minimapColBudget*mainW

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
@@ -612,4 +613,33 @@ func TestMinimapStableWhileSticky(t *testing.T) {
 		t.Fatalf("ScrollY = %.1f, want LineTop(122)=%.1f", st.ScrollY(), st.LineTop(122))
 	}
 	t.Logf("sticky scroll: winStart %d->%d draws +%d sliceBuilds +%d sliceLines=%d", start120, c.winStart, c.draws-drawsBefore, c.sliceBuilds-buildsBefore, c.sliceLines)
+}
+
+func TestMinimapBarColorsUseCommentToken(t *testing.T) {
+	st := &editor.State{Theme: classicEditorTheme}
+	light := vscodeLightTheme(0)
+	codeL, commentL := minimapBarColors(light, st)
+	wantL := style.Hex("#008000").Alpha(minimapCommentAlpha)
+	if commentL != wantL {
+		t.Errorf("light comment color = %+v, want %+v", commentL, wantL)
+	}
+	if codeL != light.Text.Alpha(minimapCodeAlpha) {
+		t.Errorf("light code color = %+v, want %+v", codeL, light.Text.Alpha(minimapCodeAlpha))
+	}
+	if commentL.R == codeL.R && commentL.G == codeL.G && commentL.B == codeL.B {
+		t.Errorf("light comment RGB matches code RGB (%+v)", commentL)
+	}
+
+	dark := vscodeDarkTheme(0)
+	codeD, commentD := minimapBarColors(dark, st)
+	wantD := style.Hex("#6a9955").Alpha(minimapCommentAlpha)
+	if commentD != wantD {
+		t.Errorf("dark comment color = %+v, want %+v", commentD, wantD)
+	}
+	if codeD != dark.Text.Alpha(minimapCodeAlpha) {
+		t.Errorf("dark code color = %+v, want %+v", codeD, dark.Text.Alpha(minimapCodeAlpha))
+	}
+	if commentD.R == codeD.R && commentD.G == codeD.G && commentD.B == codeD.B {
+		t.Errorf("dark comment RGB matches code RGB (%+v)", commentD)
+	}
 }
