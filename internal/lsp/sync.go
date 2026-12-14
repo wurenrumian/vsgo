@@ -28,10 +28,25 @@ func (m *Manager) Track(src DocSource) {
 	m.syncMu.Lock()
 	defer m.syncMu.Unlock()
 	m.mu.Lock()
+	added := false
 	if _, ok := m.docs[src.URI()]; !ok {
 		m.docs[src.URI()] = &trackedDoc{src: src}
+		added = true
 	}
 	m.mu.Unlock()
+	if added {
+		m.wakeSync()
+	}
+}
+
+func (m *Manager) wakeSync() {
+	if m.wakeCh == nil {
+		return
+	}
+	select {
+	case m.wakeCh <- struct{}{}:
+	default:
+	}
 }
 
 func (m *Manager) Untrack(uri string) {
@@ -107,6 +122,8 @@ func (m *Manager) SyncLoop(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-m.wakeCh:
+			m.syncOnce()
 		case <-ticker.C:
 			m.syncOnce()
 		}
@@ -217,6 +234,7 @@ func (m *Manager) RequestSync(uri string) {
 	}
 	m.forceSync[uri] = true
 	m.mu.Unlock()
+	m.wakeSync()
 }
 
 // WaitSynced blocks until version is sent (sync loop writes sentVersion).
@@ -360,7 +378,17 @@ func (m *Manager) NotifyWatchedFiles(changes []WatchedFile) {
 	if m.OnWatchedFiles != nil {
 		m.OnWatchedFiles(changes)
 	}
+	invalidateClangd := false
+	for _, ch := range changes {
+		if strings.HasSuffix(ch.URI, "/.clangd") || strings.HasSuffix(ch.URI, "/compile_commands.json") {
+			invalidateClangd = true
+			break
+		}
+	}
 	for _, s := range m.runningServers() {
+		if invalidateClangd && s.spec.Name == "clangd" {
+			s.invalidateClangdCache()
+		}
 		filtered := s.filterWatchedChanges(changes)
 		if len(filtered) == 0 {
 			continue

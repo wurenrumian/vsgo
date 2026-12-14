@@ -224,6 +224,76 @@ func NewManager(t transport.Transport) *Manager {
 
 func (m *Manager) Transport() transport.Transport { return m.t }
 
+type infoReader interface {
+	ReadWithInfo(ctx context.Context, rel string, maxBytes int64) ([]byte, transport.Info, error)
+}
+
+// FetchFile reads rel and its stat metadata off the UI thread, using
+// single-open ReadWithInfo on transports that support it (e.g. SSH).
+func (m *Manager) FetchFile(ctx context.Context, rel string) ([]byte, transport.Info, error) {
+	clean, err := transport.CleanRel(rel)
+	if err != nil {
+		return nil, transport.Info{}, err
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if r, ok := m.t.(infoReader); ok {
+		data, info, err := r.ReadWithInfo(ctx, clean, MaxOpenSize)
+		if err != nil {
+			return nil, transport.Info{}, err
+		}
+		if info.IsDir {
+			return nil, info, fmt.Errorf("%s is a directory", clean)
+		}
+		if info.Size > MaxOpenSize || int64(len(data)) > MaxOpenSize {
+			size := info.Size
+			if int64(len(data)) > size {
+				size = int64(len(data))
+			}
+			return nil, info, fmt.Errorf("%w: %s is too large to edit (%d > %d bytes)", ErrTooLarge, clean, size, MaxOpenSize)
+		}
+		return data, info, nil
+	}
+	info, err := m.t.Stat(ctx, clean)
+	if err != nil {
+		return nil, transport.Info{}, err
+	}
+	if info.IsDir {
+		return nil, info, fmt.Errorf("%s is a directory", clean)
+	}
+	if info.Size > MaxOpenSize {
+		return nil, info, fmt.Errorf("%w: %s is too large to edit (%d > %d bytes)", ErrTooLarge, clean, info.Size, MaxOpenSize)
+	}
+	data, err := m.t.Read(ctx, clean)
+	if err != nil {
+		return nil, info, err
+	}
+	return data, info, nil
+}
+
+// OpenPreloaded registers a project doc from bytes already fetched off
+// the UI thread, returning an existing Doc if rel was opened concurrently.
+func (m *Manager) OpenPreloaded(rel string, data []byte, info transport.Info) (*Doc, error) {
+	clean, err := transport.CleanRel(rel)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.RLock()
+	d, ok := m.docs[clean]
+	m.mu.RUnlock()
+	if ok {
+		return d, nil
+	}
+	if info.IsDir {
+		return nil, fmt.Errorf("%s is a directory", clean)
+	}
+	if info.Size > MaxOpenSize || int64(len(data)) > MaxOpenSize {
+		return nil, fmt.Errorf("%w: %s is too large to edit (%d > %d bytes)", ErrTooLarge, clean, info.Size, MaxOpenSize)
+	}
+	return m.openFromBytes(clean, "", data, info.Size, info.ModTime)
+}
+
 // Open returns the doc for rel, reading it on first open.
 func (m *Manager) Open(rel string) (*Doc, error) {
 	// External keys resolve to the already-open external doc here.
@@ -255,17 +325,7 @@ func (m *Manager) Open(rel string) (*Doc, error) {
 	if ok {
 		return d, nil
 	}
-	info, err := m.t.Stat(context.Background(), rel)
-	if err != nil {
-		return nil, err
-	}
-	if info.IsDir {
-		return nil, fmt.Errorf("%s is a directory", rel)
-	}
-	if info.Size > MaxOpenSize {
-		return nil, fmt.Errorf("%w: %s is too large to edit (%d > %d bytes)", ErrTooLarge, rel, info.Size, MaxOpenSize)
-	}
-	data, err := m.t.Read(context.Background(), rel)
+	data, info, err := m.FetchFile(context.Background(), rel)
 	if err != nil {
 		return nil, err
 	}

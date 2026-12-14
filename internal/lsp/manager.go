@@ -56,6 +56,7 @@ type Manager struct {
 	docs   map[string]*trackedDoc // by URI
 	// forceSync URIs skip the 120ms debounce on the next sync pass.
 	forceSync map[string]bool
+	wakeCh    chan struct{}
 	servers   map[string]*server
 	// disabled (trust gate): blocks starts, reversible; docs stay tracked.
 	disabled bool
@@ -88,6 +89,7 @@ func NewManager(t transport.Transport) *Manager {
 	return &Manager{
 		t:       t,
 		docs:    map[string]*trackedDoc{},
+		wakeCh:  make(chan struct{}, 1),
 		servers: map[string]*server{},
 	}
 }

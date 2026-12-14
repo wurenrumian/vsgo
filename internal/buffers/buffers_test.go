@@ -2,6 +2,7 @@ package buffers
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -236,5 +237,72 @@ func TestDecodeEncodeTextExportedRoundTrip(t *testing.T) {
 	// skip rather than replace on empty text.
 	if _, _, ok := DecodeText([]byte{0xFF, 0xFE, 'a'}); ok {
 		t.Fatal("DecodeText(truncated UTF16) ok = true, want false")
+	}
+}
+
+type readWithInfoTransport struct {
+	transport.Transport
+	statCalls         int
+	readCalls         int
+	readWithInfoCalls int
+}
+
+func (r *readWithInfoTransport) Stat(ctx context.Context, rel string) (transport.Info, error) {
+	r.statCalls++
+	return r.Transport.Stat(ctx, rel)
+}
+
+func (r *readWithInfoTransport) Read(ctx context.Context, rel string) ([]byte, error) {
+	r.readCalls++
+	return r.Transport.Read(ctx, rel)
+}
+
+func (r *readWithInfoTransport) ReadWithInfo(ctx context.Context, rel string, maxBytes int64) ([]byte, transport.Info, error) {
+	r.readWithInfoCalls++
+	info, err := r.Transport.Stat(ctx, rel)
+	if err != nil {
+		return nil, transport.Info{}, err
+	}
+	if info.IsDir || (maxBytes > 0 && info.Size > maxBytes) {
+		return nil, info, nil
+	}
+	data, err := r.Transport.Read(ctx, rel)
+	return data, info, err
+}
+
+func TestOpenUsesReadWithInfoAndOpenPreloaded(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.cu"), []byte("__global__ void k() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "b.cu"), []byte("int x = 1;\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := &readWithInfoTransport{Transport: lt}
+	m := NewManager(rt)
+
+	d, err := m.Open("a.cu")
+	if err != nil || d == nil {
+		t.Fatalf("Open(a.cu): d=%v err=%v", d, err)
+	}
+	if rt.readWithInfoCalls != 1 || rt.statCalls != 0 || rt.readCalls != 0 {
+		t.Fatalf("Open calls: readWithInfo=%d stat=%d read=%d, want 1/0/0", rt.readWithInfoCalls, rt.statCalls, rt.readCalls)
+	}
+
+	data, info, err := m.FetchFile(context.Background(), "b.cu")
+	if err != nil {
+		t.Fatalf("FetchFile(b.cu): %v", err)
+	}
+	before := rt.readWithInfoCalls
+	d2, err := m.OpenPreloaded("b.cu", data, info)
+	if err != nil || d2 == nil || d2.Snapshot().String() != "int x = 1;\n" {
+		t.Fatalf("OpenPreloaded(b.cu): d=%v err=%v", d2, err)
+	}
+	if rt.readWithInfoCalls != before {
+		t.Fatalf("OpenPreloaded triggered extra transport I/O")
 	}
 }

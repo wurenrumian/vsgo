@@ -39,9 +39,13 @@ type server struct {
 	// didChangeWatchedFiles watchers (cleared on exit/shutdown).
 	watchMu  sync.RWMutex
 	watchers map[string][]watchedRegistration
-	// cfgMu guards overlaid: absolute paths given a clangd overlay command.
-	cfgMu    sync.Mutex
-	overlaid map[string]bool
+	// cfgMu guards overlaid and cached clangd config/CDB metadata.
+	cfgMu        sync.Mutex
+	overlaid     map[string]bool
+	clangdCfgBy  map[string]cachedClangdCfg
+	clangdCDB    []compileCommandEntry
+	clangdHasCDB bool
+	clangdCDBAt  time.Time
 }
 
 // restartState is per-key crash backoff/breaker state (under stateMu).

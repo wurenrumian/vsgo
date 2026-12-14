@@ -42,7 +42,7 @@ func (m *Manager) prepareClangdDoc(srv *server, td *trackedDoc) error {
 	if root == "" {
 		root = "."
 	}
-	cmd, wd, need := m.clangdCUDACommand(root, rel, abs)
+	cmd, wd, need := m.clangdCUDACommandFor(srv, root, rel, abs)
 	if need {
 		if err := srv.client.Notify("workspace/didChangeConfiguration", map[string]any{
 			"settings": map[string]any{
@@ -66,6 +66,22 @@ func (m *Manager) prepareClangdDoc(srv *server, td *trackedDoc) error {
 	return nil
 }
 
+const clangdConfigCacheTTL = 10 * time.Second
+
+type cachedClangdCfg struct {
+	cfg clangdConfig
+	at  time.Time
+}
+
+func (s *server) invalidateClangdCache() {
+	s.cfgMu.Lock()
+	s.clangdCfgBy = nil
+	s.clangdCDB = nil
+	s.clangdHasCDB = false
+	s.clangdCDBAt = time.Time{}
+	s.cfgMu.Unlock()
+}
+
 type clangdConfig struct {
 	found       bool
 	cdbDirRel   string
@@ -74,10 +90,14 @@ type clangdConfig struct {
 }
 
 func (m *Manager) clangdCUDACommand(rootRel, rel, abs string) (argv []string, wd string, need bool) {
+	return m.clangdCUDACommandFor(nil, rootRel, rel, abs)
+}
+
+func (m *Manager) clangdCUDACommandFor(srv *server, rootRel, rel, abs string) (argv []string, wd string, need bool) {
 	ext := strings.ToLower(path.Ext(rel))
 	wd = m.t.RelToAbs(path.Dir(rel))
-	cfg := m.readClangdConfig(rel)
-	entries, hasCDB := m.findCompileCommands(rootRel, cfg)
+	cfg := m.readClangdConfigCached(srv, rel)
+	entries, hasCDB := m.findCompileCommandsCached(srv, rootRel, cfg)
 	if hasCDB {
 		for _, e := range entries {
 			args := e.args()
@@ -134,6 +154,55 @@ func (m *Manager) clangdCUDACommand(rootRel, rel, abs string) (argv []string, wd
 	}
 	args = append(args, "--", abs)
 	return args, wd, true
+}
+
+func (m *Manager) readClangdConfigCached(srv *server, rel string) clangdConfig {
+	dir := path.Dir(rel)
+	if dir == "" {
+		dir = "."
+	}
+	if srv != nil {
+		srv.cfgMu.Lock()
+		if c, ok := srv.clangdCfgBy[dir]; ok && time.Since(c.at) < clangdConfigCacheTTL {
+			srv.cfgMu.Unlock()
+			return c.cfg
+		}
+		srv.cfgMu.Unlock()
+	}
+	cfg := m.readClangdConfig(rel)
+	if srv != nil {
+		srv.cfgMu.Lock()
+		if srv.clangdCfgBy == nil {
+			srv.clangdCfgBy = map[string]cachedClangdCfg{}
+		}
+		srv.clangdCfgBy[dir] = cachedClangdCfg{cfg: cfg, at: time.Now()}
+		srv.cfgMu.Unlock()
+	}
+	return cfg
+}
+
+func (m *Manager) findCompileCommandsCached(srv *server, rootRel string, cfg clangdConfig) ([]compileCommandEntry, bool) {
+	if cfg.cdbDisabled {
+		return nil, false
+	}
+	if srv != nil {
+		srv.cfgMu.Lock()
+		if !srv.clangdCDBAt.IsZero() && time.Since(srv.clangdCDBAt) < clangdConfigCacheTTL {
+			entries, has := srv.clangdCDB, srv.clangdHasCDB
+			srv.cfgMu.Unlock()
+			return entries, has
+		}
+		srv.cfgMu.Unlock()
+	}
+	entries, has := m.findCompileCommands(rootRel, cfg)
+	if srv != nil {
+		srv.cfgMu.Lock()
+		srv.clangdCDB = entries
+		srv.clangdHasCDB = has
+		srv.clangdCDBAt = time.Now()
+		srv.cfgMu.Unlock()
+	}
+	return entries, has
 }
 
 func (m *Manager) readClangdConfig(rel string) clangdConfig {

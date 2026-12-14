@@ -243,6 +243,61 @@ func TestResolveClangdCommandOnPOSIXAndOverride(t *testing.T) {
 	}
 }
 
+type readCountingTransport struct {
+	transport.Transport
+	reads int
+}
+
+func (r *readCountingTransport) Read(ctx context.Context, rel string) ([]byte, error) {
+	r.reads++
+	return r.Transport.Read(ctx, rel)
+}
+
+func TestClangdConfigAndCDBCacheAvoidsRepeatedReads(t *testing.T) {
+	dir := t.TempDir()
+	buildDir := filepath.Join(dir, "build")
+	if err := os.MkdirAll(buildDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".clangd"), []byte("CompileFlags:\n  CompilationDatabase: build\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cu1 := filepath.Join(dir, "a.cu")
+	cu2 := filepath.Join(dir, "b.cu")
+	db := `[{"directory":` + jsonString(buildDir) + `,"file":` + jsonString(cu1) + `,"command":"nvcc -x cu -c ` + filepath.ToSlash(cu1) + `"}]`
+	if err := os.WriteFile(filepath.Join(buildDir, "compile_commands.json"), []byte(db), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt := &readCountingTransport{Transport: lt}
+	mgr := NewManager(rt)
+	srv := &server{spec: Spec{Name: "clangd"}, rootRel: "."}
+
+	if _, _, need := mgr.clangdCUDACommandFor(srv, ".", "a.cu", cu1); need {
+		t.Fatal("a.cu should not need overlay")
+	}
+	firstReads := rt.reads
+	if firstReads == 0 {
+		t.Fatal("expected initial config/CDB reads")
+	}
+	if _, _, need := mgr.clangdCUDACommandFor(srv, ".", "b.cu", cu2); need {
+		t.Fatal("b.cu should not need overlay")
+	}
+	if rt.reads != firstReads {
+		t.Fatalf("second file read count = %d, want cached %d", rt.reads, firstReads)
+	}
+	srv.invalidateClangdCache()
+	if _, _, need := mgr.clangdCUDACommandFor(srv, ".", "b.cu", cu2); need {
+		t.Fatal("b.cu after invalidate should not need overlay")
+	}
+	if rt.reads <= firstReads {
+		t.Fatalf("cache did not reload after invalidate: reads=%d", rt.reads)
+	}
+}
+
 func jsonString(s string) string {
 	b, _ := json.Marshal(s)
 	return string(b)

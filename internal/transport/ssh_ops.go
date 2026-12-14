@@ -83,7 +83,8 @@ func (s *SSH) Stat(ctx context.Context, rel string) (Info, error) {
 	})
 }
 
-// ReadAbs reads a remote absolute POSIX path over SFTP.
+// ReadAbs reads a remote absolute POSIX path over SFTP using f.WriteTo so
+// pkg/sftp's concurrent read pipeline handles multi-packet files in parallel.
 func (s *SSH) ReadAbs(abs string) ([]byte, error) {
 	if s.closed.Load() {
 		return nil, errClosed
@@ -93,7 +94,57 @@ func (s *SSH) ReadAbs(abs string) ([]byte, error) {
 		return nil, err
 	}
 	defer f.Close()
-	return io.ReadAll(f)
+	var buf bytes.Buffer
+	if _, err := f.WriteTo(&buf); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// ReadWithInfo opens rel once, fstats the handle, enforces maxBytes before
+// transferring, and reads via f.WriteTo (saves one path-Stat RTT over Stat+Read).
+func (s *SSH) ReadWithInfo(ctx context.Context, rel string, maxBytes int64) ([]byte, Info, error) {
+	if s.closed.Load() {
+		return nil, Info{}, errClosed
+	}
+	type res struct {
+		data []byte
+		info Info
+	}
+	r, err := runWithCtx(ctx, func() (res, error) {
+		f, err := s.sftp.Open(s.RelToAbs(rel))
+		if err != nil {
+			return res{}, err
+		}
+		defer f.Close()
+		fi, err := f.Stat()
+		if err != nil {
+			return res{}, err
+		}
+		info := Info{IsDir: fi.IsDir(), Size: fi.Size(), ModTime: fi.ModTime()}
+		if info.IsDir {
+			return res{info: info}, nil
+		}
+		if maxBytes > 0 && info.Size > maxBytes {
+			return res{info: info}, nil
+		}
+		// Small files (<=32 KiB) fit in a single SFTP packet: io.ReadAll avoids
+		// f.WriteTo's extra internal Fstat round-trip; larger files use WriteTo's
+		// concurrent multi-packet pipeline.
+		if info.Size > 0 && info.Size <= 32*1024 {
+			data, err := io.ReadAll(f)
+			return res{data: data, info: info}, err
+		}
+		var buf bytes.Buffer
+		if info.Size > 0 {
+			buf.Grow(int(info.Size))
+		}
+		if _, err := f.WriteTo(&buf); err != nil {
+			return res{}, err
+		}
+		return res{data: buf.Bytes(), info: info}, nil
+	})
+	return r.data, r.info, err
 }
 
 func (s *SSH) Read(ctx context.Context, rel string) ([]byte, error) {
