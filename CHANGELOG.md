@@ -3,6 +3,23 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 格式，版本号见
 `mygo.json` 的 `version`。
 
+## [1.4.0] - 2026-12-14
+
+### 新增
+
+- **CUDA 与 C++ 模板头文件完整支持（高亮 + LSP + 图标）**：
+  - `.cu` / `.cuh` 启用 CUDA 语法高亮（继承完整 C++ 注释/括号/缩进并高亮 `__global__` / `__device__` / `__host__` / `__shared__` 等修饰符、`threadIdx` / `blockIdx` / `warpSize` 内置变量与 `dim3` / `float4` / `cudaStream_t` 等类型）；
+  - `.tpp` / `.ipp` / `.inl` / `.ixx` / `.txx` / `.c++` / `.h++` 全面接入 clangd LSP（文档符号、定义跳转、悬停）、C++/CUDA 语法高亮（支持编辑器、Git Diff 与三方冲突视图）与 C++ 文件图标。
+- **POSIX / SSH 自动择优新版 `clangd`**：未显式配置 `serverOverrides["clangd"]` 时，通过单次探针比较 `clangd`、`clangd-22..16` 与 `/usr/lib/llvm-*/bin/clangd` 的主版本号，自动选用最高版本（解决老旧发行版默认 `/usr/bin/clangd` 如 LLVM 14 与现代 `.clangd`/CUDA 不兼容的问题）。
+- **受信任项目级 `serverOverrides`**：支持在受信任项目的 `.vsgo/settings.json` 中配置 `serverOverrides` 覆盖全局 LSP 命令路径，严格受项目信任门控。
+
+### 修复
+
+- **修复 CUDA 项目 `.clangd` 与 `build/compile_commands.json` 被覆盖的问题**：`prepareClangdDoc` 现解析 `.clangd`（`CompilationDatabase:` 与 `-x cuda`）并探测 `build/compile_commands.json`、识别 nvcc 的 `-x cu`；存在项目编译数据库时不再用裸命令覆写 `.cu`，`.cuh` 交由 clangd 自动从 `.cu` 推断，恢复完整符号解析、跨文件定义跳转与悬停。
+- **修复 `clangd` 工作区根被子目录 `CMakeLists.txt` 截断**：`RootMarkers` 调整为 `.clangd` / `compile_commands.json` / `build/compile_commands.json` / `.git`，不再在多子目录 CMake 工程的子文件夹中分裂出独立 clangd 实例。
+- **放宽冷启动悬停超时**：`lspHoverTimeout` 由 `1.5s` 调整为 `3s`，减少远端大 CUDA/C++ 文件首次构建 AST 时的悬停误超时。
+- **修复粘性滚动顶栏遮挡 `Ctrl+F` 搜索框**：打开编辑器内查找（`Ctrl+F`）或跳行浮层时自动隐藏粘性滚动顶栏，关闭后立即恢复。
+
 ## [1.3.3] - 2026-12-14
 
 ### 修复

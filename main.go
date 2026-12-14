@@ -24,7 +24,7 @@ import (
 
 // appVersion is `-version`'s output; keep in sync with mygo.json "version"
 // (no build-time injection exists).
-const appVersion = "1.3.3"
+const appVersion = "1.4.0"
 
 var (
 	openClaims     = launch.NewOpenClaimSet()
