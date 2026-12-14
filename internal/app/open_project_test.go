@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -256,10 +257,9 @@ func TestScreenshotUI(t *testing.T) {
 		if os.Getenv("VSGO_VIEW") == "editor" {
 			a.setActivity("explorer")
 			tt.Advance(100 * time.Millisecond)
-			if d := a.openRel("internal/app/group_view.go", nil, false); d != nil {
+			if d := a.openRel("internal/app/breadcrumb_symbols_test.go", nil, false); d != nil {
 				if os.Getenv("VSGO_MINIMAP") == "1" {
-					on := true
-					a.settings.EditorMinimap = &on
+					_ = a.setUserPref("editorMinimap", json.RawMessage(`true`))
 				}
 				d.State.ScrollTo(120)
 				d.State.GoTo(editor.Pos{Line: 120, Col: 8})

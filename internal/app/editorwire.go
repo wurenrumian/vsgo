@@ -286,6 +286,10 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 		switch ev.Kind {
 		case editor.InputPointerDown, editor.InputKeyDown, editor.InputText, editor.InputCommand:
 			a.noteEditorInputFocus(d, st)
+			// Keyboard/pointer input may scroll the editor after this
+			// hook runs; repaint the minimap strip so its viewport
+			// box follows in the same frame.
+			a.repaintMinimapForState(st)
 		}
 		switch ev.Kind {
 		case editor.InputKeyDown, editor.InputText, editor.InputCommand:

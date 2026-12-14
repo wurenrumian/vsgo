@@ -181,7 +181,7 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 			var el ui.Element
 			mount := func() {
 				el = editor.View(st).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
-				attachEditorSmoothScroll(el, st, a.zoomBy, func() { ctrl.publish(a) })
+				attachEditorSmoothScroll(el, st, a.zoomBy, func() { ctrl.publish(a); a.repaintMinimapForState(st) })
 				a.editorEls[g.ID] = el
 				switch groupIndex(a.layout, g.ID) {
 				case 0:
@@ -191,6 +191,13 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 				}
 			}
 			showMinimap := a.effectiveEditorMinimap() && doc.Buffer != nil && minimapBuildVisible(doc.Buffer.LineCount(), a.minimapStateFor(g).lastHeight)
+			// While the strip shows it carries the scrollbar at its
+			// right edge, so the editor's native bars (which would sit
+			// between editor and strip) are hidden; restored otherwise.
+			if st.NoScrollbars != showMinimap {
+				st.NoScrollbars = showMinimap
+				st.Refresh()
+			}
 			if showMinimap {
 				var editorW float32
 				if el0, ok := a.editorEls[g.ID]; ok {

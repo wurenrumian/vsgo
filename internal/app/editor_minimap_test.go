@@ -68,35 +68,46 @@ func TestMinimapRowHFromLineHeight(t *testing.T) {
 	}
 }
 
-func TestMinimapSliceSegsVisibleLinesOnly(t *testing.T) {
+func TestMinimapSliceBarsVisibleLinesOnly(t *testing.T) {
 	var b strings.Builder
 	for range 300 {
 		b.WriteString("plain line of text here\n")
 	}
-	b.WriteString("func main() { return }\n")
+	b.WriteString("func main() { return }\n")      // 300: code bar
+	b.WriteString("\n")                            // 301: blank, skipped
+	b.WriteString("  // a comment here\n")         // 302: comment bar
+	b.WriteString(strings.Repeat(" ", 60) + "x\n") // 303: indent past budget, skipped
+	b.WriteString(strings.Repeat("x", 500) + "\n") // 304: long, clamped
 	buf := editor.NewBuffer(b.String())
 	buf.SetLanguage(editor.LanguageFor("x.go"))
-	segs := minimapSliceSegs(buf, 300, 301)
-	if len(segs) == 0 {
-		t.Fatal("no segments for func line")
-	}
-	foundKw := false
-	for _, sg := range segs {
-		if sg.Line != 300 {
-			t.Errorf("seg line = %d, want 300 (slice only)", sg.Line)
+	bars := minimapSliceBars(buf, 300, 305)
+	byLine := map[int]minimapBar{}
+	for _, bar := range bars {
+		if bar.Line < 300 || bar.Line >= 305 {
+			t.Errorf("bar line = %d, want within slice [300,305)", bar.Line)
 		}
-		if sg.EndCol > minimapColBudget || sg.StartCol < 0 {
-			t.Errorf("seg %+v outside column budget", sg)
+		if bar.EndCol > minimapColBudget || bar.StartCol < 0 || bar.EndCol <= bar.StartCol {
+			t.Errorf("bar %+v outside column budget", bar)
 		}
-		if sg.Kind == editor.TokenKeyword {
-			foundKw = true
-		}
+		byLine[bar.Line] = bar
 	}
-	if !foundKw {
-		t.Errorf("segs = %+v, want a keyword token for func", segs)
+	if bar, ok := byLine[300]; !ok || bar.Comment || bar.StartCol != 0 || bar.EndCol <= 10 {
+		t.Errorf("func bar = %+v ok=%v, want whole-line code bar from col 0", bar, ok)
 	}
-	if got := minimapSliceSegs(buf, 500, 500); len(got) != 0 {
-		t.Errorf("empty slice segs = %d, want 0", len(got))
+	if _, ok := byLine[301]; ok {
+		t.Errorf("blank line got a bar: %+v", byLine[301])
+	}
+	if bar, ok := byLine[302]; !ok || !bar.Comment || bar.StartCol != 2 {
+		t.Errorf("comment bar = %+v ok=%v, want muted comment bar at indent 2", bar, ok)
+	}
+	if _, ok := byLine[303]; ok {
+		t.Errorf("deep-indent line got a bar: %+v", byLine[303])
+	}
+	if bar, ok := byLine[304]; !ok || bar.EndCol != minimapColBudget {
+		t.Errorf("long bar = %+v ok=%v, want EndCol clamped to budget %d", bar, ok, minimapColBudget)
+	}
+	if got := minimapSliceBars(buf, 500, 500); len(got) != 0 {
+		t.Errorf("empty slice bars = %d, want 0", len(got))
 	}
 }
 
@@ -169,15 +180,17 @@ func TestMinimapLineBlockIndentationAndLength(t *testing.T) {
 		ok      bool
 	}{
 		{"abc", 0, 3, false, true},
-		{"  abc de", 2, 7, false, true}, // non-space count 5 after 2 indent
+		{"  abc de", 2, 8, false, true}, // first non-blank to trimmed line end
 		{"\tx", 4, 5, false, true},      // tab to next multiple of 4
 		{"\t x", 5, 6, false, true},
-		{"// hello", 0, 7, true, true},
-		{"  // hi", 2, 6, true, true},
-		{"# comment", 0, 8, true, true},
+		{"// hello", 0, 8, true, true},
+		{"  // hi", 2, 7, true, true},
+		{"# comment", 0, 9, true, true},
 		{"", 0, 0, false, false},
 		{"   \t ", 0, 0, false, false},
-		{"x = 1", 0, 3, false, true},
+		{"x = 1", 0, 5, false, true},
+		{"abc  \t", 0, 3, false, true}, // trailing blanks trimmed
+		{"x // y", 0, 6, false, true},  // trailing comment stays code
 	}
 	for _, tc := range cases {
 		b, ok := minimapLineBlock(tc.line)
@@ -191,50 +204,6 @@ func TestMinimapLineBlockIndentationAndLength(t *testing.T) {
 		if b.StartCol != tc.start || b.EndCol != tc.end || b.Comment != tc.comment {
 			t.Errorf("minimapLineBlock(%q) = %+v, want start=%d end=%d comment=%v", tc.line, b, tc.start, tc.end, tc.comment)
 		}
-	}
-}
-
-func TestMinimapAggregateGroupsLines(t *testing.T) {
-	lines := make([]string, 1000)
-	for i := range lines {
-		lines[i] = "code line here"
-	}
-	rows := minimapAggregateLines(lines, 10)
-	if len(rows) != 10 {
-		t.Fatalf("rows = %d, want 10", len(rows))
-	}
-	for i, r := range rows {
-		if r.EndCol <= r.StartCol {
-			t.Errorf("row %d empty, want a block", i)
-		}
-		if r.Comment {
-			t.Errorf("row %d marked comment, want code", i)
-		}
-	}
-
-	// A row mixing comment and code lines is code; all-comment is comment.
-	mixed := []string{"// one", "// two", "real code", "// three"}
-	mr := minimapAggregateLines(mixed, 1)
-	if len(mr) != 1 || mr[0].Comment {
-		t.Errorf("mixed row = %+v, want single code block", mr)
-	}
-	only := minimapAggregateLines([]string{"// a", "# b", "   "}, 1)
-	if !only[0].Comment {
-		t.Errorf("comment-only row = %+v, want comment block", only[0])
-	}
-
-	// Length clamps to the column budget; indent beyond it drops the block.
-	long := minimapAggregateLines([]string{strings.Repeat("x", 500)}, 1)
-	if long[0].EndCol != minimapColBudget {
-		t.Errorf("long line EndCol = %d, want budget %d", long[0].EndCol, minimapColBudget)
-	}
-	deep := minimapAggregateLines([]string{strings.Repeat(" ", 60) + "x"}, 1)
-	if deep[0].EndCol > deep[0].StartCol {
-		t.Errorf("deep-indent row = %+v, want empty", deep[0])
-	}
-	blank := minimapAggregateLines([]string{"", "  ", "\t"}, 1)
-	if blank[0].EndCol > blank[0].StartCol {
-		t.Errorf("blank row = %+v, want empty", blank[0])
 	}
 }
 
@@ -385,4 +354,97 @@ func TestMinimapHeadlessOffOnAndClick(t *testing.T) {
 		t.Fatalf("ScrollY after drag up = %.1f, want < press value %.1f", after, mid)
 	}
 	tt.ReleaseButton(to, 0)
+}
+
+func TestMinimapClickMovesViewportAndWheelFollows(t *testing.T) {
+	a, tt, cx, cy := openLongFileForScrollTest(t)
+	doc := a.activeDoc()
+	if doc == nil || doc.State == nil {
+		t.Fatal("activeDoc/state nil")
+	}
+	if err := a.setUserPref("editorMinimap", json.RawMessage(`true`)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(150 * time.Millisecond)
+	r, ok := tt.Find("editor-minimap")
+	if !ok {
+		t.Fatal("minimap not mounted")
+	}
+	c := a.minimapStateFor(a.groupAt(0))
+	st := doc.State
+	sliderY0, sbY0 := c.sliderY, c.sbY
+	// Click in the strip (main area, not the scrollbar column):
+	// the editor jumps and the strip's own viewport box follows.
+	tt.ClickAt(ui.Point{X: r.X + (r.W-minimapScrollbarW)/2, Y: r.Y + r.H*0.75})
+	tt.Advance(50 * time.Millisecond)
+	if got := st.ScrollY(); got <= 0 {
+		t.Fatalf("ScrollY after click = %.1f, want > 0", got)
+	}
+	if c.sliderY == sliderY0 {
+		t.Fatalf("sliderY unchanged after click (%v); viewport box did not repaint", sliderY0)
+	}
+	if c.sbY <= sbY0 {
+		t.Fatalf("scrollbar thumb sbY = %v, want > %v after click", c.sbY, sbY0)
+	}
+	// Editor wheel scroll (outside the strip) drags the strip along.
+	sliderY1, sbY1 := c.sliderY, c.sbY
+	tt.Wheel(ui.Point{X: cx, Y: cy}, 0, 240, false, 0)
+	tt.Advance(250 * time.Millisecond)
+	if st.ScrollY() <= 0 {
+		t.Fatal("wheel did not scroll editor")
+	}
+	if c.sbY <= sbY1 {
+		t.Fatalf("scrollbar thumb sbY = %v, want > %v after editor wheel", c.sbY, sbY1)
+	}
+	if c.sliderY == sliderY1 && c.winStart == 0 {
+		t.Fatal("minimap window did not follow editor wheel scroll")
+	}
+}
+
+func TestMinimapScrollbarDragAndNativeRestore(t *testing.T) {
+	a, tt, _, _ := openLongFileForScrollTest(t)
+	doc := a.activeDoc()
+	if doc == nil || doc.State == nil {
+		t.Fatal("activeDoc/state nil")
+	}
+	if err := a.setUserPref("editorMinimap", json.RawMessage(`true`)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(150 * time.Millisecond)
+	r, ok := tt.Find("editor-minimap")
+	if !ok {
+		t.Fatal("minimap not mounted")
+	}
+	st := doc.State
+	if !st.NoScrollbars {
+		t.Fatal("native editor scrollbars still on while minimap shows")
+	}
+	c := a.minimapStateFor(a.groupAt(0))
+	if c.sbH <= 0 {
+		t.Fatalf("scrollbar thumb sbH = %v, want > 0", c.sbH)
+	}
+	// Drag the thumb (rightmost column) down: ScrollY follows.
+	before := st.ScrollY()
+	x := r.X + r.W - minimapScrollbarW/2
+	from := ui.Point{X: x, Y: r.Y + c.sbY + c.sbH/2}
+	to := ui.Point{X: x, Y: from.Y + r.H*0.15}
+	tt.Drag(from, to)
+	tt.Advance(50 * time.Millisecond)
+	if got := st.ScrollY(); got <= before {
+		t.Fatalf("ScrollY after scrollbar drag = %.1f, want > %.1f", got, before)
+	}
+	if c.sbDrag {
+		t.Fatal("sbDrag still set after drag release")
+	}
+	// Toggling the minimap off restores the native scrollbars.
+	if err := a.setUserPref("editorMinimap", json.RawMessage(`false`)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(150 * time.Millisecond)
+	if _, ok := tt.Find("editor-minimap"); ok {
+		t.Fatal("minimap still mounted after toggle off")
+	}
+	if st.NoScrollbars {
+		t.Fatal("native scrollbars not restored after minimap toggle off")
+	}
 }
