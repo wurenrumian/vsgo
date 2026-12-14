@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
 	"vsgo/internal/gitsvc"
@@ -426,7 +427,11 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 	ctx, cancel := context.WithCancel(a.rootContext())
 	b.ctx, b.cancel = ctx, cancel
 	go b.lspm.SyncLoop(ctx)
-	go a.pollExternal(ctx, b.bufs, b)
+	pollInterval := 2 * time.Second
+	if _, isSSH := t.(*transport.SSH); isSSH {
+		pollInterval = 5 * time.Second
+	}
+	go a.pollExternal(ctx, b.bufs, b, pollInterval)
 	if lt, isLocal := t.(*transport.Local); isLocal {
 		b.watcher = a.startLocalWatcher(ctx, lt, b.proj, b.bufs, b)
 	} else {

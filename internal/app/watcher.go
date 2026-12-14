@@ -531,13 +531,7 @@ func (a *App) prefetchDirAsync(rel string) {
 
 // pollExternal watches open files for changes made outside the
 // editor. Remote SSH uses a gentler 5s cadence to reduce SFTP channel contention.
-func (a *App) pollExternal(ctx context.Context, bufs *buffers.Manager, bundle *projectBundle) {
-	interval := 2 * time.Second
-	if bundle != nil {
-		if _, isSSH := bundle.t.(*transport.SSH); isSSH {
-			interval = 5 * time.Second
-		}
-	}
+func (a *App) pollExternal(ctx context.Context, bufs *buffers.Manager, bundle *projectBundle, interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
