@@ -71,4 +71,10 @@ var (
 	iconWindow = iconSVG(
 		`<rect x="3.5" y="4.5" width="17" height="15" rx="2" fill="none" ` + inkRound + `/>` +
 			`<path d="M3.5 9h17" fill="none" ` + inkRound + `/>`)
+	iconEye = iconSVG(
+		`<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z" fill="none" ` + inkRound + `/>` +
+			`<circle cx="12" cy="12" r="3" fill="none" ` + inkRound + `/>`)
+	iconSplit = iconSVG(
+		`<rect x="3" y="4.5" width="18" height="15" rx="2" fill="none" ` + inkRound + `/>` +
+			`<path d="M12 4.5v15" fill="none" ` + inkRound + `/>`)
 )

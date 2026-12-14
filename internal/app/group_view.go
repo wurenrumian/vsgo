@@ -108,14 +108,9 @@ func (a *App) groupContent(g *editorGroup) {
 			a.groupEmptyPlaceholder(g)
 			return
 		}
-		a.markdownSurface(g, doc, func() {
-			if ft, ok := g.fileTab(t.Rel); ok {
-				a.activateTabInGroup(g, ft.ID)
-				return
-			}
-			g.removeTab(t.ID)
-			a.groupTabsChanged()
-		})
+		// Preview tabs have no "← Editor" back affordance: closing
+		// the tab (or its group prune) leaves no blank pane behind.
+		a.markdownSurface(g, doc, nil)
 	case tabDiff, tabCommitDiff:
 		a.groupDiffView(g, t)
 	case tabConflictDiff:

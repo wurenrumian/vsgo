@@ -98,8 +98,10 @@ func TestFrameBudgetEditorTyping(t *testing.T) {
 func TestFrameBudgetExplorerHoverPress(t *testing.T) {
 	const budgetHoverMade = 0
 	const budgetIconPressMade = 0
-	// commit c2f2439: measured file-row press Made 37 (preview mount); budget 50.
-	const budgetFilePressMade = 50
+	// commit c2f2439: measured file-row press Made 37 (preview mount).
+	// The Markdown breadcrumb preview controls (eye, mode menu, split)
+	// raise a Markdown mount to 53; budget 70 leaves a little headroom.
+	const budgetFilePressMade = 70
 	_, tt := openTreeApp(t)
 	tt.Advance(100 * time.Millisecond)
 

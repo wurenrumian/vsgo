@@ -37,7 +37,7 @@ func readJSONKeys(t *testing.T, path string) map[string]any {
 }
 
 // The schema is the single source of truth for the Prefs group: it must
-// cover exactly the twenty-nine Prefs JSON keys of Settings — no missing,
+// cover exactly the thirty Prefs JSON keys of Settings — no missing,
 // no unknown, no duplicates — and the folder whitelist must stay the
 // nine Folder keys (themeMode, editorSoftWrap, editorTabSize,
 // columnGuides, formatOnSave, organizeImportsOnSave, fixAllOnSave,
@@ -53,6 +53,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 		"editorStickyScroll", "editorStickyScrollDepth", "editorMinimap",
 		"formatOnSave", "organizeImportsOnSave", "fixAllOnSave",
 		"confirmBeforeQuit", "restoreLastProject", "explorerAutoReveal", "scmAllBranches", "autoSave",
+		"markdownPreviewMode",
 		"searchHistory",
 	}
 	structKeys := keySet(settingsJSONKeys())
@@ -103,6 +104,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 		"editorFontFeatures", "previewMermaid", "editorMinimap", "confirmBeforeQuit",
 		"restoreLastProject", "explorerAutoReveal", "scmAllBranches", "autoSave",
 		"updatesAutoCheck", "updatesAutoDownload",
+		"markdownPreviewMode",
 		"searchHistory",
 	} {
 		if isFolderKey(k) {

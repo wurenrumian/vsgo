@@ -33,7 +33,7 @@ type jumpEntry struct {
 // isMarkdownPath reports whether rel is a Markdown document.
 func isMarkdownPath(rel string) bool {
 	switch strings.ToLower(path.Ext(rel)) {
-	case ".md", ".markdown":
+	case ".md", ".markdown", ".mdx":
 		return true
 	}
 	return false

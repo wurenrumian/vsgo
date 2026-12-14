@@ -330,15 +330,23 @@ func (a *App) setMarkdownPreview(on bool) {
 	if a.mdPreview == nil {
 		return
 	}
+	var owner *editorGroup
 	if !on {
+		owner = findEditorGroup(a.layout, a.mdPreviewGroup)
 		a.mdPreviewGroup = 0
 		a.mdPreview.Set(false)
-		return
+	} else {
+		owner = a.focusedGroupPeek()
+		if owner != nil {
+			a.mdPreviewGroup = owner.ID
+		}
+		a.mdPreview.Set(true)
 	}
-	if g := a.focusedGroupPeek(); g != nil {
-		a.mdPreviewGroup = g.ID
+	// Bump the owning group so its content remounts (editor back
+	// after pane preview) instead of only flipping the signal.
+	if owner != nil {
+		owner.bump()
 	}
-	a.mdPreview.Set(true)
 }
 
 // clearMarkdownPreviewInGroup leaves another group's preview mode alone.
@@ -362,6 +370,148 @@ func (a *App) openMarkdownPreviewTab() {
 	a.openTabInGroup(g, markdownPreviewGroupTab(rel))
 	a.activateTabInGroup(g, markdownPreviewGroupTab(rel).ID)
 	a.saveSessionSoon()
+}
+
+// openMarkdownPreviewToSide splits a lone group right with its
+// source kept left and the preview tab in the new group; with
+// groups already present it opens/activates the preview in the
+// focused group (editor.action.markdownPreviewToSide).
+func (a *App) openMarkdownPreviewToSide() {
+	rel := a.focusedEffectiveRelPeek()
+	if rel == "" || !isMarkdownPath(displayRelForMarkdown(rel, a.bufsDoc(rel))) {
+		a.toastMsg(locales.ToastMarkdownPreviewOnlyMarkdown())
+		return
+	}
+	if a.groupCount() > 1 {
+		a.openMarkdownPreviewTab()
+		return
+	}
+	a.splitFocusedGroup(splitAxisRow)
+	if a.groupCount() < 2 {
+		return
+	}
+	g := a.focusedGroupPeek()
+	if g == nil {
+		return
+	}
+	if ft, ok := g.fileTab(rel); ok {
+		g.removeTab(ft.ID)
+	}
+	a.openTabInGroup(g, markdownPreviewGroupTab(rel))
+	a.activateTabInGroup(g, markdownPreviewGroupTab(rel).ID)
+	a.saveSessionSoon()
+}
+
+// markdownPreviewOpenMode reports how rel's preview is currently
+// showing: "pane", "tab", "side", or "" when none is open.
+func (a *App) markdownPreviewOpenMode(rel string) string {
+	if a.mdPreview != nil && a.mdPreview.Peek() {
+		g := findEditorGroup(a.layout, a.mdPreviewGroup)
+		if g == nil {
+			g = a.focusedGroupPeek()
+		}
+		if g != nil && g.activeRel() == rel {
+			return "pane"
+		}
+	}
+	var previewG *editorGroup
+	walkGroups(a.layout, func(g *editorGroup) {
+		if t, ok := g.activeTab(); ok && t.Kind == tabMDPreview && t.Rel == rel {
+			previewG = g
+		}
+	})
+	if previewG == nil {
+		return ""
+	}
+	side := false
+	walkGroups(a.layout, func(g *editorGroup) {
+		if g != previewG {
+			if t, ok := g.activeTab(); ok && t.Kind == tabFile && t.Rel == rel {
+				side = true
+			}
+		}
+	})
+	if side {
+		return "side"
+	}
+	return "tab"
+}
+
+// closeMarkdownPreviewFor closes rel's visible preview in any mode;
+// a side preview's emptied group is pruned so no blank pane remains.
+func (a *App) closeMarkdownPreviewFor(rel string) {
+	if a.markdownPreviewOpenMode(rel) == "pane" {
+		a.setMarkdownPreview(false)
+		return
+	}
+	a.closeMarkdownPreviewTab(rel)
+	a.pruneEmptyGroups()
+}
+
+// openMarkdownPreviewMode opens rel's preview in mode (pane|tab|side)
+// in the focused group, closing any other open mode first.
+func (a *App) openMarkdownPreviewMode(rel, mode string) {
+	if open := a.markdownPreviewOpenMode(rel); open != "" && open != mode {
+		a.closeMarkdownPreviewFor(rel)
+	}
+	switch mode {
+	case "tab":
+		a.openMarkdownPreviewTab()
+	case "side":
+		a.openMarkdownPreviewToSide()
+	default:
+		a.setMarkdownPreview(true)
+	}
+}
+
+// toggleMarkdownPreviewToSide is the split-icon / Ctrl+Shift+V
+// behavior: open the side preview, or close it when already open.
+func (a *App) toggleMarkdownPreviewToSide() {
+	rel := a.focusedEffectiveRelPeek()
+	if rel == "" || !isMarkdownPath(displayRelForMarkdown(rel, a.bufsDoc(rel))) {
+		a.toastMsg(locales.ToastMarkdownPreviewOnlyMarkdown())
+		return
+	}
+	if open := a.markdownPreviewOpenMode(rel); open != "" {
+		a.closeMarkdownPreviewFor(rel)
+		if open == "side" {
+			return
+		}
+	}
+	a.openMarkdownPreviewToSide()
+}
+
+// toggleMarkdownPreviewBySetting is the eye-button behavior: open
+// or close the preview in the remembered markdownPreviewMode.
+func (a *App) toggleMarkdownPreviewBySetting() {
+	rel := a.focusedEffectiveRelPeek()
+	if rel == "" || !isMarkdownPath(displayRelForMarkdown(rel, a.bufsDoc(rel))) {
+		a.toastMsg(locales.ToastMarkdownPreviewOnlyMarkdown())
+		return
+	}
+	mode := a.effectiveMarkdownPreviewMode()
+	if a.markdownPreviewOpenMode(rel) == mode {
+		a.closeMarkdownPreviewFor(rel)
+		return
+	}
+	a.openMarkdownPreviewMode(rel, mode)
+}
+
+// applyMarkdownPreviewModeChoice remembers mode and immediately
+// opens the preview in it (the eye menu's ▾ choices).
+func (a *App) applyMarkdownPreviewModeChoice(mode string) {
+	rel := a.focusedEffectiveRelPeek()
+	if rel == "" || !isMarkdownPath(displayRelForMarkdown(rel, a.bufsDoc(rel))) {
+		a.toastMsg(locales.ToastMarkdownPreviewOnlyMarkdown())
+		return
+	}
+	if err := a.setUserPref("markdownPreviewMode", jsonStringRaw(mode)); err != nil {
+		a.toastError(err.Error())
+		return
+	}
+	if a.markdownPreviewOpenMode(rel) != mode {
+		a.openMarkdownPreviewMode(rel, mode)
+	}
 }
 
 // displayRelForMarkdown resolves the path used for the Markdown

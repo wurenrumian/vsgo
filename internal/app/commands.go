@@ -184,6 +184,8 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.toggleMarkdownPreview() }},
 		{ID: "editor.action.markdownPreviewTab", Title: locales.CommandEditorActionMarkdownPreviewTab(), Category: "Editor",
 			Run: func() { a.openMarkdownPreviewTab() }},
+		{ID: "editor.action.markdownPreviewToSide", Title: locales.CommandEditorActionMarkdownPreviewToSide(), Category: "Editor", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyV,
+			Run: func() { a.toggleMarkdownPreviewToSide() }},
 		{ID: "workbench.action.splitEditorRight", Title: locales.CommandWorkbenchActionSplitEditorRight(), Category: "Editor", DefaultMods: ui.Cmd, DefaultKey: ui.KeyBackslash,
 			Run: func() { a.splitEditorRight() }},
 		{ID: "workbench.action.splitEditorDown", Title: locales.CommandWorkbenchActionSplitEditorDown(), Category: "Editor",

@@ -87,6 +87,14 @@ func normalizeEditorLineHeight(v float32) float32 {
 func normalizeColumnGuides(guides []int) []int { return isettings.NormalizeColumnGuides(guides) }
 func normalizeAutoSave(v string) string        { return isettings.NormalizeAutoSave(v) }
 func normalizeUIDensity(v string) string       { return isettings.NormalizeUIDensity(v) }
+func normalizeMarkdownPreviewMode(v string) string {
+	return isettings.NormalizeMarkdownPreviewMode(v)
+}
+
+// effectiveMarkdownPreviewMode is the remembered eye-button placement.
+func (a *App) effectiveMarkdownPreviewMode() string {
+	return a.settings.EffectiveMarkdownPreviewMode()
+}
 
 func statePathFor(path string) string { return isettings.StatePathFor(path) }
 
@@ -470,6 +478,8 @@ func (a *App) normalizeUserPref(key string) {
 		a.settings.UiDensity = normalizeUIDensity(a.settings.UiDensity)
 	case "autoSave":
 		a.settings.AutoSave = normalizeAutoSave(a.settings.AutoSave)
+	case "markdownPreviewMode":
+		a.settings.MarkdownPreviewMode = normalizeMarkdownPreviewMode(a.settings.MarkdownPreviewMode)
 	case "searchHistory":
 		a.settings.SearchHistory = isettings.NormalizeSearchHistory(a.settings.SearchHistory)
 	case "editorStickyScrollDepth":
@@ -660,6 +670,12 @@ func (a *App) setUserPref(key string, raw json.RawMessage) error {
 			return err
 		}
 		a.settings.AutoSave = v
+	case "markdownPreviewMode":
+		v, err := decodePrefJSON[string](raw)
+		if err != nil {
+			return err
+		}
+		a.settings.MarkdownPreviewMode = v
 	default:
 		return fmt.Errorf("unknown setting key %q", key)
 	}
@@ -700,6 +716,8 @@ func (a *App) applySettingsKey(key string) {
 		if a.effectiveAutoSave() != "afterDelay" {
 			a.cancelAutoSaveTimer()
 		}
+	case "markdownPreviewMode":
+		a.bumpLayoutVersion()
 	case "updatesAutoCheck":
 		updaterSetAutomaticChecks(a.settings.UpdatesAutoCheck)
 	case "updatesAutoDownload":

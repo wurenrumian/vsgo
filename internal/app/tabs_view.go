@@ -3,6 +3,9 @@ package app
 import (
 	"crypto/sha256"
 	"fmt"
+	"net/url"
+	"path"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
@@ -12,6 +15,7 @@ import (
 
 	"vsgo/internal/buffers"
 	"vsgo/internal/locales"
+	"vsgo/internal/transport"
 )
 
 // tabTooltip is the tab hover text; truncated previews name the cap.
@@ -221,7 +225,11 @@ func (a *App) breadcrumbs(rel string) {
 				if i == len(parts)-1 {
 					ink = colChromeText
 				}
-				ui.Text(p).Style(s.FontSize(13), s.TextColor(ink), s.Padding(0, 4))
+				ui.Text(p).Style(s.FontSize(13), s.TextColor(ink), s.Padding(0, 4), s.MinWidth(0), s.SingleLine(true))
+			}
+			if isMarkdownPath(abs) {
+				ui.Box().Style(s.Grow(1), s.MinWidth(0))
+				a.markdownPreviewButtons(rel)
 			}
 		})
 		return
@@ -238,7 +246,7 @@ func (a *App) breadcrumbs(rel string) {
 			}
 			last := i == len(parts)-1
 			seg := p
-			ui.Button(seg).Style(s.Height(20), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
+			ui.Button(seg).Style(s.Height(20), s.MinWidth(0), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(13), s.TextColor(ink), s.Cursor(s.CursorPointer),
 				s.Justify(s.Center), s.Align(s.Center)).FocusRing(false).
@@ -326,7 +334,69 @@ func (a *App) breadcrumbs(rel string) {
 				return struct{}{}
 			})
 		})
+		if isMarkdownPath(rel) {
+			ui.Box().Style(s.Grow(1), s.MinWidth(0))
+			a.markdownPreviewButtons(rel)
+		}
 	})
+}
+
+// markdownPreviewButtons are the breadcrumb row's Markdown preview
+// controls: the eye (toggle per markdownPreviewMode), its ▾ mode
+// menu, and the one-click side split. Fixed-size so narrow windows
+// keep them clickable while the path truncates.
+func (a *App) markdownPreviewButtons(rel string) {
+	open := a.markdownPreviewOpenMode(displayRelForMarkdown(rel, a.bufsDoc(rel)))
+	eyeInk := colChromeMuted
+	if open != "" {
+		eyeInk = s.Palette.Accent
+	}
+	splitInk := colChromeMuted
+	if open == "side" {
+		splitInk = s.Palette.Accent
+	}
+	btnStyle := func(ink s.Color) s.Attr {
+		return s.Of(s.Width(24), s.Height(20), s.NoShrink(true), s.Radius(radiusControl), s.BorderWidth(0),
+			s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+			s.TextColor(ink), s.Cursor(s.CursorPointer), s.Justify(s.Center), s.Align(s.Center))
+	}
+	ui.Button("").Style(btnStyle(eyeInk)).FocusRing(false).
+		Label("md-eye").
+		Tooltip(locales.MarkdownPreviewTooltip()).
+		Children(func() {
+			ui.Icon(iconEye).Style(s.Width(15), s.Height(15))
+		}).
+		OnClick(func() { a.toggleMarkdownPreviewBySetting() })
+	ui.Button("▾").Style(s.Width(14), s.Height(20), s.NoShrink(true), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0),
+		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+		s.FontSize(10), s.TextColor(eyeInk), s.Cursor(s.CursorPointer),
+		s.Justify(s.Center), s.Align(s.Center)).FocusRing(false).
+		Label("md-eye-menu").
+		Tooltip(locales.MarkdownPreviewTooltip()).
+		Menu(func(m *ui.Menu) {
+			checked := a.markdownPreviewOpenMode(displayRelForMarkdown(rel, a.bufsDoc(rel)))
+			if checked == "" {
+				checked = a.effectiveMarkdownPreviewMode()
+			}
+			m.Item(locales.MarkdownPreviewInEditor()).Checked(checked == "pane").
+				OnClick(func() { a.applyMarkdownPreviewModeChoice("pane") })
+			m.Item(locales.MarkdownPreviewInNewTab()).Checked(checked == "tab").
+				OnClick(func() { a.applyMarkdownPreviewModeChoice("tab") })
+			m.Item(locales.MarkdownPreviewToSide()).Checked(checked == "side").
+				OnClick(func() { a.applyMarkdownPreviewModeChoice("side") })
+			if a.markdownPreviewOpenMode(displayRelForMarkdown(rel, a.bufsDoc(rel))) != "" {
+				m.Separator()
+				m.Item(locales.MarkdownPreviewClose()).
+					OnClick(func() { a.closeMarkdownPreviewFor(a.focusedEffectiveRelPeek()) })
+			}
+		})
+	ui.Button("").Style(btnStyle(splitInk)).FocusRing(false).
+		Label("md-split").
+		Tooltip(locales.MarkdownPreviewToSide()).
+		Children(func() {
+			ui.Icon(iconSplit).Style(s.Width(15), s.Height(15))
+		}).
+		OnClick(func() { a.toggleMarkdownPreviewToSide() })
 }
 
 // formatBytes is the short size label for binary previews
@@ -382,7 +452,9 @@ func (a *App) markdownSurface(g *editorGroup, doc *buffers.Doc, onBack func()) {
 	ui.Column().Style(editorPane, a.editorPaneFocus(g)).Children(func() {
 		a.breadcrumbs(doc.Rel)
 		ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
-			flatButton("← Editor", onBack)
+			if onBack != nil {
+				flatButton("← Editor", onBack)
+			}
 			ui.Text(doc.DisplayPath() + " (preview)").Style(mutedText)
 		})
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
@@ -397,13 +469,121 @@ func (a *App) markdownSurface(g *editorGroup, doc *buffers.Doc, onBack func()) {
 							continue
 						}
 						text := chunk.text
-						markdown.View(func() string {
+						doc := doc
+						var view *markdown.ViewElement
+						opts := a.markdownOptions(doc, func(name string) bool {
+							if view == nil {
+								return false
+							}
+							return view.ScrollToAnchor(name)
+						})
+						view = markdown.View(func() string {
 							_ = doc.State.Version()
 							return text
-						}, nil)
+						}, opts)
 					}
 				})
 			})
 		})
 	})
+}
+
+// markdownOpenURL opens an external link in the system browser; a
+// seam so link handling stays testable headless.
+var markdownOpenURL = func(url string) { updaterOpenURLFn(url) }
+
+// markdownImageDir is the local directory relative images resolve
+// against: the doc's folder under a local project root (the doc's
+// own folder for external docs). Remote projects yield "" (no load).
+func (a *App) markdownImageDir(doc *buffers.Doc) string {
+	if doc == nil {
+		return ""
+	}
+	if doc.External() {
+		return filepath.Dir(doc.Abs)
+	}
+	if a.proj == nil || a.proj.T == nil {
+		return ""
+	}
+	if _, ok := a.proj.T.(*transport.Local); !ok {
+		return ""
+	}
+	root := a.proj.T.RootAbs()
+	if root == "" {
+		return ""
+	}
+	dir := path.Dir(doc.Rel)
+	if dir == "." || dir == "" {
+		return root
+	}
+	return filepath.Join(root, filepath.FromSlash(dir))
+}
+
+// markdownOptions wires a preview's links and images: relative
+// links open project files, anchors scroll via the view element,
+// and http/https/mailto go to the system browser.
+func (a *App) markdownOptions(doc *buffers.Doc, scrollAnchor func(string) bool) *markdown.Options {
+	opts := &markdown.Options{
+		OnLink: func(dest string) { a.handleMarkdownLink(doc, scrollAnchor, dest) },
+	}
+	if dir := a.markdownImageDir(doc); dir != "" {
+		opts.LoadImage = markdown.FileImages(dir)
+	}
+	return opts
+}
+
+// handleMarkdownLink routes one preview link click.
+func (a *App) handleMarkdownLink(doc *buffers.Doc, scrollAnchor func(string) bool, dest string) {
+	dest = strings.TrimSpace(dest)
+	if dest == "" {
+		return
+	}
+	if strings.HasPrefix(dest, "#") {
+		if scrollAnchor != nil {
+			scrollAnchor(dest)
+		}
+		return
+	}
+	if ui.SafeToOpen(dest) {
+		markdownOpenURL(dest)
+		return
+	}
+	if doc == nil {
+		return
+	}
+	if doc.External() {
+		if abs, ok := markdownRelativeRel(filepath.ToSlash(doc.Abs), dest); ok {
+			a.openExternalAbs(filepath.FromSlash(abs))
+		}
+		return
+	}
+	if rel, ok := markdownRelativeRel(doc.Rel, dest); ok {
+		a.openRel(rel, nil, false)
+	}
+}
+
+// markdownRelativeRel resolves dest against fromRel's folder as a
+// slash project path; fragments/queries drop, escapes and absolute
+// or scheme destinations are refused.
+func markdownRelativeRel(fromRel, dest string) (string, bool) {
+	if i := strings.IndexAny(dest, "#?"); i >= 0 {
+		dest = dest[:i]
+	}
+	if dest == "" {
+		return "", false
+	}
+	if unesc, err := url.PathUnescape(dest); err == nil {
+		dest = unesc
+	}
+	if strings.Contains(dest, "://") || strings.HasPrefix(dest, "/") || path.IsAbs(dest) {
+		return "", false
+	}
+	if i := strings.Index(dest, ":"); i >= 0 && !strings.Contains(dest[:i], "/") && i > 0 {
+		return "", false
+	}
+	joined := path.Join(path.Dir(fromRel), strings.ReplaceAll(dest, "\\", "/"))
+	if joined == "." || joined == ".." || strings.HasPrefix(joined, "../") {
+		return "", false
+	}
+	return joined, true
 }

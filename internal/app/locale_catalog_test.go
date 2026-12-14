@@ -31,8 +31,8 @@ func TestLocaleCatalogKeysMatch(t *testing.T) {
 	if en["@@locale"] != "en" || zh["@@locale"] != "zh-Hans" {
 		t.Fatalf("@@locale en=%q zh=%q", en["@@locale"], zh["@@locale"])
 	}
-	if len(en) != 560 || len(zh) != 560 {
-		t.Fatalf("catalog sizes en=%d zh=%d, want 560 incl @@locale (559 messages)", len(en), len(zh))
+	if len(en) != 568 || len(zh) != 568 {
+		t.Fatalf("catalog sizes en=%d zh=%d, want 568 incl @@locale (567 messages)", len(en), len(zh))
 	}
 	for k := range en {
 		zv, ok := zh[k]
@@ -73,8 +73,8 @@ func TestCommandTitlesEnglishVerbatim(t *testing.T) {
 	a := New()
 	closeAppOnCleanup(t, a)
 	cmds := a.commandList()
-	if len(cmds) != 106 {
-		t.Fatalf("command count = %d, want 106", len(cmds))
+	if len(cmds) != 107 {
+		t.Fatalf("command count = %d, want 107", len(cmds))
 	}
 	for id, want := range commandTitleSamples {
 		c, ok := a.commandByID(id)
@@ -198,6 +198,7 @@ var settingsRowTitleCases = []struct{ key, en, zh string }{
 	{"editorFontFeatures", "Editor Font Features", "编辑器字体特性"},
 	{"columnGuides", "Column Guides", "列参考线"},
 	{"previewMermaid", "Mermaid Preview", "Mermaid 预览"},
+	{"markdownPreviewMode", "Markdown Preview Mode", "Markdown 预览模式"},
 	{"editorStickyScroll", "Sticky Scroll", "吸顶滚动"},
 	{"editorStickyScrollDepth", "Sticky Scroll Depth", "吸顶滚动层数"},
 	{"editorMinimap", "Editor Minimap", "编辑器微型地图"},
@@ -219,8 +220,8 @@ var settingsRowTitleCases = []struct{ key, en, zh string }{
 }
 
 func TestSettingsRowTitlesEnglishVerbatim(t *testing.T) {
-	if len(settingsRowTitleCases) != 34 {
-		t.Fatalf("settings row title cases = %d, want 34", len(settingsRowTitleCases))
+	if len(settingsRowTitleCases) != 35 {
+		t.Fatalf("settings row title cases = %d, want 35", len(settingsRowTitleCases))
 	}
 	seen := map[string]bool{}
 	for _, tc := range settingsRowTitleCases {
@@ -257,8 +258,8 @@ func TestSettingsRowTitlesZhHansAndFallback(t *testing.T) {
 	for _, r := range a.allSettingsRows() {
 		byKey[r.Key()] = r
 	}
-	if len(byKey) != 34 {
-		t.Fatalf("allSettingsRows = %d rows, want 34", len(byKey))
+	if len(byKey) != 35 {
+		t.Fatalf("allSettingsRows = %d rows, want 35", len(byKey))
 	}
 	for _, tc := range settingsRowTitleCases {
 		if got := settingsRowTitle(tc.key); got != tc.zh {
@@ -322,6 +323,7 @@ var settingsRowHintCases = []struct{ key, en, zh string }{
 	{"editorFontFeatures", "Comma-separated OpenType features, e.g. calt=0, liga=0; empty disables features.", "逗号分隔的 OpenType 特性，例如 calt=0, liga=0；为空时禁用特性。"},
 	{"columnGuides", "Column ruler positions (e.g. 80, 100); empty hides. Folder [] explicitly hides the user value.", "列参考线位置（例如 80, 100）；为空时隐藏。文件夹中的 [] 会显式隐藏用户值。"},
 	{"previewMermaid", "Render Mermaid diagrams in Markdown preview; off shows the fence source.", "在 Markdown 预览中渲染 Mermaid 图表；关闭时显示代码围栏源码。"},
+	{"markdownPreviewMode", "Where the eye-button Markdown preview opens: in the editor pane, in a new tab, or split to the side. User-level only, no folder override; tab is the default.", "眼睛按钮的 Markdown 预览打开位置：页内、新标签页或分栏到侧边。仅用户级，无文件夹覆盖；默认新标签页。"},
 	{"editorStickyScroll", "Pin enclosing scope lines at the top while scrolling; click a pinned line to jump to it. Absent = on.", "滚动时将外层作用域行固定在编辑器顶部；点击固定行可跳转到该行。未设置时为开启。"},
 	{"editorStickyScrollDepth", "Number of pinned scope levels to show (1-3); absent = 2. Only applies when Sticky Scroll is on.", "要显示的固定作用域层级数（1-3）；未设置时为 2。仅在开启吸顶滚动时生效。"},
 	{"editorMinimap", "Show a per-line minimap at the right edge of the editor; absent = off. Window-level, no folder override.", "在编辑器右侧显示逐行缩览图；未设置时为关闭。窗口级，无文件夹覆盖。"},
@@ -342,8 +344,8 @@ var settingsRowHintCases = []struct{ key, en, zh string }{
 }
 
 func TestSettingsRowHintsEnglishVerbatim(t *testing.T) {
-	if len(settingsRowHintCases) != 33 {
-		t.Fatalf("settings row hint cases = %d, want 33", len(settingsRowHintCases))
+	if len(settingsRowHintCases) != 34 {
+		t.Fatalf("settings row hint cases = %d, want 34", len(settingsRowHintCases))
 	}
 	seen := map[string]bool{}
 	for _, tc := range settingsRowHintCases {

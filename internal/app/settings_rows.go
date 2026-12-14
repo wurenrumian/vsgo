@@ -76,6 +76,8 @@ func settingsRowTitle(key string) string {
 		return locales.SettingsRowColumnGuides()
 	case "previewMermaid":
 		return locales.SettingsRowPreviewMermaid()
+	case "markdownPreviewMode":
+		return locales.SettingsRowMarkdownPreviewMode()
 	case "editorStickyScroll":
 		return locales.SettingsRowEditorStickyScroll()
 	case "editorStickyScrollDepth":
@@ -154,6 +156,8 @@ func settingsRowEnglishTitle(key string) string {
 		return en.SettingsRowColumnGuides()
 	case "previewMermaid":
 		return en.SettingsRowPreviewMermaid()
+	case "markdownPreviewMode":
+		return en.SettingsRowMarkdownPreviewMode()
 	case "editorStickyScroll":
 		return en.SettingsRowEditorStickyScroll()
 	case "editorStickyScrollDepth":
@@ -231,6 +235,8 @@ func settingsRowHint(key string) string {
 		return locales.SettingsRowHintColumnGuides()
 	case "previewMermaid":
 		return locales.SettingsRowHintPreviewMermaid()
+	case "markdownPreviewMode":
+		return locales.SettingsRowHintMarkdownPreviewMode()
 	case "editorStickyScroll":
 		return locales.SettingsRowHintEditorStickyScroll()
 	case "editorStickyScrollDepth":
@@ -307,6 +313,8 @@ func settingsRowEnglishHint(key string) string {
 		return en.SettingsRowHintColumnGuides()
 	case "previewMermaid":
 		return en.SettingsRowHintPreviewMermaid()
+	case "markdownPreviewMode":
+		return en.SettingsRowHintMarkdownPreviewMode()
 	case "editorStickyScroll":
 		return en.SettingsRowHintEditorStickyScroll()
 	case "editorStickyScrollDepth":
@@ -558,6 +566,8 @@ func (a *App) panelEffectiveRaw(key string) json.RawMessage {
 		return jsonBoolRaw(a.effectiveFixAllOnSave())
 	case "autoSave":
 		return jsonStringRaw(a.effectiveAutoSave())
+	case "markdownPreviewMode":
+		return jsonStringRaw(a.effectiveMarkdownPreviewMode())
 	}
 	return a.prefJSONValue(key)
 }
@@ -829,6 +839,15 @@ func settingsEnumLabel(key, value string) string {
 			return locales.SettingsEnumAfterDelay()
 		case "onFocusChange":
 			return locales.SettingsEnumOnFocusChange()
+		}
+	case "markdownPreviewMode":
+		switch value {
+		case "pane":
+			return locales.MarkdownPreviewInEditor()
+		case "tab":
+			return locales.MarkdownPreviewInNewTab()
+		case "side":
+			return locales.MarkdownPreviewToSide()
 		}
 	case "appIcon":
 		switch value {

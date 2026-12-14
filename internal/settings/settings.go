@@ -130,6 +130,7 @@ type Settings struct {
 	UpdatesAutoCheck        bool     `json:"updatesAutoCheck,omitempty"`    // background update checks; off = no network until manual check
 	UpdatesAutoDownload     bool     `json:"updatesAutoDownload,omitempty"` // install found updates without asking; needs UpdatesAutoCheck
 	SearchHistory           []string `json:"searchHistory,omitempty"`       // last 20 queries, most recent first
+	MarkdownPreviewMode     string   `json:"markdownPreviewMode,omitempty"` // ""/"tab" (default) | "pane" | "side"; eye-button preview placement, user-level only
 
 	SidebarWidth      float32            `json:"sidebarWidth,omitempty"`
 	BottomPanelHeight float32            `json:"bottomPanelHeight,omitempty"` // bottom panel area height, 0 = default (180)
@@ -244,6 +245,25 @@ func NormalizeAutoSave(v string) string {
 	default:
 		return ""
 	}
+}
+
+// NormalizeMarkdownPreviewMode keeps known modes; unknown values collapse to "" (tab).
+func NormalizeMarkdownPreviewMode(v string) string {
+	switch v {
+	case "", "pane", "tab", "side":
+		return v
+	default:
+		return ""
+	}
+}
+
+// EffectiveMarkdownPreviewMode resolves the stored mode: "" means tab.
+func (s Settings) EffectiveMarkdownPreviewMode() string {
+	switch s.MarkdownPreviewMode {
+	case "pane", "side":
+		return s.MarkdownPreviewMode
+	}
+	return "tab"
 }
 
 // NormalizeLocale keeps known UI languages; unknown values collapse to "" (follow system).
@@ -398,6 +418,7 @@ func Load(path string, prefsKeys, stateKeys []string) Settings {
 	loaded.UiFontFamily = NormalizeUIFontFamily(loaded.UiFontFamily)
 	loaded.SearchHistory = NormalizeSearchHistory(loaded.SearchHistory)
 	loaded.AutoSave = NormalizeAutoSave(loaded.AutoSave)
+	loaded.MarkdownPreviewMode = NormalizeMarkdownPreviewMode(loaded.MarkdownPreviewMode)
 	switch loaded.ThemeMode {
 	case "", "dark", "light", "system":
 	default:

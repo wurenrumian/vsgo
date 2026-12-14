@@ -142,6 +142,10 @@ var settingsSchema = []settingsField{
 		Options: []string{"off", "afterDelay", "onFocusChange"}, Folder: false,
 	},
 	{
+		Key: "markdownPreviewMode", Category: settingsCategoryEditor, Kind: settingsKindEnum,
+		Options: []string{"pane", "tab", "side"}, Folder: false,
+	},
+	{
 		Key: "scmAllBranches", Category: settingsCategoryGit, Kind: settingsKindBool,
 		Folder: false,
 	},

@@ -670,6 +670,18 @@ func (msgs Messages) CommandEditorActionMarkdownPreviewTab() string {
 	return Catalog.Format(msgs.locale, "command_editor_action_markdownPreviewTab", nil)
 }
 
+// CommandEditorActionMarkdownPreviewToSide says "Markdown: Open Preview to the Side"
+// in the language the app shows.
+func CommandEditorActionMarkdownPreviewToSide() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionMarkdownPreviewToSide() })
+}
+
+// CommandEditorActionMarkdownPreviewToSide says "Markdown: Open Preview to the Side"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionMarkdownPreviewToSide() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_markdownPreviewToSide", nil)
+}
+
 // CommandWorkbenchActionSplitEditorRight says "Split Editor Right"
 // in the language the app shows.
 func CommandWorkbenchActionSplitEditorRight() string {
@@ -2002,6 +2014,18 @@ func (msgs Messages) SettingsRowPreviewMermaid() string {
 	return Catalog.Format(msgs.locale, "settings_row_previewMermaid", nil)
 }
 
+// SettingsRowMarkdownPreviewMode says "Markdown Preview Mode"
+// in the language the app shows.
+func SettingsRowMarkdownPreviewMode() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowMarkdownPreviewMode() })
+}
+
+// SettingsRowMarkdownPreviewMode says "Markdown Preview Mode"
+// in the language of msgs.
+func (msgs Messages) SettingsRowMarkdownPreviewMode() string {
+	return Catalog.Format(msgs.locale, "settings_row_markdownPreviewMode", nil)
+}
+
 // SettingsRowEditorStickyScroll says "Sticky Scroll"
 // in the language the app shows.
 func SettingsRowEditorStickyScroll() string {
@@ -2336,6 +2360,18 @@ func SettingsRowHintPreviewMermaid() string {
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintPreviewMermaid() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_previewMermaid", nil)
+}
+
+// SettingsRowHintMarkdownPreviewMode says "Where the eye-button Markdown preview opens: in the editor pane, in a new tab, or split to the side. User-level only,…"
+// in the language the app shows.
+func SettingsRowHintMarkdownPreviewMode() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintMarkdownPreviewMode() })
+}
+
+// SettingsRowHintMarkdownPreviewMode says "Where the eye-button Markdown preview opens: in the editor pane, in a new tab, or split to the side. User-level only,…"
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintMarkdownPreviewMode() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_markdownPreviewMode", nil)
 }
 
 // SettingsRowHintEditorStickyScroll says "Pin enclosing scope lines at the top while scrolling; click a pinned line to jump to it. Absent = on."
@@ -3812,6 +3848,66 @@ func ToastMarkdownPreviewOnlyMarkdown() string {
 // in the language of msgs.
 func (msgs Messages) ToastMarkdownPreviewOnlyMarkdown() string {
 	return Catalog.Format(msgs.locale, "toast_markdown_preview_only_markdown", nil)
+}
+
+// MarkdownPreviewInEditor says "Preview in Editor"
+// in the language the app shows.
+func MarkdownPreviewInEditor() string {
+	return i18n.Say(func(l string) string { return In(l).MarkdownPreviewInEditor() })
+}
+
+// MarkdownPreviewInEditor says "Preview in Editor"
+// in the language of msgs.
+func (msgs Messages) MarkdownPreviewInEditor() string {
+	return Catalog.Format(msgs.locale, "markdown_preview_in_editor", nil)
+}
+
+// MarkdownPreviewInNewTab says "Preview in New Tab"
+// in the language the app shows.
+func MarkdownPreviewInNewTab() string {
+	return i18n.Say(func(l string) string { return In(l).MarkdownPreviewInNewTab() })
+}
+
+// MarkdownPreviewInNewTab says "Preview in New Tab"
+// in the language of msgs.
+func (msgs Messages) MarkdownPreviewInNewTab() string {
+	return Catalog.Format(msgs.locale, "markdown_preview_in_new_tab", nil)
+}
+
+// MarkdownPreviewToSide says "Preview to the Side"
+// in the language the app shows.
+func MarkdownPreviewToSide() string {
+	return i18n.Say(func(l string) string { return In(l).MarkdownPreviewToSide() })
+}
+
+// MarkdownPreviewToSide says "Preview to the Side"
+// in the language of msgs.
+func (msgs Messages) MarkdownPreviewToSide() string {
+	return Catalog.Format(msgs.locale, "markdown_preview_to_side", nil)
+}
+
+// MarkdownPreviewClose says "Close Preview"
+// in the language the app shows.
+func MarkdownPreviewClose() string {
+	return i18n.Say(func(l string) string { return In(l).MarkdownPreviewClose() })
+}
+
+// MarkdownPreviewClose says "Close Preview"
+// in the language of msgs.
+func (msgs Messages) MarkdownPreviewClose() string {
+	return Catalog.Format(msgs.locale, "markdown_preview_close", nil)
+}
+
+// MarkdownPreviewTooltip says "Preview Markdown"
+// in the language the app shows.
+func MarkdownPreviewTooltip() string {
+	return i18n.Say(func(l string) string { return In(l).MarkdownPreviewTooltip() })
+}
+
+// MarkdownPreviewTooltip says "Preview Markdown"
+// in the language of msgs.
+func (msgs Messages) MarkdownPreviewTooltip() string {
+	return Catalog.Format(msgs.locale, "markdown_preview_tooltip", nil)
 }
 
 // ToastSettingsNotSavedNewer says "Settings not saved: {file} was written by a newer version of VSGO; this build left it untouched."
