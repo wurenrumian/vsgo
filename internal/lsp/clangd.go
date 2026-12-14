@@ -8,17 +8,21 @@ import (
 	"time"
 )
 
-// clangd doesn't recognize .cuh by extension, so its fallback compile
-// command fails with fe_expected_compiler_job. Overlay a compile command
-// with `-x cuda`, preserving flags from a compilation database or
-// compile_flags.txt when present.
+// CUDA sources: clang recognizes .cu as CUDA by extension, but treats
+// .cuh as an unknown linker input (fe_expected_compiler_job). Overlay a
+// compile command with `-x cuda` and the host CUDA path for both,
+// preserving flags from a compilation database or compile_flags.txt.
 func (m *Manager) prepareClangdDoc(srv *server, td *trackedDoc) error {
 	if srv == nil || srv.spec.Name != "clangd" || td == nil || m.t == nil {
 		return nil
 	}
 	uri := td.src.URI()
 	rel, ok := m.t.URIToRel(uri)
-	if !ok || !strings.EqualFold(path.Ext(rel), ".cuh") {
+	if !ok {
+		return nil
+	}
+	ext := strings.ToLower(path.Ext(rel))
+	if ext != ".cu" && ext != ".cuh" {
 		return nil
 	}
 	abs, ok := m.t.AbsFromURI(uri)

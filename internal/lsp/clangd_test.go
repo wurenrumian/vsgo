@@ -44,14 +44,23 @@ func TestClangdCUDACommandFallbackFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	mgr := NewManager(lt)
-	abs := lt.RelToAbs("src/kernel.cuh")
-	args, wd, need := mgr.clangdCUDACommand(".", "src/kernel.cuh", abs)
-	want := []string{"clang", "-x", "cuda", "-std=c++17", "-Iinclude", "--", abs}
-	if !need || !reflect.DeepEqual(args, want) {
-		t.Fatalf("command = %q need=%v, want %q", args, need, want)
+	for _, name := range []string{"src/kernel.cuh", "src/kernel.cu"} {
+		abs := lt.RelToAbs(name)
+		args, wd, need := mgr.clangdCUDACommand(".", name, abs)
+		want := []string{"clang", "-x", "cuda", "-std=c++17", "-Iinclude", "--", abs}
+		if !need || !reflect.DeepEqual(args, want) {
+			t.Fatalf("%s command = %q need=%v, want %q", name, args, need, want)
+		}
+		if wd != lt.RelToAbs("src") {
+			t.Fatalf("%s working dir = %q, want %q", name, wd, lt.RelToAbs("src"))
+		}
 	}
-	if wd != lt.RelToAbs("src") {
-		t.Fatalf("working dir = %q, want %q", wd, lt.RelToAbs("src"))
+	t.Setenv("CUDA_PATH", `E:\NVIDIA\CUDA\v12.8`)
+	abs := lt.RelToAbs("src/kernel.cu")
+	args, _, need := mgr.clangdCUDACommand(".", "src/kernel.cu", abs)
+	want := []string{"clang", "-x", "cuda", `--cuda-path=E:\NVIDIA\CUDA\v12.8`, "-std=c++17", "-Iinclude", "--", abs}
+	if !need || !reflect.DeepEqual(args, want) {
+		t.Fatalf("CUDA_PATH command = %q need=%v, want %q", args, need, want)
 	}
 }
 
@@ -124,35 +133,44 @@ func TestClangdCUDAHeaderIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	buf := editor.NewBuffer(src)
-	doc := &cudaTestDoc{uri: lt.RelURI("kernel.cuh"), buf: buf}
-	mgr := NewManager(lt)
-	mgr.Logf = t.Logf
-	diagCh := make(chan []string, 8)
-	mgr.OnDiagnostics = func(_ string, diags []editor.Diagnostic, codes []string) {
-		select {
-		case diagCh <- codes:
-		default:
-		}
-	}
-	defer mgr.Close()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	mgr.Track(doc)
-	go mgr.SyncLoop(ctx)
-
-	deadline := time.After(20 * time.Second)
-	for {
-		select {
-		case codes := <-diagCh:
-			for _, code := range codes {
-				if code == "fe_expected_compiler_job" {
-					t.Fatalf("clangd still treats .cuh as unknown extension: %v", codes)
+	for _, name := range []string{"kernel.cuh", "kernel.cu"} {
+		t.Run(name, func(t *testing.T) {
+			if name == "kernel.cu" {
+				if err := os.WriteFile(filepath.Join(dir, "kernel.cu"), []byte(src), 0o644); err != nil {
+					t.Fatal(err)
 				}
 			}
-			return
-		case <-deadline:
-			t.Fatal("no clangd diagnostics for .cuh within 20s")
-		}
+			buf := editor.NewBuffer(src)
+			doc := &cudaTestDoc{uri: lt.RelURI(name), buf: buf}
+			mgr := NewManager(lt)
+			mgr.Logf = t.Logf
+			diagCh := make(chan []string, 8)
+			mgr.OnDiagnostics = func(_ string, diags []editor.Diagnostic, codes []string) {
+				select {
+				case diagCh <- codes:
+				default:
+				}
+			}
+			defer mgr.Close()
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			mgr.Track(doc)
+			go mgr.SyncLoop(ctx)
+
+			deadline := time.After(20 * time.Second)
+			for {
+				select {
+				case codes := <-diagCh:
+					for _, code := range codes {
+						if code == "fe_expected_compiler_job" {
+							t.Fatalf("clangd rejected %s: %v", name, codes)
+						}
+					}
+					return
+				case <-deadline:
+					t.Fatalf("no clangd diagnostics for %s within 20s", name)
+				}
+			}
+		})
 	}
 }
