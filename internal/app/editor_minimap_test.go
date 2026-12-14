@@ -108,13 +108,16 @@ func TestMinimapSliceBarsVisibleLinesOnly(t *testing.T) {
 	b.WriteString("  // a comment here\n")         // 302: comment bar
 	b.WriteString(strings.Repeat(" ", 60) + "x\n") // 303: indent past budget, skipped
 	b.WriteString(strings.Repeat("x", 500) + "\n") // 304: long, clamped
+	b.WriteString("\t}\n")                         // 305: one column at indent, too short
+	b.WriteString("if\n")                          // 306: two columns, too short
+	b.WriteString("x = 1\n")                       // 307: five columns, kept
 	buf := editor.NewBuffer(b.String())
 	buf.SetLanguage(editor.LanguageFor("x.go"))
-	bars := minimapSliceBars(buf, 300, 305)
+	bars := minimapSliceBars(buf, 300, 308)
 	byLine := map[int]minimapBar{}
 	for _, bar := range bars {
-		if bar.Line < 300 || bar.Line >= 305 {
-			t.Errorf("bar line = %d, want within slice [300,305)", bar.Line)
+		if bar.Line < 300 || bar.Line >= 308 {
+			t.Errorf("bar line = %d, want within slice [300,308)", bar.Line)
 		}
 		if bar.EndCol > minimapColBudget || bar.StartCol < 0 || bar.EndCol <= bar.StartCol {
 			t.Errorf("bar %+v outside column budget", bar)
@@ -135,6 +138,14 @@ func TestMinimapSliceBarsVisibleLinesOnly(t *testing.T) {
 	}
 	if bar, ok := byLine[304]; !ok || bar.EndCol != minimapColBudget {
 		t.Errorf("long bar = %+v ok=%v, want EndCol clamped to budget %d", bar, ok, minimapColBudget)
+	}
+	for _, line := range []int{305, 306} {
+		if bar, ok := byLine[line]; ok {
+			t.Errorf("short line %d got a bar: %+v, want none below %d columns", line, bar, minimapMinBarCols)
+		}
+	}
+	if _, ok := byLine[307]; !ok {
+		t.Errorf("5-column line got no bar, want one")
 	}
 	if got := minimapSliceBars(buf, 500, 500); len(got) != 0 {
 		t.Errorf("empty slice bars = %d, want 0", len(got))

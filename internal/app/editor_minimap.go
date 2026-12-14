@@ -12,12 +12,16 @@ import (
 )
 
 const (
-	minimapWidth      = 80
-	minimapWidthMin   = 60
-	minimapWidthMax   = 120
-	minimapMinLines   = 200
-	minimapMinHeight  = 100
-	minimapColBudget  = 48
+	minimapWidth     = 80
+	minimapWidthMin  = 60
+	minimapWidthMax  = 120
+	minimapMinLines  = 200
+	minimapMinHeight = 100
+	minimapColBudget = 48
+	// Bars narrower than this many visual columns are single- and
+	// two-character lines (a lone brace, `if`); at strip width they
+	// read as stray dots, so they are not drawn at all.
+	minimapMinBarCols = 3
 	minimapSliderMinH = 10
 	// minimapScrollbarW is the self-drawn scrollbar at the strip's
 	// right edge; the editor's native bars are hidden while shown.
@@ -91,8 +95,8 @@ func minimapLineBlock(line string) (minimapBlock, bool) {
 }
 
 // minimapSliceBars builds the bars for lines [start,end) of buf.
-// Blank lines and lines indented past the column budget are skipped;
-// ends clamp to the budget.
+// Blank lines, lines indented past the column budget and lines too
+// short to read as a bar are skipped; ends clamp to the budget.
 func minimapSliceBars(buf *editor.Buffer, start, end int) []minimapBar {
 	bars := make([]minimapBar, 0, max(0, end-start))
 	for i := start; i < end; i++ {
@@ -100,7 +104,11 @@ func minimapSliceBars(buf *editor.Buffer, start, end int) []minimapBar {
 		if !ok || b.StartCol >= minimapColBudget {
 			continue
 		}
-		bars = append(bars, minimapBar{Line: i, StartCol: b.StartCol, EndCol: min(b.EndCol, minimapColBudget), Comment: b.Comment})
+		endCol := min(b.EndCol, minimapColBudget)
+		if endCol-b.StartCol < minimapMinBarCols {
+			continue
+		}
+		bars = append(bars, minimapBar{Line: i, StartCol: b.StartCol, EndCol: endCol, Comment: b.Comment})
 	}
 	return bars
 }
