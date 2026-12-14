@@ -473,7 +473,7 @@ func (a *App) fileTree() {
 		func(n workspace.Node, r ui.TreeRow) {
 			a.cacheTreeRowEl(n.Rel, r.Element())
 			// The menu hangs on a full-width row container (not the
-			row := ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center))
+			row := ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Padding(0, 4, 0, 0))
 			row.ContextMenu(func(m *ui.Menu) {
 				a.fileContextMenu(m, n)
 				if n.IsDir {

@@ -265,3 +265,34 @@ func TestStickyScrollOffPinsNothing(t *testing.T) {
 		}
 	}
 }
+
+func TestStickyScrollFlushTop(t *testing.T) {
+	a, tt, cx, cy := openStickyDoc(t, false)
+	doc := a.activeDoc()
+	if doc == nil || doc.State == nil {
+		t.Fatal("active doc/state nil")
+	}
+	st := doc.State
+	if !pollUntil(tt, func() bool {
+		return st.ViewportHeight() > 0 && st.LineTop(112) > 2*st.ViewportHeight()
+	}) {
+		t.Fatalf("layout not ready: vh=%.1f total=%.1f", st.ViewportHeight(), st.LineTop(112))
+	}
+	dy := float32(st.LineTop(10) - st.ScrollY())
+	tt.Wheel(ui.Point{X: cx, Y: cy}, 0, dy, true, 0)
+	if !pollUntil(tt, func() bool { return tt.HasExactText("func Alpha() {") }) {
+		t.Fatalf("pinned row missing; texts=%q", tt.Texts())
+	}
+	tt.Advance(100 * time.Millisecond)
+	// Top(0) against the editor column: the pin starts at the column
+	// top, 2px above the editor element (its MarginTop(2) strip), so
+	// no background gap shows between the pin and the tab bar above.
+	eb := a.editorEl.Bounds()
+	r, ok := tt.Find("sticky:2")
+	if !ok {
+		t.Fatalf("sticky:2 not found; texts=%q", tt.Texts())
+	}
+	if r.Y != eb.Y-2 || r.X != eb.X || r.W != eb.W {
+		t.Fatalf("sticky rect=%+v editor=%+v, want flush top (editor.Y-2) and full editor width", r, eb)
+	}
+}

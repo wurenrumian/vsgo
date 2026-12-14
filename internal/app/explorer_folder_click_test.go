@@ -155,3 +155,27 @@ func TestTreeFileClickSelectsWithoutTogglingFolder(t *testing.T) {
 		t.Fatal("file click toggled its parent folder")
 	}
 }
+
+func TestExplorerTreeBadgeTrailingPad(t *testing.T) {
+	a, tt := openGitFixture(t)
+	if !pollUntil(tt, func() bool {
+		st := a.gitState.status.Peek()
+		return st != nil && st.Files["untracked.go"].Untracked
+	}) {
+		t.Fatalf("status not loaded: %+v badge=%q", a.gitState.status.Peek(), a.gitFileBadge("untracked.go"))
+	}
+	tt.Advance(150 * time.Millisecond)
+	badge, ok := tt.Find(a.gitFileBadge("untracked.go"))
+	if !ok {
+		t.Fatalf("badge %q not found; texts=%q", a.gitFileBadge("untracked.go"), tt.Texts())
+	}
+	el, ok := a.treeRowEls["untracked.go"]
+	if !ok {
+		t.Fatal("untracked.go tree row not mounted")
+	}
+	row := el.Bounds()
+	gap := (row.X + row.W) - (badge.X + badge.W)
+	if gap < 8 || gap > 12 {
+		t.Fatalf("badge trailing pad = %.1f, want 8-10 (row=%+v badge=%+v)", gap, row, badge)
+	}
+}

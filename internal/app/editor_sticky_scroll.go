@@ -12,7 +12,7 @@ import (
 	"vsgo/internal/buffers"
 )
 
-var colStickyBG = s.LightDark(s.RGBA(255, 255, 255, 0.92), s.RGBA(30, 30, 30, 0.92))
+var colStickyBG = colEditorBG
 
 type stickyPin struct {
 	line int
@@ -305,8 +305,7 @@ func (a *App) stickyOverlay(ctrl *stickyController, st *editor.State, doc *buffe
 			fontSize = st.Font.Size
 		}
 		left := st.TextX()
-		ui.Column().Style(s.Position(s.Absolute), s.Top(2), s.Left(0), s.Right(0), s.ZIndex(30),
-			s.Shadow(s.BoxShadow{Y: 2, Blur: 6, Color: s.RGBA(0, 0, 0, 0.18)})).Children(func() {
+		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.ZIndex(30)).Children(func() {
 			for _, pin := range pins {
 				pin := pin
 				ui.Row().Style(s.Height(lineH), s.Padding(0, 8, 0, left), s.Align(s.Center),
