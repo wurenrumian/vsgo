@@ -273,6 +273,7 @@ func (a *App) groupDiffView(g *editorGroup, t groupTab) {
 			})
 			return
 		}
+		a.bindDiffTopBars(ds)
 		el := editor.DiffView(ds).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
 		attachDiffSmoothScroll(el, ds, a.zoomBy)
 	})

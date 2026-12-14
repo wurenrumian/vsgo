@@ -6,12 +6,16 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/bg"
+	"vsgo/internal/buffers"
 	"vsgo/internal/locales"
+	"vsgo/internal/lsp"
 	"vsgo/internal/transport"
 )
 
@@ -236,6 +240,116 @@ func (a *App) remoteFolderBrowserView() {
 				})
 				ui.Button("Cancel").Style(styleBoxButton, s.Height(28)).OnClick(func() { a.closeRemoteFolderBrowser() })
 			})
+		})
+	})
+}
+
+type preloadedFile struct {
+	rel      string
+	abs      string
+	data     []byte
+	info     transport.Info
+	external bool
+	ok       bool
+}
+
+// preloadLocationTarget reads an unopened jump target off the UI thread so
+// jumpToLocation registers and renders it without blocking on SFTP.
+func preloadLocationTarget(ctx context.Context, t transport.Transport, bufs *buffers.Manager, loc lsp.Location) preloadedFile {
+	if t == nil || bufs == nil {
+		return preloadedFile{}
+	}
+	if _, isLocal := t.(*transport.Local); isLocal {
+		return preloadedFile{}
+	}
+	if rel, ok := t.URIToRel(loc.URI); ok {
+		if _, open := bufs.Get(rel); open {
+			return preloadedFile{}
+		}
+		data, info, err := bufs.FetchFile(ctx, rel)
+		if err != nil {
+			return preloadedFile{}
+		}
+		return preloadedFile{rel: rel, data: data, info: info, ok: true}
+	}
+	if abs, ok := t.AbsFromURI(loc.URI); ok {
+		if _, open := bufs.Get(buffers.KeyForExternal(abs)); open {
+			return preloadedFile{}
+		}
+		data, err := t.ReadAbs(abs)
+		if err != nil {
+			return preloadedFile{}
+		}
+		return preloadedFile{abs: abs, data: data, external: true, ok: true}
+	}
+	return preloadedFile{}
+}
+
+func (a *App) installPreloaded(pf preloadedFile) {
+	if !pf.ok || a.bufs == nil {
+		return
+	}
+	if pf.external {
+		_, _ = a.bufs.OpenExternal(pf.abs, pf.data, int64(len(pf.data)), time.Time{})
+		return
+	}
+	_, _ = a.bufs.OpenPreloaded(pf.rel, pf.data, pf.info)
+}
+
+// openRelAsync opens rel without stalling the UI thread on unopened remote
+// files; local or already-open files stay synchronous.
+func (a *App) openRelAsync(rel string, pos *editor.Pos, preview, pushJump bool) {
+	if a.bufs == nil || rel == "" {
+		return
+	}
+	if _, open := a.bufs.Get(rel); open || a.proj == nil || a.proj.T == nil {
+		if preview {
+			if pushJump {
+				a.pushCurrent()
+			}
+			a.openPreviewRel(rel, pos)
+		} else {
+			a.openRel(rel, pos, pushJump)
+		}
+		return
+	}
+	if _, isLocal := a.proj.T.(*transport.Local); isLocal {
+		if preview {
+			if pushJump {
+				a.pushCurrent()
+			}
+			a.openPreviewRel(rel, pos)
+		} else {
+			a.openRel(rel, pos, pushJump)
+		}
+		return
+	}
+	ticket := a.remoteOpenGen.Next()
+	bundle := a.activeBundle
+	bufs := a.bufs
+	ctx := a.gitCtx()
+	var posCopy *editor.Pos
+	if pos != nil {
+		p := *pos
+		posCopy = &p
+	}
+	bg.Go(func() {
+		data, info, err := bufs.FetchFile(ctx, rel)
+		a.postRun(func() {
+			if !ticket.Current() || !a.bundleIsActive(bundle) || a.bufs != bufs {
+				return
+			}
+			if err == nil {
+				_, _ = bufs.OpenPreloaded(rel, data, info)
+			}
+			if preview {
+				if pushJump {
+					a.pushCurrent()
+				}
+				a.openPreviewRel(rel, posCopy)
+			} else {
+				a.openRel(rel, posCopy, pushJump)
+			}
 		})
 	})
 }

@@ -635,9 +635,9 @@ func (a *App) attachBase(d *buffers.Doc) {
 		install(text, ok)
 		return
 	}
-	if bundle != nil && !bundle.baseSyncSlow.Load() {
+	if budget := a.remoteBaseSyncBudget(); budget > 0 && bundle != nil && !bundle.baseSyncSlow.Load() {
 		rev, revKnown := bundle.baseRev()
-		cctx, cancel := context.WithTimeout(ctx, a.remoteBaseSyncBudget())
+		cctx, cancel := context.WithTimeout(ctx, budget)
 		text, ok := git.BaseText(cctx, d.Rel)
 		timedOut := cctx.Err() != nil
 		cancel()
@@ -648,17 +648,7 @@ func (a *App) attachBase(d *buffers.Doc) {
 		}
 		bundle.baseSyncSlow.Store(true)
 	}
-	rev, revKnown := "", false
-	if bundle != nil {
-		rev, revKnown = bundle.baseRev()
-	}
-	bg.Go(func() {
-		base, ok := git.BaseText(ctx, d.Rel)
-		if bundle != nil && bundle.baseGen.Load() == gen {
-			bundle.storeBaseAt(d.Rel, base, ok, rev, revKnown)
-		}
-		a.postRun(func() { install(base, ok) })
-	})
+	a.attachBaseAsync(d)
 }
 
 // attachBaseAsync is the refreshGit batch path: a cache hit installs

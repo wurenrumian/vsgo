@@ -25,6 +25,7 @@ type editorGroupsState struct {
 	editorEls            map[int]ui.Element
 	stickyControllers    map[int]*stickyController
 	editorTopBars        map[*editor.State]int
+	openFindBars         map[*editor.State]*editor.FindBar
 	groupTabBars         map[int]ui.Element
 	groupContents        map[int]ui.Element
 	tabChips             map[int]map[string]ui.Element
@@ -58,6 +59,7 @@ type sshUIState struct {
 	dialSeq            int
 	dialInflight       map[string]*sshDialCall
 	remoteBaseBudget   time.Duration // 0 = defaultRemoteBaseSyncBudget; test seam
+	remoteOpenGen      bg.Gen
 	sshBrowse          *dirBrowserState
 	sshBrowseTransport transport.Transport
 	remoteBrowse       *dirBrowserState

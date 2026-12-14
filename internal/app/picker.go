@@ -687,11 +687,7 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 			return
 		}
 		a.closePicker()
-		if pin {
-			a.openRel(it.Rel, nil, false)
-		} else {
-			a.openPreviewRel(it.Rel, nil)
-		}
+		a.openRelAsync(it.Rel, nil, !pin, false)
 	}
 	a.closePicker()
 }

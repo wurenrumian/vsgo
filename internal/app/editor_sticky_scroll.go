@@ -250,21 +250,31 @@ func (a *App) adjustEditorTopBar(st *editor.State, delta int) {
 	a.postRun(func() { a.publishStickyScroll() })
 }
 
-// bindStickyTopBarGuards tracks editor-internal top overlays (Find / Go to Line)
-// so sticky scroll yields the top edge while they are open.
+// bindStickyTopBarGuards wires the editor's top overlays (Find / Go to Line)
+// so sticky scroll yields the top edge, hover cursors stay accurate, and
+// repeated Find/Replace shortcuts toggle the bar closed.
 func (a *App) bindStickyTopBarGuards(st *editor.State) {
 	if st == nil || st.RenderFindBar != nil || st.RenderGoToLine != nil {
 		return
 	}
 	st.RenderFindBar = func(bar ui.Element, f *editor.FindBar) {
 		a.adjustEditorTopBar(st, 1)
-		ui.OnCleanup(func() { a.adjustEditorTopBar(st, -1) })
-		editor.DefaultFindBar(bar, f)
+		if a.openFindBars == nil {
+			a.openFindBars = map[*editor.State]*editor.FindBar{}
+		}
+		a.openFindBars[st] = f
+		ui.OnCleanup(func() {
+			if a.openFindBars[st] == f {
+				delete(a.openFindBars, st)
+			}
+			a.adjustEditorTopBar(st, -1)
+		})
+		renderEditorFindBar(bar, f, func() []editor.Binding { return st.Bindings })
 	}
 	st.RenderGoToLine = func(bar ui.Element, g *editor.GoToLineBar) {
 		a.adjustEditorTopBar(st, 1)
 		ui.OnCleanup(func() { a.adjustEditorTopBar(st, -1) })
-		editor.DefaultGoToLine(bar, g)
+		renderEditorGoToLine(bar, g)
 	}
 }
 

@@ -825,8 +825,10 @@ type remoteBaseEntry struct {
 	ok   bool
 }
 
-// defaultRemoteBaseSyncBudget bounds the synchronous remote
-const defaultRemoteBaseSyncBudget = 250 * time.Millisecond
+// defaultRemoteBaseSyncBudget is 0 so remote opens never block the UI
+// thread waiting for `git show` (cache misses go straight to async;
+// tests may set remoteBaseBudget > 0 to exercise the bounded-sync path).
+const defaultRemoteBaseSyncBudget = 0
 
 func (a *App) remoteBaseSyncBudget() time.Duration {
 	if a.remoteBaseBudget > 0 {

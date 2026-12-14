@@ -404,3 +404,61 @@ func TestRemoteBaseLateLandingAfterDestroyDropped(t *testing.T) {
 		t.Fatalf("destroyed bundle's doc received DiffBase %q, want nil (late landing dropped)", d.State.DiffBase.String())
 	}
 }
+
+func TestRemoteBaseDefaultSkipsSyncBlocking(t *testing.T) {
+	dir := remoteBaseRepo(t, map[string]string{"a.txt": "head a\n"})
+	a, tt, _ := openDelayedRemoteApp(t, dir, 1500)
+	start := time.Now()
+	d := a.openRel("a.txt", nil, false)
+	if d == nil {
+		t.Fatal("openRel nil")
+	}
+	if elapsed := time.Since(start); elapsed > 300*time.Millisecond {
+		t.Fatalf("default remote openRel blocked %v waiting for git show, want immediate async", elapsed)
+	}
+	if !pollUntilFor(tt, 10*time.Second, func() bool { return d.State.DiffBase != nil && d.State.DiffBase.String() == "head a\n" }) {
+		t.Fatal("async DiffBase never landed")
+	}
+}
+
+func TestOpenRelAsyncRapidClickLatestWins(t *testing.T) {
+	dir := bundleProjDir(t, "remote-open", map[string]string{"a.txt": "alpha\n", "b.txt": "beta\n"})
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateA := make(chan struct{})
+	wrapped := &gatedReadTransport{Transport: lt, gates: map[string]chan struct{}{"a.txt": gateA}}
+	a := New()
+	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1200, 800)
+	a.openProject(wrapped)
+	tt.Advance(200 * time.Millisecond)
+
+	a.openRelAsync("a.txt", nil, true, false)
+	a.openRelAsync("b.txt", nil, true, false)
+	if !pollUntil(tt, func() bool { return a.activeDoc() != nil && a.activeDoc().Rel == "b.txt" }) {
+		t.Fatal("b.txt never opened")
+	}
+	close(gateA)
+	tt.Advance(150 * time.Millisecond)
+	if got := a.activeDoc().Rel; got != "b.txt" {
+		t.Fatalf("late a.txt hijacked active doc: got %q, want b.txt", got)
+	}
+}
+
+type gatedReadTransport struct {
+	transport.Transport
+	gates map[string]chan struct{}
+}
+
+func (g *gatedReadTransport) Read(ctx context.Context, rel string) ([]byte, error) {
+	if ch, ok := g.gates[rel]; ok {
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return g.Transport.Read(ctx, rel)
+}

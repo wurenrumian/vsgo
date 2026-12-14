@@ -14,6 +14,7 @@ import (
 	"vsgo/internal/buffers"
 	"vsgo/internal/locales"
 	"vsgo/internal/lsp"
+	"vsgo/internal/transport"
 )
 
 // Interactive LSP bounds: hover/completion popups are transient,
@@ -167,7 +168,14 @@ func (a *App) wireEditor(d *buffers.Doc) {
 	a.applyFontPrefsToState(d.State)
 	if d.External() || d.Truncated {
 		d.State.ReadOnly = true
+		d.State.Bindings = a.editorBindings()
 		a.bindStickyTopBarGuards(d.State)
+		if d.State.OnInput == nil {
+			st := d.State
+			st.OnInput = func(ev editor.InputEvent) bool {
+				return ev.Kind == editor.InputKeyDown && a.handleOpenFindToggle(st, ev.Mods, ev.Key, ev.Repeat)
+			}
+		}
 		return
 	}
 	a.wired[d.Rel] = true
@@ -191,8 +199,15 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 	if a.wiredStates[st] {
 		return
 	}
+	a.bindStickyTopBarGuards(st)
 	if d.External() || d.Truncated {
 		st.ReadOnly = true
+		st.Bindings = a.editorBindings()
+		if st.OnInput == nil {
+			st.OnInput = func(ev editor.InputEvent) bool {
+				return ev.Kind == editor.InputKeyDown && a.handleOpenFindToggle(st, ev.Mods, ev.Key, ev.Repeat)
+			}
+		}
 		return
 	}
 	a.wiredStates[st] = true
@@ -281,6 +296,9 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 	st.Bindings = a.editorBindings()
 	blameBundle := a.activeBundle
 	st.OnInput = func(ev editor.InputEvent) bool {
+		if ev.Kind == editor.InputKeyDown && a.handleOpenFindToggle(st, ev.Mods, ev.Key, ev.Repeat) {
+			return true
+		}
 		// Engagement focuses the group; pointer travel does not. Moving
 		// the mouse over another pane must not restyle it (or move the
 		// caret) before the user clicks or types there.
@@ -543,10 +561,19 @@ func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
 	}
 	uri := d.URI()
 	bundle := a.activeBundle
+	bufs := a.bufs
+	var projT transport.Transport
+	if a.proj != nil {
+		projT = a.proj.T
+	}
 	req, reqCtx := a.beginLSPRequest(a.focusedEditorStateFor(d), d, offset, a.lspCtx, lspNavigationTimeout, false)
 	diagStart := time.Now()
 	bg.Go(func() {
 		locs, err := mgr.Definition(reqCtx, uri, offset)
+		var preloaded preloadedFile
+		if err == nil && len(locs) == 1 {
+			preloaded = preloadLocationTarget(reqCtx, projT, bufs, locs[0])
+		}
 		a.postRun(func() {
 			defer a.endLSPRequest(req)
 			if !a.bundleIsActive(bundle) || !a.lspRequestCurrent(req) {
@@ -567,6 +594,7 @@ func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
 				a.openLocationsPicker(locs)
 				return
 			}
+			a.installPreloaded(preloaded)
 			a.jumpToLocation(locs[0])
 		})
 	})
@@ -618,6 +646,11 @@ func (a *App) gotoNavigation(d *buffers.Doc, offset int, kind navigationKind) {
 	}
 	uri := d.URI()
 	bundle := a.activeBundle
+	bufs := a.bufs
+	var projT transport.Transport
+	if a.proj != nil {
+		projT = a.proj.T
+	}
 	req, reqCtx := a.beginLSPRequest(a.focusedEditorStateFor(d), d, offset, a.lspCtx, lspNavigationTimeout, false)
 	diagStart := time.Now()
 	bg.Go(func() {
@@ -630,6 +663,10 @@ func (a *App) gotoNavigation(d *buffers.Doc, offset int, kind navigationKind) {
 			locs, err = mgr.Implementation(reqCtx, uri, offset)
 		case navSourceDefinition:
 			locs, err = mgr.SourceDefinition(reqCtx, uri, offset)
+		}
+		var preloaded preloadedFile
+		if err == nil && len(locs) == 1 {
+			preloaded = preloadLocationTarget(reqCtx, projT, bufs, locs[0])
 		}
 		a.postRun(func() {
 			defer a.endLSPRequest(req)
@@ -659,6 +696,7 @@ func (a *App) gotoNavigation(d *buffers.Doc, offset int, kind navigationKind) {
 				a.openLocationsPicker(locs)
 				return
 			}
+			a.installPreloaded(preloaded)
 			a.jumpToLocation(locs[0])
 		})
 	})

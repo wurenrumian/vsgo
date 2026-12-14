@@ -551,7 +551,7 @@ func (a *App) fileTree() {
 					if a.treeRenameRel != nil && a.treeRenameRel.Peek() == n.Rel {
 						return
 					}
-					a.openPreviewRel(n.Rel, nil)
+					a.openRelAsync(n.Rel, nil, true, false)
 				})
 			}
 			row.Children(func() {
@@ -667,7 +667,7 @@ func (a *App) fileTree() {
 				return
 			}
 			a.treeMouseActivate = false
-			a.openRel(n.Rel, nil, false)
+			a.openRelAsync(n.Rel, nil, false, false)
 		})
 	tree.OnKey(func(k ui.KeyEvent) bool {
 		switch k.Key {

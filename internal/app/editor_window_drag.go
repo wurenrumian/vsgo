@@ -31,6 +31,10 @@ func (a *App) editorWindowTabPointer(ew *editorWindow, t *editorWindowTab, ev ui
 	}
 	switch ev.Kind {
 	case ui.PointerPress:
+		if ev.Button == 2 {
+			a.closeEditorWindowTab(ew, t.rel)
+			return
+		}
 		if ev.Button != 0 {
 			return
 		}

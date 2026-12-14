@@ -254,7 +254,12 @@ func (a *App) groupTabChip(g *editorGroup, t groupTab) {
 		}
 		ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 			s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-			s.FontSize(13), s.TextColor(colChromeMuted)).Label("Close " + tabDisplayName(t, a.docNameForTab)).Tooltip("Close " + tabDisplayName(t, a.docNameForTab)).OnClick(closeEntry)
+			s.FontSize(13), s.TextColor(colChromeMuted)).Label("Close " + tabDisplayName(t, a.docNameForTab)).Tooltip("Close " + tabDisplayName(t, a.docNameForTab)).OnClick(closeEntry).
+			OnPointer(func(ev ui.PointerEvent) {
+				if ev.Kind == ui.PointerPress && ev.Button == 2 {
+					closeEntry()
+				}
+			})
 	})
 	if a.tabChips == nil {
 		a.tabChips = map[int]map[string]ui.Element{}

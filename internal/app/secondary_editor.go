@@ -56,8 +56,6 @@ func (a *App) newSecondaryEditorState(d *buffers.Doc) *editor.State {
 		LineBackgrounds:     slices.Clone(src.LineBackgrounds),
 		TextBackgrounds:     slices.Clone(src.TextBackgrounds),
 		NoInputMethod:       src.NoInputMethod,
-		RenderFindBar:       src.RenderFindBar,
-		RenderGoToLine:      src.RenderGoToLine,
 		RenderCompletions:   src.RenderCompletions,
 		RenderHover:         src.RenderHover,
 	}

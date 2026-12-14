@@ -130,6 +130,11 @@ func (a *App) editorWindowTabChip(ew *editorWindow, t *editorWindowTab, active b
 			s.TextColor(colChromeMuted), s.FontSize(14), s.Cursor(s.CursorPointer),
 			s.Justify(s.Center), s.Align(s.Center)).FocusRing(false)
 		closeBtn.Label("Close " + filepath.Base(t.rel)).Tooltip("Close " + filepath.Base(t.rel)).
-			OnClick(func() { a.closeEditorWindowTab(ew, t.rel) })
+			OnClick(func() { a.closeEditorWindowTab(ew, t.rel) }).
+			OnPointer(func(ev ui.PointerEvent) {
+				if ev.Kind == ui.PointerPress && ev.Button == 2 {
+					a.closeEditorWindowTab(ew, t.rel)
+				}
+			})
 	})
 }

@@ -530,9 +530,15 @@ func (a *App) prefetchDirAsync(rel string) {
 }
 
 // pollExternal watches open files for changes made outside the
-// editor. The 2s ticker and this goroutine run off the UI thread
+// editor. Remote SSH uses a gentler 5s cadence to reduce SFTP channel contention.
 func (a *App) pollExternal(ctx context.Context, bufs *buffers.Manager, bundle *projectBundle) {
-	ticker := time.NewTicker(2 * time.Second)
+	interval := 2 * time.Second
+	if bundle != nil {
+		if _, isSSH := bundle.t.(*transport.SSH); isSSH {
+			interval = 5 * time.Second
+		}
+	}
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
 		select {

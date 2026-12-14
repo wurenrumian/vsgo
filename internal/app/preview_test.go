@@ -496,6 +496,29 @@ func TestMiddleClickClosesTab(t *testing.T) {
 	}
 }
 
+// Middle-click directly on a tab's close ("×") button also closes the tab.
+func TestMiddleClickOnTabCloseButtonClosesTab(t *testing.T) {
+	a, tt := openTreeApp(t)
+	a.openRel("src/top.go", nil, false)
+	a.openRel("README.md", nil, false)
+	tt.Advance(150 * time.Millisecond)
+
+	rect, ok := tt.Find("Close top.go")
+	if !ok {
+		t.Fatalf("Close top.go button not found; texts=%q", tt.Texts())
+	}
+	center := ui.Point{X: rect.X + rect.W/2, Y: rect.Y + rect.H/2}
+	tt.PressButton(center, 2, 1) // middle button
+	tt.ReleaseButton(center, 2)
+	tt.Advance(100 * time.Millisecond)
+	if _, ok := a.bufs.Get("src/top.go"); ok {
+		t.Error("middle-click on tab close button did not close top.go")
+	}
+	if _, ok := a.bufs.Get("README.md"); !ok {
+		t.Error("middle-click on tab close button closed the wrong tab")
+	}
+}
+
 // Tab right-click menu: Close Others keeps only the clicked tab.
 // (secret.txt: its name appears only on the tab — .hidden is
 // collapsed in the tree — so RightClick's text search is unambiguous.)
