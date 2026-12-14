@@ -3,6 +3,12 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 格式，版本号见
 `mygo.json` 的 `version`。
 
+## [1.3.3] - 2026-12-14
+
+### 修复
+
+- **CUDA 源文件 LSP 覆盖补齐**：将 `.cuh` 的 clangd 编译命令覆盖（`-x cuda`、保留 `compile_commands.json` / `compile_flags.txt` 参数及 `--cuda-path` 推断）同步应用到 `.cu`，两种扩展行为一致。
+
 ## [1.3.2] - 2026-12-14
 
 ### 新增
