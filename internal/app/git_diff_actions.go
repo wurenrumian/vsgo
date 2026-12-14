@@ -96,10 +96,10 @@ func (a *App) ensureGroupDiff(g *editorGroup, t groupTab) {
 				return
 			}
 			oldBuf := editor.NewBuffer(before)
-			oldBuf.SetLanguage(editor.LanguageFor(t.Rel))
+			oldBuf.SetLanguage(buffers.SyntaxLanguageFor(t.Rel))
 			if newBuf == nil {
 				newBuf = editor.NewBuffer(after)
-				newBuf.SetLanguage(editor.LanguageFor(t.Rel))
+				newBuf.SetLanguage(buffers.SyntaxLanguageFor(t.Rel))
 			}
 			ds := &editor.DiffState{Old: oldBuf, New: newBuf, Bindings: a.editorBindings()}
 			if t.Kind == tabDiff {
@@ -573,7 +573,7 @@ func (a *App) applyDiffBase(d *buffers.Doc, base string, ok bool) {
 		}
 		if baseBuf == nil {
 			baseBuf = editor.NewBuffer(base)
-			baseBuf.SetLanguage(editor.LanguageFor(d.Rel))
+			baseBuf.SetLanguage(buffers.SyntaxLanguageFor(d.Rel))
 		}
 		st.DiffBase = baseBuf
 		st.Refresh()

@@ -10,7 +10,6 @@ import (
 	"github.com/egoist/mygo"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
@@ -592,7 +591,7 @@ func (a *App) saveAsToDoc(d *buffers.Doc, target string) {
 	}
 	delete(a.langOverrides, oldRel)
 	d.SetLangOverride("")
-	d.Buffer.SetLanguage(editor.LanguageFor(target))
+	d.Buffer.SetLanguage(buffers.SyntaxLanguageFor(target))
 	if a.lspm != nil {
 		a.lspm.Track(d)
 	}

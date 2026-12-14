@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"vsgo/internal/bg"
+	"vsgo/internal/buffers"
 	"vsgo/internal/gitsvc"
 	"vsgo/internal/locales"
 
@@ -102,7 +103,7 @@ func (a *App) conflictStageState(rel, label string, data []byte, has bool) *edit
 		return nil
 	}
 	buf := editor.NewBuffer(string(data))
-	buf.SetLanguage(editor.LanguageFor(rel))
+	buf.SetLanguage(buffers.SyntaxLanguageFor(rel))
 	st := &editor.State{
 		Buffer:   buf,
 		ReadOnly: true,

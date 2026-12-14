@@ -71,7 +71,7 @@ func (a *App) setLanguageOverride(rel, id string) {
 			d.SetLangOverride(id)
 			if d.Buffer != nil {
 				if id == "" {
-					d.Buffer.SetLanguage(editor.LanguageFor(rel))
+					d.Buffer.SetLanguage(buffers.SyntaxLanguageFor(rel))
 				} else {
 					d.Buffer.SetLanguage(syntaxLanguageForID(id))
 				}

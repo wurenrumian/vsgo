@@ -126,9 +126,9 @@ func fileIconName(name string) string {
 		return "c.svg"
 	case ".h":
 		return "c-header.svg"
-	case ".cpp", ".cc", ".cxx", ".cu":
+	case ".cpp", ".cc", ".cxx", ".cu", ".c++", ".ixx":
 		return "cpp.svg"
-	case ".hpp", ".hh", ".hxx", ".cuh":
+	case ".hpp", ".hh", ".hxx", ".cuh", ".h++", ".tpp", ".ipp", ".inl", ".txx":
 		return "cpp-header.svg"
 	case ".cs":
 		return "csharp.svg"

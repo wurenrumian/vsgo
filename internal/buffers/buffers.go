@@ -321,7 +321,7 @@ func (m *Manager) openFromBytes(key, abs string, data []byte, size int64, modtim
 		previewBytes = data
 	}
 	buf := editor.NewBuffer(text)
-	buf.SetLanguage(editor.LanguageFor(langPath))
+	buf.SetLanguage(SyntaxLanguageFor(langPath))
 	uri := m.t.RelURI(key)
 	if abs != "" {
 		uri = m.t.AbsURI(abs)
@@ -451,7 +451,7 @@ func (m *Manager) Rekey(oldRel, newRel string) (*Doc, error) {
 		d.State.Label = clean
 	}
 	if d.Buffer != nil && d.LangOverride() == "" {
-		d.Buffer.SetLanguage(editor.LanguageFor(clean))
+		d.Buffer.SetLanguage(SyntaxLanguageFor(clean))
 	}
 	return d, nil
 }
