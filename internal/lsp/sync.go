@@ -75,6 +75,10 @@ func (m *Manager) ensureOpened(td *trackedDoc, srv *server) bool {
 	m.mu.Unlock()
 	snap := td.src.Snapshot()
 	version, text := snap.Version(), snap.String()
+	if err := m.prepareClangdDoc(srv, td); err != nil {
+		m.logf("lsp: configure %s: %v", uri, err)
+		return false
+	}
 	if err := srv.client.Notify("textDocument/didOpen", map[string]any{
 		"textDocument": map[string]any{
 			"uri": uri, "languageId": lang,

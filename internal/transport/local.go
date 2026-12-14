@@ -35,6 +35,9 @@ func NewLocal(root string) (*Local, error) {
 
 func (l *Local) RootAbs() string { return l.root }
 
+// Env returns a local process environment value.
+func (l *Local) Env(key string) string { return os.Getenv(key) }
+
 func (l *Local) RelToAbs(rel string) string {
 	cleaned, err := CleanRel(rel)
 	if err != nil {

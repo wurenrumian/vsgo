@@ -14,6 +14,7 @@ import (
 
 type server struct {
 	spec         Spec
+	rootRel      string
 	rootURI      string
 	client       *rpcClient
 	failed       atomic.Bool
@@ -38,6 +39,9 @@ type server struct {
 	// didChangeWatchedFiles watchers (cleared on exit/shutdown).
 	watchMu  sync.RWMutex
 	watchers map[string][]watchedRegistration
+	// cfgMu guards overlaid: absolute paths given a clangd overlay command.
+	cfgMu    sync.Mutex
+	overlaid map[string]bool
 }
 
 // restartState is per-key crash backoff/breaker state (under stateMu).
@@ -310,7 +314,7 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 		return nil
 	}
 	client := newRPCClient(stdout, stdin)
-	s := &server{spec: spec, rootURI: rootURI, client: client, stdin: stdin, done: make(chan struct{}), encoding: "utf-16", ctx: sctx, cancel: scancel, syncKind: 1, startedAt: time.Now()}
+	s := &server{spec: spec, rootRel: rootRel, rootURI: rootURI, client: client, stdin: stdin, done: make(chan struct{}), encoding: "utf-16", ctx: sctx, cancel: scancel, syncKind: 1, startedAt: time.Now()}
 	client.OnNotify = func(method string, params json.RawMessage) {
 		m.handleNotify(s, method, params)
 	}
