@@ -175,24 +175,24 @@ func TestSSHPanelCancelInflightDial(t *testing.T) {
 	}
 }
 
-// TestSSHFolderBrowserUseThisFolder: Browse dials a temporary
-// transport from the form, lists directories, navigates, and
-// "Use this folder" writes the relative path back into Remote
-// folder and closes the browser transport.
-func TestSSHFolderBrowserUseThisFolder(t *testing.T) {
+// TestSSHFolderBrowserLivePath: Browse dials a temporary transport
+// from the form, lists directories, and navigating writes the current
+// folder straight into Remote folder; closing the browser keeps it.
+func TestSSHFolderBrowserLivePath(t *testing.T) {
 	a := newPanelTestApp(t)
-	dir := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(dir, "sub", "inner"), 0o755); err != nil {
+	serverRoot := t.TempDir()
+	target := filepath.Join(serverRoot, "jkt", "gio-bench")
+	if err := os.MkdirAll(filepath.Join(target, "script"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "root.txt"), []byte("x"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(target, "root.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	a.dialTransport = func(cfg transport.SSHConfig) (transport.Transport, error) {
-		return transport.NewLocal(dir)
+		return transport.NewLocal(serverRoot)
 	}
 	a.sshHost.Set("browsehost")
-	a.sshRoot.Set(".")
+	a.sshRoot.Set(filepath.ToSlash(target))
 	a.sshOpen.Set(true)
 	tt := ui.NewTester(a.View, 1280, 800)
 	tt.Advance(100 * time.Millisecond)
@@ -204,6 +204,9 @@ func TestSSHFolderBrowserUseThisFolder(t *testing.T) {
 		for time.Now().Before(deadline) {
 			tt.Advance(50 * time.Millisecond)
 			if a.sshBrowse.path.Peek() == wantPath && !a.sshBrowse.loading.Peek() && a.sshBrowse.err.Peek() == "" {
+				if wantEntry == "" {
+					return
+				}
 				for _, e := range a.sshBrowse.entries.Peek() {
 					if e.Name == wantEntry {
 						return
@@ -215,22 +218,42 @@ func TestSSHFolderBrowserUseThisFolder(t *testing.T) {
 		t.Fatalf("browser never reached %q with %q: path=%q entries=%v err=%q texts=%q",
 			wantPath, wantEntry, a.sshBrowse.path.Peek(), a.sshBrowse.entries.Peek(), a.sshBrowse.err.Peek(), tt.Texts())
 	}
-	waitBrowse(".", "sub")
+	waitBrowse("jkt/gio-bench", "script")
 	for _, e := range a.sshBrowse.entries.Peek() {
 		if e.Name == "root.txt" {
 			t.Fatal("browser listed a file, want directories only")
 		}
 	}
-	if err := tt.Click("sub"); err != nil {
-		t.Fatalf("sub click: %v; texts=%q", err, tt.Texts())
+	if !tt.HasText("..") {
+		t.Fatalf("browser root should offer parent navigation; texts=%q", tt.Texts())
 	}
-	waitBrowse("sub", "inner")
-	if err := tt.Click("Use this folder"); err != nil {
-		t.Fatalf("Use this folder click: %v; texts=%q", err, tt.Texts())
+	if err := tt.Click(".."); err != nil {
+		t.Fatalf("parent click: %v; texts=%q", err, tt.Texts())
+	}
+	waitBrowse("jkt", "gio-bench")
+	if got, want := filepath.ToSlash(a.sshRoot.Peek()), filepath.ToSlash(filepath.Join(serverRoot, "jkt")); got != want {
+		t.Errorf("root after going up = %q, want %q", got, want)
+	}
+	if err := tt.Click("gio-bench"); err != nil {
+		t.Fatalf("gio-bench click: %v; texts=%q", err, tt.Texts())
+	}
+	waitBrowse("jkt/gio-bench", "script")
+	if got, want := filepath.ToSlash(a.sshRoot.Peek()), filepath.ToSlash(target); got != want {
+		t.Errorf("root after entering gio-bench = %q, want %q", got, want)
+	}
+	if err := tt.Click("script"); err != nil {
+		t.Fatalf("script click: %v; texts=%q", err, tt.Texts())
+	}
+	waitBrowse("jkt/gio-bench/script", "")
+	if got, want := filepath.ToSlash(a.sshRoot.Peek()), filepath.ToSlash(filepath.Join(target, "script")); got != want {
+		t.Errorf("root after entering script = %q, want %q", got, want)
+	}
+	if err := tt.Click("Close folder browser"); err != nil {
+		t.Fatalf("close browser: %v; texts=%q", err, tt.Texts())
 	}
 	tt.Advance(50 * time.Millisecond)
-	if got := a.sshRoot.Peek(); got != "sub" {
-		t.Errorf("root after Use this folder = %q, want sub", got)
+	if got, want := filepath.ToSlash(a.sshRoot.Peek()), filepath.ToSlash(filepath.Join(target, "script")); got != want {
+		t.Errorf("root after closing browser = %q, want %q", got, want)
 	}
 	if a.sshBrowse.open.Peek() || a.sshBrowseTransport != nil {
 		t.Errorf("browser still open (open=%v transport=%v), want closed and transport released",
@@ -270,21 +293,21 @@ func TestSSHFolderBrowserDialErrorInline(t *testing.T) {
 	a.closeSSHPanel()
 }
 
-// TestSSHBrowseWrittenPath pins the write-back rule: relative
-// typed roots take the browsed relative path; absolute/~ bases join.
-func TestSSHBrowseWrittenPath(t *testing.T) {
-	cases := []struct{ base, rel, want string }{
-		{".", "sub", "sub"},
-		{"", "sub", "sub"},
-		{".", ".", "."},
-		{"", ".", "."},
-		{"/home/u/proj", "sub", "/home/u/proj/sub"},
-		{"~/proj", "sub", "~/proj/sub"},
-		{"/home/u/proj", ".", "/home/u/proj"},
+// TestSSHBrowseStartAbs pins the browser start-path resolution against
+// a remote login directory.
+func TestSSHBrowseStartAbs(t *testing.T) {
+	cases := []struct{ formRoot, home, want string }{
+		{".", "/home/u", "/home/u"},
+		{"", "/home/u", "/home/u"},
+		{"~", "/home/u", "/home/u"},
+		{"~/proj", "/home/u", "/home/u/proj"},
+		{"proj", "/home/u", "/home/u/proj"},
+		{"/opt/x", "/home/u", "/opt/x"},
+		{"/opt/x/../y", "/home/u", "/opt/y"},
 	}
 	for _, c := range cases {
-		if got := sshBrowseWrittenPath(c.base, c.rel); got != c.want {
-			t.Errorf("sshBrowseWrittenPath(%q,%q) = %q, want %q", c.base, c.rel, got, c.want)
+		if got := sshBrowseStartAbs(c.formRoot, c.home); got != c.want {
+			t.Errorf("sshBrowseStartAbs(%q,%q) = %q, want %q", c.formRoot, c.home, got, c.want)
 		}
 	}
 }

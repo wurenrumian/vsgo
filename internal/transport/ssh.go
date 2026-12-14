@@ -121,6 +121,9 @@ func (s *SSH) IdentityFile() string { return s.cfg.IdentityFile }
 
 func (s *SSH) RootAbs() string { return s.root }
 
+// HomeAbs returns the remote login directory resolved at connect.
+func (s *SSH) HomeAbs() string { return s.home }
+
 func (s *SSH) RelToAbs(rel string) string {
 	cleaned, err := CleanRel(rel)
 	if err != nil {

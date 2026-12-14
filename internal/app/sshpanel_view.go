@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -275,6 +276,8 @@ func (a *App) openSSHBrowser() {
 	if !ok {
 		return
 	}
+	formRoot := cfg.Root
+	cfg.Root = "/"
 	a.sshBrowse.open.Set(true)
 	a.sshBrowse.err.Set("")
 	a.sshBrowse.entries.Set(nil)
@@ -301,7 +304,7 @@ func (a *App) openSSHBrowser() {
 				return
 			}
 			a.sshBrowseTransport = t
-			a.loadSSHBrowserDir(".")
+			a.loadSSHBrowserDir(sshBrowseInitialRel(formRoot, t), false)
 		})
 	})
 }
@@ -331,13 +334,15 @@ func (a *App) closeSSHBrowser() {
 	}
 }
 
-// loadSSHBrowserDir lists rel (relative to the browsed root) off
-func (a *App) loadSSHBrowserDir(rel string) {
+// loadSSHBrowserDir lists rel (relative to the browser transport root) off
+// the UI thread; writeRoot syncs the landed directory into Remote folder.
+func (a *App) loadSSHBrowserDir(rel string, writeRoot bool) {
 	t := a.sshBrowseTransport
 	if t == nil {
 		return
 	}
 	rel = cleanSSHRel(rel)
+	abs := t.RelToAbs(rel)
 	a.sshBrowse.gen++
 	gen := a.sshBrowse.gen
 	a.sshBrowse.path.Set(rel)
@@ -363,46 +368,109 @@ func (a *App) loadSSHBrowserDir(rel string) {
 				}
 			}
 			sortBrowseDirs(dirs)
+			if writeRoot {
+				a.sshRoot.Set(abs)
+			}
 			a.sshBrowse.entries.Set(dirs)
 		})
 	})
 }
 
 // navigateSSHBrowser moves within the browsed root (rel is already
+// normalized) and writes the landed folder into Remote folder.
 func (a *App) navigateSSHBrowser(rel string) {
-	a.loadSSHBrowserDir(rel)
+	a.loadSSHBrowserDir(rel, true)
 }
 
-// useSSHBrowserFolder writes the browsed folder back into the
-// Remote folder field and closes the browser (and its transport).
-func (a *App) useSSHBrowserFolder() {
-	if a.sshBrowseTransport == nil {
-		return
+// sshBrowseStartAbs resolves a form Remote folder value to an absolute
+// remote path for the given login directory.
+func sshBrowseStartAbs(formRoot, home string) string {
+	home = path.Clean(strings.ReplaceAll(home, "\\", "/"))
+	root := strings.TrimSpace(formRoot)
+	switch {
+	case root == "" || root == "." || root == "~":
+		return home
+	case strings.HasPrefix(root, "~/"):
+		return path.Join(home, strings.TrimPrefix(root, "~/"))
+	case strings.HasPrefix(root, "/"):
+		return path.Clean(root)
+	default:
+		return path.Join(home, root)
 	}
-	rel := a.sshBrowse.path.Peek()
-	a.sshRoot.Set(sshBrowseWrittenPath(strings.TrimSpace(a.sshRoot.Peek()), rel))
-	a.closeSSHBrowser()
 }
 
-func sshBrowseWrittenPath(base, rel string) string {
-	rel = cleanSSHRel(rel)
-	if rel == "." {
-		if base == "" {
-			return "."
+type sshHomeAbs interface{ HomeAbs() string }
+
+// sshBrowseInitialRel maps the form's Remote folder value to a path
+// relative to the temporary browser transport root.
+func sshBrowseInitialRel(formRoot string, t transport.Transport) string {
+	if t == nil {
+		return "."
+	}
+	rootAbs := t.RootAbs()
+	if h, ok := t.(sshHomeAbs); ok && h.HomeAbs() != "" {
+		start := sshBrowseStartAbs(formRoot, h.HomeAbs())
+		if path.Clean(rootAbs) == "/" {
+			rel := strings.TrimPrefix(path.Clean(start), "/")
+			if rel == "" {
+				return "."
+			}
+			return rel
 		}
-		return base
+		base := strings.TrimSuffix(path.Clean(rootAbs), "/")
+		start = path.Clean(start)
+		if base == "" || start == base || strings.HasPrefix(start, base+"/") {
+			rel := strings.TrimPrefix(strings.TrimPrefix(start, base), "/")
+			if rel == "" || rel == "." {
+				return "."
+			}
+			return rel
+		}
+		return "."
 	}
-	if base == "" || base == "." {
-		return rel
+	root := strings.TrimSpace(formRoot)
+	if root == "" || root == "." {
+		return "."
 	}
-	return path.Join(base, rel)
+	abs := filepath.FromSlash(root)
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(rootAbs, abs)
+	}
+	rel, err := filepath.Rel(rootAbs, abs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "."
+	}
+	rel = filepath.ToSlash(filepath.Clean(rel))
+	if rel == "." {
+		return "."
+	}
+	return rel
+}
+
+// sshBrowseDisplayPath is the absolute path shown in the browser header.
+func (a *App) sshBrowseDisplayPath() string {
+	rel := a.sshBrowse.path.Get()
+	if t := a.sshBrowseTransport; t != nil {
+		return strings.ReplaceAll(t.RelToAbs(rel), "\\", "/")
+	}
+	return rel
 }
 
 // sshBrowserView is the in-panel folder browser: directories of the
 // current browsed path, ".." to go up, inline loading/error lines.
+// The browsed path writes into Remote folder as directories load, so
+// Connect can use it without a separate confirmation step.
 func (a *App) sshBrowserView() {
 	ui.Column().Style(s.Gap(4), s.Padding(8), s.Radius(radiusControl), s.Background(colInputBG)).Children(func() {
-		ui.Text(func() string { return "Folder: " + a.sshBrowse.path.Get() }).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
+		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+			ui.Text(func() string { return "Folder: " + a.sshBrowseDisplayPath() }).
+				Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0),
+				s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+				s.FontSize(13), s.TextColor(colChromeMuted)).
+				FocusRing(false).Label(locales.SshBrowserClose()).Tooltip(locales.SshBrowserClose()).
+				OnClick(func() { a.closeSSHBrowser() })
+		})
 		ui.Show(func() bool { return a.sshBrowse.loading.Get() }, func() {
 			ui.Text("Loading…").Style(mutedText)
 		})
@@ -429,9 +497,6 @@ func (a *App) sshBrowserView() {
 					})
 				}
 			})
-		})
-		ui.Row().Style(s.Gap(8)).Children(func() {
-			ui.PrimaryButton("Use this folder").Style(s.Height(28), s.Radius(radiusControl), s.Padding(0, 12), s.Cursor(s.CursorPointer)).OnClick(func() { a.useSSHBrowserFolder() })
 		})
 	})
 }
