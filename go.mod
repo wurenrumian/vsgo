@@ -10,7 +10,7 @@ tool (
 require (
 	github.com/Broderick-Westrope/pele-go v0.2.0
 	github.com/Microsoft/go-winio v0.6.4
-	github.com/egoist/mygo v1.0.0-beta.9
+	github.com/egoist/mygo v1.0.0-beta.13
 	github.com/fsnotify/fsnotify v1.9.0
 	github.com/pkg/sftp v1.13.13
 	golang.org/x/crypto v0.57.0
@@ -32,7 +32,7 @@ require (
 	golang.org/x/mod v0.41.0 // indirect
 	golang.org/x/net v0.59.0 // indirect
 	golang.org/x/sync v0.24.0 // indirect
-	golang.org/x/sys v0.49.0 // indirect
+	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/tools v0.51.0 // indirect
 	honnef.co/go/tools v0.8.2 // indirect
 )
