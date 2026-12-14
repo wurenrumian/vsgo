@@ -12,14 +12,13 @@ import (
 )
 
 const (
-	minimapWidth       = 80
-	minimapWidthMin    = 60
-	minimapWidthMax    = 120
-	minimapMinLines    = 200
-	minimapMinHeight   = 100
-	minimapColBudget   = 48
-	minimapSliderMinH  = 10
-	minimapWindowAlign = 16
+	minimapWidth      = 80
+	minimapWidthMin   = 60
+	minimapWidthMax   = 120
+	minimapMinLines   = 200
+	minimapMinHeight  = 100
+	minimapColBudget  = 48
+	minimapSliderMinH = 10
 	// minimapScrollbarW is the self-drawn scrollbar at the strip's
 	// right edge; the editor's native bars are hidden while shown.
 	minimapScrollbarW = 8
@@ -168,10 +167,12 @@ func minimapWindow(first, last, count int, panelH, rowH float32) (start, end int
 	viewH := float32(last-first+1) * rowH
 	off := viewTop - (panelH-viewH)/2
 	off = max(0, min(off, contentH-panelH))
-	if off >= contentH-panelH {
-		start = count - panelLines
-	} else {
-		start = int(off/rowH) / minimapWindowAlign * minimapWindowAlign
+	// 1-line step: the window start follows the viewport line by
+	// line, so strip content and the viewport box move continuously.
+	// (Aligning to a quantum made both jump a quantum at a time.)
+	start = int(off / rowH)
+	if maxStart := count - panelLines; start > maxStart {
+		start = max(0, maxStart)
 	}
 	if start > count-1 {
 		start = count - 1
@@ -288,6 +289,12 @@ type minimapCache struct {
 	hoverY        float32
 	hover         bool
 	el            ui.Element
+	draws         int // Draw calls; test observability for repaint dedupe
+	repaintQueued bool
+	nbState       *editor.State // state the NoScrollbars sync last saw
+	nbValue       bool
+	nbPending     bool
+	nbPendingSt   *editor.State
 }
 
 func (a *App) minimapStateFor(g *editorGroup) *minimapCache {
@@ -323,6 +330,46 @@ func minimapSlice(c *minimapCache, doc *buffers.Doc, st *editor.State, panelH, r
 	return c.slice
 }
 
+// requestRepaint marks the strip dirty at most once until its next
+// Draw: input, wheel-glide and sticky-publish paths can all fire in
+// one frame, and the queued Draw reads the latest scroll state anyway.
+func (c *minimapCache) requestRepaint() {
+	if c.repaintQueued || !c.el.Valid() {
+		return
+	}
+	c.repaintQueued = true
+	c.el.Repaint()
+}
+
+// syncMinimapNoScrollbars applies the editor-native-scrollbar hide
+// matching show. Called from the view body: set the flag only on a
+// real change, and Refresh once frame-post (deduped) instead of
+// synchronously in the build, which fed back into the same build.
+func (a *App) syncMinimapNoScrollbars(g *editorGroup, st *editor.State, show bool) {
+	if st == nil {
+		return
+	}
+	c := a.minimapStateFor(g)
+	if c.nbState == st && c.nbValue == show {
+		if st.NoScrollbars != show {
+			st.NoScrollbars = show
+		}
+		return
+	}
+	c.nbState, c.nbValue = st, show
+	st.NoScrollbars = show
+	if c.nbPending && c.nbPendingSt == st {
+		return
+	}
+	c.nbPending, c.nbPendingSt = true, st
+	a.postRun(func() {
+		if c.nbPendingSt == st {
+			c.nbPending, c.nbPendingSt = false, nil
+		}
+		st.Refresh()
+	})
+}
+
 // repaintMinimapForState marks the strip showing st dirty. The strip
 // is a sibling element: editor scrolls (wheel, keys) repaint only the
 // editor, so without this its viewport box stays where it was.
@@ -332,7 +379,7 @@ func (a *App) repaintMinimapForState(st *editor.State) {
 	}
 	walkGroups(a.layout, func(g *editorGroup) {
 		if g.minimap != nil && g.minimap.st == st && g.minimap.el.Valid() {
-			g.minimap.el.Repaint()
+			g.minimap.requestRepaint()
 		}
 	})
 }
@@ -355,6 +402,8 @@ func drawMinimap(p *ui.Painter, r ui.Rect, c *minimapCache, doc *buffers.Doc, st
 	c.lastHeight = r.H
 	c.lastWidth = r.W
 	c.st = st
+	c.repaintQueued = false
+	c.draws++
 	if doc.Buffer == nil || st == nil {
 		return
 	}
@@ -434,12 +483,13 @@ func (a *App) minimapView(g *editorGroup, doc *buffers.Doc, st *editor.State) ui
 	).Draw(func(p *ui.Painter, r ui.Rect) { drawMinimap(p, r, c, doc, st) })
 	el.Label("editor-minimap")
 	c.el = el
+	c.repaintQueued = false
 	el.OnHover(func(in bool) {
 		c.hover = in && !c.sbHover
 		if !in {
 			c.sbHover = false
 		}
-		el.Repaint()
+		c.requestRepaint()
 	})
 	el.OnPointer(func(ev ui.PointerEvent) {
 		h := c.lastHeight
@@ -472,28 +522,28 @@ func (a *App) minimapView(g *editorGroup, doc *buffers.Doc, st *editor.State) ui
 					st.SetScrollY(c.pressScrollY + st.ViewportHeight())
 					st.Refresh()
 				}
-				el.Repaint()
+				c.requestRepaint()
 				return
 			}
 			if c.sliderH > 0 && ev.Y >= c.sliderY && ev.Y <= c.sliderY+c.sliderH {
 				c.sliderDrag = true
-				el.Repaint()
+				c.requestRepaint()
 				return
 			}
 			c.sliderDrag = false
 			minimapNavigateLine(st, c.pressWinStart+minimapLineAt(ev.Y, h, c.pressWinLines))
-			el.Repaint()
+			c.requestRepaint()
 		case ui.PointerRelease, ui.PointerCancel:
 			c.dragging = false
 			c.sliderDrag = false
 			c.sbDrag = false
-			el.Repaint()
+			c.requestRepaint()
 		case ui.PointerMove:
 			if !c.dragging {
 				c.sbHover = inScrollbar
 				c.hover = !inScrollbar
 				c.hoverY = ev.Y
-				el.Repaint()
+				c.requestRepaint()
 				return
 			}
 			if c.sbDrag {
@@ -513,7 +563,7 @@ func (a *App) minimapView(g *editorGroup, doc *buffers.Doc, st *editor.State) ui
 			} else {
 				minimapNavigateLine(st, c.pressWinStart+minimapLineAt(ev.Y, h, c.pressWinLines))
 			}
-			el.Repaint()
+			c.requestRepaint()
 		default:
 			return
 		}

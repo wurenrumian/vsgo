@@ -2,12 +2,17 @@ package app
 
 import (
 	"encoding/json"
+	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/transport"
 )
 
 func TestMinimapWindowSliceAndClamping(t *testing.T) {
@@ -15,7 +20,7 @@ func TestMinimapWindowSliceAndClamping(t *testing.T) {
 	cases := []struct{ first, last, count, start, end int }{
 		{0, 30, 4000, 0, 150},
 		{0, 30, 100, 0, 100},
-		{2000, 2030, 4000, 1936, 2086},
+		{2000, 2030, 4000, 1940, 2090},
 		{3970, 3999, 4000, 3850, 4000},
 		{0, 0, 0, 0, 0},
 	}
@@ -30,16 +35,41 @@ func TestMinimapWindowSliceAndClamping(t *testing.T) {
 	if !(s <= 2000 && 2029 < e) || (2000-s) < 40 || (2000-s) > 80 {
 		t.Errorf("centered window = %d..%d for viewport 2000..2029, want viewport near center", s, e)
 	}
-	// Scrolling inside one align quantum keeps the same window.
-	s1, _ := minimapWindow(2000, 2029, 4000, 600, 4)
-	s2, _ := minimapWindow(2004, 2033, 4000, 600, 4)
-	if s1 != s2 {
-		t.Errorf("in-quantum scroll windows %d vs %d, want equal (cache reuse)", s1, s2)
-	}
+	// Window steps 1 line at a time (see TestMinimapWindowStep).
 	// Window size is O(panelH/rowH), independent of file size.
 	sBig, eBig := minimapWindow(50000, 50029, 100000, 600, 4)
 	if eBig-sBig != 150 {
 		t.Errorf("big-file window lines = %d, want 150", eBig-sBig)
+	}
+}
+
+func TestMinimapWindowStep(t *testing.T) {
+	// Centered window: one visible line of scroll moves the start
+	// by exactly one line — never a quantum jump.
+	prev, _ := minimapWindow(2000, 2029, 4000, 600, 4)
+	for i := 1; i <= 8; i++ {
+		s, _ := minimapWindow(2000+i, 2029+i, 4000, 600, 4)
+		if d := s - prev; d != 1 {
+			t.Fatalf("step %d: window start delta = %d, want exactly 1 line", i, d)
+		}
+		prev = s
+	}
+	// Edges: monotonic, steps of at most 1, no flip at the bottom clamp.
+	for _, lo := range []int{0, 3960} {
+		prev, _ = minimapWindow(lo, min(lo+29, 3999), 4000, 600, 4)
+		for f := lo + 1; f <= lo+10; f++ {
+			s, e := minimapWindow(f, min(f+29, 3999), 4000, 600, 4)
+			if d := s - prev; d < 0 || d > 1 {
+				t.Fatalf("edge %d step %d: start delta = %d, want 0..1", lo, f-lo, d)
+			}
+			if e-s != 150 && f < 3970 {
+				t.Fatalf("edge %d step %d: window lines = %d, want 150", lo, f-lo, e-s)
+			}
+			prev = s
+		}
+	}
+	if s, e := minimapWindow(3970, 3999, 4000, 600, 4); s != 3850 || e != 4000 {
+		t.Fatalf("bottom window = %d..%d, want 3850..4000", s, e)
 	}
 }
 
@@ -447,4 +477,114 @@ func TestMinimapScrollbarDragAndNativeRestore(t *testing.T) {
 	if st.NoScrollbars {
 		t.Fatal("native scrollbars not restored after minimap toggle off")
 	}
+}
+
+// Sticky pins present + minimap on: idle frames must not remount or
+// redraw the strip, repeated repaint requests within a frame must
+// collapse to one Draw, and a 2-line scroll must step the window
+// by at most 2 lines (no quantum jump, no unmount).
+func TestMinimapStableWhileSticky(t *testing.T) {
+	dir := t.TempDir()
+	lines := []string{"package p", "", "func Alpha() {", "\tif x >= 0 {"}
+	for range 386 {
+		lines = append(lines, "\t\tx += 1")
+	}
+	lines = append(lines, "\t}", "\tz := x", "\t_ = z", "}", "", "func Beta() {", "\treturn", "}")
+	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module fixture\n\ngo 1.27\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.OpenProjectSoon(lt)
+	tt := ui.NewTester(a.View, 1200, 800)
+	t.Cleanup(tt.Close)
+	tt.Advance(200 * time.Millisecond)
+	doc := a.openRel("main.go", nil, false)
+	if doc == nil || doc.State == nil {
+		t.Fatal("openRel(main.go) returned nil")
+	}
+	if err := a.setUserPref("editorMinimap", json.RawMessage(`true`)); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(200 * time.Millisecond)
+	st := doc.State
+	if !pollUntil(tt, func() bool { return st.ViewportHeight() > 0 }) {
+		t.Fatal("layout never ready")
+	}
+	r0 := a.editorEl.Bounds()
+	cx, cy := r0.X+r0.W/2, r0.Y+r0.H/2+60
+	wheelTo := func(line int) {
+		dy := float32(st.LineTop(line) - st.ScrollY())
+		tt.Wheel(ui.Point{X: cx, Y: cy}, 0, dy, true, 0)
+	}
+	wheelTo(120)
+	if !pollUntil(tt, func() bool {
+		return tt.HasExactText("func Alpha() {") && tt.HasExactText("if x >= 0 {")
+	}) {
+		t.Fatalf("sticky pins missing at line 120; texts=%q scrollY=%.1f", tt.Texts(), st.ScrollY())
+	}
+	c := a.minimapStateFor(a.groupAt(0))
+	if _, ok := tt.Find("editor-minimap"); !ok {
+		t.Fatal("minimap not mounted with sticky pins showing")
+	}
+	if !st.NoScrollbars {
+		t.Fatal("native scrollbars still on while minimap shows")
+	}
+	if !pollUntil(tt, func() bool { return c.winStart > 0 }) {
+		t.Fatalf("minimap window never followed scroll; winStart=%d scrollY=%.1f", c.winStart, st.ScrollY())
+	}
+	tt.Advance(100 * time.Millisecond)
+	start120, draws0 := c.winStart, c.draws
+	before := tt.Stats()
+	for range 3 {
+		tt.Frame()
+	}
+	d := fbAssertMade(t, "sticky+minimap idle x3", before, tt.Stats(), 0)
+	if c.draws != draws0 {
+		t.Fatalf("idle frames redrew minimap: draws %d->%d, delta=%+v builds=%d", draws0, c.draws, d, c.sliceBuilds)
+	}
+	// Three repaint requests before one frame collapse to one Draw.
+	a.repaintMinimapForState(st)
+	a.repaintMinimapForState(st)
+	a.repaintMinimapForState(st)
+	before = tt.Stats()
+	tt.Frame()
+	d = fbAssertMade(t, "sticky+minimap deduped repaint", before, tt.Stats(), 0)
+	if dd := c.draws - draws0; dd != 1 {
+		t.Fatalf("deduped repaint draws delta = %d, want exactly 1 (delta=%+v builds=%d)", dd, d, c.sliceBuilds)
+	}
+	t.Logf("after dedupe: builds=%d sliceLines=%d draws=%d", c.sliceBuilds, c.sliceLines, c.draws)
+	// Scroll 2 more lines with pins still up: window steps <=2.
+	drawsBefore, buildsBefore := c.draws, c.sliceBuilds
+	wheelTo(122)
+	if !pollUntil(tt, func() bool { return c.winStart > start120 }) {
+		t.Fatalf("window did not follow 2-line scroll; winStart=%d start120=%d scrollY=%.1f", c.winStart, start120, st.ScrollY())
+	}
+	tt.Advance(50 * time.Millisecond)
+	if _, ok := tt.Find("editor-minimap"); !ok {
+		t.Fatal("minimap unmounted during sticky scroll")
+	}
+	if !tt.HasExactText("func Alpha() {") {
+		t.Fatalf("sticky pin lost after 2-line scroll; texts=%q", tt.Texts())
+	}
+	if step := c.winStart - start120; step < 1 || step > 2 {
+		t.Fatalf("2-line scroll stepped window by %d lines, want 1..2", step)
+	}
+	if c.sliceLines <= 0 || c.sliceLines > int(c.lastHeight/2)+2 {
+		t.Fatalf("sliceLines = %d, want O(panelH/minRowH)", c.sliceLines)
+	}
+	if c.draws-drawsBefore < 1 || c.sliceBuilds-buildsBefore < 1 {
+		t.Fatalf("scroll did not redraw/rebuild slice: draws +%d builds +%d", c.draws-drawsBefore, c.sliceBuilds-buildsBefore)
+	}
+	if math.Abs(st.ScrollY()-st.LineTop(122)) > 1 {
+		t.Fatalf("ScrollY = %.1f, want LineTop(122)=%.1f", st.ScrollY(), st.LineTop(122))
+	}
+	t.Logf("sticky scroll: winStart %d->%d draws +%d sliceBuilds +%d sliceLines=%d", start120, c.winStart, c.draws-drawsBefore, c.sliceBuilds-buildsBefore, c.sliceLines)
 }

@@ -266,9 +266,9 @@ func TestFrameBudgetMinimapVisibleSlice(t *testing.T) {
 		t.Fatal("minimap not mounted")
 	}
 	c := a.minimapStateFor(a.groupAt(0))
-	maxSlice := int(r.H/2) + minimapWindowAlign + 2
+	maxSlice := int(r.H/2) + 2
 	if c.sliceLines <= 0 || c.sliceLines > maxSlice {
-		t.Fatalf("sliceLines = %d, want within panelH/minRowH+%d (%d) at any file size", c.sliceLines, minimapWindowAlign, maxSlice)
+		t.Fatalf("sliceLines = %d, want within panelH/minRowH+2 (%d) at any file size", c.sliceLines, maxSlice)
 	}
 	sliceBuilds := c.sliceBuilds
 	before := tt.Stats()

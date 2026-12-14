@@ -194,10 +194,9 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 			// While the strip shows it carries the scrollbar at its
 			// right edge, so the editor's native bars (which would sit
 			// between editor and strip) are hidden; restored otherwise.
-			if st.NoScrollbars != showMinimap {
-				st.NoScrollbars = showMinimap
-				st.Refresh()
-			}
+			// Sync defers its Refresh frame-post and dedupes repeats,
+			// so this build never feeds back through st.Refresh().
+			a.syncMinimapNoScrollbars(g, st, showMinimap)
 			if showMinimap {
 				var editorW float32
 				if el0, ok := a.editorEls[g.ID]; ok {
