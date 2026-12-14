@@ -67,7 +67,7 @@ func (a *App) closeDocNoConfirm(rel string) {
 	if _, ok := a.bufs.Get(rel); !ok {
 		a.removeRelTabs(rel)
 		a.removeEditorWindowTab(rel)
-		a.syncLayoutSignals()
+		a.syncFocusedTabState()
 		return
 	}
 	a.cancelAutoSaveFor(rel)
@@ -90,7 +90,7 @@ func (a *App) closeDocNoConfirm(rel string) {
 	a.removeRelTabs(rel)
 	a.tabs.Set(a.bufs.Docs())
 	a.recountDiagnostics()
-	a.syncLayoutSignals()
+	a.syncFocusedTabState()
 	a.saveSessionSoon()
 }
 

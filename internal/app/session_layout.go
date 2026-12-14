@@ -225,7 +225,7 @@ func (a *App) applySessionLayoutKnown(ses settings.Session, known []groupDiffSta
 	a.restoreTabViews(layout, a.layout)
 	a.pruneEmptyGroupsQuiet()
 	a.bumpLayoutVersion()
-	a.syncLayoutSignals()
+	a.syncFocusedTabState()
 	if known != nil {
 		mapped := make([]groupDiffState, 0, len(known))
 		for _, d := range known {
@@ -452,5 +452,5 @@ func (a *App) applyGroupDiffs(diffs []groupDiffState) {
 		g.DiffGen[d.TabID]++
 		delete(g.Loading, d.TabID)
 	}
-	a.syncLayoutSignals()
+	a.syncFocusedTabState()
 }

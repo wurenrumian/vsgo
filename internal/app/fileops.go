@@ -659,7 +659,7 @@ func (a *App) applyTreeRenameTo(n workspace.Node, newRel string) {
 				a.attachBase(d)
 			}
 		}
-		a.syncLayoutSignals()
+		a.syncFocusedTabState()
 		a.saveSessionSoon()
 	}
 	if _, isLocal := t.(*transport.Local); !isLocal {

@@ -28,7 +28,7 @@ func (a *App) resetLayout() {
 	a.layout = freshNode(g)
 	a.focusedGroupID.Set(g.ID)
 	a.bumpLayoutVersion()
-	a.syncLayoutSignals()
+	a.syncFocusedTabState()
 }
 
 func (a *App) newGroup() *editorGroup {
@@ -94,7 +94,7 @@ func (a *App) focusGroup(g *editorGroup) {
 		a.saveOnFocusChange(a.groupActiveDoc(prev))
 	}
 	a.focusedGroupID.Set(g.ID)
-	a.syncLayoutSignals()
+	a.syncFocusedTabState()
 	if el, ok := a.editorEls[g.ID]; ok && el.Valid() {
 		el.Focus()
 		g.focusPending = false
@@ -157,7 +157,7 @@ func (a *App) openTabInGroup(g *editorGroup, t groupTab) {
 			a.ensureStateForTab(g, t)
 		}
 		g.bump()
-		a.syncLayoutSignals()
+		a.syncFocusedTabState()
 		a.scrollActiveTabIntoView(g)
 		return
 	}
@@ -166,7 +166,7 @@ func (a *App) openTabInGroup(g *editorGroup, t groupTab) {
 	if t.Kind == tabFile {
 		a.ensureStateForTab(g, t)
 	}
-	a.syncLayoutSignals()
+	a.syncFocusedTabState()
 	a.scrollActiveTabIntoView(g)
 }
 
@@ -192,7 +192,7 @@ func (a *App) activateTabInGroup(g *editorGroup, id string) {
 	g.bump()
 	a.focusedGroupID.Set(g.ID)
 	a.clearMarkdownPreviewInGroup(g.ID)
-	a.syncLayoutSignals()
+	a.syncFocusedTabState()
 	a.scrollActiveTabIntoView(g)
 	if t.Kind == tabFile {
 		a.autoRevealRel(t.Rel)
@@ -548,9 +548,9 @@ func (a *App) removeRelTabs(rel string) {
 	a.pruneEmptyGroups()
 }
 
-// groupTabsChanged mirrors tab state after non-structural changes.
+// groupTabsChanged updates focused-tab state and schedules session save.
 func (a *App) groupTabsChanged() {
-	a.syncLayoutSignals()
+	a.syncFocusedTabState()
 	a.saveSessionSoon()
 }
 
@@ -558,66 +558,36 @@ func (a *App) bumpLayoutVersion() {
 	if a.layoutVer != nil {
 		a.layoutVer.Update(func(v int) int { return v + 1 })
 	}
-	a.normalizeRootRatio()
-	a.syncLayoutSignals()
+	a.syncFocusedTabState()
 }
 
-// normalizeRootRatio keeps the legacy splitPct signal as the root
-// branch's ratio, so existing tests and drags share one value.
-func (a *App) normalizeRootRatio() {
-	if a.layout == nil || a.layout.leaf() || a.layout.Ratio == nil || a.splitPct == nil {
-		return
+func (a *App) focusedGroupIndex() int {
+	if g := a.focusedGroupPeek(); g != nil {
+		return groupIndex(a.layout, g.ID)
 	}
-	if a.layout.Ratio != a.splitPct {
-		ratio := a.layout.Ratio.Peek()
-		a.layout.Ratio = a.splitPct
-		a.splitPct.Set(ratio)
-	}
+	return 0
 }
 
-// syncLayoutSignals refreshes the legacy pane fields from the group
-// tree (P1 compatibility until P2 removes them).
-func (a *App) syncLayoutSignals() {
-	if a.layout == nil || a.activeRel == nil {
-		return
-	}
-	groups := a.leafGroups()
-	var first, second *editorGroup
-	if len(groups) > 0 {
-		first = groups[0]
-	}
-	if len(groups) > 1 {
-		second = groups[1]
-	}
-	a.activeRel.Set(first.activeRel())
-	if second != nil {
-		a.pane2Rel.Set(second.activeRel())
-	} else {
-		a.pane2Rel.Set("")
-	}
-	a.leftPreviewRel.Set(first.Preview.Peek())
-	if second != nil {
-		a.rightPreviewRel.Set(second.Preview.Peek())
-	} else {
-		a.rightPreviewRel.Set("")
-	}
-	a.splitOpen.Set(len(groups) > 1)
-	focused := a.focusedGroupPeek()
-	if groupIndex(a.layout, focused.ID) >= 1 {
-		a.paneFocus.Set(1)
-	} else {
-		a.paneFocus.Set(0)
-	}
-	var previews []string
+func (a *App) markdownPreviewRels() []string {
+	var out []string
 	walkGroups(a.layout, func(g *editorGroup) {
 		for _, t := range g.Tabs {
-			if t.Kind == tabMDPreview && !slices.Contains(previews, t.Rel) {
-				previews = append(previews, t.Rel)
+			if t.Kind == tabMDPreview && !slices.Contains(out, t.Rel) {
+				out = append(out, t.Rel)
 			}
 		}
 	})
-	a.mdPreviewTabs.Set(previews)
-	a.syncFocusedTabMirrors(focused)
+	return out
+}
+
+// syncFocusedTabState keeps activeRel and the focused diff/commit tab
+// state aligned with the editor group tree.
+func (a *App) syncFocusedTabState() {
+	if a.layout == nil || a.activeRel == nil {
+		return
+	}
+	a.activeRel.Set(firstGroup(a.layout).activeRel())
+	a.syncFocusedTabMirrors(a.focusedGroupPeek())
 }
 
 func (a *App) syncFocusedTabMirrors(g *editorGroup) {

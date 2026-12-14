@@ -87,8 +87,8 @@ func TestSessionLayoutLegacyFieldsStillRead(t *testing.T) {
 	if got := a.groupCount(); got != 2 {
 		t.Fatalf("legacy session groups = %d, want 2", got)
 	}
-	if a.layout.Axis != splitAxisRow || a.splitPct.Peek() < 39 || a.splitPct.Peek() > 41 {
-		t.Fatalf("legacy split axis/ratio = %q/%v", a.layout.Axis, a.splitPct.Peek())
+	if a.layout.Axis != splitAxisRow || a.layout.Ratio.Peek() < 39 || a.layout.Ratio.Peek() > 41 {
+		t.Fatalf("legacy split axis/ratio = %q/%v", a.layout.Axis, a.layout.Ratio.Peek())
 	}
 	if got := a.groupAt(1).activeRel(); got != "note.md" {
 		t.Fatalf("legacy right group = %q, want note.md", got)

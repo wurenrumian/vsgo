@@ -223,11 +223,6 @@ func (a *App) View() {
 	})
 	winSize := c.Size()
 	a.winSize = winSize
-	ui.Watch(func() float32 { return a.splitPct.Get() }, func(pct, prev float32) {
-		if pct != prev && a.splitOpen.Peek() {
-			a.saveSessionSoon()
-		}
-	})
 	ui.WatchFunc(func() int { return int(winSize.Get().Width) }, func(w, prev int) {
 		a.applyNarrowSidebar(w)
 	}, func(x, y int) bool { return narrowBand(x) == narrowBand(y) })

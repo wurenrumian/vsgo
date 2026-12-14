@@ -383,7 +383,7 @@ func (a *App) toggleActiveEOL() {
 }
 
 // activeDocPeek is activeDoc for bindings: it subscribes to the
-// focused pane's identity (splitOpen, paneFocus, both pane rels
+// focused group's active document identity.
 func (a *App) activeDocPeek() *buffers.Doc {
 	_ = a.focusedDocRel()
 	return a.activeDoc()

@@ -362,8 +362,8 @@ func TestSplitStatusTitlePreviewCloseAndFocus(t *testing.T) {
 	a.closeTabInGroup(a.groupAt(0), fileGroupTab("note.md").ID) // keep note.md only on the right
 	a.focusGroupIndex(1)
 	tt.Advance(200 * time.Millisecond)
-	if a.paneFocus.Peek() != 1 || a.pane2Rel.Peek() != "note.md" {
-		t.Fatalf("precondition: focus=%d pane2=%q", a.paneFocus.Peek(), a.pane2Rel.Peek())
+	if a.focusedGroupIndex() != 1 || a.groupAt(1).activeRel() != "note.md" {
+		t.Fatalf("precondition: focus=%d pane2=%q", a.focusedGroupIndex(), a.groupAt(1).activeRel())
 	}
 	// Title follows the focused (right) pane.
 	if !strings.Contains(s1TextsJoin(tt), "note.md - ") {
@@ -395,21 +395,21 @@ func TestSplitStatusTitlePreviewCloseAndFocus(t *testing.T) {
 		t.Fatal("markdownPreviewTab not registered")
 	}
 	tt.Advance(200 * time.Millisecond)
-	if a.rightPreviewRel.Peek() != "note.md" {
-		t.Fatalf("precondition: rightPreview=%q", a.rightPreviewRel.Peek())
+	if a.groupAt(1).Preview.Peek() != "note.md" {
+		t.Fatalf("precondition: rightPreview=%q", a.groupAt(1).Preview.Peek())
 	}
 	if !a.runCommandByID("workbench.action.closeActiveEditor") {
 		t.Fatal("closeActiveEditor not registered")
 	}
 	tt.Advance(150 * time.Millisecond)
-	if a.rightPreviewRel.Peek() != "" {
-		t.Fatalf("Ctrl+W left preview showing: %q", a.rightPreviewRel.Peek())
+	if a.groupAt(1).Preview.Peek() != "" {
+		t.Fatalf("Ctrl+W left preview showing: %q", a.groupAt(1).Preview.Peek())
 	}
 	if _, ok := a.bufs.Get("note.md"); !ok {
 		t.Fatal("Ctrl+W closed the .md source instead of its preview tab")
 	}
-	if a.pane2Rel.Peek() != "note.md" {
-		t.Fatalf("pane2Rel = %q after preview close, want note.md", a.pane2Rel.Peek())
+	if a.groupAt(1).activeRel() != "note.md" {
+		t.Fatalf("right group active = %q after preview close, want note.md", a.groupAt(1).activeRel())
 	}
 	// Second Ctrl+W now closes the source doc.
 	if !a.runCommandByID("workbench.action.closeActiveEditor") {
@@ -425,8 +425,8 @@ func TestSplitStatusTitlePreviewCloseAndFocus(t *testing.T) {
 	// picker open/closed, and expect the RIGHT editor focused.
 	a.openRel("note.md", nil, false) // routes to focused (right) pane
 	tt.Advance(200 * time.Millisecond)
-	if a.pane2Rel.Peek() != "note.md" {
-		t.Fatalf("precondition: pane2=%q, want note.md reopened right", a.pane2Rel.Peek())
+	if a.groupAt(1).activeRel() != "note.md" {
+		t.Fatalf("precondition: pane2=%q, want note.md reopened right", a.groupAt(1).activeRel())
 	}
 	a.focusPane(1)
 	tt.Advance(100 * time.Millisecond)

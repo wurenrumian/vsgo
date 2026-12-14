@@ -121,8 +121,7 @@ type App struct {
 	rootsVersion      *ui.Signal[int]
 	tabs              *ui.Signal[[]*buffers.Doc]
 	activeRel         *ui.Signal[string]
-	// Editor groups (D-09/D-11). The legacy split signals below are
-	// compatibility mirrors kept in sync by syncLayoutSignals.
+	// Editor groups (tree of splits and leaves).
 	layout               *splitNode
 	layoutVer            *ui.Signal[int]
 	focusedGroupID       *ui.Signal[int]
@@ -150,16 +149,7 @@ type App struct {
 	capsuleDrag      *capsuleDragState
 	capsuleDragVer   *ui.Signal[int]
 	capsuleDragLayer ui.Element
-	// Split panes: left pane activeRel, right pane pane2Rel.
-	// Invariant: activeRel != pane2Rel when both non-empty.
-	pane2Rel          *ui.Signal[string]
-	paneFocus         *ui.Signal[int]
-	splitOpen         *ui.Signal[bool]
-	splitPct          *ui.Signal[float32]
-	leftPreviewRel    *ui.Signal[string]
-	rightPreviewRel   *ui.Signal[string]
-	mdPreviewTabs     *ui.Signal[[]string]
-	winSize           ui.Reader[ui.Size]
+	winSize          ui.Reader[ui.Size]
 	diagCount         *ui.Signal[int]
 	showProblems      *ui.Signal[bool]
 	bottomTab         *ui.Signal[string] // "problems" | "errors" | "blame"
@@ -465,13 +455,6 @@ func newApp(hub *runtimeHub) *App {
 		rootsVersion:     ui.NewSignal(0),
 		tabs:             ui.NewSignalFunc([]*buffers.Doc(nil), func(a, b []*buffers.Doc) bool { return slices.Equal(a, b) }),
 		activeRel:        ui.NewSignal(""),
-		pane2Rel:         ui.NewSignal(""),
-		paneFocus:        ui.NewSignal(0),
-		splitOpen:        ui.NewSignal(false),
-		splitPct:         ui.NewSignal[float32](50),
-		leftPreviewRel:   ui.NewSignal(""),
-		rightPreviewRel:  ui.NewSignal(""),
-		mdPreviewTabs:    ui.NewSignalFunc([]string(nil), func(a, b []string) bool { return slices.Equal(a, b) }),
 		diagCount:        ui.NewSignal(0),
 		showProblems:     ui.NewSignal(false),
 		bottomTab:        ui.NewSignal(""),

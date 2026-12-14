@@ -110,7 +110,7 @@ func (a *App) ensureGroupDiff(g *editorGroup, t groupTab) {
 			a.applyEditorFontToDiffState(ds)
 			g.Diffs[t.ID] = ds
 			g.bump()
-			a.syncLayoutSignals()
+			a.syncFocusedTabState()
 		})
 	})
 }

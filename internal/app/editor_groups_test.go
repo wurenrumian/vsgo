@@ -27,7 +27,7 @@ func TestEditorGroupSplitDownAndLimit(t *testing.T) {
 	if a.layout.leaf() || a.layout.Axis != splitAxisColumn {
 		t.Fatalf("root = %+v, want column branch", a.layout)
 	}
-	if got := a.pane2Rel.Peek(); got != "main.go" {
+	if got := a.groupAt(1).activeRel(); got != "main.go" {
 		t.Fatalf("bottom group doc = %q, want main.go copy", got)
 	}
 

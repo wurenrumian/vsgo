@@ -23,7 +23,13 @@ func (a *App) renderSplit(n *splitNode) {
 	ratio := n.Ratio
 	if ratio == nil {
 		ratio = ui.NewSignal[float32](50)
+		n.Ratio = ratio
 	}
+	ui.Watch(func() float32 { return ratio.Get() }, func(pct, prev float32) {
+		if pct != prev {
+			a.saveSessionSoon()
+		}
+	})
 	first := func() { a.renderSplit(n.First) }
 	second := func() { a.renderSplit(n.Second) }
 	if n.Axis == splitAxisColumn {

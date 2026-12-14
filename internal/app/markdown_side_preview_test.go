@@ -75,8 +75,8 @@ func TestMarkdownPreviewToSideNonMarkdownRefused(t *testing.T) {
 	if n := a.groupCount(); n != 1 {
 		t.Fatalf("non-Markdown split the layout: %d groups", n)
 	}
-	if len(a.mdPreviewTabs.Peek()) != 0 {
-		t.Fatalf("non-Markdown created preview tabs: %v", a.mdPreviewTabs.Peek())
+	if len(a.markdownPreviewRels()) != 0 {
+		t.Fatalf("non-Markdown created preview tabs: %v", a.markdownPreviewRels())
 	}
 }
 
@@ -175,8 +175,8 @@ func TestMarkdownPreviewEyeMenuAndSplitIcon(t *testing.T) {
 
 	// Eye: default mode is tab, so the first click opens a preview tab.
 	click("md-eye")
-	if !pollUntil(tt, func() bool { return slices.Contains(a.mdPreviewTabs.Peek(), "note.md") }) {
-		t.Fatalf("eye click did not open the remembered (tab) preview; tabs=%v", a.mdPreviewTabs.Peek())
+	if !pollUntil(tt, func() bool { return slices.Contains(a.markdownPreviewRels(), "note.md") }) {
+		t.Fatalf("eye click did not open the remembered (tab) preview; tabs=%v", a.markdownPreviewRels())
 	}
 	tt.Advance(150 * time.Millisecond)
 	if !tt.HasText("HelloTitle") {
@@ -184,8 +184,8 @@ func TestMarkdownPreviewEyeMenuAndSplitIcon(t *testing.T) {
 	}
 	// Eye again closes it.
 	click("md-eye")
-	if !pollUntil(tt, func() bool { return !slices.Contains(a.mdPreviewTabs.Peek(), "note.md") }) {
-		t.Fatalf("second eye click did not close the preview; tabs=%v", a.mdPreviewTabs.Peek())
+	if !pollUntil(tt, func() bool { return !slices.Contains(a.markdownPreviewRels(), "note.md") }) {
+		t.Fatalf("second eye click did not close the preview; tabs=%v", a.markdownPreviewRels())
 	}
 
 	// ▾ menu lists all three modes; choosing one remembers + opens it.
@@ -232,8 +232,8 @@ func TestMarkdownPreviewEyeMenuAndSplitIcon(t *testing.T) {
 	if n := a.groupCount(); n != 2 {
 		t.Fatalf("split icon groups = %d, want 2", n)
 	}
-	if slices.Contains(a.mdPreviewTabs.Peek(), "note.md") {
-		t.Fatalf("split icon opened a preview tab; tabs=%v", a.mdPreviewTabs.Peek())
+	if slices.Contains(a.markdownPreviewRels(), "note.md") {
+		t.Fatalf("split icon opened a preview tab; tabs=%v", a.markdownPreviewRels())
 	}
 	if open := a.markdownPreviewOpenMode("note.md"); open != "" {
 		t.Fatalf("split icon opened a %q preview, want none", open)

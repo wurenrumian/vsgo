@@ -82,7 +82,7 @@ func (a *App) ensureConflictView(g *editorGroup, t groupTab) {
 			}
 			g.Conflicts[t.ID] = a.newConflictViewState(t.Rel, stages)
 			g.bump()
-			a.syncLayoutSignals()
+			a.syncFocusedTabState()
 		})
 	})
 }

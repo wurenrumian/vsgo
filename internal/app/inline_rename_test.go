@@ -284,9 +284,9 @@ func TestTreeRenameRekeysPreviewTabs(t *testing.T) {
 	if _, ok := g.findTab(commitDiffGroupTab("abc1234", "note.md").ID); !ok {
 		t.Fatalf("commit diff tab must stay historical: %+v", g.Tabs)
 	}
-	for _, rel := range a.mdPreviewTabs.Peek() {
+	for _, rel := range a.markdownPreviewRels() {
 		if rel == "note.md" {
-			t.Fatal("mdPreviewTabs still holds the old rel")
+			t.Fatal("markdownPreviewRels still holds the old rel")
 		}
 	}
 }
