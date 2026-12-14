@@ -76,11 +76,14 @@ var registry = []Spec{
 		Command: "clangd",
 		Extensions: map[string]string{
 			".c": "c", ".h": "c",
-			".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".hpp": "cpp", ".hh": "cpp", ".hxx": "cpp",
+			".cpp": "cpp", ".cc": "cpp", ".cxx": "cpp", ".c++": "cpp", ".ixx": "cpp",
+			".hpp": "cpp", ".hh": "cpp", ".hxx": "cpp", ".h++": "cpp",
+			".tpp": "cpp", ".ipp": "cpp", ".inl": "cpp", ".txx": "cpp",
 			// .cu rides the cpp languageID (no "cuda" languageID exists).
 			".cu": "cpp", ".cuh": "cpp",
 		},
-		RootMarkers: []string{"compile_commands.json", "CMakeLists.txt", ".git"},
+		// Omit CMakeLists.txt: subdirectory CMakeLists would trap clangd inside a subfolder.
+		RootMarkers: []string{".clangd", "compile_commands.json", "build/compile_commands.json", ".git"},
 	},
 	// C#: Roslyn LSP preferred, csharp-ls fallback.
 	{

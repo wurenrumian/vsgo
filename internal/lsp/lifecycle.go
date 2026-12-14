@@ -138,12 +138,31 @@ func (m *Manager) breakerTripped(key string) bool {
 	return st != nil && st.tripped
 }
 
-// clearRestartState resets breaker/backoff and the LookPath negative cache.
+// clearRestartState resets breaker/backoff, the LookPath negative cache,
+// and the cached clangd binary probe.
 func (m *Manager) clearRestartState() {
 	m.stateMu.Lock()
 	m.restarts = nil
 	m.lookMissing = nil
 	m.stateMu.Unlock()
+	m.resetClangdProbe()
+}
+
+// SetCommandOverride replaces the server command overrides safely and
+// clears any cached clangd probe result.
+func (m *Manager) SetCommandOverride(overrides map[string]string) {
+	m.stateMu.Lock()
+	if len(overrides) == 0 {
+		m.CommandOverride = nil
+	} else {
+		cp := make(map[string]string, len(overrides))
+		for k, v := range overrides {
+			cp[k] = v
+		}
+		m.CommandOverride = cp
+	}
+	m.stateMu.Unlock()
+	m.resetClangdProbe()
 }
 
 // lookPathOK caches misses 60s by command string; hits are never cached.
@@ -208,9 +227,18 @@ func shutdownServer(s *server) {
 }
 
 func (m *Manager) commandFor(spec Spec) string {
+	m.stateMu.Lock()
+	var override string
 	if m.CommandOverride != nil {
-		if override := m.CommandOverride[spec.Name]; override != "" {
-			return override
+		override = m.CommandOverride[spec.Name]
+	}
+	m.stateMu.Unlock()
+	if override != "" {
+		return override
+	}
+	if spec.Name == "clangd" {
+		if best := m.resolveClangdCommand(); best != "" {
+			return best
 		}
 	}
 	return spec.Command
@@ -381,7 +409,7 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 		s.hasRangeFormatting = hasRangeFmt
 		s.hasWorkspaceSymbol = hasWsSym
 		m.recordServerStarted(key, s.startedAt)
-		m.logf("lsp: %s position encoding %s", spec.Name, s.encoding)
+		m.logf("lsp: %s (%s) position encoding %s", spec.Name, command, s.encoding)
 	}
 	if err != nil {
 		m.logf("lsp: %s initialize: %v", spec.Name, err)

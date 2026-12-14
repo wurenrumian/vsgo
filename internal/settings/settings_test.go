@@ -275,6 +275,24 @@ func TestParseFolderPrefs(t *testing.T) {
 	}
 }
 
+func TestParseFolderPrefsServerOverrides(t *testing.T) {
+	fp, err := ParseFolderPrefs([]byte(`{"serverOverrides":{"clangd":"/usr/lib/llvm-20/bin/clangd","empty":""," ":"/bad"}}`))
+	if err != nil {
+		t.Fatalf("ParseFolderPrefs: %v", err)
+	}
+	if !fp.HasServerOverrides || len(fp.ServerOverrides) != 1 || fp.ServerOverrides["clangd"] != "/usr/lib/llvm-20/bin/clangd" {
+		t.Fatalf("ServerOverrides = %+v, want only clangd", fp.ServerOverrides)
+	}
+
+	fp, err = ParseFolderPrefs([]byte(`{"serverOverrides":"invalid"}`))
+	if err != nil {
+		t.Fatalf("ParseFolderPrefs invalid serverOverrides: %v", err)
+	}
+	if fp.HasServerOverrides {
+		t.Fatalf("invalid serverOverrides must be dropped: %+v", fp.ServerOverrides)
+	}
+}
+
 func TestWriteFileAtomicAndReadJSONObject(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "x.json")

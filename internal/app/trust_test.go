@@ -246,3 +246,42 @@ func TestUntrustedSaveSkipsLSPChainAndNilLSPMSafe(t *testing.T) {
 	}
 	a.lspm = savedMgr
 }
+
+func TestFolderServerOverridesRequireTrust(t *testing.T) {
+	tempSettingsFile(t)
+	dir := writeGitFixture(t)
+	if err := os.MkdirAll(filepath.Join(dir, ".vsgo"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".vsgo", "settings.json"),
+		[]byte(`{"serverOverrides":{"clangd":"/usr/lib/llvm-20/bin/clangd"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	a.settings.ServerOverrides = map[string]string{"clangd": "/usr/bin/clangd", "gopls": "/usr/bin/gopls"}
+	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1200, 800)
+	tt.Advance(200 * time.Millisecond)
+
+	a.openProjectIntent(lt, trustIntentRestore)
+	if got := a.lspm.CommandOverride["clangd"]; got != "/usr/bin/clangd" {
+		t.Fatalf("restricted clangd override = %q, want global /usr/bin/clangd", got)
+	}
+
+	a.trustActiveProject()
+	if got := a.lspm.CommandOverride["clangd"]; got != "/usr/lib/llvm-20/bin/clangd" {
+		t.Fatalf("trusted clangd override = %q, want folder /usr/lib/llvm-20/bin/clangd", got)
+	}
+	if got := a.lspm.CommandOverride["gopls"]; got != "/usr/bin/gopls" {
+		t.Fatalf("trusted gopls override = %q, want preserved global /usr/bin/gopls", got)
+	}
+
+	a.restrictActiveProject()
+	if got := a.lspm.CommandOverride["clangd"]; got != "/usr/bin/clangd" {
+		t.Fatalf("after restrict clangd override = %q, want global /usr/bin/clangd", got)
+	}
+}

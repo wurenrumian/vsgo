@@ -136,6 +136,31 @@ type bundleSnapshot struct {
 	lspStates   map[string]string
 }
 
+// effectiveServerOverrides merges global user serverOverrides with a
+// trusted project folder's .vsgo/settings.json serverOverrides.
+func (a *App) effectiveServerOverrides(b *projectBundle) map[string]string {
+	var out map[string]string
+	if len(a.settings.ServerOverrides) > 0 {
+		out = maps.Clone(a.settings.ServerOverrides)
+	}
+	if b != nil && bundleTrustedOf(b) && b.folder.hasServerOverrides && len(b.folder.ServerOverrides) > 0 {
+		if out == nil {
+			out = make(map[string]string, len(b.folder.ServerOverrides))
+		}
+		for k, v := range b.folder.ServerOverrides {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+func (a *App) syncBundleLSPCommandOverride(b *projectBundle) {
+	if b == nil || b.lspm == nil {
+		return
+	}
+	b.lspm.SetCommandOverride(a.effectiveServerOverrides(b))
+}
+
 // bundleIsActive reports whether b is the bundle whose state the App
 func (a *App) bundleIsActive(b *projectBundle) bool {
 	return b == nil || a.activeBundle == b
@@ -331,9 +356,9 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 	b.bufs = buffers.NewManager(t)
 	b.git = gitsvc.New(t)
 	b.lspm = lsp.NewManager(t)
-	if len(a.settings.ServerOverrides) > 0 {
-		b.lspm.CommandOverride = a.settings.ServerOverrides
-	}
+	// Keep LSP gated until folder prefs and trust state are resolved below.
+	b.lspm.SetDisabled(true)
+	a.syncBundleLSPCommandOverride(b)
 	// Deliberately no lspm.Logf (see the pre-bundle comment in
 	// git history): routine server logs must not toast.
 	b.lspm.OnServerStarting = func(spec string) {

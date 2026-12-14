@@ -1,6 +1,7 @@
 package app
 
 import (
+	"maps"
 	"sort"
 
 	"vsgo/internal/bg"
@@ -69,6 +70,7 @@ func (a *App) decideBundleTrust(b *projectBundle) {
 		}
 	}
 	if b.lspm != nil {
+		a.syncBundleLSPCommandOverride(b)
 		b.lspm.SetDisabled(!b.trusted)
 	}
 }
@@ -91,11 +93,12 @@ func (a *App) trustBundle(b *projectBundle) {
 	b.trusted = true
 	b.trustDecided = true
 	a.markProjectTrusted(b.key, true)
-	if b.lspm != nil {
-		b.lspm.SetDisabled(false)
-	}
 	if b.t != nil {
 		if _, isLocal := b.t.(*transport.Local); !isLocal {
+			if b.lspm != nil {
+				a.syncBundleLSPCommandOverride(b)
+				b.lspm.SetDisabled(false)
+			}
 			t := b.t
 			bg.Go(func() {
 				prefs := loadFolderPrefs(t)
@@ -103,7 +106,12 @@ func (a *App) trustBundle(b *projectBundle) {
 					if b.destroyed {
 						return
 					}
+					changedOverrides := !maps.Equal(b.folder.ServerOverrides, prefs.ServerOverrides)
 					b.folder = prefs
+					a.syncBundleLSPCommandOverride(b)
+					if changedOverrides && b.lspm != nil {
+						b.lspm.StopServers()
+					}
 					if b == a.activeBundle {
 						a.folder = prefs
 						a.applyEditorPrefs()
@@ -113,7 +121,14 @@ func (a *App) trustBundle(b *projectBundle) {
 			})
 		} else {
 			b.folder = loadFolderPrefs(b.t)
+			if b.lspm != nil {
+				a.syncBundleLSPCommandOverride(b)
+				b.lspm.SetDisabled(false)
+			}
 		}
+	} else if b.lspm != nil {
+		a.syncBundleLSPCommandOverride(b)
+		b.lspm.SetDisabled(false)
 	}
 	if b == a.activeBundle {
 		a.folder = b.folder
@@ -142,6 +157,7 @@ func (a *App) restrictBundle(b *projectBundle) {
 	if b.lspm != nil {
 		b.lspm.SetDisabled(true)
 		b.lspm.StopServers()
+		a.syncBundleLSPCommandOverride(b)
 	}
 	if b == a.activeBundle {
 		a.applyEditorPrefs()

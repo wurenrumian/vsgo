@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -101,6 +102,144 @@ func TestClangdCUDACommandSkipsExistingCUDAFlag(t *testing.T) {
 	mgr := NewManager(lt)
 	if args, _, need := mgr.clangdCUDACommand(".", "kernel.cuh", abs); need {
 		t.Fatalf("existing -x cuda entry should not need overlay; got %q", args)
+	}
+}
+
+func TestClangdCUDACommandRespectsDotClangdAndBuildCDB(t *testing.T) {
+	t.Setenv("CUDA_PATH", "")
+	dir := t.TempDir()
+	agileDir := filepath.Join(dir, "src", "competitors", "AGILE")
+	buildDir := filepath.Join(dir, "build")
+	if err := os.MkdirAll(agileDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(buildDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dotClangd := "CompileFlags:\n  CompilationDatabase: build\n  Add:\n    - --cuda-path=/usr/local/cuda-12.9\n"
+	if err := os.WriteFile(filepath.Join(dir, ".clangd"), []byte(dotClangd), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cuAbs := filepath.Join(agileDir, "agile_transport.cu")
+	cuhAbs := filepath.Join(agileDir, "agile_transport.cuh")
+	db := `[{"directory":` + jsonString(buildDir) + `,"file":` + jsonString(cuAbs) + `,"command":"/usr/local/cuda/bin/nvcc -Iinc -std=c++17 -x cu -c ` + filepath.ToSlash(cuAbs) + ` -o out.o"}]`
+	if err := os.WriteFile(filepath.Join(buildDir, "compile_commands.json"), []byte(db), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := NewManager(lt)
+	if args, _, need := mgr.clangdCUDACommand(".", "src/competitors/AGILE/agile_transport.cu", cuAbs); need {
+		t.Fatalf(".cu with build/compile_commands.json should not be overlaid; got %q", args)
+	}
+	if args, _, need := mgr.clangdCUDACommand(".", "src/competitors/AGILE/agile_transport.cuh", cuhAbs); need {
+		t.Fatalf(".cuh with CUDA CDB should let clangd interpolate; got %q", args)
+	}
+}
+
+func TestClangdCUDACommandStandaloneCUAndDotClangdXCuda(t *testing.T) {
+	t.Setenv("CUDA_PATH", "")
+	t.Setenv("CUDA_HOME", "")
+	t.Setenv("CUDA_ROOT", "")
+	dir := t.TempDir()
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := NewManager(lt)
+	cuAbs := lt.RelToAbs("kernel.cu")
+	if args, _, need := mgr.clangdCUDACommand(".", "kernel.cu", cuAbs); need {
+		t.Fatalf("standalone .cu without CUDA_PATH/compile_flags should not overlay; got %q", args)
+	}
+	cuhAbs := lt.RelToAbs("kernel.cuh")
+	if _, _, need := mgr.clangdCUDACommand(".", "kernel.cuh", cuhAbs); !need {
+		t.Fatalf("standalone .cuh without CDB or .clangd should overlay -x cuda")
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, ".clangd"), []byte("CompileFlags:\n  Add:\n    - -x\n    - cuda\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if args, _, need := mgr.clangdCUDACommand(".", "kernel.cuh", cuhAbs); need {
+		t.Fatalf(".cuh with .clangd -x cuda should not overlay; got %q", args)
+	}
+}
+
+func TestClangdRootIgnoresSubdirCMakeLists(t *testing.T) {
+	dir := t.TempDir()
+	sub := filepath.Join(dir, "src", "competitors", "AGILE")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".clangd"), []byte("CompileFlags:\n  CompilationDatabase: build\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sub, "CMakeLists.txt"), []byte("project(agile)\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr := NewManager(lt)
+	spec, ok := SpecForLanguage("cpp")
+	if !ok {
+		t.Fatal("missing cpp spec")
+	}
+	rootRel, _ := mgr.findRoot(spec, lt.RelURI("src/competitors/AGILE/agile_transport.cu"))
+	if rootRel != "." {
+		t.Fatalf("findRoot = %q, want %q", rootRel, ".")
+	}
+}
+
+func TestPickBestClangdAndParseVersion(t *testing.T) {
+	out := strings.Join([]string{
+		"/usr/bin/clangd\tUbuntu clangd version 14.0.0-1ubuntu1.1",
+		"/usr/bin/clangd-20\tUbuntu clangd version 20.1.8 (++20250708)",
+		"/usr/lib/llvm-14/bin/clangd\tUbuntu clangd version 14.0.0-1ubuntu1.1",
+		"/usr/lib/llvm-20/bin/clangd\tUbuntu clangd version 20.1.8 (++20250708)",
+	}, "\n")
+	if got := pickBestClangd(out); got != "/usr/bin/clangd-20" {
+		t.Fatalf("pickBestClangd = %q, want /usr/bin/clangd-20", got)
+	}
+	newerDefault := "/usr/local/bin/clangd\tclangd version 22.0.1\n/usr/bin/clangd-18\tUbuntu clangd version 18.1.3\n"
+	if got := pickBestClangd(newerDefault); got != "/usr/local/bin/clangd" {
+		t.Fatalf("pickBestClangd(newer default) = %q, want /usr/local/bin/clangd", got)
+	}
+}
+
+type fakePOSIXProbeTransport struct {
+	transport.Transport
+	probeOut string
+	runs     int
+}
+
+func (f *fakePOSIXProbeTransport) RootAbs() string { return "/home/user/proj" }
+func (f *fakePOSIXProbeTransport) Run(_ context.Context, _, name string, _ ...string) ([]byte, error) {
+	f.runs++
+	if name == "sh" {
+		return []byte(f.probeOut), nil
+	}
+	return nil, os.ErrNotExist
+}
+
+func TestResolveClangdCommandOnPOSIXAndOverride(t *testing.T) {
+	ft := &fakePOSIXProbeTransport{
+		probeOut: "/usr/bin/clangd\tUbuntu clangd version 14.0.0\n/usr/bin/clangd-20\tUbuntu clangd version 20.1.8\n",
+	}
+	mgr := NewManager(ft)
+	spec, _ := SpecForLanguage("cpp")
+	if got := mgr.commandFor(spec); got != "/usr/bin/clangd-20" {
+		t.Fatalf("commandFor(clangd) = %q, want /usr/bin/clangd-20", got)
+	}
+	// Cached on second lookup.
+	if got := mgr.commandFor(spec); got != "/usr/bin/clangd-20" || ft.runs != 1 {
+		t.Fatalf("second commandFor = %q runs=%d, want cached runs=1", got, ft.runs)
+	}
+	mgr.SetCommandOverride(map[string]string{"clangd": "/opt/llvm/bin/clangd"})
+	if got := mgr.commandFor(spec); got != "/opt/llvm/bin/clangd" {
+		t.Fatalf("override commandFor = %q, want /opt/llvm/bin/clangd", got)
 	}
 }
 

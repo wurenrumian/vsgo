@@ -569,6 +569,8 @@ type FolderPrefs struct {
 	OrganizeImportsOnSave    bool
 	HasFixAllOnSave          bool
 	FixAllOnSave             bool
+	HasServerOverrides       bool
+	ServerOverrides          map[string]string
 }
 
 // folderKeysSet whitelists Prefs keys a folder file may override.
@@ -587,6 +589,8 @@ func ParseFolderPrefs(data []byte) (FolderPrefs, error) {
 	}
 	guidesRaw, hasGuidesKey := present["columnGuides"]
 	delete(present, "columnGuides")
+	overridesRaw, hasOverridesKey := present["serverOverrides"]
+	delete(present, "serverOverrides")
 	filtered, err := json.Marshal(present)
 	if err != nil {
 		return FolderPrefs{}, err
@@ -636,6 +640,23 @@ func ParseFolderPrefs(data []byte) (FolderPrefs, error) {
 		if err := json.Unmarshal(guidesRaw, &guides); err == nil {
 			fp.HasColumnGuides = true
 			fp.ColumnGuides = NormalizeColumnGuides(guides)
+		}
+	}
+	if hasOverridesKey {
+		var raw map[string]string
+		if err := json.Unmarshal(overridesRaw, &raw); err == nil {
+			clean := map[string]string{}
+			for k, v := range raw {
+				k = strings.TrimSpace(k)
+				v = strings.TrimSpace(v)
+				if k != "" && v != "" {
+					clean[k] = v
+				}
+			}
+			if len(clean) > 0 {
+				fp.HasServerOverrides = true
+				fp.ServerOverrides = clean
+			}
 		}
 	}
 	return fp, nil

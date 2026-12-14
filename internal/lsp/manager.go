@@ -69,6 +69,11 @@ type Manager struct {
 
 	CommandOverride map[string]string // spec name -> command path (settings)
 
+	// clangdProbeMu guards lazy best-version clangd resolution on POSIX hosts.
+	clangdProbeMu   sync.Mutex
+	clangdProbed    bool
+	clangdProbedCmd string
+
 	// OnDiagnostics: codes parallel to diags ("" = no code). Read goroutine.
 	OnDiagnostics func(uri string, diags []editor.Diagnostic, codes []string)
 	// ConfigurationFunc answers workspace/configuration (nil = null arrays).

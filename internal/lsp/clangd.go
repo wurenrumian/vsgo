@@ -4,14 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// CUDA sources: clang recognizes .cu as CUDA by extension, but treats
-// .cuh as an unknown linker input (fe_expected_compiler_job). Overlay a
-// compile command with `-x cuda` and the host CUDA path for both,
-// preserving flags from a compilation database or compile_flags.txt.
+// prepareClangdDoc injects a fallback `-x cuda` compile overlay only when
+// clangd lacks project-level CUDA compilation context (such as a standalone
+// .cuh header without a compilation database, which clang otherwise rejects
+// with fe_expected_compiler_job). When .clangd or compile_commands.json
+// already describes the project, clangd's own database and interpolation win.
 func (m *Manager) prepareClangdDoc(srv *server, td *trackedDoc) error {
 	if srv == nil || srv.spec.Name != "clangd" || td == nil || m.t == nil {
 		return nil
@@ -64,10 +66,19 @@ func (m *Manager) prepareClangdDoc(srv *server, td *trackedDoc) error {
 	return nil
 }
 
+type clangdConfig struct {
+	found       bool
+	cdbDirRel   string
+	cdbDisabled bool
+	hasCUDA     bool
+}
+
 func (m *Manager) clangdCUDACommand(rootRel, rel, abs string) (argv []string, wd string, need bool) {
+	ext := strings.ToLower(path.Ext(rel))
 	wd = m.t.RelToAbs(path.Dir(rel))
-	entries, ok := m.readCompileCommands(rootRel)
-	if ok {
+	cfg := m.readClangdConfig(rel)
+	entries, hasCDB := m.findCompileCommands(rootRel, cfg)
+	if hasCDB {
 		for _, e := range entries {
 			args := e.args()
 			dir := e.Directory
@@ -78,23 +89,183 @@ func (m *Manager) clangdCUDACommand(rootRel, rel, abs string) (argv []string, wd
 			if len(args) == 0 || idx < 0 {
 				continue
 			}
-			if hasCUDAFlag(args) {
+			if ext == ".cu" || hasCUDAFlag(args) {
 				return nil, dir, false
 			}
 			args = insertArgs(args, idx, "-x", "cuda")
 			return args, dir, true
 		}
+		if ext == ".cu" {
+			return nil, wd, false
+		}
+		// Let clangd interpolate .cuh flags from an existing CUDA entry in the CDB.
+		if cdbHasCUDAEntry(entries) {
+			return nil, wd, false
+		}
 	}
-	var args []string
-	args = append(args, "clang", "-x", "cuda")
+
+	if ext == ".cu" {
+		if cfg.found {
+			return nil, wd, false
+		}
+		cuda := m.cudaPath()
+		flags := m.readCompileFlags(rootRel)
+		if cuda == "" && len(flags) == 0 {
+			return nil, wd, false
+		}
+		args := []string{"clang", "-x", "cuda"}
+		if cuda != "" {
+			args = append(args, "--cuda-path="+cuda)
+		}
+		args = append(args, flags...)
+		args = append(args, "--", abs)
+		return args, wd, true
+	}
+
+	if cfg.hasCUDA {
+		return nil, wd, false
+	}
+	args := []string{"clang", "-x", "cuda"}
 	if cuda := m.cudaPath(); cuda != "" {
 		args = append(args, "--cuda-path="+cuda)
 	}
-	if !ok {
+	if !hasCDB {
 		args = append(args, m.readCompileFlags(rootRel)...)
 	}
 	args = append(args, "--", abs)
 	return args, wd, true
+}
+
+func (m *Manager) readClangdConfig(rel string) clangdConfig {
+	var cfg clangdConfig
+	dir := path.Dir(rel)
+	if dir == "" {
+		dir = "."
+	}
+	for {
+		p := ".clangd"
+		if dir != "." {
+			p = dir + "/.clangd"
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		data, err := m.t.Read(ctx, p)
+		cancel()
+		if err == nil {
+			cfg.found = true
+			parseClangdYAML(string(data), dir, &cfg)
+		}
+		if dir == "." || dir == "/" {
+			break
+		}
+		dir = path.Dir(dir)
+	}
+	return cfg
+}
+
+func parseClangdYAML(text, dirRel string, cfg *clangdConfig) {
+	prevDashX := false
+	for _, raw := range strings.Split(text, "\n") {
+		if idx := strings.IndexByte(raw, '#'); idx >= 0 {
+			raw = raw[:idx]
+		}
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "CompilationDatabase:") {
+			if cfg.cdbDirRel == "" && !cfg.cdbDisabled {
+				val := strings.TrimSpace(strings.TrimPrefix(line, "CompilationDatabase:"))
+				val = strings.Trim(val, `"'`)
+				switch strings.ToLower(val) {
+				case "", "ancestors":
+				case "none":
+					cfg.cdbDisabled = true
+				default:
+					if !isHostAbs(val) {
+						val = strings.ReplaceAll(val, "\\", "/")
+						if dirRel != "" && dirRel != "." {
+							val = path.Clean(dirRel + "/" + val)
+						} else {
+							val = path.Clean(val)
+						}
+						if !strings.HasPrefix(val, "..") {
+							cfg.cdbDirRel = val
+						}
+					}
+				}
+			}
+			prevDashX = false
+			continue
+		}
+		item := strings.TrimSpace(strings.TrimPrefix(line, "-"))
+		item = strings.Trim(item, `"'`)
+		if item == "-xcuda" || item == "-xcu" || strings.HasPrefix(item, "-x cuda") || item == "-x cu" {
+			cfg.hasCUDA = true
+		}
+		if prevDashX && (strings.HasPrefix(item, "cuda") || item == "cu") {
+			cfg.hasCUDA = true
+		}
+		prevDashX = item == "-x"
+	}
+}
+
+func (m *Manager) findCompileCommands(rootRel string, cfg clangdConfig) ([]compileCommandEntry, bool) {
+	if cfg.cdbDisabled {
+		return nil, false
+	}
+	seen := map[string]bool{}
+	var candidates []string
+	add := func(rel string) {
+		rel = path.Clean(rel)
+		if rel == "." || strings.HasPrefix(rel, "..") || seen[rel] {
+			return
+		}
+		seen[rel] = true
+		candidates = append(candidates, rel)
+	}
+	if cfg.cdbDirRel != "" {
+		if cfg.cdbDirRel == "." {
+			add("compile_commands.json")
+		} else {
+			add(cfg.cdbDirRel + "/compile_commands.json")
+		}
+	}
+	if rootRel != "" && rootRel != "." {
+		add(rootRel + "/compile_commands.json")
+		add(rootRel + "/build/compile_commands.json")
+	}
+	add("compile_commands.json")
+	add("build/compile_commands.json")
+	for _, rel := range candidates {
+		if entries, ok := m.readCompileCommandsRel(rel); ok {
+			return entries, true
+		}
+	}
+	return nil, false
+}
+
+func (m *Manager) readCompileCommandsRel(rel string) ([]compileCommandEntry, bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	data, err := m.t.Read(ctx, rel)
+	if err != nil {
+		return nil, false
+	}
+	var entries []compileCommandEntry
+	if err := json.Unmarshal(data, &entries); err != nil {
+		return nil, false
+	}
+	return entries, true
+}
+
+func cdbHasCUDAEntry(entries []compileCommandEntry) bool {
+	for _, e := range entries {
+		ext := strings.ToLower(path.Ext(strings.ReplaceAll(e.File, "\\", "/")))
+		if ext == ".cu" || ext == ".cuh" || hasCUDAFlag(e.args()) {
+			return true
+		}
+	}
+	return false
 }
 
 type compileCommandEntry struct {
@@ -112,24 +283,6 @@ func (e compileCommandEntry) args() []string {
 		return splitShellWords(e.Command)
 	}
 	return nil
-}
-
-func (m *Manager) readCompileCommands(rootRel string) ([]compileCommandEntry, bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	rel := "compile_commands.json"
-	if rootRel != "" && rootRel != "." {
-		rel = rootRel + "/compile_commands.json"
-	}
-	data, err := m.t.Read(ctx, rel)
-	if err != nil {
-		return nil, false
-	}
-	var entries []compileCommandEntry
-	if err := json.Unmarshal(data, &entries); err != nil {
-		return nil, false
-	}
-	return entries, true
 }
 
 func (m *Manager) readCompileFlags(rootRel string) []string {
@@ -167,12 +320,98 @@ func (m *Manager) cudaPath() string {
 	return ""
 }
 
+const clangdProbeScript = `for c in clangd clangd-22 clangd-21 clangd-20 clangd-19 clangd-18 clangd-17 clangd-16 /usr/lib/llvm-*/bin/clangd; do
+  p=$(command -v "$c" 2>/dev/null) || { [ -x "$c" ] && p="$c"; } || continue
+  v=$("$p" --version 2>/dev/null | head -n 1)
+  printf '%s\t%s\n' "$p" "$v"
+done`
+
+func (m *Manager) resetClangdProbe() {
+	m.clangdProbeMu.Lock()
+	m.clangdProbed = false
+	m.clangdProbedCmd = ""
+	m.clangdProbeMu.Unlock()
+}
+
+// resolveClangdCommand picks the newest clangd on POSIX hosts in a single
+// shell round-trip (cached per Manager) so hosts whose default `clangd` is
+// an old distro symlink (e.g. clangd-14) prefer installed newer LLVM versions.
+func (m *Manager) resolveClangdCommand() string {
+	if m.t == nil || !strings.HasPrefix(m.t.RootAbs(), "/") {
+		return ""
+	}
+	m.clangdProbeMu.Lock()
+	if m.clangdProbed {
+		cmd := m.clangdProbedCmd
+		m.clangdProbeMu.Unlock()
+		return cmd
+	}
+	m.clangdProbeMu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	out, err := m.t.Run(ctx, ".", "sh", "-c", clangdProbeScript)
+	cancel()
+	best := ""
+	if err == nil && len(out) > 0 {
+		best = pickBestClangd(string(out))
+	}
+
+	m.clangdProbeMu.Lock()
+	m.clangdProbed = true
+	m.clangdProbedCmd = best
+	m.clangdProbeMu.Unlock()
+	return best
+}
+
+func pickBestClangd(probeOut string) string {
+	bestCmd := ""
+	bestMajor := -1
+	for _, line := range strings.Split(probeOut, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		cmd, ver, _ := strings.Cut(line, "\t")
+		cmd = strings.TrimSpace(cmd)
+		if cmd == "" {
+			continue
+		}
+		major := parseClangdMajor(ver)
+		if bestCmd == "" || major > bestMajor {
+			bestCmd = cmd
+			bestMajor = major
+		}
+	}
+	return bestCmd
+}
+
+func parseClangdMajor(verLine string) int {
+	lower := strings.ToLower(verLine)
+	idx := strings.Index(lower, "version ")
+	if idx < 0 {
+		return -1
+	}
+	rest := strings.TrimSpace(verLine[idx+len("version "):])
+	end := 0
+	for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
+		end++
+	}
+	if end == 0 {
+		return -1
+	}
+	n, err := strconv.Atoi(rest[:end])
+	if err != nil {
+		return -1
+	}
+	return n
+}
+
 func hasCUDAFlag(args []string) bool {
 	for i, a := range args {
-		if a == "-xcuda" || a == "--cuda" {
+		if a == "-xcuda" || a == "-xcu" || a == "--cuda" {
 			return true
 		}
-		if a == "-x" && i+1 < len(args) && strings.HasPrefix(args[i+1], "cuda") {
+		if a == "-x" && i+1 < len(args) && (strings.HasPrefix(args[i+1], "cuda") || args[i+1] == "cu") {
 			return true
 		}
 	}

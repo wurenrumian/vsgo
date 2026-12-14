@@ -27,10 +27,13 @@ func TestLanguageIDForPathExtensions(t *testing.T) {
 		"Main.java":     "java",
 		"mystery.xyz":   "",
 		"Makefile":      "",
-		"script.tpp":    "",
-		"header.inl":    "",
-		"impl.ipp":      "",
-		"main.c++":      "",
+		"script.tpp":    "cpp",
+		"header.inl":    "cpp",
+		"impl.ipp":      "cpp",
+		"mod.ixx":       "cpp",
+		"tmpl.txx":      "cpp",
+		"main.c++":      "cpp",
+		"header.h++":    "cpp",
 	}
 	for path, want := range cases {
 		if got := LanguageIDForPath(path); got != want {

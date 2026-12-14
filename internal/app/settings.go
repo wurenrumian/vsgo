@@ -160,6 +160,8 @@ type folderPrefs struct {
 	StickyScroll             bool
 	hasStickyScrollDepth     bool
 	StickyScrollDepth        int
+	hasServerOverrides       bool
+	ServerOverrides          map[string]string
 }
 
 // loadFolderPrefs reads .vsgo/settings.json through the project's own
@@ -195,6 +197,7 @@ func parseFolderPrefs(data []byte) (folderPrefs, error) {
 		hasFixAllOnSave: p.HasFixAllOnSave, FixAllOnSave: p.FixAllOnSave,
 		hasStickyScroll: p.HasStickyScroll, StickyScroll: p.StickyScroll,
 		hasStickyScrollDepth: p.HasStickyScrollDepth, StickyScrollDepth: p.StickyScrollDepth,
+		hasServerOverrides: p.HasServerOverrides, ServerOverrides: p.ServerOverrides,
 	}, nil
 }
 
