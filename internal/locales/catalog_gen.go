@@ -106,52 +106,160 @@ func (msgs Messages) CommandWorkbenchActionOpenRecentProject() string {
 	return Catalog.Format(msgs.locale, "command_workbench_action_openRecentProject", nil)
 }
 
-// CommandWorkbenchActionActivateProject1 says "Project: Activate 1st Open Project"
+// CommandWorkbenchActionActivateProject1 says "Project: Open Shortcut 1"
 // in the language the app shows.
 func CommandWorkbenchActionActivateProject1() string {
 	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionActivateProject1() })
 }
 
-// CommandWorkbenchActionActivateProject1 says "Project: Activate 1st Open Project"
+// CommandWorkbenchActionActivateProject1 says "Project: Open Shortcut 1"
 // in the language of msgs.
 func (msgs Messages) CommandWorkbenchActionActivateProject1() string {
 	return Catalog.Format(msgs.locale, "command_workbench_action_activateProject1", nil)
 }
 
-// CommandWorkbenchActionActivateProject2 says "Project: Activate 2nd Open Project"
+// CommandWorkbenchActionActivateProject2 says "Project: Open Shortcut 2"
 // in the language the app shows.
 func CommandWorkbenchActionActivateProject2() string {
 	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionActivateProject2() })
 }
 
-// CommandWorkbenchActionActivateProject2 says "Project: Activate 2nd Open Project"
+// CommandWorkbenchActionActivateProject2 says "Project: Open Shortcut 2"
 // in the language of msgs.
 func (msgs Messages) CommandWorkbenchActionActivateProject2() string {
 	return Catalog.Format(msgs.locale, "command_workbench_action_activateProject2", nil)
 }
 
-// CommandWorkbenchActionActivateProject3 says "Project: Activate 3rd Open Project"
+// CommandWorkbenchActionActivateProject3 says "Project: Open Shortcut 3"
 // in the language the app shows.
 func CommandWorkbenchActionActivateProject3() string {
 	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionActivateProject3() })
 }
 
-// CommandWorkbenchActionActivateProject3 says "Project: Activate 3rd Open Project"
+// CommandWorkbenchActionActivateProject3 says "Project: Open Shortcut 3"
 // in the language of msgs.
 func (msgs Messages) CommandWorkbenchActionActivateProject3() string {
 	return Catalog.Format(msgs.locale, "command_workbench_action_activateProject3", nil)
 }
 
-// CommandWorkbenchActionActivateProject4 says "Project: Activate 4th Open Project"
+// CommandWorkbenchActionActivateProject4 says "Project: Open Shortcut 4"
 // in the language the app shows.
 func CommandWorkbenchActionActivateProject4() string {
 	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionActivateProject4() })
 }
 
-// CommandWorkbenchActionActivateProject4 says "Project: Activate 4th Open Project"
+// CommandWorkbenchActionActivateProject4 says "Project: Open Shortcut 4"
 // in the language of msgs.
 func (msgs Messages) CommandWorkbenchActionActivateProject4() string {
 	return Catalog.Format(msgs.locale, "command_workbench_action_activateProject4", nil)
+}
+
+// CommandWorkbenchActionActivateTab1 says "View: Open Tab 1"
+// in the language the app shows.
+func CommandWorkbenchActionActivateTab1() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionActivateTab1() })
+}
+
+// CommandWorkbenchActionActivateTab1 says "View: Open Tab 1"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionActivateTab1() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_activateTab1", nil)
+}
+
+// CommandWorkbenchActionActivateTab2 says "View: Open Tab 2"
+// in the language the app shows.
+func CommandWorkbenchActionActivateTab2() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionActivateTab2() })
+}
+
+// CommandWorkbenchActionActivateTab2 says "View: Open Tab 2"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionActivateTab2() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_activateTab2", nil)
+}
+
+// CommandWorkbenchActionActivateTab3 says "View: Open Tab 3"
+// in the language the app shows.
+func CommandWorkbenchActionActivateTab3() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionActivateTab3() })
+}
+
+// CommandWorkbenchActionActivateTab3 says "View: Open Tab 3"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionActivateTab3() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_activateTab3", nil)
+}
+
+// CommandWorkbenchActionActivateTab4 says "View: Open Tab 4"
+// in the language the app shows.
+func CommandWorkbenchActionActivateTab4() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionActivateTab4() })
+}
+
+// CommandWorkbenchActionActivateTab4 says "View: Open Tab 4"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionActivateTab4() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_activateTab4", nil)
+}
+
+// CommandWorkbenchActionActivateTab5 says "View: Open Tab 5"
+// in the language the app shows.
+func CommandWorkbenchActionActivateTab5() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionActivateTab5() })
+}
+
+// CommandWorkbenchActionActivateTab5 says "View: Open Tab 5"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionActivateTab5() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_activateTab5", nil)
+}
+
+// CommandWorkbenchActionActivateTab6 says "View: Open Tab 6"
+// in the language the app shows.
+func CommandWorkbenchActionActivateTab6() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionActivateTab6() })
+}
+
+// CommandWorkbenchActionActivateTab6 says "View: Open Tab 6"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionActivateTab6() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_activateTab6", nil)
+}
+
+// CommandWorkbenchActionActivateTab7 says "View: Open Tab 7"
+// in the language the app shows.
+func CommandWorkbenchActionActivateTab7() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionActivateTab7() })
+}
+
+// CommandWorkbenchActionActivateTab7 says "View: Open Tab 7"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionActivateTab7() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_activateTab7", nil)
+}
+
+// CommandWorkbenchActionActivateTab8 says "View: Open Tab 8"
+// in the language the app shows.
+func CommandWorkbenchActionActivateTab8() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionActivateTab8() })
+}
+
+// CommandWorkbenchActionActivateTab8 says "View: Open Tab 8"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionActivateTab8() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_activateTab8", nil)
+}
+
+// CommandWorkbenchActionActivateTab9 says "View: Open Tab 9"
+// in the language the app shows.
+func CommandWorkbenchActionActivateTab9() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionActivateTab9() })
+}
+
+// CommandWorkbenchActionActivateTab9 says "View: Open Tab 9"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionActivateTab9() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_activateTab9", nil)
 }
 
 // CommandWorkbenchActionFilesOpenLocalFolder says "Open Local Folder…"

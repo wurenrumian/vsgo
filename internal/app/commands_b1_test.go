@@ -1,6 +1,7 @@
 package app
 
 import (
+	"runtime"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -13,6 +14,10 @@ import (
 // registrations (the behavior truth source) plus the framework
 // editor's native F12 (revealDefinition, EditorHandled).
 func TestCommandDefaultChordsGolden(t *testing.T) {
+	tabMods := ui.Alt
+	if runtime.GOOS == "darwin" {
+		tabMods = ui.Cmd
+	}
 	want := map[string]struct {
 		mods          ui.Modifiers
 		key           ui.Key
@@ -71,6 +76,15 @@ func TestCommandDefaultChordsGolden(t *testing.T) {
 		"workbench.action.focusGroup2":             {ui.Ctrl, ui.Key2, false},
 		"workbench.action.focusGroup3":             {ui.Ctrl, ui.Key3, false},
 		"workbench.action.focusGroup4":             {ui.Ctrl, ui.Key4, false},
+		"workbench.action.activateTab1":            {tabMods, ui.Key1, false},
+		"workbench.action.activateTab2":            {tabMods, ui.Key2, false},
+		"workbench.action.activateTab3":            {tabMods, ui.Key3, false},
+		"workbench.action.activateTab4":            {tabMods, ui.Key4, false},
+		"workbench.action.activateTab5":            {tabMods, ui.Key5, false},
+		"workbench.action.activateTab6":            {tabMods, ui.Key6, false},
+		"workbench.action.activateTab7":            {tabMods, ui.Key7, false},
+		"workbench.action.activateTab8":            {tabMods, ui.Key8, false},
+		"workbench.action.activateTab9":            {tabMods, ui.Key9, false},
 		"workbench.action.toggleEditorGroupLayout": {ui.Shift | ui.Alt, ui.Key0, false},
 		"workbench.action.openToSide":              {ui.Ctrl, ui.KeyEnter, true},
 		"editor.action.markdownPreviewTab":         {0, 0, false},

@@ -65,14 +65,16 @@ var commandTitleSamples = map[string][2]string{
 	"workbench.action.files.saveAll":       {"Save All", "保存全部"},
 	"workbench.action.toggleProblemsPanel": {"View: Show Problems", "查看：显示问题面板"},
 	"workbench.action.files.saveAs":        {"Save As…", "另存为…"},
+	"workbench.action.activateProject2":    {"Project: Open Shortcut 2", "项目：打开第 2 个快捷方式"},
+	"workbench.action.activateTab2":        {"View: Open Tab 2", "视图：打开第 2 个标签"},
 }
 
 func TestCommandTitlesEnglishVerbatim(t *testing.T) {
 	a := New()
 	closeAppOnCleanup(t, a)
 	cmds := a.commandList()
-	if len(cmds) != 97 {
-		t.Fatalf("command count = %d, want 97", len(cmds))
+	if len(cmds) != 106 {
+		t.Fatalf("command count = %d, want 106", len(cmds))
 	}
 	for id, want := range commandTitleSamples {
 		c, ok := a.commandByID(id)

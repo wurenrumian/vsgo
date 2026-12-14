@@ -228,16 +228,15 @@ func (a *App) activateBundleByKey(key string) {
 	a.activateBundle(b)
 }
 
-// activateByIndex is the Ctrl+Alt+1..4 command body: bundles in
+// activateByIndex is the Ctrl+Alt+1..4 command body: the i-th
+// title-bar shortcut (sharedProjectCapsules order), routed like a
+// chip click — activate here, focus its owner window, or open it.
 func (a *App) activateByIndex(i int) {
-	if i < 0 || i >= len(a.bundles) {
+	caps := a.sharedProjectCapsules()
+	if i < 0 || i >= len(caps) {
 		return
 	}
-	b := a.bundles[i]
-	if b == a.activeBundle {
-		return
-	}
-	a.activateBundle(b)
+	a.activateShortcut(caps[i])
 }
 
 // activateSSHStub dials a stub's saved SSH descriptor and, on

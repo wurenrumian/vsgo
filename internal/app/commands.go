@@ -69,6 +69,12 @@ func (a *App) buildCommandList() []Command {
 			a.findReferences(d, a.activeEditorOffset(d))
 		}
 	}
+	// Alt+1..9 jumps to a tab; macOS uses Cmd (ui.Cmd is Super there,
+	// Ctrl elsewhere, which would collide with Ctrl+1..4 focusGroup).
+	tabMods := ui.Alt
+	if runtime.GOOS == "darwin" {
+		tabMods = ui.Cmd
+	}
 	return []Command{
 		{ID: "workbench.action.quickOpen", Title: locales.CommandWorkbenchActionQuickOpen(), Category: "File", DefaultMods: ui.Cmd, DefaultKey: ui.KeyP,
 			Run: func() { a.openFilesPicker() }},
@@ -198,6 +204,24 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.focusGroupIndex(2) }},
 		{ID: "workbench.action.focusGroup4", Title: locales.CommandWorkbenchActionFocusGroup4(), Category: "Editor", DefaultMods: ui.Ctrl, DefaultKey: ui.Key4,
 			Run: func() { a.focusGroupIndex(3) }},
+		{ID: "workbench.action.activateTab1", Title: locales.CommandWorkbenchActionActivateTab1(), Category: "View", DefaultMods: tabMods, DefaultKey: ui.Key1,
+			Run: func() { a.activateTabByIndex(0) }},
+		{ID: "workbench.action.activateTab2", Title: locales.CommandWorkbenchActionActivateTab2(), Category: "View", DefaultMods: tabMods, DefaultKey: ui.Key2,
+			Run: func() { a.activateTabByIndex(1) }},
+		{ID: "workbench.action.activateTab3", Title: locales.CommandWorkbenchActionActivateTab3(), Category: "View", DefaultMods: tabMods, DefaultKey: ui.Key3,
+			Run: func() { a.activateTabByIndex(2) }},
+		{ID: "workbench.action.activateTab4", Title: locales.CommandWorkbenchActionActivateTab4(), Category: "View", DefaultMods: tabMods, DefaultKey: ui.Key4,
+			Run: func() { a.activateTabByIndex(3) }},
+		{ID: "workbench.action.activateTab5", Title: locales.CommandWorkbenchActionActivateTab5(), Category: "View", DefaultMods: tabMods, DefaultKey: ui.Key5,
+			Run: func() { a.activateTabByIndex(4) }},
+		{ID: "workbench.action.activateTab6", Title: locales.CommandWorkbenchActionActivateTab6(), Category: "View", DefaultMods: tabMods, DefaultKey: ui.Key6,
+			Run: func() { a.activateTabByIndex(5) }},
+		{ID: "workbench.action.activateTab7", Title: locales.CommandWorkbenchActionActivateTab7(), Category: "View", DefaultMods: tabMods, DefaultKey: ui.Key7,
+			Run: func() { a.activateTabByIndex(6) }},
+		{ID: "workbench.action.activateTab8", Title: locales.CommandWorkbenchActionActivateTab8(), Category: "View", DefaultMods: tabMods, DefaultKey: ui.Key8,
+			Run: func() { a.activateTabByIndex(7) }},
+		{ID: "workbench.action.activateTab9", Title: locales.CommandWorkbenchActionActivateTab9(), Category: "View", DefaultMods: tabMods, DefaultKey: ui.Key9,
+			Run: func() { a.activateTabByIndex(8) }},
 		{ID: "workbench.action.focusNextGroup", Title: locales.CommandWorkbenchActionFocusNextGroup(), Category: "Editor",
 			Run: func() { a.focusNextGroup() }},
 		{ID: "workbench.action.moveEditorToNextGroup", Title: locales.CommandWorkbenchActionMoveEditorToNextGroup(), Category: "Editor",
@@ -311,6 +335,16 @@ func (a *App) runCommandByID(id string) bool {
 	}
 	c.Run()
 	return true
+}
+
+// activateTabByIndex is the Alt/Cmd+1..9 command body: the i-th tab
+// (preview included) of the focused group; out of range is a no-op.
+func (a *App) activateTabByIndex(i int) {
+	g := a.focusedGroupPeek()
+	if g == nil || i < 0 || i >= len(g.Tabs) {
+		return
+	}
+	a.activateTabInGroup(g, g.Tabs[i].ID)
 }
 
 // toggleSidebarManual is the manual primary-sidebar toggle behind
