@@ -3598,121 +3598,121 @@ func (msgs Messages) SettingsEnumOnFocusChange() string {
 	return Catalog.Format(msgs.locale, "settings_enum_on_focus_change", nil)
 }
 
-// SettingsEnumAppiconA1 says "A1"
+// SettingsEnumAppiconA1 says "Cyan"
 // in the language the app shows.
 func SettingsEnumAppiconA1() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconA1() })
 }
 
-// SettingsEnumAppiconA1 says "A1"
+// SettingsEnumAppiconA1 says "Cyan"
 // in the language of msgs.
 func (msgs Messages) SettingsEnumAppiconA1() string {
 	return Catalog.Format(msgs.locale, "settings_enum_appicon_a1", nil)
 }
 
-// SettingsEnumAppiconA2 says "A2"
+// SettingsEnumAppiconA2 says "Navy Orange"
 // in the language the app shows.
 func SettingsEnumAppiconA2() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconA2() })
 }
 
-// SettingsEnumAppiconA2 says "A2"
+// SettingsEnumAppiconA2 says "Navy Orange"
 // in the language of msgs.
 func (msgs Messages) SettingsEnumAppiconA2() string {
 	return Catalog.Format(msgs.locale, "settings_enum_appicon_a2", nil)
 }
 
-// SettingsEnumAppiconA3 says "A3"
+// SettingsEnumAppiconA3 says "Default"
 // in the language the app shows.
 func SettingsEnumAppiconA3() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconA3() })
 }
 
-// SettingsEnumAppiconA3 says "A3"
+// SettingsEnumAppiconA3 says "Default"
 // in the language of msgs.
 func (msgs Messages) SettingsEnumAppiconA3() string {
 	return Catalog.Format(msgs.locale, "settings_enum_appicon_a3", nil)
 }
 
-// SettingsEnumAppiconA4 says "A4"
+// SettingsEnumAppiconA4 says "Navy Cyan"
 // in the language the app shows.
 func SettingsEnumAppiconA4() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconA4() })
 }
 
-// SettingsEnumAppiconA4 says "A4"
+// SettingsEnumAppiconA4 says "Navy Cyan"
 // in the language of msgs.
 func (msgs Messages) SettingsEnumAppiconA4() string {
 	return Catalog.Format(msgs.locale, "settings_enum_appicon_a4", nil)
 }
 
-// SettingsEnumAppiconA5 says "A5"
+// SettingsEnumAppiconA5 says "Teal"
 // in the language the app shows.
 func SettingsEnumAppiconA5() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconA5() })
 }
 
-// SettingsEnumAppiconA5 says "A5"
+// SettingsEnumAppiconA5 says "Teal"
 // in the language of msgs.
 func (msgs Messages) SettingsEnumAppiconA5() string {
 	return Catalog.Format(msgs.locale, "settings_enum_appicon_a5", nil)
 }
 
-// SettingsEnumAppiconB1 says "B1"
+// SettingsEnumAppiconB1 says "Black"
 // in the language the app shows.
 func SettingsEnumAppiconB1() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconB1() })
 }
 
-// SettingsEnumAppiconB1 says "B1"
+// SettingsEnumAppiconB1 says "Black"
 // in the language of msgs.
 func (msgs Messages) SettingsEnumAppiconB1() string {
 	return Catalog.Format(msgs.locale, "settings_enum_appicon_b1", nil)
 }
 
-// SettingsEnumAppiconB2 says "B2"
+// SettingsEnumAppiconB2 says "Navy Code"
 // in the language the app shows.
 func SettingsEnumAppiconB2() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconB2() })
 }
 
-// SettingsEnumAppiconB2 says "B2"
+// SettingsEnumAppiconB2 says "Navy Code"
 // in the language of msgs.
 func (msgs Messages) SettingsEnumAppiconB2() string {
 	return Catalog.Format(msgs.locale, "settings_enum_appicon_b2", nil)
 }
 
-// SettingsEnumAppiconB3 says "B3"
+// SettingsEnumAppiconB3 says "Goggles Orange"
 // in the language the app shows.
 func SettingsEnumAppiconB3() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconB3() })
 }
 
-// SettingsEnumAppiconB3 says "B3"
+// SettingsEnumAppiconB3 says "Goggles Orange"
 // in the language of msgs.
 func (msgs Messages) SettingsEnumAppiconB3() string {
 	return Catalog.Format(msgs.locale, "settings_enum_appicon_b3", nil)
 }
 
-// SettingsEnumAppiconB4 says "B4"
+// SettingsEnumAppiconB4 says "Black Cyan"
 // in the language the app shows.
 func SettingsEnumAppiconB4() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconB4() })
 }
 
-// SettingsEnumAppiconB4 says "B4"
+// SettingsEnumAppiconB4 says "Black Cyan"
 // in the language of msgs.
 func (msgs Messages) SettingsEnumAppiconB4() string {
 	return Catalog.Format(msgs.locale, "settings_enum_appicon_b4", nil)
 }
 
-// SettingsEnumAppiconB5 says "B5"
+// SettingsEnumAppiconB5 says "Crosshair"
 // in the language the app shows.
 func SettingsEnumAppiconB5() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsEnumAppiconB5() })
 }
 
-// SettingsEnumAppiconB5 says "B5"
+// SettingsEnumAppiconB5 says "Crosshair"
 // in the language of msgs.
 func (msgs Messages) SettingsEnumAppiconB5() string {
 	return Catalog.Format(msgs.locale, "settings_enum_appicon_b5", nil)

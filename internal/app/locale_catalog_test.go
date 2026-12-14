@@ -308,7 +308,7 @@ func TestSettingsRowSearchMatchesBothLocales(t *testing.T) {
 
 var settingsRowHintCases = []struct{ key, en, zh string }{
 	{"themeMode", "system follows the OS appearance; dark/light force a mode.", "system 跟随系统外观；dark/light 强制使用指定模式。"},
-	{"appIcon", "Application icon, applied immediately to the window/Dock/taskbar icon and the in-app brand spots. The installed executable/desktop icon stays the default A3 (build-time resource). User-level only, no folder override; a3 is the default.", "应用图标，会立即应用到窗口/Dock/任务栏图标以及应用内品牌位置。已安装的可执行文件/桌面图标仍为默认的 A3（构建时资源）。仅用户级，无文件夹覆盖；a3 为默认值。"},
+	{"appIcon", "Application icon, applied immediately to the window/Dock/taskbar icon and the in-app brand spots. The installed executable/desktop icon stays the default icon (build-time resource). User-level only, no folder override; Default is the default.", "应用图标，会立即应用到窗口/Dock/任务栏图标以及应用内品牌位置。已安装的可执行文件/桌面图标仍为默认图标（构建时资源）。仅用户级，无文件夹覆盖；默认为默认值。"},
 	{"locale", "Interface language; \"\" (System) follows the OS language, en / zh-Hans force one. Applies immediately and persists across restarts. User-level only, no folder override.", "界面语言；\"\"（System）跟随系统语言，en / zh-Hans 强制使用指定语言。立即生效并在重启后保留。仅用户级，无文件夹覆盖。"},
 	{"editorSoftWrap", "Wrap long lines; absent means the framework default (off).", "对长行自动换行；未设置时使用框架默认值（关）。"},
 	{"editorTabSize", "Tab width 0-32; 0 = unset sentinel, the editor's per-language/auto default applies.", "制表符宽度 0-32；0 表示未设置，使用编辑器的按语言/自动默认值。"},

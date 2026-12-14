@@ -477,6 +477,31 @@ func (a *App) panelCategoryVisibleRows(scope, cat string) []settingsRow {
 	return out
 }
 
+// panelCategoryCount is the rail's visible-row count for a category:
+// rows surviving the current search query and Modified filter.
+func (a *App) panelCategoryCount(cat, scope string) int {
+	n := 0
+	for _, r := range a.panelFilteredRows(scope) {
+		if r.Category() == cat {
+			n++
+		}
+	}
+	return n
+}
+
+// panelFolderScopeDisabled reports whether Folder scope is unavailable
+// (no project, or the project is not trusted).
+func (a *App) panelFolderScopeDisabled() bool {
+	return a.proj == nil || !a.activeTrusted()
+}
+
+func (a *App) panelFolderScopeTooltip() string {
+	if a.proj == nil {
+		return "Folder scope: open a project to edit folder settings"
+	}
+	return "Folder scope: locked — project not trusted, folder settings are not applied"
+}
+
 // panelHeaderTitle is the content column's title: search wins, then
 // the Modified filter, then the selected category.
 func (a *App) panelHeaderTitle() string {
@@ -548,7 +573,7 @@ func (a *App) settingsCard() {
 	})
 	card := ui.Row().Style(
 		s.Dynamic(func() s.Attr {
-			return s.Of(s.Width(a.cardWidth(880, 32, 360)), s.Height(a.cardHeight(600, 32, 280)))
+			return s.Of(s.Width(a.cardWidth(880, 32, 360)), s.Height(a.cardHeight(640, 32, 280)))
 		}), s.Padding(10), s.Gap(10),
 		s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
 		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}))
@@ -579,14 +604,14 @@ func (a *App) settingsCard() {
 	})
 }
 
-// panelRailEl is the wide layout's west rail: title, search, category
-// nav and the scope control.
+// panelRailEl is the wide layout's west rail: the panel title and
+// the category nav. Search and the scope control live in the
+// content header/search row; the footer carries the scope hint.
 func (a *App) panelRailEl() {
 	st := a.panelState()
 	ui.Column().Style(s.Width(232), s.Height(s.Fill), s.Padding(12), s.Gap(8),
 		s.Background(colEditorBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault)).Children(func() {
 		ui.Text(locales.SettingsPanelTitle()).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(colChromeText))
-		a.panelSearchFieldEl(false)
 		ui.Dynamic(func() {
 			_ = st.ver.Get()
 			cat := st.cat.Get()
@@ -595,8 +620,6 @@ func (a *App) panelRailEl() {
 			a.panelNavEl(scope, cat, searching)
 		})
 		ui.Column().Style(s.Grow(1))
-		a.panelScopeControlEl(st, 0)
-		a.panelScopeHintEl(false)
 	})
 }
 
@@ -624,35 +647,44 @@ func (a *App) panelSearchFieldEl(grow bool) {
 	})
 }
 
-// panelScopeControlEl is the User/Folder scope segmented control (or
-// the User pill without a project). w>0 pins its width; 0 leaves it to
-// the parent column.
+// styleSettingsSegmented and styleSettingsSegmentChoice are the
+// settings panel's shared segmented look: height 28, control radius,
+// 13px text — the same metrics as the enum/box controls.
+var styleSettingsSegmented = s.Of(
+	s.Height(28), s.Padding(2), s.Gap(2), s.Radius(radiusControl),
+	s.BorderWidth(0), s.Background(colButtonHover), s.Cursor(s.CursorDefault), s.NoShrink(true))
+
+var styleSettingsSegmentChoice = s.Of(
+	s.Radius(radiusControl), s.Padding(0, 10), s.BorderWidth(0),
+	s.Background(s.Transparent), s.Cursor(s.CursorPointer),
+	s.FontSize(13), s.TextColor(colChromeMuted),
+	s.Hover(s.Background(colChromeHover)),
+	s.Pressed(s.Background(colChromePressed)),
+	s.Checked(s.Background(colEditorBG), s.TextColor(colChromeText),
+		s.FontWeight(s.Semibold)))
+
+// panelScopeControlEl is the User/Folder scope segmented control in
+// the content header. Folder is disabled (with tooltip) when no
+// project is open or the project is not trusted. w>0 pins its width.
 func (a *App) panelScopeControlEl(st *settingsPanelState, w float32) {
-	if a.proj != nil {
-		seg := ui.Segmented(st.scope, "User", "Folder")
-		seg.Label("Settings scope")
+	seg := ui.Segmented(st.scope, "User", "Folder")
+	seg.Label("Settings scope")
+	if w > 0 {
 		seg.FillEqually()
-		styled := seg.Style(s.Height(30), s.Padding(3), s.Gap(3), s.Radius(15),
-			s.BorderWidth(0), s.Background(colButtonHover), s.Cursor(s.CursorDefault))
-		if w > 0 {
-			styled.Style(s.Width(w))
-		}
-		for i := range 2 {
-			seg.Choice(i).Style(s.Radius(12), s.Padding(0, 12), s.BorderWidth(0),
-				s.Background(s.Transparent), s.Cursor(s.CursorPointer),
-				s.FontSize(13), s.TextColor(colChromeMuted),
-				s.Hover(s.Background(colChromeHover)),
-				s.Pressed(s.Background(colChromePressed)),
-				s.Checked(s.Background(colEditorBG), s.TextColor(colChromeText),
-					s.FontWeight(s.Semibold)))
-		}
-	} else {
-		ui.Text("User").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colChromeText),
-			s.Background(colButtonBG), s.Padding(4, 10), s.Radius(radiusControl))
+	}
+	styled := seg.Style(styleSettingsSegmented)
+	if w > 0 {
+		styled.Style(s.Width(w))
+	}
+	for i := range 2 {
+		seg.Choice(i).Style(styleSettingsSegmentChoice)
+	}
+	if a.panelFolderScopeDisabled() {
+		seg.Choice(1).Disabled(true).Tooltip(a.panelFolderScopeTooltip())
 	}
 }
 
-// panelScopeHintEl is the one-line scope explanation under the control.
+// panelScopeHintEl is the scope explanation shown in the footer.
 func (a *App) panelScopeHintEl(grow bool) {
 	el := ui.Text(func() string {
 		if a.panelScopeBound() == panelScopeFolder {
@@ -662,22 +694,21 @@ func (a *App) panelScopeHintEl(grow bool) {
 			return "Folder scope: .vsgo/settings.json in this project"
 		}
 		return "User scope: your settings.json"
-	}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+	}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.MinWidth(0))
+	el.TooltipTruncated()
 	if grow {
-		el.Style(s.Grow(1), s.MinWidth(0))
+		el.Style(s.Grow(1))
 	}
 }
 
-// settingsCardNarrowBody is the narrow layout: one column holding the
-// search row, category chips, the scope row, then the same header,
-// rows and footer as the wide content column.
+// settingsCardNarrowBody is the narrow layout: one column holding
+// the same header (with scope control and close), search row,
+// category chips, rows and footer as the wide content column.
 func (a *App) settingsCardNarrowBody() {
 	st := a.panelState()
 	ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Gap(8)).Children(func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text(locales.SettingsPanelTitle()).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(colChromeText))
-			a.panelSearchFieldEl(true)
-		})
+		a.panelContentHeaderEl(st)
+		a.panelSearchRowEl()
 		ui.Dynamic(func() {
 			_ = st.ver.Get()
 			cat := st.cat.Get()
@@ -685,11 +716,6 @@ func (a *App) settingsCardNarrowBody() {
 			searching := strings.TrimSpace(a.settingsQuery.Get()) != ""
 			a.panelChipsEl(scope, cat, searching)
 		})
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			a.panelScopeControlEl(st, 190)
-			a.panelScopeHintEl(true)
-		})
-		a.panelContentHeaderEl(st)
 		a.panelRowsScrollEl(st)
 		a.panelContentFooterEl()
 	})
@@ -745,13 +771,35 @@ func (a *App) panelChipsEl(scope, cat string, searching bool) {
 func (a *App) panelContentEl(st *settingsPanelState) {
 	ui.Column().Style(s.Grow(1), s.Height(s.Fill), s.MinWidth(0), s.Padding(6, 6, 6, 2), s.Gap(8)).Children(func() {
 		a.panelContentHeaderEl(st)
+		a.panelSearchRowEl()
 		a.panelRowsScrollEl(st)
 		a.panelContentFooterEl()
 	})
 }
 
-// panelContentHeaderEl is the title row: title + blurb/count, the
-// Modified filter toggle and the close button.
+// panelSearchRowEl is the full-width search row under the content
+// header: the search field (framework clear button included), a
+// Ctrl+F / shortcut hint while empty, and an explicit clear action
+// while a query is present.
+func (a *App) panelSearchRowEl() {
+	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(0, 8)).Children(func() {
+		a.panelSearchFieldEl(true)
+		ui.Show(func() bool { return strings.TrimSpace(a.settingsQuery.Get()) != "" }, func() {
+			ui.Button("×").Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(radiusControl),
+				s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
+				s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).
+				FocusRing(false).Label("Clear settings search").Tooltip(locales.SettingsClearSearch()).
+				OnClick(func() {
+					a.settingsQuery.Set("")
+					a.focusSettingsSearch()
+				})
+		})
+	})
+}
+
+// panelContentHeaderEl is the content header: the existing
+// title/subtitle logic, the User/Folder scope segmented control,
+// the Modified filter toggle and the close button (top-right).
 func (a *App) panelContentHeaderEl(st *settingsPanelState) {
 	ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(0, 8)).Children(func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
@@ -768,7 +816,8 @@ func (a *App) panelContentHeaderEl(st *settingsPanelState) {
 				s.SingleLine(true), s.MinWidth(0))
 			sub.TooltipTruncated()
 		})
-		ui.Button(locales.SettingsModified()).Style(s.Height(26), s.Padding(0, 10),
+		a.panelScopeControlEl(st, 0)
+		ui.Button(locales.SettingsModified()).Style(s.Height(28), s.Padding(0, 10),
 			s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 			s.NoShrink(true), s.FontSize(12), s.Background(colButtonHover),
 			s.TextColor(colChromeMuted), s.Hover(s.Background(colChromeHover)),
@@ -777,7 +826,7 @@ func (a *App) panelContentHeaderEl(st *settingsPanelState) {
 			Checked(func() bool { return a.panelModifiedOnly() }).
 			Label(locales.SettingsModified()).Tooltip(locales.SettingsModifiedTooltip()).
 			OnClick(func() { st.modifiedOnly.Set(!st.modifiedOnly.Peek()) })
-		ui.Button("×").Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(radiusControl),
+		ui.Button("×").Style(s.Width(28), s.Height(28), s.Padding(0), s.Radius(radiusControl),
 			s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
 			s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).
 			FocusRing(false).Label("Close Settings").Tooltip("Close Settings").OnClick(func() { a.closeSettings() })
@@ -825,8 +874,8 @@ func (a *App) panelEmptyStateEl(msg string, clearSearch bool) {
 	})
 }
 
-// panelContentFooterEl is the one-line save target plus the Open
-// settings.json action; the full save explanation is the tooltip.
+// panelContentFooterEl is the panel footer: the scope explanation
+// plus the Open settings.json action (full save explanation tooltip).
 func (a *App) panelContentFooterEl() {
 	tooltip := func() string {
 		scope := a.panelScopeBound()
@@ -839,26 +888,25 @@ func (a *App) panelContentFooterEl() {
 		return locales.SettingsSaveUserTooltip()
 	}
 	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-		ui.Text(func() string {
-			if a.panelScopeBound() == panelScopeFolder {
-				return locales.SettingsSaveFolderShort()
-			}
-			return locales.SettingsSaveUserShort()
-		}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Grow(1),
-			s.MinWidth(0), s.SingleLine(true)).TooltipTruncated()
-		ui.Button(locales.SettingsOpenJson()).Style(styleBoxButton, s.Height(26), s.NoShrink(true)).
+		a.panelScopeHintEl(true)
+		ui.Button(locales.SettingsOpenJson()).Style(styleBoxButton, s.Height(28), s.Radius(radiusControl), s.NoShrink(true)).
 			Label(locales.SettingsOpenJson()).Tooltip(tooltip).
 			Disabled(func() bool { return a.panelOpenSettingsDisabled(a.panelScopeBound()) }).
 			OnClick(func() { a.openPanelSettingsFile() })
 	})
 }
 
-// panelNavEl is the left category rail with modified-count badges.
+// panelNavEl is the left category rail: visible-row counts (following
+// the search/Modified filter), modified badges, and Up/Down + Enter
+// keyboard navigation between categories.
 func (a *App) panelNavEl(scope, cat string, searching bool) {
 	st := a.panelState()
+	cats := a.categoriesForScope(scope)
+	btns := make([]ui.Element, len(cats))
 	ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
-		for _, c := range a.categoriesForScope(scope) {
+		for i, c := range cats {
 			catName, n := c, a.changedCount(c, scope)
+			count := a.panelCategoryCount(catName, scope)
 			selected := catName == cat && !searching
 			btn := ui.Button("").Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 10), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Justify(s.Start), s.Align(s.Center),
@@ -868,6 +916,7 @@ func (a *App) panelNavEl(scope, cat string, searching bool) {
 					}
 					return s.Transparent
 				}), s.Hover(s.Background(stateHoverColor(selected, colButtonHover))))
+			btns[i] = btn
 			btn.Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 					lbl := ui.Text(settingsCategoryTitle(catName)).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
@@ -880,10 +929,36 @@ func (a *App) panelNavEl(scope, cat string, searching bool) {
 						ui.Text(strconv.Itoa(n)).Style(s.FontSize(11), s.TextColor(s.Palette.Accent),
 							s.Background(colButtonBG), s.Padding(0, 6), s.Radius(radiusControl))
 					}
+					ui.Text(strconv.Itoa(count)).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true)).
+						Label(settingsCategoryTitle(catName) + " visible count")
 				})
 			})
 			btn.Label(settingsCategoryTitle(catName) + " category").AccessSelected(selected).
 				OnClick(func() { st.cat.Set(catName) })
+			idx := i
+			btn.OnKey(func(k ui.KeyEvent) bool {
+				move := func(delta int) bool {
+					next := idx + delta
+					if next < 0 || next >= len(cats) {
+						return true
+					}
+					st.cat.Set(cats[next])
+					if next < len(btns) {
+						btns[next].Focus()
+					}
+					return true
+				}
+				switch k.Key {
+				case ui.KeyDown:
+					return move(1)
+				case ui.KeyUp:
+					return move(-1)
+				case ui.KeyEnter:
+					st.cat.Set(cats[idx])
+					return true
+				}
+				return false
+			})
 		}
 	})
 }
@@ -920,21 +995,32 @@ func (a *App) panelSearchResultsEl(filtered []settingsRow) {
 	}
 }
 
-// settingsRowEl lays out one row: title, json key and hint on the
-// left, the control in a min-width column on the right. Narrow
-// windows stack the control under the text so wide controls (font
-// family) cannot squeeze or overlap the title column.
+// settingsRowEl lays out one row: a flexible text column (title, key,
+// hint, modified dot) and a fixed 220-wide control column. Narrow
+// windows stack the control under the text. The Reset/Inherit action
+// (panelReset) is reserved beside the control and revealed on row hover.
 func (a *App) settingsRowEl(row settingsRow, scope string) {
 	overridden := scope == panelScopeUser && !row.ManualZoom && !row.ManualKeybindings && !row.ManualUpdate && a.folderHas(row.Key())
 	hint := row.Hint()
 	if overridden {
 		hint = locales.SettingsOverriddenByFolder() + hint
 	}
+	modified := a.panelRowModified(row, scope)
+	hoverSig := ui.NewSignal(false)
+	reveal := s.Dynamic(func() s.Attr {
+		if hoverSig.Get() {
+			return s.Of(s.Opacity(1))
+		}
+		return s.Of(s.Opacity(0))
+	})
 	textCol := func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				if modified {
+					ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(s.Palette.Accent), s.NoShrink(true))
+				}
 				ui.Text(row.Title).Style(s.FontSize(13), s.TextColor(colChromeText),
-					s.FontWeight(s.Medium), s.SingleLine(true), s.MinWidth(0))
+					s.FontWeight(s.Semibold), s.SingleLine(true), s.MinWidth(0))
 				ui.Text(row.Key()).Style(s.FontSize(11), s.TextColor(colChromeMuted),
 					s.Font("monospace"), s.SingleLine(true), s.MinWidth(0))
 				if overridden {
@@ -943,40 +1029,44 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 				}
 			})
 			if hint != "" {
-				ui.Text(hint).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+				ui.Text(hint).Style(s.FontSize(12), s.TextColor(colChromeMuted))
 			}
 		})
 	}
-	controls := func() {
+	controls := func(colWidth float32) {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			ui.Column().Style(s.MinWidth(180), s.Align(s.End)).Children(func() {
+			ui.Column().Style(s.Width(colWidth), s.Align(s.End)).Children(func() {
 				a.panelControlEl(row, scope, overridden)
 			})
 			switch {
 			case row.ManualZoom && scope == panelScopeUser:
-				ui.Button(locales.SettingsReset()).Style(styleBoxButton).Label(row.Title + " reset").
+				ui.Button(locales.SettingsReset()).Style(styleBoxButton, s.Height(28), s.Radius(radiusControl), reveal).Label(row.Title + " reset").
 					Tooltip(locales.SettingsResetZoomTooltip()).OnClick(func() { a.panelReset(row, scope) })
 			case scope == panelScopeFolder && a.folderHas(row.Key()):
-				ui.Button(locales.SettingsInherit()).Style(styleBoxButton).Label(row.Title + " inherit").
+				ui.Button(locales.SettingsInherit()).Style(styleBoxButton, s.Height(28), s.Radius(radiusControl), reveal).Label(row.Title + " inherit").
 					Tooltip(locales.SettingsInheritTooltip()).
 					OnClick(func() { a.panelReset(row, scope) })
 			case scope == panelScopeUser && !row.ManualKeybindings && !row.ManualUpdate && !a.isPrefDefault(row.Key()):
-				ui.Button(locales.SettingsReset()).Style(styleBoxButton).Label(row.Title + " reset").
+				ui.Button(locales.SettingsReset()).Style(styleBoxButton, s.Height(28), s.Radius(radiusControl), reveal).Label(row.Title + " reset").
 					Tooltip(locales.SettingsResetTooltip()).OnClick(func() { a.panelReset(row, scope) })
 			}
 		})
 	}
 	if a.windowNarrow() {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(8, 8), s.Gap(6),
-			s.Radius(radiusControl), s.Hover(s.Background(colChromeHover))).Children(func() {
+		rowEl := ui.Column().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(6),
+			s.Radius(radiusControl), s.Hover(s.Background(colChromeHover)))
+		rowEl.OnHover(func(in bool) { hoverSig.Set(in) })
+		rowEl.Children(func() {
 			textCol()
-			controls()
+			controls(220)
 		})
 		return
 	}
-	ui.Row().Style(s.Width(s.Fill), s.Padding(8, 8), s.Gap(10), s.Align(s.Center),
-		s.Radius(radiusControl), s.Hover(s.Background(colChromeHover))).Children(func() {
+	rowEl := ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center),
+		s.Radius(radiusControl), s.Hover(s.Background(colChromeHover)))
+	rowEl.OnHover(func(in bool) { hoverSig.Set(in) })
+	rowEl.Children(func() {
 		textCol()
-		controls()
+		controls(220)
 	})
 }

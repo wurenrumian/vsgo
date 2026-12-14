@@ -779,11 +779,11 @@ func (a *App) panelThemeControl(row settingsRow, scope string, overridden bool) 
 		}
 		return "system"
 	}
-	ui.Row().Style(s.Height(30), s.Padding(3), s.Gap(3), s.Radius(15), s.Background(colButtonHover)).Children(func() {
+	ui.Row().Style(s.Height(28), s.Padding(2), s.Gap(2), s.Radius(radiusControl), s.Background(colButtonHover), s.NoShrink(true)).Children(func() {
 		for _, ch := range choices {
 			ch := ch
 			btn := ui.Button(ch.label).Style(
-				s.Radius(12), s.Padding(0, 12), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.FontSize(12),
+				s.Radius(radiusControl), s.Padding(0, 10), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.FontSize(13),
 				s.Dynamic(func() s.Attr {
 					if cur() == ch.mode {
 						return s.Of(s.Background(colEditorBG), s.TextColor(colChromeText), s.FontWeight(s.Semibold))
@@ -878,6 +878,15 @@ func settingsEnumLabel(key, value string) string {
 	return value
 }
 
+// panelAppIconThumb is the small icon thumbnail shown beside the
+// App Icon enum's friendly label (never when undecodable).
+func panelAppIconThumb(id string) {
+	if src := decodedAppIcon(id); src != nil {
+		ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).
+			Style(s.Width(18), s.Height(18), s.Radius(4), s.NoShrink(true), s.Margin(0, 6, 0, 0))
+	}
+}
+
 // panelEnumControl shows localized enum labels over raw values via
 // ui.SelectBase, styled after ui.Select.
 func (a *App) panelEnumControl(row settingsRow, scope string, overridden bool) {
@@ -900,9 +909,15 @@ func (a *App) panelEnumControl(row settingsRow, scope string, overridden bool) {
 	if overridden {
 		trigger = trigger.Disabled(true).Tooltip(locales.SettingsOverriddenTooltip())
 	}
-	trigger.Style(styleBoxButton, s.Width(180), s.Height(28), s.Justify(s.SpaceBetween))
+	trigger.Style(styleBoxButton, s.Width(220), s.Height(28), s.Radius(radiusControl), s.FontSize(13), s.Justify(s.SpaceBetween))
 	trigger.Children(func() {
-		ui.Text(func() string { return settingsEnumLabel(key, sig.Get()) }).Style(s.SingleLine(true))
+		if key == "appIcon" {
+			panelAppIconThumb(normalizeAppIcon(sig.Peek()))
+		}
+		label := ui.Text(func() string { return settingsEnumLabel(key, sig.Get()) }).Style(s.SingleLine(true))
+		if key == "appIcon" {
+			label.Style(s.Grow(1), s.MinWidth(0))
+		}
 		ui.Icon(iconChevronDown).Style(s.Width(14), s.Height(14), s.TextColor(colChromeMuted))
 	})
 	sel.Popup(func(panel ui.Element) {
@@ -919,6 +934,9 @@ func (a *App) panelEnumControl(row settingsRow, scope string, overridden bool) {
 					}
 					return ""
 				}).Style(s.Width(12), s.NoShrink(true))
+				if key == "appIcon" {
+					panelAppIconThumb(opt)
+				}
 				ui.Text(label)
 			})
 		}
@@ -954,7 +972,7 @@ func formatNumberValue(v float64, f settingsField) string {
 
 // panelNumberControl is the "− N +" stepper (the established
 var styleStepperButton = s.Of(
-	s.Height(22), s.Padding(0), s.Radius(11), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+	s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 	s.Background(s.Transparent), s.FontSize(15), s.TextColor(colChromeText),
 	s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
 )
@@ -994,8 +1012,8 @@ func (a *App) panelNumberControl(row settingsRow, scope string, overridden bool)
 	if raw != 0 {
 		label = formatNumberValue(raw, f)
 	}
-	ui.Row().Style(s.Height(30), s.Padding(0, 4), s.Gap(2), s.Align(s.Center),
-		s.Background(colInputBG), s.Radius(15)).Children(func() {
+	ui.Row().Style(s.Height(28), s.Padding(0, 4), s.Gap(2), s.Align(s.Center),
+		s.Background(colInputBG), s.Radius(radiusControl)).Children(func() {
 		dec := ui.Button("-").Style(styleStepperButton, s.Width(30)).
 			Label(row.Title + " decrease").
 			Tooltip("Decrease").OnClick(func() { apply(-1) })
@@ -1014,8 +1032,8 @@ func (a *App) panelNumberControl(row settingsRow, scope string, overridden bool)
 // panelZoomControl is the manual Window: Zoom stepper over the
 // existing zoom levels (zoom.go); the level text is live-bound.
 func (a *App) panelZoomControl() {
-	ui.Row().Style(s.Height(30), s.Padding(0, 4), s.Gap(2), s.Align(s.Center),
-		s.Background(colInputBG), s.Radius(15)).Children(func() {
+	ui.Row().Style(s.Height(28), s.Padding(0, 4), s.Gap(2), s.Align(s.Center),
+		s.Background(colInputBG), s.Radius(radiusControl)).Children(func() {
 		ui.Button("-").Style(styleStepperButton, s.Width(30)).
 			Label("Window: Zoom decrease").Tooltip("Zoom out").
 			OnClick(func() { a.zoomBy(-1); a.panelBump() })
@@ -1058,7 +1076,7 @@ func (a *App) panelTextControl(row settingsRow, scope string, overridden bool) {
 			st.editing = ""
 		}
 	})
-	el := input.Style(s.Width(190), s.Height(28), s.Radius(radiusControl),
+	el := input.Style(s.Width(220), s.Height(28), s.Radius(radiusControl),
 		s.BorderWidth(0), s.Background(colInputBG))
 	el.OnFocusLeave(commit)
 	if overridden {
@@ -1095,7 +1113,7 @@ func (a *App) panelListControl(row settingsRow, scope string, overridden bool) {
 			st.editing = ""
 		}
 	})
-	el := input.Style(s.Width(150), s.Height(28), s.Radius(radiusControl),
+	el := input.Style(s.Width(220), s.Height(28), s.Radius(radiusControl),
 		s.BorderWidth(0), s.Background(colInputBG))
 	el.OnFocusLeave(commit)
 	if overridden {
@@ -1156,12 +1174,12 @@ func (a *App) panelFontFamilyControl(row settingsRow, scope string, overridden b
 		_ = a.panelWriteScoped(key, jsonStringRaw(v), scope)
 	}
 
-	ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+	ui.Column().Style(s.Gap(6), s.Align(s.End)).Children(func() {
 		sel := ui.Select(sig, options).Label(row.Title + " select")
 		if overridden {
 			sel.Disabled(true).Tooltip(locales.SettingsOverriddenTooltip())
 		}
-		sel.Style(s.Width(200), s.Height(28))
+		sel.Style(s.Width(220), s.Height(28), s.Radius(radiusControl))
 		input := ui.TextInput(textSig)
 		input.Placeholder("Custom…").Label(row.Title + " custom value")
 		input.OnSubmit(commitText)
@@ -1172,7 +1190,7 @@ func (a *App) panelFontFamilyControl(row settingsRow, scope string, overridden b
 				st.editing = ""
 			}
 		})
-		el := input.Style(s.Width(130), s.Height(28), s.Radius(radiusControl),
+		el := input.Style(s.Width(220), s.Height(28), s.Radius(radiusControl),
 			s.BorderWidth(0), s.Background(colInputBG))
 		el.OnFocusLeave(commitText)
 		if overridden {

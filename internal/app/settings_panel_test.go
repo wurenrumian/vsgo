@@ -478,3 +478,165 @@ func TestPanelRowModifiedManualRows(t *testing.T) {
 		t.Fatal("keybindings row modified in folder scope")
 	}
 }
+
+// The scope segmented control lives in the content header: Folder
+// edits land in the folder file (user file untouched for that key),
+// and switching back to User restores the user scope.
+func TestSettingsPanelScopeSegmentedInHeaderWritesScope(t *testing.T) {
+	a, tt, p, dir := openPanelProjectApp(t, "")
+	panelOpen(t, tt)
+	if !tt.HasText("User") || !tt.HasText("Folder") {
+		t.Fatalf("scope segmented missing from header; texts=%q", tt.Texts())
+	}
+	panelClick(t, tt, "Folder")
+	if got := a.panelState().scope.Peek(); got != 1 {
+		t.Fatalf("scope after Folder click = %d, want 1 (folder)", got)
+	}
+	panelClick(t, tt, "Editor category")
+	panelClick(t, tt, "Tab Size increase")
+	m := readFolderFileJSON(t, dir)
+	if got := string(m["editorTabSize"]); got != "5" {
+		t.Fatalf("folder editorTabSize = %s, want 5", got)
+	}
+	if got := loadSettings(p).EditorTabSize; got != 0 {
+		t.Fatalf("user editorTabSize = %d, want untouched 0", got)
+	}
+	panelClick(t, tt, "User")
+	if got := a.panelState().scope.Peek(); got != 0 {
+		t.Fatalf("scope after User click = %d, want 0 (user)", got)
+	}
+}
+
+// Without a project the Folder segment is present but disabled:
+// clicking it must not enter folder scope.
+func TestSettingsPanelFolderScopeDisabledWithoutProject(t *testing.T) {
+	a := New()
+	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1200, 800)
+	tt.Advance(200 * time.Millisecond)
+	panelOpen(t, tt)
+	if !tt.HasText("Folder") {
+		t.Fatalf("disabled Folder segment missing; texts=%q", tt.Texts())
+	}
+	_ = tt.Click("Folder")
+	tt.Advance(150 * time.Millisecond)
+	if got := a.panelState().scope.Peek(); got != 0 {
+		t.Fatalf("scope entered folder without a project: %d", got)
+	}
+	if !a.panelFolderScopeDisabled() {
+		t.Fatal("folder scope not reported disabled without a project")
+	}
+}
+
+// Ctrl+F and / focus the full-width search field; the filtered
+// count and the rail's per-category visible counts follow the query;
+// the empty state offers Clear Search and restores the list.
+func TestSettingsPanelSearchFocusCountsAndEmptyState(t *testing.T) {
+	a, tt, _, _ := openPanelProjectApp(t, "")
+	panelOpen(t, tt)
+	if !a.settingsInputEl.Focused() {
+		t.Fatal("search field not focused on open")
+	}
+	if !tt.HasText("Search settings (Ctrl+F or /)") {
+		t.Fatalf("search placeholder missing; texts=%q", tt.Texts())
+	}
+	tt.Type("font size")
+	tt.Advance(150 * time.Millisecond)
+	if got := a.panelHeaderSubtitle(); got != "2 settings" {
+		t.Fatalf("subtitle after search = %q, want %q", got, "2 settings")
+	}
+	if !tt.HasText("Editor Font Size") || !tt.HasText("UI Font Size") || tt.HasText("Tab Size") {
+		t.Fatalf("search results wrong; texts=%q", tt.Texts())
+	}
+	counts := map[string]int{}
+	for _, cat := range []string{settingsCategoryEditor, settingsCategoryWindow, settingsCategoryFonts} {
+		counts[cat] = a.panelCategoryCount(cat, panelScopeUser)
+	}
+	if counts[settingsCategoryEditor] != 1 || counts[settingsCategoryWindow] != 1 || counts[settingsCategoryFonts] != 0 {
+		t.Fatalf("rail visible counts = %v, want editor=1 window=1 fonts=0", counts)
+	}
+	// Defocus, then / refocuses; Ctrl+F refocuses too.
+	if err := tt.Focus("Editor category"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Advance(120 * time.Millisecond)
+	if !a.settingsInputEl.Focused() {
+		t.Fatal("Ctrl+F did not focus settings search")
+	}
+	if err := tt.Focus("Editor category"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeySlash)
+	tt.Advance(120 * time.Millisecond)
+	if !a.settingsInputEl.Focused() {
+		t.Fatal("/ did not focus settings search")
+	}
+	panelClick(t, tt, "Editor category")
+	// Empty state with Clear Search, then restore.
+	a.settingsQuery.Set("")
+	tt.Key(ui.Cmd, ui.KeyF)
+	tt.Advance(120 * time.Millisecond)
+	tt.Type("zzzznope")
+	tt.Advance(150 * time.Millisecond)
+	if !tt.HasText("No matching settings") || !tt.HasText("Clear Search") {
+		t.Fatalf("empty search state missing Clear Search; texts=%q", tt.Texts())
+	}
+	panelClick(t, tt, "Clear Search")
+	if tt.HasText("No matching settings") || !tt.HasText("Word Wrap") {
+		t.Fatalf("Clear Search did not restore rows; texts=%q", tt.Texts())
+	}
+}
+
+// Rail keyboard navigation: Down/Up move the category selection,
+// Enter confirms it.
+func TestSettingsPanelRailKeyboardNavigation(t *testing.T) {
+	a, tt, _, _ := openPanelProjectApp(t, "")
+	panelOpen(t, tt)
+	if err := tt.Focus("Appearance category"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Key(0, ui.KeyDown)
+	tt.Advance(150 * time.Millisecond)
+	if got := a.panelState().cat.Peek(); got != settingsCategoryFonts {
+		t.Fatalf("cat after Down = %q, want %q; texts=%q", got, settingsCategoryFonts, tt.Texts())
+	}
+	if !tt.HasText("Editor Font Family") {
+		t.Fatalf("fonts rows missing after Down; texts=%q", tt.Texts())
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Advance(120 * time.Millisecond)
+	if got := a.panelState().cat.Peek(); got != settingsCategoryFonts {
+		t.Fatalf("cat after Enter = %q, want %q", got, settingsCategoryFonts)
+	}
+	tt.Key(0, ui.KeyUp)
+	tt.Advance(150 * time.Millisecond)
+	if got := a.panelState().cat.Peek(); got != settingsCategoryAppearance {
+		t.Fatalf("cat after Up = %q, want %q; texts=%q", got, settingsCategoryAppearance, tt.Texts())
+	}
+}
+
+// The App Icon enum shows friendly labels (default = the a3
+// candidate), never the bare IDs, in trigger and popup.
+func TestSettingsPanelAppIconFriendlyLabel(t *testing.T) {
+	if got := settingsEnumLabel("appIcon", "a3"); got == "A3" || got == "a3" || got == "" {
+		t.Fatalf("appIcon a3 label = %q, want a friendly name", got)
+	}
+	if got := settingsEnumLabel("appIcon", "b2"); got == "B2" || got == "b2" || got == "" {
+		t.Fatalf("appIcon b2 label = %q, want a friendly name", got)
+	}
+	_, tt, _, _ := openPanelProjectApp(t, "")
+	panelOpen(t, tt)
+	tt.Type("app icon")
+	tt.Advance(150 * time.Millisecond)
+	if tt.HasExactText("A3") || tt.HasExactText("a3") {
+		t.Fatalf("bare app icon ID shown; texts=%q", tt.Texts())
+	}
+	if !tt.HasText(settingsEnumLabel("appIcon", "a3")) {
+		t.Fatalf("friendly default icon label missing; texts=%q", tt.Texts())
+	}
+	panelClick(t, tt, "App Icon select")
+	if !tt.HasText("Navy Code") || tt.HasExactText("B2") || tt.HasExactText("b2") {
+		t.Fatalf("icon popup labels wrong; texts=%q", tt.Texts())
+	}
+}
