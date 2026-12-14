@@ -259,6 +259,34 @@ func TestSCMBranchSwitch(t *testing.T) {
 	}
 }
 
+// Hovering a COMMITS row or self-labeled SCM button must not pop a
+// redundant tooltip bubble.
+func TestSCMCommitRowAndButtonsNoNoisyTooltips(t *testing.T) {
+	a, tt := openGitFixture(t)
+	if err := tt.Click("Source Control"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(100 * time.Millisecond)
+	if !pollUntil(tt, func() bool { return len(a.gitState.commits.Peek()) > 0 }) {
+		t.Fatal("commits never loaded")
+	}
+	c := a.gitState.commits.Peek()[0]
+	if err := tt.Hover(c.Short + " " + c.Subject); err != nil {
+		t.Fatalf("hover commit row: %v", err)
+	}
+	tt.Advance(time.Second)
+	if tt.HasText(c.Short + " · " + c.Author) {
+		t.Fatalf("commit row still popped noisy tooltip; texts=%q", tt.Texts())
+	}
+	if err := tt.Hover("Fetch"); err != nil {
+		t.Fatalf("hover Fetch: %v", err)
+	}
+	tt.Advance(time.Second)
+	if tt.HasText("Fetch from all remotes") {
+		t.Fatalf("Fetch button still popped redundant tooltip; texts=%q", tt.Texts())
+	}
+}
+
 func branchShown(a *App, name string) bool {
 	for _, b := range a.gitState.branches.Peek() {
 		if b.Name == name {
