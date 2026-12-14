@@ -143,7 +143,7 @@ func TestBlameGenDropsStaleFetch(t *testing.T) {
 		t.Fatal("openRel main.go nil")
 	}
 	a.blameFile("main.go")
-	a.gitState.blameGen++ // a newer blame supersedes this fetch
+	a.gitState.blameGen.Bump() // a newer blame supersedes this fetch
 	tt.Advance(600 * time.Millisecond)
 	time.Sleep(200 * time.Millisecond)
 	tt.Advance(100 * time.Millisecond)

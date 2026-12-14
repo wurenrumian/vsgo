@@ -4,13 +4,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"path/filepath"
 	"runtime/debug"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -21,202 +19,29 @@ import (
 
 	"vsgo/internal/app"
 	"vsgo/internal/bg"
+	"vsgo/internal/launch"
 )
 
 // appVersion is `-version`'s output; keep in sync with mygo.json "version"
 // (no build-time injection exists).
 const appVersion = "1.3.0"
 
-const launchUsage = `usage: vsgo [-project dir] [-theme system|dark|light] [-version] [-n] [path...]
+var (
+	openClaims     = launch.NewOpenClaimSet()
+	deepLinkClaims = launch.NewDeepLinkClaimSet()
+)
 
-  -project dir   open dir at startup (overrides VSGO_PROJECT)
-  -theme mode    system|dark|light (overrides VSGO_THEME)
-  -version       print version and exit
-  -h, -help      show this help
-  -n, -new-window
-                 open in a new window (second launch; first launch
-                 just opens normally)
-  path...        files/dirs to open; a file may add :line[:col]
-                 (1-based) to land the cursor there; a second launch
-                 forwards them to the running instance (first dir wins;
-                 extra dirs ignored; an owned project focuses its window)
-`
-
-// launchFlags: flags merged over VSGO_PROJECT/VSGO_THEME (flag wins).
-type launchFlags struct {
-	Project   string
-	Theme     string // "", "system", "dark" or "light"
-	NewWindow bool
-	Paths     []string
-	Version   bool
-}
-
-func parseLaunchFlags(args []string, getenv func(string) string) (launchFlags, error) {
-	fs := flag.NewFlagSet("vsgo", flag.ContinueOnError)
-	fs.SetOutput(io.Discard) // main prints launchUsage itself
-	project := fs.String("project", "", "open dir at startup")
-	theme := fs.String("theme", "", "system|dark|light")
-	version := fs.Bool("version", false, "print version and exit")
-	newWindow := fs.Bool("n", false, "open in a new window")
-	fs.BoolVar(newWindow, "new-window", false, "open in a new window")
-	if err := fs.Parse(args); err != nil {
-		return launchFlags{}, err
-	}
-	if *version {
-		return launchFlags{Version: true}, nil
-	}
-	out := launchFlags{Project: *project, NewWindow: *newWindow}
-	if out.Project == "" {
-		out.Project = getenv("VSGO_PROJECT")
-	}
-	out.Theme = validTheme(*theme)
-	if out.Theme == "" {
-		out.Theme = validTheme(getenv("VSGO_THEME"))
-	}
-	// flag stops at the first non-flag arg: later flags become paths.
-	// Accepted, not worked around.
-	if len(fs.Args()) > 0 {
-		out.Paths = append([]string(nil), fs.Args()...)
-	}
-	return out, nil
-}
-
-// launchPos is a 1-based file:line[:col] landing parsed by
-// splitLineSuffix.
-type launchPos struct {
-	Line, Col int
-}
-
-// launchTarget: project dir + files to open; Ignored = dropped paths verbatim.
-// FileOnly is true for a pure file launch (no explicit -project/VSGO_PROJECT
-// and no directory path): it opens an editor-only window, never a project.
-type launchTarget struct {
-	ProjectDir string
-	Files      []string
-	Ignored    []string
-	NewWindow  bool
-	FileOnly   bool
-	// Positions maps a cleaned absolute file path to its requested
-	// :line[:col] landing; nil when no path carried a suffix.
-	Positions map[string]launchPos
-}
-
-// classifyLaunchPaths (pure apart from statFn): explicit -project/VSGO_PROJECT
-// wins verbatim; else first existing dir; files join Files. A pure file-only
-// launch sets FileOnly and leaves ProjectDir empty: the parent dir is never
-// claimed as a project. Nonexistent paths are Ignored, never created.
-func classifyLaunchPaths(lf launchFlags, cwd string, statFn func(path string) (isDir, ok bool)) launchTarget {
-	abs := func(p string) string {
-		if !filepath.IsAbs(p) {
-			p = filepath.Join(cwd, p)
-		}
-		return filepath.Clean(p)
-	}
-	out := launchTarget{NewWindow: lf.NewWindow}
-	if lf.Project != "" {
-		out.ProjectDir = abs(lf.Project)
-	}
-	for _, p := range lf.Paths {
-		a := abs(p)
-		if base, pos, ok := splitLineSuffix(a, statFn); ok {
-			out.Files = append(out.Files, base)
-			if out.Positions == nil {
-				out.Positions = map[string]launchPos{}
-			}
-			out.Positions[base] = pos
-			continue
-		}
-		isDir, ok := statFn(a)
-		if !ok {
-			out.Ignored = append(out.Ignored, p)
-			continue
-		}
-		if isDir {
-			if out.ProjectDir == "" {
-				out.ProjectDir = a
-			} else {
-				out.Ignored = append(out.Ignored, p)
-			}
-			continue
-		}
-		out.Files = append(out.Files, a)
-	}
-	out.FileOnly = out.ProjectDir == "" && len(out.Files) > 0
-	return out
-}
-
-// stripNumSuffix removes one trailing ":<digits>" group (value >= 1)
-// from s; the volume (drive) colon never counts.
-func stripNumSuffix(s string) (base string, num int, ok bool) {
-	i := strings.LastIndex(s, ":")
-	if i <= len(filepath.VolumeName(s)) {
-		return "", 0, false
-	}
-	for _, r := range s[i+1:] {
-		if r < '0' || r > '9' {
-			return "", 0, false
-		}
-	}
-	n, err := strconv.Atoi(s[i+1:])
-	if err != nil || n < 1 {
-		return "", 0, false
-	}
-	return s[:i], n, true
-}
-
-func isFilePath(p string, statFn func(string) (bool, bool)) bool {
-	isDir, ok := statFn(p)
-	return ok && !isDir
-}
-
-// splitLineSuffix peels a file:line[:col] suffix off an absolute path
-// when the peeled base is an existing file. An existing whole path
-// (file or dir, e.g. a colon-bearing name) is never split; a dir base
-// never splits either. With two numeric groups the rightmost-peel
-// interpretations win in order: col on a colon-named file, then
-// line:col, then line alone.
-func splitLineSuffix(abs string, statFn func(string) (isDir, ok bool)) (string, launchPos, bool) {
-	if _, ok := statFn(abs); ok {
-		return abs, launchPos{}, false
-	}
-	b1, last, ok := stripNumSuffix(abs)
-	if !ok {
-		return abs, launchPos{}, false
-	}
-	if b2, line, ok2 := stripNumSuffix(b1); ok2 {
-		if isFilePath(b1, statFn) {
-			return b1, launchPos{Line: 1, Col: last}, true
-		}
-		if isFilePath(b2, statFn) {
-			return b2, launchPos{Line: line, Col: last}, true
-		}
-		return abs, launchPos{}, false
-	}
-	if isFilePath(b1, statFn) {
-		return b1, launchPos{Line: last, Col: 1}, true
-	}
-	return abs, launchPos{}, false
-}
-
-func statPath(p string) (isDir, ok bool) {
-	fi, err := os.Stat(p)
-	if err != nil {
-		return false, false
-	}
-	return fi.IsDir(), true
-}
-
-func classifySelf(lf launchFlags) launchTarget {
+func classifySelf(lf launch.Flags) launch.Target {
 	cwd, err := os.Getwd()
 	if err != nil {
 		cwd = "."
 	}
-	return classifyLaunchPaths(lf, cwd, statPath)
+	return launch.ClassifyPaths(lf, cwd, launch.StatPath)
 }
 
 // editorPositions converts 1-based launch landings to 0-based
 // editor.Pos; nil when the target carries no suffix positions.
-func editorPositions(t launchTarget) map[string]editor.Pos {
+func editorPositions(t launch.Target) map[string]editor.Pos {
 	if len(t.Positions) == 0 {
 		return nil
 	}
@@ -234,12 +59,64 @@ func focusFirstWindow() {
 	}
 }
 
-func validTheme(s string) string {
-	switch strings.ToLower(strings.TrimSpace(s)) {
-	case "system", "dark", "light":
-		return strings.ToLower(strings.TrimSpace(s))
+func openFileFromOS(a *app.App, path string) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		cwd = "."
 	}
-	return ""
+	t, ok := launch.PrepareOpenFile(path, openClaims, cwd, launch.StatPath)
+	if !ok {
+		return
+	}
+	if t.FileOnly {
+		a.OpenFileOnlyLaunch(t.Files, false)
+	} else if len(t.Files) > 0 {
+		a.OpenLaunchPaths(t.ProjectDir, t.Files)
+	}
+}
+
+func handleDeepLink(a *app.App, raw string) {
+	handleDeepLinkNW(a, raw, false)
+}
+
+func handleDeepLinkNW(a *app.App, raw string, newWindow bool) {
+	if !deepLinkClaims.Claim(raw) {
+		log.Printf("vsgo: ignoring duplicate deep link %q", raw)
+		return
+	}
+	dl, ok := launch.ParseDeepLink(raw, launch.StatPath)
+	if !ok {
+		log.Printf("vsgo: ignoring deep link %q", raw)
+		return
+	}
+	dl.NewWindow = dl.NewWindow || newWindow
+	isDir := dl.Kind == "project"
+	if dl.Kind == "path" {
+		isDir, _ = launch.StatPath(dl.Path)
+	}
+	if isDir {
+		if dl.NewWindow {
+			a.OpenLaunchPathsNewWindow(dl.Path, nil)
+		} else {
+			a.OpenLaunchPaths(dl.Path, nil)
+		}
+		return
+	}
+	t := launch.Target{Files: []string{dl.Path}, NewWindow: dl.NewWindow}
+	if dl.Line >= 1 {
+		t.Positions = map[string]launch.Pos{dl.Path: {Line: dl.Line, Col: dl.Col}}
+	}
+	// Share the OnOpenFile claim set so framework redelivery of the
+	// same file through another channel does not open it twice.
+	t = launch.ClaimTarget(openClaims, t)
+	if len(t.Files) == 0 {
+		return
+	}
+	if pos := editorPositions(t); pos != nil {
+		a.OpenFileOnlyLaunchAt(t.Files, t.NewWindow, pos)
+	} else {
+		a.OpenFileOnlyLaunch(t.Files, t.NewWindow)
+	}
 }
 
 // writeCrashLog writes crash-<ts>.log (dir created); "" on any failure —
@@ -299,16 +176,16 @@ func main() {
 		_ = writeCrashLog(app.CrashLogDir(), r, stack)
 	})
 
-	launch, err := parseLaunchFlags(os.Args[1:], os.Getenv)
+	lf, err := launch.ParseFlags(os.Args[1:], os.Getenv)
 	if errors.Is(err, flag.ErrHelp) {
-		fmt.Fprint(os.Stderr, launchUsage)
+		fmt.Fprint(os.Stderr, launch.Usage)
 		os.Exit(0)
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "vsgo: %v\n\n%s", err, launchUsage)
+		fmt.Fprintf(os.Stderr, "vsgo: %v\n\n%s", err, launch.Usage)
 		os.Exit(2)
 	}
-	if launch.Version {
+	if lf.Version {
 		fmt.Println("vsgo " + appVersion)
 		return
 	}
@@ -324,24 +201,24 @@ func main() {
 
 	hub := app.NewRuntimeHub("")
 	a := app.NewWithHub(hub)
-	if launch.Theme != "" {
-		a.SetThemeMode(launch.Theme)
+	if lf.Theme != "" {
+		a.SetThemeMode(lf.Theme)
 	}
 	if crash := latestUnseenCrashLog(app.CrashLogDir()); crash != "" {
 		a.NotifyCrashLogSoon(crash)
 	}
 	// Deep links in argv go to handleDeepLink, never to the file-path
 	// classification below (a URL is not a path to stat).
-	deepLinks, plainPaths := partitionDeepLinkPaths(launch.Paths)
-	launch.Paths = plainPaths
+	deepLinks, plainPaths := launch.PartitionDeepLinkPaths(lf.Paths)
+	lf.Paths = plainPaths
 	for _, raw := range deepLinks {
-		handleDeepLinkNW(a, raw, launch.NewWindow)
+		handleDeepLinkNW(a, raw, lf.NewWindow)
 	}
-	// Startup open per classifyLaunchPaths; none => last-session restore.
-	target := classifySelf(launch)
+	// Startup open per launch.ClassifyPaths; none => last-session restore.
+	target := classifySelf(lf)
 	// Claim argv files before Run: the framework re-delivers them to
 	// OnOpenFile during launch, and this startup open already did them.
-	target = claimLaunchFiles(openClaims, target)
+	target = launch.ClaimTarget(openClaims, target)
 	if len(target.Ignored) > 0 {
 		log.Printf("vsgo: ignoring launch paths %q", target.Ignored)
 	}
@@ -391,9 +268,9 @@ func main() {
 	// Second launches: argv[1:] verbatim + sender cwd; env is ours (not
 	// forwarded). Same parse+classify pipeline; empty launch just focuses.
 	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
-		lf, err := parseLaunchFlags(args, os.Getenv)
+		lf, err := launch.ParseFlags(args, os.Getenv)
 		if err == nil && !lf.Version {
-			deepLinks, plainPaths := partitionDeepLinkPaths(lf.Paths)
+			deepLinks, plainPaths := launch.PartitionDeepLinkPaths(lf.Paths)
 			lf.Paths = plainPaths
 			for _, raw := range deepLinks {
 				handleDeepLinkNW(a, raw, lf.NewWindow)
@@ -401,10 +278,10 @@ func main() {
 			if workingDir == "" {
 				workingDir = "."
 			}
-			t := classifyLaunchPaths(lf, workingDir, statPath)
+			t := launch.ClassifyPaths(lf, workingDir, launch.StatPath)
 			// Claim before opening: the framework delivers these same
 			// files to OnOpenFile right after this handler returns.
-			t = claimLaunchFiles(openClaims, t)
+			t = launch.ClaimTarget(openClaims, t)
 			if len(t.Ignored) > 0 {
 				log.Printf("vsgo: ignoring forwarded launch paths %q", t.Ignored)
 			}

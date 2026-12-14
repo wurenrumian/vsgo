@@ -763,8 +763,7 @@ func (a *App) loadSubmodules(bundle *projectBundle, git *gitsvc.Service, ctx con
 	if a.gitState == nil || a.gitState.submodules == nil {
 		return
 	}
-	a.gitState.submodulesGen++
-	gen := a.gitState.submodulesGen
+	ticket := a.gitState.submodulesGen.Next()
 	bg.Go(func() {
 		subs, err := git.Submodules(ctx)
 		if err != nil || ctx.Err() != nil {
@@ -777,7 +776,7 @@ func (a *App) loadSubmodules(bundle *projectBundle, git *gitsvc.Service, ctx con
 			if !a.bundleIsActive(bundle) {
 				return
 			}
-			if a.gitState == nil || a.gitState.submodulesGen != gen {
+			if a.gitState == nil || !ticket.Current() {
 				return
 			}
 			a.gitState.submodules.Set(subs)
@@ -792,8 +791,7 @@ func (a *App) loadWorktrees(bundle *projectBundle, git *gitsvc.Service, ctx cont
 	if a.gitState == nil || a.gitState.worktrees == nil {
 		return
 	}
-	a.gitState.worktreesGen++
-	gen := a.gitState.worktreesGen
+	ticket := a.gitState.worktreesGen.Next()
 	bg.Go(func() {
 		wts, err := git.Worktrees(ctx)
 		if ctx.Err() != nil {
@@ -809,7 +807,7 @@ func (a *App) loadWorktrees(bundle *projectBundle, git *gitsvc.Service, ctx cont
 			if !a.bundleIsActive(bundle) {
 				return
 			}
-			if a.gitState == nil || a.gitState.worktreesGen != gen {
+			if a.gitState == nil || !ticket.Current() {
 				return
 			}
 			a.gitState.worktrees.Set(wts)
@@ -914,7 +912,7 @@ type gitState struct {
 	commitSel         *ui.Signal[string]
 	commitStat        *ui.Signal[string]
 	commitStatProject string
-	commitStatGen     int
+	commitStatGen     bg.Gen
 	commitFiles       *ui.Signal[[]gitsvc.CommitFile]
 	commitNumstat     *ui.Signal[map[string]gitsvc.DiffStat]
 	stagedNumstat     *ui.Signal[map[string]gitsvc.DiffStat]
@@ -922,11 +920,11 @@ type gitState struct {
 	submodules        *ui.Signal[[]gitsvc.Submodule]
 	submoduleSel      *ui.Signal[string]
 	submodulesBundle  *projectBundle
-	submodulesGen     int
+	submodulesGen     bg.Gen
 	worktrees         *ui.Signal[[]gitsvc.Worktree]
 	worktreeSel       *ui.Signal[string]
 	worktreesBundle   *projectBundle
-	worktreesGen      int
+	worktreesGen      bg.Gen
 	commitDiff        *ui.Signal[string]
 	hunks             *ui.Signal[[]gitsvc.Hunk]
 	msg               *ui.Signal[string]
@@ -943,7 +941,7 @@ type gitState struct {
 	blameInlayRel     string
 	blameInlays       []editor.Inlay
 	// blameGen invalidates an in-flight blame fetch when a newer
-	blameGen int
+	blameGen bg.Gen
 	// dirtyDirs cache (dirty-dir index): dir -> highest-priority
 	dirtySt      *gitsvc.Status
 	dirtyDirs    map[string]byte

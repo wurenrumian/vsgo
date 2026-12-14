@@ -111,11 +111,11 @@ func (a *App) linePickItems(query string) []pickItem {
 
 // beginPickerLoad marks candidate loading in flight and returns its
 // generation, so a stale completion cannot clear a newer load.
-func (a *App) beginPickerLoad() int {
+func (a *App) beginPickerLoad() bg.Ticket {
 	a.cancelPickerFilesLoad()
-	a.pickerLoadGen++
+	ticket := a.pickerLoadGen.Next()
 	a.pickerLoading.Set(true)
-	return a.pickerLoadGen
+	return ticket
 }
 
 // setPickerFilesCancel stores the in-flight files-picker walk cancel
@@ -131,8 +131,8 @@ func (a *App) cancelPickerFilesLoad() {
 	}
 }
 
-func (a *App) endPickerLoad(gen int) {
-	if gen == a.pickerLoadGen {
+func (a *App) endPickerLoad(ticket bg.Ticket) {
+	if ticket.Current() {
 		a.pickerLoading.Set(false)
 	}
 }
@@ -172,7 +172,7 @@ func (a *App) loadSymbols() {
 			err = fmt.Errorf("no language server")
 		}
 		a.postRun(func() {
-			if gen != a.pickerLoadGen {
+			if !gen.Current() {
 				return // superseded or parked (park bumps the generation)
 			}
 			a.symItems = nil
@@ -225,7 +225,7 @@ func (a *App) openFilesPicker() {
 			files = proj.WalkAllCtx(ctx, 16, 20000)
 		}
 		a.postRun(func() {
-			if gen != a.pickerLoadGen {
+			if !gen.Current() {
 				return
 			}
 			a.cancelPickerFilesLoad()
@@ -554,7 +554,7 @@ func (a *App) closePicker() {
 	if a.wsSymTimer != nil {
 		a.wsSymTimer.Stop()
 	}
-	a.wsSymGen++
+	a.wsSymGen.Bump()
 	a.pickerFromFiles = false
 	owner := a.pickerOwner
 	a.pickerOwner = nil

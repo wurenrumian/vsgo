@@ -222,7 +222,7 @@ func (a *App) applyTreeRenameTo(n workspace.Node, newRel string) {
 		bg.Go(func() {
 			rerr := t.Rename(n.Rel, newRel)
 			a.postRun(func() {
-				if !a.bundleIsActive(bundle) || a.proj == nil || a.proj.T != t {
+				if !a.bundleTransportActive(bundle, t) {
 					restoreWatches()
 					return
 				}
@@ -264,7 +264,7 @@ func (a *App) moveNodeToDir(n workspace.Node, dirRel string) bool {
 		bg.Go(func() {
 			_, serr := t.Stat(newRel)
 			a.postRun(func() {
-				if !a.bundleIsActive(bundle) || a.proj == nil || a.proj.T != t {
+				if !a.bundleTransportActive(bundle, t) {
 					return
 				}
 				if serr == nil {

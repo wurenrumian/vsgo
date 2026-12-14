@@ -259,7 +259,7 @@ func (a *App) pasteTreeIntoDir(dstDir string) {
 		return created, nil
 	}
 	finish := func(created []string, err error) {
-		if !a.bundleIsActive(bundle) || a.proj == nil || a.proj.T != t {
+		if !a.bundleTransportActive(bundle, t) {
 			return
 		}
 		if len(created) > 0 {
@@ -365,7 +365,7 @@ func (a *App) promptNewFile(dir string) {
 					}
 				}
 				a.postRun(func() {
-					if !a.bundleIsActive(bundle) || a.proj == nil || a.proj.T != t {
+					if !a.bundleTransportActive(bundle, t) {
 						return
 					}
 					if !ok {
@@ -418,7 +418,7 @@ func (a *App) promptNewFolder(dir string) {
 			bg.Go(func() {
 				err := t.MkdirAll(rel)
 				a.postRun(func() {
-					if !a.bundleIsActive(bundle) || a.proj == nil || a.proj.T != t {
+					if !a.bundleTransportActive(bundle, t) {
 						return
 					}
 					if err != nil {

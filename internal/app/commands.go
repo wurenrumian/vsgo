@@ -731,7 +731,7 @@ func (a *App) openFolderSettings() {
 		}
 		a.postRun(func() {
 			a.folderSettingsInFlight = false
-			if a.proj == nil || a.proj.T != t || !a.bundleIsActive(bundle) {
+			if !a.bundleTransportActive(bundle, t) {
 				return
 			}
 			if err != nil {

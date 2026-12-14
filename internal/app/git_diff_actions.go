@@ -208,7 +208,7 @@ func (a *App) commitStatVisible() bool {
 // closeCommitStat dismisses the commit summary card (× button, the
 // card's global Esc, leaving the git view, and project switches
 func (a *App) closeCommitStat() {
-	a.gitState.commitStatGen++
+	a.gitState.commitStatGen.Bump()
 	a.gitState.commitStatProject = ""
 	a.gitState.commitStat.Set("")
 	a.gitState.commitSel.Set("")
@@ -237,8 +237,7 @@ func (a *App) showCommitStat(hash string) {
 	if a.git == nil || hash == "" {
 		return
 	}
-	a.gitState.commitStatGen++
-	gen := a.gitState.commitStatGen
+	ticket := a.gitState.commitStatGen.Next()
 	project := a.currentProjectID()
 	a.gitState.commitStatProject = project
 	git := a.git
@@ -255,7 +254,7 @@ func (a *App) showCommitStat(hash string) {
 			if !a.bundleIsActive(bundle) {
 				return
 			}
-			if a.gitState.commitStatGen != gen || a.currentProjectID() != project {
+			if !ticket.Current() || a.currentProjectID() != project {
 				return
 			}
 			if err != nil {
@@ -305,8 +304,7 @@ func (a *App) blameFile(rel string) {
 		}
 	}
 	a.clearBlameInlays() // a new target supersedes the old tail
-	a.gitState.blameGen++
-	gen := a.gitState.blameGen
+	ticket := a.gitState.blameGen.Next()
 	a.gitState.blameRel.Set(rel)
 	a.gitState.blameLines.Set(nil)
 	a.gitState.blameErr.Set("")
@@ -323,7 +321,7 @@ func (a *App) blameFile(rel string) {
 			if !a.bundleIsActive(bundle) {
 				return
 			}
-			if a.gitState.blameGen != gen {
+			if !ticket.Current() {
 				return // superseded by a newer blame fetch
 			}
 			if a.gitState.blameRel.Peek() != rel {

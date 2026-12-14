@@ -76,7 +76,7 @@ func (a *App) parkBundle(b *projectBundle) {
 	if a.gitState != nil {
 		a.gitState.stashItems = nil
 	}
-	a.pickerLoadGen++
+	a.pickerLoadGen.Bump()
 	a.pickerLoading.Set(false)
 	a.closeCommitStat()
 	a.closeRemoteFolderBrowser()

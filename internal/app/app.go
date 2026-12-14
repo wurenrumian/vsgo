@@ -121,28 +121,7 @@ type App struct {
 	rootsVersion      *ui.Signal[int]
 	tabs              *ui.Signal[[]*buffers.Doc]
 	activeRel         *ui.Signal[string]
-	// Editor groups (tree of splits and leaves).
-	layout               *splitNode
-	layoutVer            *ui.Signal[int]
-	focusedGroupID       *ui.Signal[int]
-	searchPreviewGroupID int // dedicated search preview group, 0 for none
-	groupSeq             int
-	primaryGroup         map[string]int
-	editorEls            map[int]ui.Element
-	stickyControllers    map[int]*stickyController
-	// Tab drag (D-19): the ghost/targets render from these cached
-	// elements and the drag state signal.
-	groupTabBars  map[int]ui.Element
-	groupContents map[int]ui.Element
-	tabChips      map[int]map[string]ui.Element
-	tabTitles     map[int]map[string]ui.Element
-	// Per-group tab strip scroll: lets the wheel scroll it sideways and
-	// tells whether the strip overflows, for the all-tabs menu.
-	tabScrolls   map[int]*ui.ScrollState
-	tabDrag      *tabDragState
-	tabDragVer   *ui.Signal[int]
-	tabDragLayer ui.Element
-	tabDragGhost ui.Element
+	editorGroupsState
 	// Project shortcut chip drag: cached chip elements by session
 	// key and the drag state signal driving the insertion line.
 	capsuleChipEls    map[string]ui.Element
@@ -189,14 +168,7 @@ type App struct {
 	closeDialog        func(*buffers.Doc) closeChoice
 	saveConflictDialog func(message string) int
 	quitWired          bool // window OnClose quit-confirm registration done (View)
-	sidebarW           *ui.Signal[float32]
-	bottomPanelH       *ui.Signal[float32]
-	gripDragOn         bool
-	gripStartY         float32
-	gripStartH         float32
-	gripSideOn         bool
-	gripSideStartX     float32
-	gripSideStartW     float32
+	resizeDragState
 
 	wired       map[string]bool
 	wiredStates map[*editor.State]bool
@@ -221,106 +193,21 @@ type App struct {
 	gitState *gitState
 
 	treeRootOpen *ui.Signal[bool]
-
-	// SSH connect panel state (password lives only in this signal and is
-	sshOpen *ui.Signal[bool]
-	sshHost *ui.Signal[string]
-	sshUser *ui.Signal[string]
-	sshPort *ui.Signal[string]
-	sshKey  *ui.Signal[string]
-	sshPass *ui.Signal[string]
-	sshRoot *ui.Signal[string]
-	// sshImportedHosts is the live ~/.ssh/config alias list shown in
-	sshImportedHosts *ui.Signal[[]transport.SSHConfigHostEntry]
-	// manual form, false = saved-hosts list (Recent hosts + OpenSSH
-	sshPanelForm     *ui.Signal[bool]
-	sshTrustUnknown  *ui.Signal[*transport.UnknownHostKeyError]
-	sshTrustMismatch *ui.Signal[*transport.HostKeyMismatchError]
-	sshPendingCfg    transport.SSHConfig
-	sshPendingHost   string // user-typed host/alias, kept for the recent-project profile
-	sshConnecting    *ui.Signal[bool]
-	sshDialCancel    context.CancelFunc
-	sshDialGen       int
-	// Every dialSSHHandled call takes the next seq (the newest user
-	// Remote supersedes handled dials too. UI thread only.
-	dialSeq            int
-	dialInflight       map[string]*sshDialCall
-	remoteBaseBudget   time.Duration // 0 = defaultRemoteBaseSyncBudget; test seam
-	sshBrowse          *dirBrowserState
-	sshBrowseTransport transport.Transport
-	remoteBrowse       *dirBrowserState
-	remoteBrowseAbs    *ui.Signal[string]
-	sshConfigPath      string
-	sshKnownHostsPath  string
-
-	promptOpen  *ui.Signal[bool]
-	promptTitle *ui.Signal[string]
-	promptInput *ui.Signal[string]
-	promptDone  func(string)
-
-	renameOpen  *ui.Signal[bool]
-	renameInput *ui.Signal[string]
-	renameDoc   *buffers.Doc
-	renameOff   int
-
-	pickerOpen                  *ui.Signal[bool]
-	pickerQuery                 *ui.Signal[string]
-	pickerMode                  *ui.Signal[string] // "files" | "commands" | "locations" | "symbols" | "line" | "recent"
-	pickerFromFiles             bool               // true when >/@/: switched out of files mode
-	pickerSel                   *ui.Signal[string] // chosen row's ID (List Select)
-	pickerItems                 *ui.Memo[[]pickItem]
-	moveTabGroupID              int
-	moveTabID                   string
-	keybinds                    []resolvedKeybinding // keybindings.json rows applied in View
-	kbModel                     keybindingModel
-	kbRegistered                []resolvedKeybinding
-	keybindingUnrecognizedCount int
-	keybindingAppTwoCount       int
-	keybindingEditorCount       int
-	kbReloadVer                 *ui.Signal[int]
-	kbWatchWired                bool
-	fileCands                   []string
-	fileCandsVer                *ui.Signal[int]
-	locItems                    []pickItem
-	mru                         []string
-	mruVer                      *ui.Signal[int]
-	cmdRecentVer                *ui.Signal[int]
-	symItems                    []pickItem
-	symVer                      *ui.Signal[int]
-	codeActionItems             []pickItem
-	codeActions                 []lsp.CodeAction
-	codeActionDoc               *buffers.Doc
-	codeActionVer               uint64
-	wsSymItems                  []pickItem
-	wsSymGen                    int
-	wsSymTimer                  *bg.Timer
-	pickerLoading               *ui.Signal[bool]
-	pickerLoadGen               int
-	pickerFilesCancel           context.CancelFunc
-	symbolSource                func(context.Context, string) ([]lsp.Symbol, error)
-	codeActionSource            func(context.Context, string, int, int) ([]lsp.CodeAction, error)
-	rangeFormatSource           func(context.Context, string, int, int, int, bool) ([]lsp.Edit, error)
-	wsSymbolSource              func(context.Context, string) ([]lsp.WorkspaceSymbol, error)
-	openFileDialog              func() ([]string, error)
-	pickerInputEl               ui.Element
-	editorEl                    ui.Element
-	editorEl2                   ui.Element
+	sshUIState
+	promptOverlayState
+	pickerUIState
+	kbPageState
+	symbolSource      func(context.Context, string) ([]lsp.Symbol, error)
+	codeActionSource  func(context.Context, string, int, int) ([]lsp.CodeAction, error)
+	rangeFormatSource func(context.Context, string, int, int, int, bool) ([]lsp.Edit, error)
+	wsSymbolSource    func(context.Context, string) ([]lsp.WorkspaceSymbol, error)
+	openFileDialog    func() ([]string, error)
+	editorEl          ui.Element
+	editorEl2         ui.Element
 
 	settingsOpen    *ui.Signal[bool]
 	settingsQuery   *ui.Signal[string]
 	settingsInputEl ui.Element
-	// Keyboard Shortcuts page (keybindings_ui.go, B3): overlay state,
-	// signals are invariant-zero between recordings: the field shows
-	kbPageOpen      *ui.Signal[bool]
-	kbPageQuery     *ui.Signal[string]
-	kbPageInputEl   ui.Element
-	kbRecordingID   *ui.Signal[string]
-	kbPageView      *ui.Signal[int] // 0 = By Command, 1 = By Key
-	kbOnlyConflicts *ui.Signal[bool]
-	kbSelID         *ui.Signal[string]
-	kbRecErr        *ui.Signal[string]
-	kbRecEls        map[string]*ui.ShortcutRecorderElement
-	kbRecSigs       map[string]*ui.Signal[ui.KeyShortcut]
 	sidebarVisible  *ui.Signal[bool]
 	// marks a sidebar the narrow rule hid; it is never persisted to
 	sidebarAutoHidden bool
@@ -361,13 +248,7 @@ type App struct {
 	folder            folderPrefs
 	viewCtx           *ui.Context
 
-	mdPreview              *ui.Signal[bool]
-	mdPreviewGroup         int // group owning the whole-pane preview; 0 = legacy/global
-	imageVer               *ui.Signal[int]
-	imageCache             map[imageCacheKey]imageCacheEntry
-	mermaidCache           map[string]mermaidCacheEntry
-	mermaidPending         map[string]bool
-	previewVer             *ui.Signal[int]
+	previewMediaState
 	folderSettingsInFlight bool
 	baseFlightMu           sync.Mutex
 	baseInFlight           map[baseFlightKey]bool
@@ -380,13 +261,8 @@ type App struct {
 	revealSkipRel          string
 	appIconSig             *ui.Signal[string]
 	panelSt                *settingsPanelState
-	appVersion             string
-	updateAvailable        *ui.Signal[string]
-	updateChecking         *ui.Signal[bool]
-	updaterInit            bool
-	updaterOffs            []func()
-	updateNoticeDone       bool
-	orchestrator           *windowOrchestrator
+	updaterState
+	orchestrator *windowOrchestrator
 }
 
 func New() *App { return newApp(nil) }
@@ -468,59 +344,71 @@ func newApp(hub *runtimeHub) *App {
 		remoteState:      ui.NewSignal(""),
 		remoteDialTarget: ui.NewSignal(""),
 		treeLoading:      ui.NewSignal(false),
-		sidebarW:         ui.NewSignal[float32](sidebarDefaultWidth),
-		bottomPanelH:     ui.NewSignal[float32](bottomPanelDefaultHeight),
-		wired:            map[string]bool{},
-		wiredStates:      map[*editor.State]bool{},
-		lspSeq:           map[*editor.State]uint64{},
-		lspCancels:       map[*editor.State]context.CancelFunc{},
-		pendingGoto:      map[string]pendingJumpPos{},
-		pendingScroll:    map[string]int{},
-		activity:         ui.NewSignal("explorer"),
-		sshOpen:          ui.NewSignal(false),
-		sshHost:          ui.NewSignal(""),
-		sshUser:          ui.NewSignal(""),
-		sshPort:          ui.NewSignal(""), // empty = unset so an ssh_config Port can fill it; transport defaults 0 to 22
-		sshKey:           ui.NewSignal(""),
-		sshPass:          ui.NewSignal(""),
-		sshRoot:          ui.NewSignal("."),
-		treeRootOpen:     ui.NewSignal(true),
-		promptOpen:       ui.NewSignal(false),
-		promptTitle:      ui.NewSignal(""),
-		promptInput:      ui.NewSignal(""),
-		renameOpen:       ui.NewSignal(false),
-		renameInput:      ui.NewSignal(""),
-		pickerOpen:       ui.NewSignal(false),
-		pickerQuery:      ui.NewSignal(""),
-		pickerMode:       ui.NewSignal("files"),
-		pickerSel:        ui.NewSignal(""),
-		bundlesVer:       ui.NewSignal(0),
-		projectsOpen:     ui.NewSignal(false),
-		fileCandsVer:     ui.NewSignal(0),
-		kbReloadVer:      ui.NewSignal(0),
-		settingsOpen:     ui.NewSignal(false),
-		settingsQuery:    ui.NewSignal(""),
-		kbPageOpen:       ui.NewSignal(false),
-		kbPageQuery:      ui.NewSignal(""),
-		kbRecordingID:    ui.NewSignal(""),
-		kbPageView:       ui.NewSignal(0),
-		kbOnlyConflicts:  ui.NewSignal(false),
-		kbSelID:          ui.NewSignal(""),
-		kbRecErr:         ui.NewSignal(""),
-		kbRecEls:         map[string]*ui.ShortcutRecorderElement{},
-		kbRecSigs:        map[string]*ui.Signal[ui.KeyShortcut]{},
-		sidebarVisible:   ui.NewSignal(!st.SidebarHidden),
-		editorOnly:       ui.NewSignal(false),
-		mruVer:           ui.NewSignal(0),
-		cmdRecentVer:     ui.NewSignal(0),
-		symVer:           ui.NewSignal(0),
-		docSymsVer:       ui.NewSignal(0),
-		mdPreview:        ui.NewSignal(false),
-		imageVer:         ui.NewSignal(0),
-		imageCache:       map[imageCacheKey]imageCacheEntry{},
-		mermaidPending:   map[string]bool{},
-		previewVer:       ui.NewSignal(0),
-		pickerLoading:    ui.NewSignal(false),
+		resizeDragState: resizeDragState{
+			sidebarW:     ui.NewSignal[float32](sidebarDefaultWidth),
+			bottomPanelH: ui.NewSignal[float32](bottomPanelDefaultHeight),
+		},
+		wired:         map[string]bool{},
+		wiredStates:   map[*editor.State]bool{},
+		lspSeq:        map[*editor.State]uint64{},
+		lspCancels:    map[*editor.State]context.CancelFunc{},
+		pendingGoto:   map[string]pendingJumpPos{},
+		pendingScroll: map[string]int{},
+		activity:      ui.NewSignal("explorer"),
+		sshUIState: sshUIState{
+			sshOpen: ui.NewSignal(false),
+			sshHost: ui.NewSignal(""),
+			sshUser: ui.NewSignal(""),
+			sshPort: ui.NewSignal(""), // empty = unset so an ssh_config Port can fill it; transport defaults 0 to 22
+			sshKey:  ui.NewSignal(""),
+			sshPass: ui.NewSignal(""),
+			sshRoot: ui.NewSignal("."),
+		},
+		treeRootOpen: ui.NewSignal(true),
+		promptOverlayState: promptOverlayState{
+			promptOpen:  ui.NewSignal(false),
+			promptTitle: ui.NewSignal(""),
+			promptInput: ui.NewSignal(""),
+			renameOpen:  ui.NewSignal(false),
+			renameInput: ui.NewSignal(""),
+		},
+		pickerUIState: pickerUIState{
+			pickerOpen:    ui.NewSignal(false),
+			pickerQuery:   ui.NewSignal(""),
+			pickerMode:    ui.NewSignal("files"),
+			pickerSel:     ui.NewSignal(""),
+			fileCandsVer:  ui.NewSignal(0),
+			mruVer:        ui.NewSignal(0),
+			cmdRecentVer:  ui.NewSignal(0),
+			symVer:        ui.NewSignal(0),
+			pickerLoading: ui.NewSignal(false),
+		},
+		bundlesVer:    ui.NewSignal(0),
+		projectsOpen:  ui.NewSignal(false),
+		settingsOpen:  ui.NewSignal(false),
+		settingsQuery: ui.NewSignal(""),
+		kbPageState: kbPageState{
+			kbReloadVer:     ui.NewSignal(0),
+			kbPageOpen:      ui.NewSignal(false),
+			kbPageQuery:     ui.NewSignal(""),
+			kbRecordingID:   ui.NewSignal(""),
+			kbPageView:      ui.NewSignal(0),
+			kbOnlyConflicts: ui.NewSignal(false),
+			kbSelID:         ui.NewSignal(""),
+			kbRecErr:        ui.NewSignal(""),
+			kbRecEls:        map[string]*ui.ShortcutRecorderElement{},
+			kbRecSigs:       map[string]*ui.Signal[ui.KeyShortcut]{},
+		},
+		sidebarVisible: ui.NewSignal(!st.SidebarHidden),
+		editorOnly:     ui.NewSignal(false),
+		docSymsVer:     ui.NewSignal(0),
+		previewMediaState: previewMediaState{
+			mdPreview:      ui.NewSignal(false),
+			imageVer:       ui.NewSignal(0),
+			imageCache:     map[imageCacheKey]imageCacheEntry{},
+			mermaidPending: map[string]bool{},
+			previewVer:     ui.NewSignal(0),
+		},
 	}
 	a.rootCtx, a.rootCancel = context.WithCancel(context.Background())
 	a.search = &searchState{

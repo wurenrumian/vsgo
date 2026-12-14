@@ -141,6 +141,12 @@ func (a *App) bundleIsActive(b *projectBundle) bool {
 	return b == nil || a.activeBundle == b
 }
 
+// bundleTransportActive reports whether b is still active and its live
+// project still uses transport t (guards async file ops against switches).
+func (a *App) bundleTransportActive(b *projectBundle, t transport.Transport) bool {
+	return a.bundleIsActive(b) && a.proj != nil && a.proj.T == t
+}
+
 // sessionKeyForDesc derives a bundle key from a persisted
 func sessionKeyForDesc(r RecentProject) string {
 	if r.Kind == "ssh" {

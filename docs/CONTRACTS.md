@@ -185,7 +185,7 @@
   `VSGO_VIEW`（`editor|search|picker|settings|keybindings`）、`VSGO_MINIMAP=1`。
   启动旗标 `-project`/`-theme` 优先于同名环境变量；位置参数后旗标不再解析（flag 包语义）。
   `VSGO_DELETE_PATH`/`VSGO_DELETE_ISDIR` 是删除到回收站时传给子进程的内部变量，非用户契约。
-- 启动分类（`main.go`）：显式 `-project`/`VSGO_PROJECT` 原样取用（存在性交由 transport）；否则首个现存目录
+- 启动分类（`internal/launch`）：显式 `-project`/`VSGO_PROJECT` 原样取用（存在性交由 transport）；否则首个现存目录
   为项目、其余目录忽略；现存文件（支持 `:line[:col]` 1-based 落点）加入打开列表；纯文件启动（无显式项目
   且无目录参数）置 `FileOnly` 且 `ProjectDir` 保持空，以轻量纯编辑窗口打开，不把父目录认作项目；
   不存在路径忽略且不创建（单实例转发按发送方 cwd 锚定）。

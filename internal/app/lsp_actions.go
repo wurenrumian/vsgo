@@ -598,8 +598,7 @@ func (a *App) loadWorkspaceSymbols(query string) {
 		a.toastMsg(locales.ToastLspWsSymbolsUnsupported())
 		return
 	}
-	a.wsSymGen++
-	gen := a.wsSymGen
+	ticket := a.wsSymGen.Next()
 	bundle := a.activeBundle
 	hintURI := ""
 	if d := a.activeDoc(); d != nil && !d.External() && !d.Untitled() && !d.IsImage {
@@ -619,7 +618,7 @@ func (a *App) loadWorkspaceSymbols(query string) {
 			syms, err = mgr.WorkspaceSymbols(reqCtx, hintURI, query)
 		}
 		a.postRun(func() {
-			if !a.bundleIsActive(bundle) || gen != a.wsSymGen || !a.pickerOpen.Peek() || a.pickerMode.Peek() != "wsSymbols" {
+			if !a.bundleIsActive(bundle) || !ticket.Current() || !a.pickerOpen.Peek() || a.pickerMode.Peek() != "wsSymbols" {
 				return
 			}
 			if err != nil {
