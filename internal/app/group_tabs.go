@@ -23,6 +23,9 @@ func (a *App) groupTabBar(g *editorGroup) {
 			}
 			scroll := a.tabScrollFor(g)
 			strip := ui.ScrollView().Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(28)).TrackScroll(scroll)
+			// The wheel and the all-tabs menu move the strip; a bar drawn
+			// over the tabs only gets in the way.
+			strip.Scrollbars(false)
 			strip.OnScroll(func(ev ui.ScrollEvent) bool { return a.tabStripScroll(scroll, ev) })
 			strip.Children(func() {
 				if a.tabChips == nil {
