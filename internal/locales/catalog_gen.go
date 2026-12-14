@@ -3226,6 +3226,18 @@ func (msgs Messages) PickerResults(count string) string {
 	return Catalog.Format(msgs.locale, "picker_results", map[string]any{"count": count})
 }
 
+// PickerRecent says "Recently Used"
+// in the language the app shows.
+func PickerRecent() string {
+	return i18n.Say(func(l string) string { return In(l).PickerRecent() })
+}
+
+// PickerRecent says "Recently Used"
+// in the language of msgs.
+func (msgs Messages) PickerRecent() string {
+	return Catalog.Format(msgs.locale, "picker_recent", nil)
+}
+
 // PickerLoading says "Loading…"
 // in the language the app shows.
 func PickerLoading() string {

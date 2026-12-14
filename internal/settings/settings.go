@@ -33,6 +33,9 @@ const MaxProjectShortcuts = 12
 // MaxSearchHistory bounds the search query history (most recent first).
 const MaxSearchHistory = 20
 
+// MaxCommandRecents bounds the command palette's recent commands (most recent first).
+const MaxCommandRecents = 10
+
 // StickyScrollDepthDefault is the pinned scope levels shown when unset.
 const StickyScrollDepthDefault = 2
 
@@ -132,13 +135,15 @@ type Settings struct {
 	SearchHistory           []string `json:"searchHistory,omitempty"`       // last 20 queries, most recent first
 	MarkdownPreviewMode     string   `json:"markdownPreviewMode,omitempty"` // ""/"tab" (default) | "pane" | "side"; eye-button preview placement, user-level only
 
-	SidebarWidth      float32            `json:"sidebarWidth,omitempty"`
-	BottomPanelHeight float32            `json:"bottomPanelHeight,omitempty"` // bottom panel area height, 0 = default (180)
-	Zoom              float32            `json:"zoom,omitempty"`              // window zoom, 0 = 100%
-	Recent            []RecentProject    `json:"recent,omitempty"`
-	Last              *RecentProject     `json:"last,omitempty"`
-	Sessions          map[string]Session `json:"sessions,omitempty"`
-	ServerOverrides   map[string]string  `json:"serverOverrides,omitempty"`
+	SidebarWidth      float32         `json:"sidebarWidth,omitempty"`
+	BottomPanelHeight float32         `json:"bottomPanelHeight,omitempty"` // bottom panel area height, 0 = default (180)
+	Zoom              float32         `json:"zoom,omitempty"`              // window zoom, 0 = 100%
+	Recent            []RecentProject `json:"recent,omitempty"`
+	Last              *RecentProject  `json:"last,omitempty"`
+	// CommandRecents: last 10 executed command IDs, most recent first; state partition (user-level, no folder override, no settings row).
+	CommandRecents  []string           `json:"commandRecents,omitempty"`
+	Sessions        map[string]Session `json:"sessions,omitempty"`
+	ServerOverrides map[string]string  `json:"serverOverrides,omitempty"`
 	// OpenProjects/ActiveProject: resident bundles in first-open order; absent = empty.
 	OpenProjects  []RecentProject `json:"openProjects,omitempty"`
 	ActiveProject string          `json:"activeProject,omitempty"`
@@ -335,6 +340,33 @@ func PushSearchHistory(hist []string, q string) []string {
 	return NormalizeSearchHistory(append([]string{q}, hist...))
 }
 
+// NormalizeCommandRecents trims, drops empties, dedupes (keeping the first occurrence), and caps at MaxCommandRecents.
+func NormalizeCommandRecents(ids []string) []string {
+	var out []string
+	seen := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+		if len(out) >= MaxCommandRecents {
+			break
+		}
+	}
+	return out
+}
+
+// PushCommandRecents folds id to the front (most recent first), deduped and capped.
+func PushCommandRecents(ids []string, id string) []string {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return NormalizeCommandRecents(ids)
+	}
+	return NormalizeCommandRecents(append([]string{id}, ids...))
+}
+
 // StatePathFor returns the sibling state.json paired with a settings path.
 func StatePathFor(path string) string {
 	return filepath.Join(filepath.Dir(path), "state.json")
@@ -417,6 +449,7 @@ func Load(path string, prefsKeys, stateKeys []string) Settings {
 	loaded.UiDensity = NormalizeUIDensity(loaded.UiDensity)
 	loaded.UiFontFamily = NormalizeUIFontFamily(loaded.UiFontFamily)
 	loaded.SearchHistory = NormalizeSearchHistory(loaded.SearchHistory)
+	loaded.CommandRecents = NormalizeCommandRecents(loaded.CommandRecents)
 	loaded.AutoSave = NormalizeAutoSave(loaded.AutoSave)
 	loaded.MarkdownPreviewMode = NormalizeMarkdownPreviewMode(loaded.MarkdownPreviewMode)
 	switch loaded.ThemeMode {

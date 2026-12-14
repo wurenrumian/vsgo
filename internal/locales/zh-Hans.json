@@ -266,6 +266,7 @@
   "picker_placeholder_line": ": 输入行号",
   "picker_placeholder_files": "按名称搜索文件",
   "picker_results": "{count} 个结果",
+  "picker_recent": "最近使用",
   "picker_loading": "正在加载…",
   "picker_loading_symbols": "正在加载符号…",
   "picker_empty_commands": "没有匹配的命令",

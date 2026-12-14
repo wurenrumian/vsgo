@@ -134,6 +134,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 		"openProjects": true, "activeProject": true, "projectShortcuts": true,
 		"trustedProjects": true, "windows": true,
 		"lastRunVersion": true,
+		"commandRecents": true,
 	}
 	gotState := stateSettingKeys()
 	if len(gotState) != len(wantState) {
@@ -198,6 +199,7 @@ func TestSettingsSplitRoundTrip(t *testing.T) {
 		"projectShortcuts": [{"kind": "local", "path": "/tmp/proj"}],
 		"trustedProjects": {"local|/tmp/proj": true},
 		"lastRunVersion": "1.1.0",
+		"commandRecents": ["workbench.view.search"],
 		"activeProject": "local|/tmp/proj"
 	}`), 0o644); err != nil {
 		t.Fatal(err)
@@ -225,6 +227,9 @@ func TestSettingsSplitRoundTrip(t *testing.T) {
 	}
 	if got.LastRunVersion != "1.1.0" {
 		t.Errorf("lastRunVersion lost: %q", got.LastRunVersion)
+	}
+	if len(got.CommandRecents) != 1 || got.CommandRecents[0] != "workbench.view.search" {
+		t.Errorf("commandRecents lost: %v", got.CommandRecents)
 	}
 
 	if err := saveSettingsFile(p, got); err != nil {

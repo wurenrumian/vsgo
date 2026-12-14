@@ -31,8 +31,8 @@ func TestLocaleCatalogKeysMatch(t *testing.T) {
 	if en["@@locale"] != "en" || zh["@@locale"] != "zh-Hans" {
 		t.Fatalf("@@locale en=%q zh=%q", en["@@locale"], zh["@@locale"])
 	}
-	if len(en) != 568 || len(zh) != 568 {
-		t.Fatalf("catalog sizes en=%d zh=%d, want 568 incl @@locale (567 messages)", len(en), len(zh))
+	if len(en) != 569 || len(zh) != 569 {
+		t.Fatalf("catalog sizes en=%d zh=%d, want 569 incl @@locale (568 messages)", len(en), len(zh))
 	}
 	for k := range en {
 		zv, ok := zh[k]

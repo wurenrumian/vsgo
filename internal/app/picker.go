@@ -25,21 +25,22 @@ import (
 // pickItem is one picker row: a file, an LSP location, a symbol, a
 // line, a command (commands mode), or a recent project (recent
 type pickItem struct {
-	ID         string
-	Title      string
-	Sub        string
-	Rel        string // files/symbols/line modes
-	File       bool   // files mode: draw the type icon and a two-tone path
-	Line       int    // line mode: 1-based target line
-	Col        int    // line mode: optional 1-based target column
-	Loc        *lsp.Location
-	Recent     *RecentProject // recent mode: entry to open on Enter
-	CmdID      string         // commands mode: registry ID to run
-	Keybinding string         // commands mode: right-aligned hint, e.g. "Ctrl+Shift+F"
-	Search     string         // extra fuzzy text (category, ID)
-	LangID     string         // language mode: languageID to apply ("" = auto)
-	LangRel    string         // language mode: file the override targets
-	WinSlot    string         // moveTab mode: target window slot
+	ID          string
+	Title       string
+	Sub         string
+	Rel         string // files/symbols/line modes
+	File        bool   // files mode: draw the type icon and a two-tone path
+	Line        int    // line mode: 1-based target line
+	Col         int    // line mode: optional 1-based target column
+	Loc         *lsp.Location
+	Recent      *RecentProject // recent mode: entry to open on Enter
+	CmdID       string         // commands mode: registry ID to run
+	Keybinding  string         // commands mode: right-aligned hint, e.g. "Ctrl+Shift+F"
+	Search      string         // extra fuzzy text (category, ID)
+	RecentGroup bool           // empty-query recents section: row carries the Recent label
+	LangID      string         // language mode: languageID to apply ("" = auto)
+	LangRel     string         // language mode: file the override targets
+	WinSlot     string         // moveTab mode: target window slot
 }
 
 // mruLimit caps the session's most-recently-opened file list.
@@ -480,8 +481,13 @@ func (a *App) pickerEffectiveMode() string {
 	return mode
 }
 
-// resetPickerSelection chooses the first current item (or none).
+// resetPickerSelection chooses the first current item (or none). A closed
+// picker keeps its last choice: candidate watches firing after a click-open
+// (candidates already cleared) must not clear it; reopening resets anyway.
 func (a *App) resetPickerSelection() {
+	if a.pickerOpen != nil && !a.pickerOpen.Peek() {
+		return
+	}
 	items := a.pickerItems.Peek()
 	if len(items) == 0 {
 		a.pickerSel.Set("")
@@ -906,6 +912,9 @@ func (a *App) pickerPanel() {
 							} else {
 								ui.Box().Style(s.Grow(1))
 							}
+							if it.RecentGroup {
+								ui.Text(locales.PickerRecent()).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
+							}
 							return
 						}
 						if it.Loc != nil {
@@ -919,9 +928,12 @@ func (a *App) pickerPanel() {
 							return
 						}
 						ui.Text(it.Title).Style(s.FontSize(13), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-						if it.Keybinding != "" {
+						switch {
+						case it.Sub != "" && it.Keybinding != "":
+							ui.Text(it.Sub+" · "+it.Keybinding).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
+						case it.Keybinding != "":
 							ui.Text(it.Keybinding).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
-						} else if it.Sub != "" {
+						case it.Sub != "":
 							ui.Text(it.Sub).Style(mutedText, s.SingleLine(true))
 						}
 					})

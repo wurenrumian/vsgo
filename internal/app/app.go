@@ -294,6 +294,7 @@ type App struct {
 	locItems                    []pickItem
 	mru                         []string
 	mruVer                      *ui.Signal[int]
+	cmdRecentVer                *ui.Signal[int]
 	symItems                    []pickItem
 	symVer                      *ui.Signal[int]
 	pickerLoading               *ui.Signal[bool]
@@ -509,6 +510,7 @@ func newApp(hub *runtimeHub) *App {
 		sidebarVisible:   ui.NewSignal(!st.SidebarHidden),
 		editorOnly:       ui.NewSignal(false),
 		mruVer:           ui.NewSignal(0),
+		cmdRecentVer:     ui.NewSignal(0),
 		symVer:           ui.NewSignal(0),
 		docSymsVer:       ui.NewSignal(0),
 		mdPreview:        ui.NewSignal(false),
@@ -607,7 +609,10 @@ func newApp(hub *runtimeHub) *App {
 	a.pickerItems = ui.NewMemoFunc(func() []pickItem {
 		_ = a.fileCandsVer.Get() // candidates arrived: recompute
 		_ = a.mruVer.Get()       // recent files reordered: recompute
-		_ = a.symVer.Get()       // symbols loaded: recompute
+		if a.cmdRecentVer != nil {
+			_ = a.cmdRecentVer.Get() // command recents changed: recompute
+		}
+		_ = a.symVer.Get() // symbols loaded: recompute
 		mode, query := pickerModeAndQuery(a.pickerMode.Get(), a.pickerQuery.Get())
 		switch mode {
 		case "locations":
@@ -615,6 +620,9 @@ func newApp(hub *runtimeHub) *App {
 		case "stash":
 			return filterPickItems(a.gitState.stashItems, query)
 		case "commands":
+			if strings.TrimSpace(query) == "" {
+				return pickItemsFromCommandsRecent(a.pickerCommands(), a.settings.CommandRecents)
+			}
 			return filterPickItems(pickItemsFromCommands(a.pickerCommands()), query)
 		case "recent":
 			return filterPickItems(pickItemsFromRecents(a.settings.Recent), query)
@@ -638,7 +646,12 @@ func newApp(hub *runtimeHub) *App {
 			return filterPickItems(a.languagePickItems(), query)
 		default:
 			fq, line, col := splitFileQueryLocation(query)
-			items := filterPickItems(pickItemsFromFiles(a.fileCands, a.mru), fq)
+			var items []pickItem
+			if strings.TrimSpace(fq) == "" {
+				items = pickItemsFromFilesRecent(a.fileCands, a.mru)
+			} else {
+				items = filterPickItems(pickItemsFromFiles(a.fileCands, a.mru), fq)
+			}
 			if line > 0 {
 				for i := range items {
 					items[i].Line = line
@@ -670,6 +683,33 @@ func pickItemsFromFiles(files, mru []string) []pickItem {
 		add(rel)
 	}
 	return all
+}
+
+// pickItemsFromFilesRecent is the empty-query order: session MRU files still in the project first (labelled, MRU order), then the rest once.
+func pickItemsFromFilesRecent(files, mru []string) []pickItem {
+	inProject := make(map[string]bool, len(files))
+	for _, rel := range files {
+		if rel != "" {
+			inProject[rel] = true
+		}
+	}
+	seen := make(map[string]bool, len(files))
+	out := make([]pickItem, 0, len(files))
+	for _, rel := range mru {
+		if rel == "" || seen[rel] || !inProject[rel] {
+			continue
+		}
+		seen[rel] = true
+		out = append(out, pickItem{ID: rel, Title: rel, Sub: locales.PickerRecent(), Rel: rel, File: true, RecentGroup: true})
+	}
+	for _, rel := range files {
+		if rel == "" || seen[rel] {
+			continue
+		}
+		seen[rel] = true
+		out = append(out, pickItem{ID: rel, Title: rel, Rel: rel, File: true})
+	}
+	return out
 }
 
 // narrowBand bucketizes a window width for the narrow-sidebar Watch:

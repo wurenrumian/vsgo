@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -13,6 +14,7 @@ import (
 	"vsgo/internal/buffers"
 	"vsgo/internal/locales"
 	"vsgo/internal/procutil"
+	isettings "vsgo/internal/settings"
 )
 
 // VS Code-style ID, a palette title, an optional category for fuzzy
@@ -329,12 +331,37 @@ func (a *App) commandByID(id string) (Command, bool) {
 	return c, ok
 }
 
+// pickerOpenerCommands open a picker mode; recording them would put the opener itself at the recents top.
+var pickerOpenerCommands = map[string]bool{
+	"workbench.action.quickOpen":         true,
+	"workbench.action.showCommands":      true,
+	"workbench.action.openRecentProject": true,
+	"workbench.action.gotoLine":          true,
+}
+
+// noteCommandRecent folds id to the front of the persisted recents (cap 10, deduped).
+func (a *App) noteCommandRecent(id string) {
+	if id == "" || pickerOpenerCommands[id] {
+		return
+	}
+	next := isettings.PushCommandRecents(a.settings.CommandRecents, id)
+	if slices.Equal(next, a.settings.CommandRecents) {
+		return
+	}
+	a.settings.CommandRecents = next
+	if a.cmdRecentVer != nil {
+		a.cmdRecentVer.Update(func(v int) int { return v + 1 })
+	}
+	a.saveSettingsSoon()
+}
+
 // runCommandByID runs the registry entry id, reporting whether it exists.
 func (a *App) runCommandByID(id string) bool {
 	c, ok := a.commandByID(id)
 	if !ok || c.Run == nil {
 		return false
 	}
+	a.noteCommandRecent(id)
 	c.Run()
 	return true
 }
@@ -391,18 +418,51 @@ func (a *App) saveAllDocs() {
 	}
 }
 
+func commandPickItem(c Command) pickItem {
+	return pickItem{
+		ID:         "cmd:" + c.ID,
+		Title:      c.Title,
+		Keybinding: c.KeybindingText(),
+		CmdID:      c.ID,
+		Search:     c.Category + " " + c.Title + " " + c.ID,
+	}
+}
+
 // pickItemsFromCommands adapts the registry to picker rows: the
 // keybinding rides along for the row's right-aligned hint, and the
 func pickItemsFromCommands(cmds []Command) []pickItem {
 	items := make([]pickItem, 0, len(cmds))
 	for _, c := range cmds {
-		items = append(items, pickItem{
-			ID:         "cmd:" + c.ID,
-			Title:      c.Title,
-			Keybinding: c.KeybindingText(),
-			CmdID:      c.ID,
-			Search:     c.Category + " " + c.Title + " " + c.ID,
-		})
+		items = append(items, commandPickItem(c))
+	}
+	return items
+}
+
+// pickItemsFromCommandsRecent is the empty-query order: recents first (labelled, each once), then the rest in registry order.
+func pickItemsFromCommandsRecent(cmds []Command, recents []string) []pickItem {
+	byID := make(map[string]Command, len(cmds))
+	for _, c := range cmds {
+		byID[c.ID] = c
+	}
+	seen := make(map[string]bool, len(cmds))
+	items := make([]pickItem, 0, len(cmds))
+	for _, id := range recents {
+		c, ok := byID[id]
+		if !ok || seen[id] {
+			continue
+		}
+		seen[id] = true
+		it := commandPickItem(c)
+		it.Sub = locales.PickerRecent()
+		it.RecentGroup = true
+		items = append(items, it)
+	}
+	for _, c := range cmds {
+		if seen[c.ID] {
+			continue
+		}
+		seen[c.ID] = true
+		items = append(items, commandPickItem(c))
 	}
 	return items
 }

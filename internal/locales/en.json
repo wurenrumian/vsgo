@@ -266,6 +266,7 @@
   "picker_placeholder_line": ": Type a line number",
   "picker_placeholder_files": "Search files by name",
   "picker_results": "{count} results",
+  "picker_recent": "Recently Used",
   "picker_loading": "Loading…",
   "picker_loading_symbols": "Loading symbols…",
   "picker_empty_commands": "No matching commands",
