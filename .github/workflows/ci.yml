@@ -53,6 +53,17 @@ jobs:
             exit 1
           fi
 
+      - name: Verify version consistency
+        shell: bash
+        run: |
+          JSON_VER="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' mygo.json | head -n 1)"
+          GO_VER="$(sed -n 's/.*const appVersion = "\([^"]*\)".*/\1/p' main.go | head -n 1)"
+          echo "mygo.json=$JSON_VER main.go appVersion=$GO_VER"
+          if [ -z "$JSON_VER" ] || [ -z "$GO_VER" ] || [ "$JSON_VER" != "$GO_VER" ]; then
+            echo "::error::version mismatch: mygo.json=$JSON_VER main.go appVersion=$GO_VER"
+            exit 1
+          fi
+
       - name: go vet ./...
         run: go vet ./...
 
