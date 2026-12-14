@@ -202,6 +202,9 @@ func (a *App) View() {
 				return
 			}
 		}
+		if a.pickerOpen.Peek() && a.pickerMode.Peek() == "wsSymbols" {
+			a.scheduleWorkspaceSymbols(q)
+		}
 		a.resetPickerSelection()
 	})
 	ui.Watch(func() string { return a.pickerMode.Get() }, func(mode, prev string) {

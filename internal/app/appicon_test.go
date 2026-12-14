@@ -200,9 +200,6 @@ func TestAppIconPanelPersistsAndApplies(t *testing.T) {
 	if !tt.HasText("App Icon") {
 		t.Fatalf("app icon row missing; texts=%q", tt.Texts())
 	}
-	if !tt.HasText("appIcon") {
-		t.Fatalf("appIcon JSON key missing from row; texts=%q", tt.Texts())
-	}
 
 	// Select b2 through the panel enum control.
 	if err := tt.Click("App Icon select"); err != nil {

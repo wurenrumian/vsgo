@@ -60,7 +60,7 @@ func (a *App) gitView() {
 
 	ui.Column().Style(fill, s.Padding(8), s.Gap(8)).Role(ui.RoleRegion).Label("Source Control").Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Padding(8, 12, 4)).Children(func() {
-			ui.Text("SOURCE CONTROL").Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+			ui.Text(locales.PanelSourceControl()).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 			a.scmIconAction(iconRefresh, locales.ScmRefreshGitStatus(), func() { a.refreshGit() })
 		})
 		a.sidebarOfflineBanner()
@@ -102,6 +102,7 @@ func (a *App) gitView() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Padding(8), s.Radius(radiusCard), s.Background(colInputBG)).Children(func() {
 			msg := ui.TextArea(a.gitState.msg).Lines(3, 4)
 			msg.Label("Commit message")
+			msg.Ref(&a.gitState.msgEl)
 			msg.Placeholder(locales.ScmCommitMessagePlaceholder())
 			msg.Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Radius(radiusControl), s.BorderWidth(0), s.Background(s.Transparent))
 			msg.OnSubmit(func() { a.gitCommitMessage() })
@@ -154,7 +155,7 @@ func (a *App) gitView() {
 				ui.Show(func() bool {
 					st := a.gitState.status.Get()
 					return !(a.gitState.loading != nil && a.gitState.loading.Get()) && (st == nil || st.NotRepo)
-				}, func() { emptyPane("Not a git repository") })
+				}, func() { emptyPane(locales.PanelNotGitRepo()) })
 				ui.Show(func() bool { return len(conflictsOf()) > 0 }, func() {
 					a.scmGroupHeader(func() string {
 						return locales.ScmMergeConflicts(strconv.Itoa(len(conflictsOf())))
@@ -181,9 +182,9 @@ func (a *App) gitView() {
 					st := a.gitState.status.Get()
 					return st != nil && !st.NotRepo && len(st.Files) == 0
 				}, func() {
-					emptyPane("No changes detected.")
+					emptyPane(locales.PanelNoChanges())
 				})
-				ui.Text("COMMITS").Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Padding(8, 4, 2))
+				ui.Text(locales.PanelCommits()).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Padding(8, 4, 2))
 				a.gitCommitList()
 				ui.Show(func() bool { return len(a.submoduleItems()) > 0 }, func() {
 					ui.Text(func() string {
@@ -238,7 +239,7 @@ func (a *App) blamePanel() {
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Background(colSidebarBG),
 		s.Radius(radiusCard), s.Overflow(s.Clip)).Role(ui.RoleRegion).Label("Blame").Children(func() {
 		ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("BLAME").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+			ui.Text(locales.PanelBlame()).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
 			ui.Text(func() string { return a.gitState.blameRel.Get() }).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
 			ui.Box().Style(s.Grow(1))
 			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
@@ -256,7 +257,7 @@ func (a *App) blamePanel() {
 		ui.Show(func() bool {
 			return a.gitState.blameErr.Get() == "" && len(a.gitState.blameLines.Get()) == 0
 		}, func() {
-			ui.Text("No blame information").Style(mutedText, s.Padding(6, 12))
+			ui.Text(locales.PanelNoBlame()).Style(mutedText, s.Padding(6, 12))
 		})
 		list := ui.List(a.gitState.blameLines,
 			blameRowID,

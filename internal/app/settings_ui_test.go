@@ -254,16 +254,19 @@ func TestSettingsPanelShortcutSearchEsc(t *testing.T) {
 	}
 	// The rail lists the schema categories; the panel opens on the
 	// first one (Appearance: Theme).
-	for _, want := range []string{"Settings", "Appearance category", "Editor category", "Window category", "Theme", "themeMode"} {
+	for _, want := range []string{"Settings", "Appearance category", "Editor category", "Window category", "Theme", "Color theme."} {
 		if !tt.HasText(want) {
 			t.Fatalf("%q missing from panel; texts=%q", want, tt.Texts())
 		}
+	}
+	if tt.HasText("User scope:") {
+		t.Fatalf("redundant User scope footer text still rendered; texts=%q", tt.Texts())
 	}
 	if err := tt.Click("Editor category"); err != nil {
 		t.Fatalf("click Editor category: %v", err)
 	}
 	tt.Advance(100 * time.Millisecond)
-	for _, want := range []string{"Word Wrap", "Tab Size", "editorSoftWrap"} {
+	for _, want := range []string{"Word Wrap", "Tab Size"} {
 		if !tt.HasText(want) {
 			t.Fatalf("%q missing from Editor category; texts=%q", want, tt.Texts())
 		}

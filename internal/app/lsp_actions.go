@@ -2,7 +2,9 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"path"
 	"sort"
 	"strings"
 	"time"
@@ -370,4 +372,311 @@ func (a *App) documentSymbols(ctx context.Context, uri string) ([]lsp.Symbol, er
 		return nil, fmt.Errorf("no language server")
 	}
 	return a.lspm.DocumentSymbols(ctx, uri)
+}
+
+// activeSelectionByteRange returns the primary selection's [start, end]
+// byte offsets in d; when empty and expandLine is true, it expands to
+// the full line under the caret (matching VS Code Format Selection).
+func activeSelectionByteRange(d *buffers.Doc, st *editor.State, expandLine bool) (int, int) {
+	if d == nil {
+		return 0, 0
+	}
+	if st == nil {
+		st = d.State
+	}
+	if st == nil {
+		return 0, 0
+	}
+	start, end := st.Cursor(), st.Cursor()
+	if sels := st.Selections(); len(sels) > 0 {
+		start, end = sels[0].Start(), sels[0].End()
+	}
+	if start == end && expandLine {
+		snap := d.Snapshot()
+		p := snap.Pos(start)
+		lineText := snap.Line(p.Line)
+		start = snap.Offset(editor.Pos{Line: p.Line, Col: 0})
+		end = start + len(lineText)
+	}
+	return start, end
+}
+
+// QuickFixActive queries all edit-bearing code actions at the active
+// selection/caret and presents them in the picker. Command-only actions
+// stay filtered out by lsp.Manager.CodeActions (no workspace/executeCommand).
+func (a *App) QuickFixActive() {
+	if a.lspBlocked() {
+		return
+	}
+	d := a.activeDoc()
+	if d == nil || d.External() || d.IsImage || d.Untitled() {
+		return
+	}
+	st := a.focusedEditorStateFor(d)
+	startOff, endOff := activeSelectionByteRange(d, st, false)
+	uri := d.URI()
+	ver := d.Snapshot().Version()
+	bundle := a.activeBundle
+	mgr := a.lspm
+	src := a.codeActionSource
+	if src == nil && mgr == nil {
+		return
+	}
+	ctx := a.gitCtx()
+	title := locales.CommandEditorActionQuickFix()
+	bg.Go(func() {
+		stepCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		var (
+			actions []lsp.CodeAction
+			err     error
+		)
+		if src != nil {
+			actions, err = src(stepCtx, uri, startOff, endOff)
+		} else {
+			mgr.RequestSync(uri)
+			if !mgr.WaitSynced(stepCtx, uri, ver) {
+				err = stepCtx.Err()
+			} else {
+				actions, err = mgr.CodeActionsAtOffsets(stepCtx, uri, startOff, endOff, nil)
+			}
+		}
+		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
+			if err != nil {
+				a.toastError(locales.ToastLspActionError(title, err.Error()))
+				return
+			}
+			if d.Buffer.Version() != ver {
+				return
+			}
+			usable := make([]lsp.CodeAction, 0, len(actions))
+			items := make([]pickItem, 0, len(actions))
+			for _, act := range actions {
+				if len(act.Edits) == 0 {
+					continue
+				}
+				usable = append(usable, act)
+				items = append(items, pickItem{
+					ID:        fmt.Sprintf("ca-%d-%s", len(usable), act.Title),
+					Title:     act.Title,
+					Sub:       act.Kind,
+					ActionIdx: len(usable),
+				})
+			}
+			if len(items) == 0 {
+				a.toastMsg(locales.ToastLspNoAction(title))
+				return
+			}
+			a.codeActions = usable
+			a.codeActionItems = items
+			a.codeActionDoc = d
+			a.codeActionVer = ver
+			a.pickerMode.Set("codeactions")
+			a.pickerQuery.Set("")
+			a.symVer.Update(func(v int) int { return v + 1 })
+			a.showPicker()
+			a.resetPickerSelection()
+			a.focusPickerInput()
+		})
+	})
+}
+
+func (a *App) applyQuickFixChoice(idx int) {
+	if idx < 0 || idx >= len(a.codeActions) || a.codeActionDoc == nil {
+		return
+	}
+	d := a.codeActionDoc
+	ver := a.codeActionVer
+	act := a.codeActions[idx]
+	if d.Buffer == nil || d.Buffer.Version() != ver {
+		a.toastMsg(locales.ToastLspFormatChangedSkipped())
+		return
+	}
+	a.applyEdits(act.Edits)
+}
+
+// FormatSelectionActive formats the active selection (or the caret's
+// line when empty) via textDocument/rangeFormatting.
+func (a *App) FormatSelectionActive() {
+	if a.lspBlocked() {
+		return
+	}
+	d := a.activeDoc()
+	if d == nil || d.External() || d.IsImage || d.Untitled() {
+		return
+	}
+	st := a.focusedEditorStateFor(d)
+	startOff, endOff := activeSelectionByteRange(d, st, true)
+	uri := d.URI()
+	ctx := a.lspCtx
+	mgr := a.lspm
+	src := a.rangeFormatSource
+	if src == nil && mgr == nil {
+		return
+	}
+	wantVer := d.Buffer.Version()
+	tabSize := stateTabSize(d, st)
+	bundle := a.activeBundle
+	bg.Go(func() {
+		var (
+			edits []lsp.Edit
+			err   error
+		)
+		if src != nil {
+			edits, err = src(ctx, uri, startOff, endOff, tabSize, true)
+		} else {
+			edits, err = mgr.RangeFormat(ctx, uri, startOff, endOff, tabSize, true)
+		}
+		a.postRun(func() {
+			if !a.bundleIsActive(bundle) {
+				return
+			}
+			if d.Buffer.Version() != wantVer {
+				a.toastMsg(locales.ToastLspFormatChangedSkipped())
+				return
+			}
+			if err != nil {
+				if errors.Is(err, lsp.ErrUnsupportedRangeFormat) {
+					a.toastMsg(locales.ToastLspRangeFormatUnsupported())
+					return
+				}
+				a.toastError(locales.ToastLspFormatError(err.Error()))
+				return
+			}
+			if len(edits) == 0 {
+				a.toastMsg(locales.ToastLspNoFormattingChanges())
+				return
+			}
+			a.applyEdits(edits)
+		})
+	})
+}
+
+// openWorkspaceSymbolsPicker opens the workspace/symbol picker (Cmd+T)
+// or toggles it closed when already showing.
+func (a *App) openWorkspaceSymbolsPicker() {
+	if a.pickerShowsMode("wsSymbols") {
+		a.closePicker()
+		return
+	}
+	if a.lspBlocked() {
+		return
+	}
+	a.pickerFromFiles = false
+	a.wsSymItems = nil
+	a.pickerMode.Set("wsSymbols")
+	a.pickerQuery.Set("")
+	a.symVer.Update(func(v int) int { return v + 1 })
+	a.showPicker()
+	a.resetPickerSelection()
+	a.focusPickerInput()
+	a.loadWorkspaceSymbols("")
+}
+
+func (a *App) scheduleWorkspaceSymbols(query string) {
+	if a.wsSymTimer != nil {
+		a.wsSymTimer.Stop()
+	}
+	a.wsSymTimer = bg.AfterFunc(120*time.Millisecond, func() {
+		a.postRun(func() {
+			if !a.pickerOpen.Peek() || a.pickerMode.Peek() != "wsSymbols" {
+				return
+			}
+			a.loadWorkspaceSymbols(query)
+		})
+	})
+}
+
+func (a *App) loadWorkspaceSymbols(query string) {
+	src := a.wsSymbolSource
+	mgr := a.lspm
+	if src == nil && mgr == nil {
+		a.closePicker()
+		a.toastMsg(locales.ToastLspWsSymbolsUnsupported())
+		return
+	}
+	a.wsSymGen++
+	gen := a.wsSymGen
+	bundle := a.activeBundle
+	hintURI := ""
+	if d := a.activeDoc(); d != nil && !d.External() && !d.Untitled() && !d.IsImage {
+		hintURI = d.URI()
+	}
+	ctx := a.lspCtx
+	bg.Go(func() {
+		reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		var (
+			syms []lsp.WorkspaceSymbol
+			err  error
+		)
+		if src != nil {
+			syms, err = src(reqCtx, query)
+		} else {
+			syms, err = mgr.WorkspaceSymbols(reqCtx, hintURI, query)
+		}
+		a.postRun(func() {
+			if !a.bundleIsActive(bundle) || gen != a.wsSymGen || !a.pickerOpen.Peek() || a.pickerMode.Peek() != "wsSymbols" {
+				return
+			}
+			if err != nil {
+				if errors.Is(err, lsp.ErrUnsupportedWorkspaceSymbol) {
+					a.closePicker()
+					a.toastMsg(locales.ToastLspWsSymbolsUnsupported())
+					return
+				}
+				a.toastError(locales.ToastLspWsSymbolsError(err.Error()))
+				return
+			}
+			items := make([]pickItem, 0, len(syms))
+			for i, sy := range syms {
+				loc := sy.Location
+				rel := ""
+				if a.proj != nil && a.proj.T != nil {
+					if r, ok := a.proj.T.URIToRel(loc.URI); ok {
+						rel = r
+					}
+				}
+				where := rel
+				if where == "" {
+					where = path.Base(uriAbsSlash(loc.URI))
+				}
+				sub := fmt.Sprintf("%s:%d", where, loc.Line+1)
+				if sy.Container != "" {
+					sub = sy.Container + " · " + sub
+				}
+				items = append(items, pickItem{
+					ID:     fmt.Sprintf("wsym-%d-%s-%d-%d", i, sy.Name, loc.Line, loc.Character),
+					Title:  sy.Name,
+					Sub:    sub,
+					Rel:    rel,
+					Loc:    &loc,
+					Search: sy.Name + " " + sy.Container + " " + where,
+				})
+			}
+			a.wsSymItems = items
+			a.symVer.Update(func(v int) int { return v + 1 })
+			a.resetPickerSelection()
+		})
+	})
+}
+
+// ShowHoverActive triggers the editor's keyboard hover request at the
+// active caret through the existing OnHover -> mgr.Hover chain.
+func (a *App) ShowHoverActive() {
+	if a.lspBlocked() {
+		return
+	}
+	d := a.activeDoc()
+	if d == nil || d.External() || d.IsImage || d.Untitled() {
+		return
+	}
+	st := a.focusedEditorStateFor(d)
+	if st == nil {
+		return
+	}
+	st.Run(editor.ShowHover)
 }

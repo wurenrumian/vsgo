@@ -41,6 +41,7 @@ type pickItem struct {
 	LangID      string         // language mode: languageID to apply ("" = auto)
 	LangRel     string         // language mode: file the override targets
 	WinSlot     string         // moveTab mode: target window slot
+	ActionIdx   int            // codeactions mode: 1-based index into a.codeActions
 }
 
 // mruLimit caps the session's most-recently-opened file list.
@@ -559,6 +560,10 @@ func (a *App) showPicker() {
 
 func (a *App) closePicker() {
 	a.cancelPickerFilesLoad()
+	if a.wsSymTimer != nil {
+		a.wsSymTimer.Stop()
+	}
+	a.wsSymGen++
 	a.pickerFromFiles = false
 	owner := a.pickerOwner
 	a.pickerOwner = nil
@@ -616,6 +621,11 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 				st.GoTo(pos)
 			}
 		}
+		return
+	}
+	if it.ActionIdx > 0 {
+		a.closePicker()
+		a.applyQuickFixChoice(it.ActionIdx - 1)
 		return
 	}
 	if it.LangRel != "" {
@@ -835,6 +845,10 @@ func (a *App) pickerPanel() {
 					return locales.PickerPlaceholderLocations()
 				case "symbols":
 					return locales.PickerPlaceholderSymbols()
+				case "wsSymbols":
+					return locales.PickerPlaceholderWsSymbols()
+				case "codeactions":
+					return locales.PickerPlaceholderCodeactions()
 				case "line":
 					return locales.PickerPlaceholderLine()
 				default:

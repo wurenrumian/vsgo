@@ -157,7 +157,7 @@ func TestUIDensityPanelRowVisible(t *testing.T) {
 		t.Fatalf("Window category click: %v; texts=%q", err, tt.Texts())
 	}
 	tt.Advance(50 * time.Millisecond)
-	if !tt.HasText("UI Density") || !tt.HasText("uiDensity") {
+	if !tt.HasText("UI Density") || !tt.HasText("Row spacing in sidebars and lists.") {
 		t.Fatalf("UI Density row missing from Window panel; texts=%q", tt.Texts())
 	}
 }

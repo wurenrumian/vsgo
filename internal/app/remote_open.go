@@ -174,9 +174,8 @@ func (a *App) remoteFolderBrowserView() {
 				if p := a.remoteBrowse.path.Get(); p != "." {
 					return "Folder: " + p
 				}
-				return "Folder: . (current project root)"
+				return "Folder: ."
 			}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
-			ui.Text("Folders under the current project root. For a folder elsewhere on this host, type its absolute path below.").Style(mutedText)
 			ui.Show(func() bool { return a.remoteBrowse.loading.Get() }, func() {
 				ui.Text("Loading…").Style(mutedText)
 			})
@@ -210,7 +209,7 @@ func (a *App) remoteFolderBrowserView() {
 				})
 			})
 			input := ui.TextInput(a.remoteBrowseAbs)
-			input.Placeholder("Absolute remote path (optional, e.g. /home/you/other-project)")
+			input.Placeholder(locales.RemotePlaceholderAbsPath())
 			input.OnSubmit(func() { a.confirmRemoteFolderBrowser() })
 			input.OnKey(func(k ui.KeyEvent) bool {
 				if k.Key == ui.KeyEscape {

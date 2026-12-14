@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vsgo/internal/bg"
+	"vsgo/internal/locales"
 	"vsgo/internal/transport"
 )
 
@@ -49,10 +50,13 @@ func (a *App) sshPanel() {
 					return false
 				})
 			}
-			row := func(label string, sig *ui.Signal[string], password bool) {
+			row := func(label, placeholder string, sig *ui.Signal[string], password bool) {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Text(label).Style(s.Width(110))
 					input := ui.TextInput(sig)
+					if placeholder != "" {
+						input.Placeholder(placeholder)
+					}
 					if password {
 						input.Password(true)
 					}
@@ -60,10 +64,13 @@ func (a *App) sshPanel() {
 					input.Style(s.Width(320), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 				})
 			}
-			rowWithButton := func(label string, sig *ui.Signal[string], button string, onClick func()) {
+			rowWithButton := func(label, placeholder string, sig *ui.Signal[string], button string, onClick func()) {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					ui.Text(label).Style(s.Width(110))
 					input := ui.TextInput(sig)
+					if placeholder != "" {
+						input.Placeholder(placeholder)
+					}
 					submitOnEnter(input)
 					input.Style(s.Width(236), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 					ui.Button(button).Style(styleBoxButton, s.Height(26)).OnClick(onClick)
@@ -126,16 +133,16 @@ func (a *App) sshPanel() {
 				ui.Show(func() bool { return a.sshHasSavedHosts() }, func() {
 					ui.Button("← Back to hosts").Style(styleFlatButton, s.Justify(s.Start)).FocusRing(false).OnClick(func() { a.showSSHList() })
 				})
-				row("Host", a.sshHost, false)
-				row("User", a.sshUser, false)
-				row("Port", a.sshPort, false)
-				rowWithButton("Identity file", a.sshKey, "Browse…", func() { a.browseIdentityFile() })
-				row("Password", a.sshPass, true)
-				rowWithButton("Remote folder", a.sshRoot, "Browse…", func() { a.openSSHBrowser() })
+				row("Host", "example.com", a.sshHost, false)
+				row("User", locales.SshPlaceholderUser(), a.sshUser, false)
+				row("Port", "22", a.sshPort, false)
+				rowWithButton("Identity file", locales.SshPlaceholderIdentity(), a.sshKey, "Browse…", func() { a.browseIdentityFile() })
+				row("Password", locales.SshPlaceholderPassword(), a.sshPass, true)
+				rowWithButton("Remote folder", "/path/to/project", a.sshRoot, "Browse…", func() { a.openSSHBrowser() })
 				ui.Show(func() bool { return a.sshBrowse.open.Get() }, func() {
 					a.sshBrowserView()
 				})
-				ui.Text("Leave user empty for the current account; identity file optional when using an agent or default keys. Password is never saved.").Style(mutedText)
+				ui.Text(locales.SshPasswordsNeverSaved()).Style(mutedText)
 				ui.Show(func() bool { return a.sshTrustUnknown.Get() != nil }, func() {
 					unk := a.sshTrustUnknown.Peek()
 					if unk == nil {

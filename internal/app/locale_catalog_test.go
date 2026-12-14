@@ -31,8 +31,8 @@ func TestLocaleCatalogKeysMatch(t *testing.T) {
 	if en["@@locale"] != "en" || zh["@@locale"] != "zh-Hans" {
 		t.Fatalf("@@locale en=%q zh=%q", en["@@locale"], zh["@@locale"])
 	}
-	if len(en) != 587 || len(zh) != 587 {
-		t.Fatalf("catalog sizes en=%d zh=%d, want 587 incl @@locale (586 messages)", len(en), len(zh))
+	if len(en) != 662 || len(zh) != 662 {
+		t.Fatalf("catalog sizes en=%d zh=%d, want 662 incl @@locale (661 messages)", len(en), len(zh))
 	}
 	for k := range en {
 		zv, ok := zh[k]
@@ -50,43 +50,57 @@ func TestLocaleCatalogKeysMatch(t *testing.T) {
 }
 
 var commandTitleSamples = map[string][2]string{
-	"workbench.action.quickOpen":                 {"Quick Open File…", "快速打开文件…"},
-	"workbench.action.files.openFolder":          {"Open Folder…", "打开文件夹…"},
-	"workbench.action.findInFiles":               {"Find in Files", "在文件中查找"},
-	"git.fetch":                                  {"Git: Fetch From All Remotes", "Git：从所有远程仓库获取"},
-	"git.push":                                   {"Git: Push", "Git：推送"},
-	"workbench.view.explorer":                    {"View: Show Explorer", "查看：显示资源管理器"},
-	"workbench.view.scm":                         {"View: Show Source Control", "查看：显示源代码管理"},
-	"workbench.action.openCrashLogFolder":        {"Help: Open Crash Log Folder", "帮助：打开崩溃日志文件夹"},
-	"help.checkForUpdates":                       {"Help: Check for Updates…", "帮助：检查更新…"},
-	"workbench.action.openSettings":              {"Preferences: Open Settings", "首选项：打开设置"},
-	"workbench.action.remote.disconnect":         {"Remote: Disconnect from SSH Host", "远程：断开 SSH 主机连接"},
-	"editor.action.formatDocument":               {"Format Document", "格式化文档"},
-	"workbench.action.files.saveAll":             {"Save All", "保存全部"},
-	"workbench.action.toggleProblemsPanel":       {"View: Show Problems", "查看：显示问题面板"},
-	"workbench.action.files.saveAs":              {"Save As…", "另存为…"},
-	"workbench.action.activateProject2":          {"Project: Open Shortcut 2", "项目：打开第 2 个快捷方式"},
-	"workbench.action.activateTab2":              {"View: Open Tab 2", "视图：打开第 2 个标签"},
-	"workbench.action.files.copyPath":            {"Copy Path of Active File", "复制活动文件的路径"},
-	"workbench.action.files.copyRelativePath":    {"Copy Relative Path of Active File", "复制活动文件的相对路径"},
-	"editor.action.nextMarker":                   {"Go to Next Diagnostic", "转到下一个诊断"},
-	"editor.action.prevMarker":                   {"Go to Previous Diagnostic", "转到上一个诊断"},
-	"workbench.action.revealInOSFileManager":     {"Reveal Active File in OS File Manager", "在系统文件管理器中显示活动文件"},
-	"workbench.action.moveEditorToPreviousGroup": {"Move Editor to Previous Group", "将编辑器移动到上一个组"},
-	"workbench.action.toggleFullScreen":          {"Toggle Full Screen", "切换全屏"},
-	"workbench.action.splitEditorLeft":           {"Split Editor Left", "向左拆分编辑器"},
-	"workbench.action.splitEditorUp":             {"Split Editor Up", "向上拆分编辑器"},
-	"workbench.action.moveTabLeftInGroup":        {"Move Tab Left in Group", "在组内左移标签页"},
-	"workbench.action.moveTabRightInGroup":       {"Move Tab Right in Group", "在组内右移标签页"},
-	"workbench.action.activateLastTabInGroup":    {"View: Open Last Tab", "视图：打开最后一个标签"},
+	"workbench.action.quickOpen":                        {"Quick Open File…", "快速打开文件…"},
+	"workbench.action.files.openFolder":                 {"Open Folder…", "打开文件夹…"},
+	"workbench.action.findInFiles":                      {"Find in Files", "在文件中查找"},
+	"git.fetch":                                         {"Git: Fetch From All Remotes", "Git：从所有远程仓库获取"},
+	"git.push":                                          {"Git: Push", "Git：推送"},
+	"workbench.view.explorer":                           {"View: Show Explorer", "查看：显示资源管理器"},
+	"workbench.view.scm":                                {"View: Show Source Control", "查看：显示源代码管理"},
+	"workbench.action.openCrashLogFolder":               {"Help: Open Crash Log Folder", "帮助：打开崩溃日志文件夹"},
+	"help.checkForUpdates":                              {"Help: Check for Updates…", "帮助：检查更新…"},
+	"workbench.action.openSettings":                     {"Preferences: Open Settings", "首选项：打开设置"},
+	"workbench.action.remote.disconnect":                {"Remote: Disconnect from SSH Host", "远程：断开 SSH 主机连接"},
+	"editor.action.formatDocument":                      {"Format Document", "格式化文档"},
+	"workbench.action.files.saveAll":                    {"Save All", "保存全部"},
+	"workbench.action.toggleProblemsPanel":              {"View: Show Problems", "查看：显示问题面板"},
+	"workbench.action.files.saveAs":                     {"Save As…", "另存为…"},
+	"workbench.action.activateProject2":                 {"Project: Open Shortcut 2", "项目：打开第 2 个快捷方式"},
+	"workbench.action.activateTab2":                     {"View: Open Tab 2", "视图：打开第 2 个标签"},
+	"workbench.action.files.copyPath":                   {"Copy Path of Active File", "复制活动文件的路径"},
+	"workbench.action.files.copyRelativePath":           {"Copy Relative Path of Active File", "复制活动文件的相对路径"},
+	"editor.action.nextMarker":                          {"Go to Next Diagnostic", "转到下一个诊断"},
+	"editor.action.prevMarker":                          {"Go to Previous Diagnostic", "转到上一个诊断"},
+	"workbench.action.revealInOSFileManager":            {"Reveal Active File in OS File Manager", "在系统文件管理器中显示活动文件"},
+	"workbench.action.moveEditorToPreviousGroup":        {"Move Editor to Previous Group", "将编辑器移动到上一个组"},
+	"workbench.action.toggleFullScreen":                 {"Toggle Full Screen", "切换全屏"},
+	"workbench.action.splitEditorLeft":                  {"Split Editor Left", "向左拆分编辑器"},
+	"workbench.action.splitEditorUp":                    {"Split Editor Up", "向上拆分编辑器"},
+	"workbench.action.moveTabLeftInGroup":               {"Move Tab Left in Group", "在组内左移标签页"},
+	"workbench.action.moveTabRightInGroup":              {"Move Tab Right in Group", "在组内右移标签页"},
+	"workbench.action.activateLastTabInGroup":           {"View: Open Last Tab", "视图：打开最后一个标签"},
+	"git.stageActiveFile":                               {"Git: Stage Active File", "Git：暂存活动文件"},
+	"git.unstageActiveFile":                             {"Git: Unstage Active File", "Git：取消暂存活动文件"},
+	"git.stageAll":                                      {"Git: Stage All Changes", "Git：暂存全部更改"},
+	"git.unstageAll":                                    {"Git: Unstage All Changes", "Git：取消暂存全部更改"},
+	"git.commit":                                        {"Git: Commit", "Git：提交"},
+	"editor.action.sortLinesAscending":                  {"Sort Lines Ascending", "按升序排列行"},
+	"editor.action.transformToSnakecase":                {"Transform to Snake Case", "转换为蛇形命名"},
+	"editor.action.trimTrailingWhitespace":              {"Trim Trailing Whitespace", "裁剪尾随空格"},
+	"editor.action.insertCursorAtEndOfEachLineSelected": {"Add Cursors to Line Ends", "在行尾添加光标"},
+	"workbench.action.files.openFile":                   {"Open File…", "打开文件…"},
+	"editor.action.quickFix":                            {"Quick Fix…", "快速修复…"},
+	"editor.action.formatSelection":                     {"Format Selection", "格式化选区"},
+	"workbench.action.showAllSymbols":                   {"Go to Symbol in Workspace…", "转到工作区中的符号…"},
+	"editor.action.showHover":                           {"Show Hover", "显示悬停提示"},
 }
 
 func TestCommandTitlesEnglishVerbatim(t *testing.T) {
 	a := New()
 	closeAppOnCleanup(t, a)
 	cmds := a.commandList()
-	if len(cmds) != 119 {
-		t.Fatalf("command count = %d, want 119", len(cmds))
+	if len(cmds) != 147 {
+		t.Fatalf("command count = %d, want 147", len(cmds))
 	}
 	for id, want := range commandTitleSamples {
 		c, ok := a.commandByID(id)
@@ -319,40 +333,40 @@ func TestSettingsRowSearchMatchesBothLocales(t *testing.T) {
 }
 
 var settingsRowHintCases = []struct{ key, en, zh string }{
-	{"themeMode", "system follows the OS appearance; dark/light force a mode.", "system 跟随系统外观；dark/light 强制使用指定模式。"},
-	{"appIcon", "Application icon, applied immediately to the window/Dock/taskbar icon and the in-app brand spots. The installed executable/desktop icon stays the default icon (build-time resource). User-level only, no folder override; Default is the default.", "应用图标，会立即应用到窗口/Dock/任务栏图标以及应用内品牌位置。已安装的可执行文件/桌面图标仍为默认图标（构建时资源）。仅用户级，无文件夹覆盖；默认为默认值。"},
-	{"locale", "Interface language; \"\" (System) follows the OS language, en / zh-Hans force one. Applies immediately and persists across restarts. User-level only, no folder override.", "界面语言；\"\"（System）跟随系统语言，en / zh-Hans 强制使用指定语言。立即生效并在重启后保留。仅用户级，无文件夹覆盖。"},
-	{"editorSoftWrap", "Wrap long lines; absent means the framework default (off).", "对长行自动换行；未设置时使用框架默认值（关）。"},
-	{"editorTabSize", "Tab width 0-32; 0 = unset sentinel, the editor's per-language/auto default applies.", "制表符宽度 0-32；0 表示未设置，使用编辑器的按语言/自动默认值。"},
-	{"editorFontSize", "Editor font size 9-24; 0 = unset sentinel, the framework default (13) applies. User-level only.", "编辑器字体大小 9-24；0 表示未设置，使用框架默认值（13）。仅用户级。"},
-	{"uiFontSize", "Window UI font size 11-16; 0 = unset sentinel, the framework default (13) applies. Window-level, no folder override.", "窗口界面字体大小 11-16；0 表示未设置，使用框架默认值（13）。窗口级，无文件夹覆盖。"},
-	{"uiFontFamily", "Interface font family for menus, sidebar, tabs and other chrome; empty = System default. Does not affect the editor or diff views. Window-level, no folder override.", "界面字体族，影响菜单、侧边栏、标签页等界面元素；为空时使用系统默认。不影响编辑器和 Diff 视图。窗口级，无文件夹覆盖。"},
-	{"uiDensity", "Interface density: \"\"/comfortable is the default row height; compact tightens list rows by 4px. Applies immediately. Window-level, no folder override.", "界面密度：\"\"/comfortable 为默认行高；compact 将列表行收紧 4px。立即生效。窗口级，无文件夹覆盖。"},
-	{"sidebarHidden", "Activity-bar sidebar folded away. Window-level, no folder override.", "收起活动栏侧边栏。窗口级，无文件夹覆盖。"},
-	{"editorFontFamily", "Code font family (comma list allowed); empty = framework default (monospace generic). Stored verbatim; a monospace generic tail is added at apply time.", "代码字体（可用逗号列表）；为空时使用框架默认值（monospace generic）。原样存储；应用时会在末尾追加 monospace generic。"},
-	{"editorFontWeight", "0 = unset (400).", "0 表示未设置（400）。"},
-	{"editorLineHeight", "0 = unset sentinel, framework default 1.5 applies.", "0 表示未设置，使用框架默认值 1.5。"},
-	{"editorFontFeatures", "Comma-separated OpenType features, e.g. calt=0, liga=0; empty disables features.", "逗号分隔的 OpenType 特性，例如 calt=0, liga=0；为空时禁用特性。"},
-	{"columnGuides", "Column ruler positions (e.g. 80, 100); empty hides. Folder [] explicitly hides the user value.", "列参考线位置（例如 80, 100）；为空时隐藏。文件夹中的 [] 会显式隐藏用户值。"},
-	{"previewMermaid", "Render Mermaid diagrams in Markdown preview; off shows the fence source.", "在 Markdown 预览中渲染 Mermaid 图表；关闭时显示代码围栏源码。"},
-	{"markdownPreviewMode", "Where the eye-button Markdown preview opens: in the editor pane, in a new tab, or split to the side. User-level only, no folder override; tab is the default.", "眼睛按钮的 Markdown 预览打开位置：页内、新标签页或分栏到侧边。仅用户级，无文件夹覆盖；默认新标签页。"},
-	{"editorStickyScroll", "Pin enclosing scope lines at the top while scrolling; click a pinned line to jump to it. Absent = on.", "滚动时将外层作用域行固定在编辑器顶部；点击固定行可跳转到该行。未设置时为开启。"},
-	{"editorStickyScrollDepth", "Number of pinned scope levels to show (1-3); absent = 2. Only applies when Sticky Scroll is on.", "要显示的固定作用域层级数（1-3）；未设置时为 2。仅在开启吸顶滚动时生效。"},
-	{"editorMinimap", "Show a per-line minimap at the right edge of the editor; absent = off. Window-level, no folder override.", "在编辑器右侧显示逐行缩览图；未设置时为关闭。窗口级，无文件夹覆盖。"},
-	{"formatOnSave", "Run Format Document as part of saving a file; absent means off.", "保存文件时运行“格式化文档”；未设置时为关闭。"},
-	{"organizeImportsOnSave", "Run Organize Imports as part of saving a file; absent means off.", "保存文件时运行“整理导入”；未设置时为关闭。"},
-	{"fixAllOnSave", "Run Fix All (source.fixAll) as part of saving a file; absent means off.", "保存文件时运行“全部修复”（source.fixAll）；未设置时为关闭。"},
-	{"autoSave", "Save automatically after 1s idle (afterDelay) or when switching tabs/panes (onFocusChange); off disables. Window blur is not saved. User-level only, no folder override.", "空闲 1 秒后（afterDelay）或切换标签页/窗格时（onFocusChange）自动保存；off 禁用。窗口失焦时不保存。仅用户级，无文件夹覆盖。"},
-	{"scmAllBranches", "Source Control history includes commits from all branches and tags.", "源代码管理历史包含所有分支和标签的提交。"},
-	{"confirmBeforeQuit", "Ask before quitting the app.", "退出应用前先确认。"},
-	{"restoreLastProject", "Reopen the last project on startup; absent = on.", "启动时重新打开上次项目；未设置时为开启。"},
-	{"explorerAutoReveal", "Automatically reveal and select the active file in the Explorer; absent = off.", "切换标签时自动在资源管理器中定位并选中当前文件；未设置时为关闭。"},
-	{kbRowKey, "Open the Keyboard Shortcuts page: reassign, reset, and inspect conflicts.", "打开键盘快捷键页面：重新分配、重置并查看冲突。"},
-	{"updatesAutoCheck", "Check for a newer VSGO version in the background. Off (default) makes no network requests until you check manually. User-level only, no folder override.", "在后台检查 VSGO 的新版本。关闭（默认）时不会发出任何网络请求，直到你手动检查。仅用户级，无文件夹覆盖。"},
-	{"updatesAutoDownload", "Download updates found in the background and install them on the next start. Requires automatic checks. User-level only, no folder override.", "下载后台检查到的更新，并于下次启动时安装。需要启用自动检查。仅用户级，无文件夹覆盖。"},
-	{updateLastCheckedRowKey, "When the updater last checked successfully.", "更新程序上次成功检查的时间。"},
-	{updateCheckNowRowKey, "Open the update window and check for a newer VSGO version now.", "打开更新窗口，立即检查 VSGO 的新版本。"},
-	{"searchHistory", "Clear the last 20 search queries. Up/Down in the search box cycles them.", "清除最近 20 条搜索查询。在搜索框中按上/下键可循环浏览它们。"},
+	{"themeMode", "Color theme.", "界面配色主题。"},
+	{"appIcon", "Window and taskbar icon.", "窗口与任务栏图标。"},
+	{"locale", "Interface language.", "界面语言。"},
+	{"editorSoftWrap", "Wrap long lines to fit the editor width.", "按编辑区宽度对长行自动换行。"},
+	{"editorTabSize", "Spaces per tab stop (1–32).", "制表符宽度（1–32 个空格）。"},
+	{"editorFontSize", "Code font size (9–24).", "代码字号（9–24）。"},
+	{"uiFontSize", "Interface font size (11–16).", "界面字号（11–16）。"},
+	{"uiFontFamily", "Font family for menus, tabs and sidebars.", "菜单、标签与侧边栏使用的界面字体。"},
+	{"uiDensity", "Row spacing in sidebars and lists.", "侧边栏与列表的行距密度。"},
+	{"sidebarHidden", "Show or hide the primary sidebar.", "显示或隐藏主侧边栏。"},
+	{"editorFontFamily", "Monospace font family for code.", "代码区使用的等宽字体。"},
+	{"editorFontWeight", "Code font weight (default 400).", "代码字重（默认 400）。"},
+	{"editorLineHeight", "Code line height multiplier (default 1.5).", "代码行高倍数（默认 1.5）。"},
+	{"editorFontFeatures", "OpenType font features, e.g. calt=0, liga=0.", "OpenType 字体特性，例如 calt=0, liga=0。"},
+	{"columnGuides", "Vertical rulers at column positions, e.g. 80, 100.", "在指定列显示垂直参考线，例如 80, 100。"},
+	{"previewMermaid", "Render Mermaid diagrams in Markdown preview.", "在 Markdown 预览中渲染 Mermaid 图表。"},
+	{"markdownPreviewMode", "Where the Markdown preview button opens.", "点击 Markdown 预览按钮时的打开方式。"},
+	{"editorStickyScroll", "Keep enclosing scope headers pinned while scrolling.", "滚动时在顶部固定当前作用域标题行。"},
+	{"editorStickyScrollDepth", "Maximum pinned scope levels (1–3).", "最多固定的作用域层数（1–3）。"},
+	{"editorMinimap", "Show a code overview on the right edge.", "在编辑区右侧显示代码缩略图。"},
+	{"formatOnSave", "Format the document when saving.", "保存文件时自动格式化文档。"},
+	{"organizeImportsOnSave", "Organize imports when saving.", "保存文件时自动整理导入。"},
+	{"fixAllOnSave", "Apply auto-fixes when saving.", "保存文件时自动应用全部修复。"},
+	{"autoSave", "Save automatically after a pause or focus change.", "短暂停顿或切换焦点时自动保存。"},
+	{"scmAllBranches", "Include commits from all branches and tags in history.", "提交历史包含所有分支和标签。"},
+	{"confirmBeforeQuit", "Ask for confirmation before quitting.", "退出应用前先确认。"},
+	{"restoreLastProject", "Reopen the last project on startup.", "启动时重新打开上次项目。"},
+	{"explorerAutoReveal", "Reveal and select the active file in the Explorer.", "切换标签时自动在资源管理器中定位当前文件。"},
+	{kbRowKey, "View and customize keyboard shortcuts.", "查看和自定义键盘快捷键。"},
+	{"updatesAutoCheck", "Check for new versions in the background.", "在后台自动检查新版本。"},
+	{"updatesAutoDownload", "Download updates automatically for the next launch.", "自动下载更新并在下次启动时安装。"},
+	{updateLastCheckedRowKey, "Time of the last update check.", "上次检查更新的时间。"},
+	{updateCheckNowRowKey, "Check for a newer version now.", "立即检查新版本。"},
+	{"searchHistory", "Clear saved search queries.", "清除已保存的搜索历史。"},
 }
 
 func TestSettingsRowHintsEnglishVerbatim(t *testing.T) {
@@ -374,7 +388,7 @@ func TestSettingsRowHintsEnglishVerbatim(t *testing.T) {
 			t.Errorf("schema key %q has no settings row hint case", f.Key)
 		}
 	}
-	if got := locales.In("en").SettingsRowHintZoom("IN", "OUT", "RESET"); got != "Window zoom level; IN / OUT step, RESET resets." {
+	if got := locales.In("en").SettingsRowHintZoom("IN", "OUT", "RESET"); got != "Zoom level (IN / OUT, RESET to reset)." {
 		t.Errorf("en zoom hint template = %q", got)
 	}
 }
@@ -413,15 +427,15 @@ func TestSettingsRowHintsZhHansAndFallback(t *testing.T) {
 			t.Errorf("%s unknown locale = %q, want en fallback %q", catKey, got, tc.en)
 		}
 	}
-	if got := locales.In("zh-Hans").SettingsRowHintZoom("IN", "OUT", "RESET"); got != "窗口缩放级别；IN / OUT 步进，RESET 重置。" {
+	if got := locales.In("zh-Hans").SettingsRowHintZoom("IN", "OUT", "RESET"); got != "缩放级别（IN / OUT，RESET 重置）。" {
 		t.Errorf("zh zoom hint template = %q", got)
 	}
 	args := map[string]any{"zoomIn": "IN", "zoomOut": "OUT", "zoomReset": "RESET"}
-	if got := locales.Catalog.Format("fr", "settings_row_hint_zoom", args); got != "Window zoom level; IN / OUT step, RESET resets." {
+	if got := locales.Catalog.Format("fr", "settings_row_hint_zoom", args); got != "Zoom level (IN / OUT, RESET to reset)." {
 		t.Errorf("zoom hint unknown-locale fallback = %q", got)
 	}
 	zoom := byKey[zoomRowKey]
-	if !strings.Contains(zoom.Hint(), "窗口缩放级别") || !strings.Contains(zoom.EnglishHint(), "Window zoom level; ") {
+	if !strings.Contains(zoom.Hint(), "缩放级别") || !strings.Contains(zoom.EnglishHint(), "Zoom level (") {
 		t.Errorf("zoom row hints zh=%q en=%q", zoom.Hint(), zoom.EnglishHint())
 	}
 }
@@ -440,10 +454,10 @@ func TestSettingsRowSearchMatchesHintsBothLocales(t *testing.T) {
 		{"editorSoftWrap", "long lines"},
 		{"editorSoftWrap", "对长行自动换行"},
 		{"editorSoftWrap", "long 对长行"},
-		{"themeMode", "follows the OS appearance"},
-		{"themeMode", "跟随系统外观"},
-		{"editorTabSize", "per-language"},
-		{"editorTabSize", "按语言"},
+		{"themeMode", "color theme"},
+		{"themeMode", "配色主题"},
+		{"editorTabSize", "tab stop"},
+		{"editorTabSize", "空格"},
 	}
 	for _, tc := range cases {
 		if !settingsRowMatches(byKey[tc.key], matchWords(tc.query)) {
@@ -472,7 +486,7 @@ func TestSettingsRowButtonsAndLabelsLocale(t *testing.T) {
 		{"settings_visible", "Visible", "可见", en.SettingsVisible, zh.SettingsVisible},
 		{"settings_hidden", "Hidden", "已隐藏", en.SettingsHidden, zh.SettingsHidden},
 		{"settings_default", "Default", "默认", en.SettingsDefault, zh.SettingsDefault},
-		{"settings_font_family_default", "Default (monospace generic)", "默认（monospace generic）", en.SettingsFontFamilyDefault, zh.SettingsFontFamilyDefault},
+		{"settings_font_family_default", "System monospace", "默认等宽字体", en.SettingsFontFamilyDefault, zh.SettingsFontFamilyDefault},
 		{"settings_enum_system_default", "System default", "系统默认", en.SettingsEnumSystemDefault, zh.SettingsEnumSystemDefault},
 	}
 	for _, tc := range cases {
@@ -493,17 +507,17 @@ func TestSettingsRowButtonsAndLabelsLocale(t *testing.T) {
 	if onOffLabel(true) != "On" || onOffLabel(false) != "Off" || visibleLabel(true) != "Visible" || visibleLabel(false) != "Hidden" {
 		t.Errorf("en status labels = %q/%q/%q/%q", onOffLabel(true), onOffLabel(false), visibleLabel(true), visibleLabel(false))
 	}
-	if fontDefaultLabel() != "Default (monospace generic)" {
+	if fontDefaultLabel() != "System monospace" {
 		t.Errorf("en font default label = %q", fontDefaultLabel())
 	}
 	tt.SetLocale("zh-Hans")
 	if onOffLabel(true) != "开" || onOffLabel(false) != "关" || visibleLabel(true) != "可见" || visibleLabel(false) != "已隐藏" {
 		t.Errorf("zh status labels = %q/%q/%q/%q", onOffLabel(true), onOffLabel(false), visibleLabel(true), visibleLabel(false))
 	}
-	if fontDefaultLabel() != "默认（monospace generic）" {
+	if fontDefaultLabel() != "默认等宽字体" {
 		t.Errorf("zh font default label = %q", fontDefaultLabel())
 	}
-	if !isFontDefaultLabel("Default (monospace generic)") || !isFontDefaultLabel("默认（monospace generic）") || isFontDefaultLabel("Consolas") {
+	if !isFontDefaultLabel("System monospace") || !isFontDefaultLabel("默认等宽字体") || isFontDefaultLabel("Consolas") {
 		t.Error("isFontDefaultLabel should accept both locales' default labels only")
 	}
 }

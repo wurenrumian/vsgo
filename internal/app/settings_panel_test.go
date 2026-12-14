@@ -83,7 +83,7 @@ func TestSettingsPanelFolderScopeEditsColumnGuides(t *testing.T) {
 	panelOpen(t, tt)
 	panelClick(t, tt, "Folder")
 	panelClick(t, tt, "Editor category")
-	if !tt.HasText("Column Guides") || !tt.HasText("columnGuides") {
+	if !tt.HasText("Column Guides") {
 		t.Fatalf("columnGuides row missing in folder scope; texts=%q", tt.Texts())
 	}
 	if err := tt.Focus("Column Guides value"); err != nil {
@@ -239,10 +239,10 @@ func TestSettingsPanelFontFamilySelect(t *testing.T) {
 	_, tt, _, _ := openPanelProjectApp(t, "")
 	panelOpen(t, tt)
 	panelClick(t, tt, "Fonts category")
-	if !tt.HasText("Editor Font Family") || !tt.HasText("editorFontFamily") {
+	if !tt.HasText("Editor Font Family") {
 		t.Fatalf("font family row missing; texts=%q", tt.Texts())
 	}
-	if !tt.HasText("Default (monospace generic)") {
+	if !tt.HasText("System monospace") {
 		t.Fatalf("font family default entry missing; texts=%q", tt.Texts())
 	}
 }

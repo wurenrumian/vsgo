@@ -1714,49 +1714,49 @@ func (msgs Messages) SettingsRowUpdatesCheckNow() string {
 	return Catalog.Format(msgs.locale, "settings_row_updatesCheckNow", nil)
 }
 
-// SettingsRowHintUpdatesAutoCheck says "Check for a newer VSGO version in the background. Off (default) makes no network requests until you check manually. U…"
+// SettingsRowHintUpdatesAutoCheck says "Check for new versions in the background."
 // in the language the app shows.
 func SettingsRowHintUpdatesAutoCheck() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintUpdatesAutoCheck() })
 }
 
-// SettingsRowHintUpdatesAutoCheck says "Check for a newer VSGO version in the background. Off (default) makes no network requests until you check manually. U…"
+// SettingsRowHintUpdatesAutoCheck says "Check for new versions in the background."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintUpdatesAutoCheck() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_updatesAutoCheck", nil)
 }
 
-// SettingsRowHintUpdatesAutoDownload says "Download updates found in the background and install them on the next start. Requires automatic checks. User-level on…"
+// SettingsRowHintUpdatesAutoDownload says "Download updates automatically for the next launch."
 // in the language the app shows.
 func SettingsRowHintUpdatesAutoDownload() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintUpdatesAutoDownload() })
 }
 
-// SettingsRowHintUpdatesAutoDownload says "Download updates found in the background and install them on the next start. Requires automatic checks. User-level on…"
+// SettingsRowHintUpdatesAutoDownload says "Download updates automatically for the next launch."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintUpdatesAutoDownload() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_updatesAutoDownload", nil)
 }
 
-// SettingsRowHintUpdatesLastChecked says "When the updater last checked successfully."
+// SettingsRowHintUpdatesLastChecked says "Time of the last update check."
 // in the language the app shows.
 func SettingsRowHintUpdatesLastChecked() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintUpdatesLastChecked() })
 }
 
-// SettingsRowHintUpdatesLastChecked says "When the updater last checked successfully."
+// SettingsRowHintUpdatesLastChecked says "Time of the last update check."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintUpdatesLastChecked() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_updatesLastChecked", nil)
 }
 
-// SettingsRowHintUpdatesCheckNow says "Open the update window and check for a newer VSGO version now."
+// SettingsRowHintUpdatesCheckNow says "Check for a newer version now."
 // in the language the app shows.
 func SettingsRowHintUpdatesCheckNow() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintUpdatesCheckNow() })
 }
 
-// SettingsRowHintUpdatesCheckNow says "Open the update window and check for a newer VSGO version now."
+// SettingsRowHintUpdatesCheckNow says "Check for a newer version now."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintUpdatesCheckNow() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_updatesCheckNow", nil)
@@ -1774,13 +1774,13 @@ func (msgs Messages) SettingsRowSearchHistory() string {
 	return Catalog.Format(msgs.locale, "settings_row_searchHistory", nil)
 }
 
-// SettingsRowHintSearchHistory says "Clear the last 20 search queries. Up/Down in the search box cycles them."
+// SettingsRowHintSearchHistory says "Clear saved search queries."
 // in the language the app shows.
 func SettingsRowHintSearchHistory() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintSearchHistory() })
 }
 
-// SettingsRowHintSearchHistory says "Clear the last 20 search queries. Up/Down in the search box cycles them."
+// SettingsRowHintSearchHistory says "Clear saved search queries."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintSearchHistory() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_searchHistory", nil)
@@ -1918,25 +1918,25 @@ func (msgs Messages) SettingsSaveFolderShort() string {
 	return Catalog.Format(msgs.locale, "settings_save_folder_short", nil)
 }
 
-// SettingsSaveUserTooltip says "Changes save to your user settings.json; a folder's .vsgo/settings.json can override Folder-enabled keys."
+// SettingsSaveUserTooltip says "Saved to your user settings.json."
 // in the language the app shows.
 func SettingsSaveUserTooltip() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsSaveUserTooltip() })
 }
 
-// SettingsSaveUserTooltip says "Changes save to your user settings.json; a folder's .vsgo/settings.json can override Folder-enabled keys."
+// SettingsSaveUserTooltip says "Saved to your user settings.json."
 // in the language of msgs.
 func (msgs Messages) SettingsSaveUserTooltip() string {
 	return Catalog.Format(msgs.locale, "settings_save_user_tooltip", nil)
 }
 
-// SettingsSaveFolderTooltip says "Changes save to this project's .vsgo/settings.json via its Transport (a remote project's file stays on the remote mac…"
+// SettingsSaveFolderTooltip says "Saved to this project's .vsgo/settings.json."
 // in the language the app shows.
 func SettingsSaveFolderTooltip() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsSaveFolderTooltip() })
 }
 
-// SettingsSaveFolderTooltip says "Changes save to this project's .vsgo/settings.json via its Transport (a remote project's file stays on the remote mac…"
+// SettingsSaveFolderTooltip says "Saved to this project's .vsgo/settings.json."
 // in the language of msgs.
 func (msgs Messages) SettingsSaveFolderTooltip() string {
 	return Catalog.Format(msgs.locale, "settings_save_folder_tooltip", nil)
@@ -2314,349 +2314,349 @@ func (msgs Messages) SettingsRowKeyboardShortcuts() string {
 	return Catalog.Format(msgs.locale, "settings_row_keyboardShortcuts", nil)
 }
 
-// SettingsRowHintThemeMode says "system follows the OS appearance; dark/light force a mode."
+// SettingsRowHintThemeMode says "Color theme."
 // in the language the app shows.
 func SettingsRowHintThemeMode() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintThemeMode() })
 }
 
-// SettingsRowHintThemeMode says "system follows the OS appearance; dark/light force a mode."
+// SettingsRowHintThemeMode says "Color theme."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintThemeMode() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_themeMode", nil)
 }
 
-// SettingsRowHintAppIcon says "Application icon, applied immediately to the window/Dock/taskbar icon and the in-app brand spots. The installed execu…"
+// SettingsRowHintAppIcon says "Window and taskbar icon."
 // in the language the app shows.
 func SettingsRowHintAppIcon() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintAppIcon() })
 }
 
-// SettingsRowHintAppIcon says "Application icon, applied immediately to the window/Dock/taskbar icon and the in-app brand spots. The installed execu…"
+// SettingsRowHintAppIcon says "Window and taskbar icon."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintAppIcon() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_appIcon", nil)
 }
 
-// SettingsRowHintLocale says "Interface language; \"\" (System) follows the OS language, en / zh-Hans force one. Applies immediately and persists acr…"
+// SettingsRowHintLocale says "Interface language."
 // in the language the app shows.
 func SettingsRowHintLocale() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintLocale() })
 }
 
-// SettingsRowHintLocale says "Interface language; \"\" (System) follows the OS language, en / zh-Hans force one. Applies immediately and persists acr…"
+// SettingsRowHintLocale says "Interface language."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintLocale() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_locale", nil)
 }
 
-// SettingsRowHintEditorSoftWrap says "Wrap long lines; absent means the framework default (off)."
+// SettingsRowHintEditorSoftWrap says "Wrap long lines to fit the editor width."
 // in the language the app shows.
 func SettingsRowHintEditorSoftWrap() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorSoftWrap() })
 }
 
-// SettingsRowHintEditorSoftWrap says "Wrap long lines; absent means the framework default (off)."
+// SettingsRowHintEditorSoftWrap says "Wrap long lines to fit the editor width."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintEditorSoftWrap() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_editorSoftWrap", nil)
 }
 
-// SettingsRowHintEditorTabSize says "Tab width 0-32; 0 = unset sentinel, the editor's per-language/auto default applies."
+// SettingsRowHintEditorTabSize says "Spaces per tab stop (1–32)."
 // in the language the app shows.
 func SettingsRowHintEditorTabSize() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorTabSize() })
 }
 
-// SettingsRowHintEditorTabSize says "Tab width 0-32; 0 = unset sentinel, the editor's per-language/auto default applies."
+// SettingsRowHintEditorTabSize says "Spaces per tab stop (1–32)."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintEditorTabSize() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_editorTabSize", nil)
 }
 
-// SettingsRowHintEditorFontSize says "Editor font size 9-24; 0 = unset sentinel, the framework default (13) applies. User-level only."
+// SettingsRowHintEditorFontSize says "Code font size (9–24)."
 // in the language the app shows.
 func SettingsRowHintEditorFontSize() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorFontSize() })
 }
 
-// SettingsRowHintEditorFontSize says "Editor font size 9-24; 0 = unset sentinel, the framework default (13) applies. User-level only."
+// SettingsRowHintEditorFontSize says "Code font size (9–24)."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintEditorFontSize() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_editorFontSize", nil)
 }
 
-// SettingsRowHintUiFontSize says "Window UI font size 11-16; 0 = unset sentinel, the framework default (13) applies. Window-level, no folder override."
+// SettingsRowHintUiFontSize says "Interface font size (11–16)."
 // in the language the app shows.
 func SettingsRowHintUiFontSize() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintUiFontSize() })
 }
 
-// SettingsRowHintUiFontSize says "Window UI font size 11-16; 0 = unset sentinel, the framework default (13) applies. Window-level, no folder override."
+// SettingsRowHintUiFontSize says "Interface font size (11–16)."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintUiFontSize() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_uiFontSize", nil)
 }
 
-// SettingsRowHintUiFontFamily says "Interface font family for menus, sidebar, tabs and other chrome; empty = System default. Does not affect the editor o…"
+// SettingsRowHintUiFontFamily says "Font family for menus, tabs and sidebars."
 // in the language the app shows.
 func SettingsRowHintUiFontFamily() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintUiFontFamily() })
 }
 
-// SettingsRowHintUiFontFamily says "Interface font family for menus, sidebar, tabs and other chrome; empty = System default. Does not affect the editor o…"
+// SettingsRowHintUiFontFamily says "Font family for menus, tabs and sidebars."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintUiFontFamily() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_uiFontFamily", nil)
 }
 
-// SettingsRowHintUiDensity says "Interface density: \"\"/comfortable is the default row height; compact tightens list rows by 4px. Applies immediately. …"
+// SettingsRowHintUiDensity says "Row spacing in sidebars and lists."
 // in the language the app shows.
 func SettingsRowHintUiDensity() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintUiDensity() })
 }
 
-// SettingsRowHintUiDensity says "Interface density: \"\"/comfortable is the default row height; compact tightens list rows by 4px. Applies immediately. …"
+// SettingsRowHintUiDensity says "Row spacing in sidebars and lists."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintUiDensity() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_uiDensity", nil)
 }
 
-// SettingsRowHintSidebarHidden says "Activity-bar sidebar folded away. Window-level, no folder override."
+// SettingsRowHintSidebarHidden says "Show or hide the primary sidebar."
 // in the language the app shows.
 func SettingsRowHintSidebarHidden() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintSidebarHidden() })
 }
 
-// SettingsRowHintSidebarHidden says "Activity-bar sidebar folded away. Window-level, no folder override."
+// SettingsRowHintSidebarHidden says "Show or hide the primary sidebar."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintSidebarHidden() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_sidebarHidden", nil)
 }
 
-// SettingsRowHintEditorFontFamily says "Code font family (comma list allowed); empty = framework default (monospace generic). Stored verbatim; a monospace ge…"
+// SettingsRowHintEditorFontFamily says "Monospace font family for code."
 // in the language the app shows.
 func SettingsRowHintEditorFontFamily() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorFontFamily() })
 }
 
-// SettingsRowHintEditorFontFamily says "Code font family (comma list allowed); empty = framework default (monospace generic). Stored verbatim; a monospace ge…"
+// SettingsRowHintEditorFontFamily says "Monospace font family for code."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintEditorFontFamily() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_editorFontFamily", nil)
 }
 
-// SettingsRowHintEditorFontWeight says "0 = unset (400)."
+// SettingsRowHintEditorFontWeight says "Code font weight (default 400)."
 // in the language the app shows.
 func SettingsRowHintEditorFontWeight() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorFontWeight() })
 }
 
-// SettingsRowHintEditorFontWeight says "0 = unset (400)."
+// SettingsRowHintEditorFontWeight says "Code font weight (default 400)."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintEditorFontWeight() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_editorFontWeight", nil)
 }
 
-// SettingsRowHintEditorLineHeight says "0 = unset sentinel, framework default 1.5 applies."
+// SettingsRowHintEditorLineHeight says "Code line height multiplier (default 1.5)."
 // in the language the app shows.
 func SettingsRowHintEditorLineHeight() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorLineHeight() })
 }
 
-// SettingsRowHintEditorLineHeight says "0 = unset sentinel, framework default 1.5 applies."
+// SettingsRowHintEditorLineHeight says "Code line height multiplier (default 1.5)."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintEditorLineHeight() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_editorLineHeight", nil)
 }
 
-// SettingsRowHintEditorFontFeatures says "Comma-separated OpenType features, e.g. calt=0, liga=0; empty disables features."
+// SettingsRowHintEditorFontFeatures says "OpenType font features, e.g. calt=0, liga=0."
 // in the language the app shows.
 func SettingsRowHintEditorFontFeatures() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorFontFeatures() })
 }
 
-// SettingsRowHintEditorFontFeatures says "Comma-separated OpenType features, e.g. calt=0, liga=0; empty disables features."
+// SettingsRowHintEditorFontFeatures says "OpenType font features, e.g. calt=0, liga=0."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintEditorFontFeatures() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_editorFontFeatures", nil)
 }
 
-// SettingsRowHintColumnGuides says "Column ruler positions (e.g. 80, 100); empty hides. Folder [] explicitly hides the user value."
+// SettingsRowHintColumnGuides says "Vertical rulers at column positions, e.g. 80, 100."
 // in the language the app shows.
 func SettingsRowHintColumnGuides() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintColumnGuides() })
 }
 
-// SettingsRowHintColumnGuides says "Column ruler positions (e.g. 80, 100); empty hides. Folder [] explicitly hides the user value."
+// SettingsRowHintColumnGuides says "Vertical rulers at column positions, e.g. 80, 100."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintColumnGuides() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_columnGuides", nil)
 }
 
-// SettingsRowHintPreviewMermaid says "Render Mermaid diagrams in Markdown preview; off shows the fence source."
+// SettingsRowHintPreviewMermaid says "Render Mermaid diagrams in Markdown preview."
 // in the language the app shows.
 func SettingsRowHintPreviewMermaid() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintPreviewMermaid() })
 }
 
-// SettingsRowHintPreviewMermaid says "Render Mermaid diagrams in Markdown preview; off shows the fence source."
+// SettingsRowHintPreviewMermaid says "Render Mermaid diagrams in Markdown preview."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintPreviewMermaid() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_previewMermaid", nil)
 }
 
-// SettingsRowHintMarkdownPreviewMode says "Where the eye-button Markdown preview opens: in the editor pane, in a new tab, or split to the side. User-level only,…"
+// SettingsRowHintMarkdownPreviewMode says "Where the Markdown preview button opens."
 // in the language the app shows.
 func SettingsRowHintMarkdownPreviewMode() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintMarkdownPreviewMode() })
 }
 
-// SettingsRowHintMarkdownPreviewMode says "Where the eye-button Markdown preview opens: in the editor pane, in a new tab, or split to the side. User-level only,…"
+// SettingsRowHintMarkdownPreviewMode says "Where the Markdown preview button opens."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintMarkdownPreviewMode() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_markdownPreviewMode", nil)
 }
 
-// SettingsRowHintEditorStickyScroll says "Pin enclosing scope lines at the top while scrolling; click a pinned line to jump to it. Absent = on."
+// SettingsRowHintEditorStickyScroll says "Keep enclosing scope headers pinned while scrolling."
 // in the language the app shows.
 func SettingsRowHintEditorStickyScroll() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorStickyScroll() })
 }
 
-// SettingsRowHintEditorStickyScroll says "Pin enclosing scope lines at the top while scrolling; click a pinned line to jump to it. Absent = on."
+// SettingsRowHintEditorStickyScroll says "Keep enclosing scope headers pinned while scrolling."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintEditorStickyScroll() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_editorStickyScroll", nil)
 }
 
-// SettingsRowHintEditorStickyScrollDepth says "Number of pinned scope levels to show (1-3); absent = 2. Only applies when Sticky Scroll is on."
+// SettingsRowHintEditorStickyScrollDepth says "Maximum pinned scope levels (1–3)."
 // in the language the app shows.
 func SettingsRowHintEditorStickyScrollDepth() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorStickyScrollDepth() })
 }
 
-// SettingsRowHintEditorStickyScrollDepth says "Number of pinned scope levels to show (1-3); absent = 2. Only applies when Sticky Scroll is on."
+// SettingsRowHintEditorStickyScrollDepth says "Maximum pinned scope levels (1–3)."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintEditorStickyScrollDepth() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_editorStickyScrollDepth", nil)
 }
 
-// SettingsRowHintEditorMinimap says "Show a per-line minimap at the right edge of the editor; absent = off. Window-level, no folder override."
+// SettingsRowHintEditorMinimap says "Show a code overview on the right edge."
 // in the language the app shows.
 func SettingsRowHintEditorMinimap() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorMinimap() })
 }
 
-// SettingsRowHintEditorMinimap says "Show a per-line minimap at the right edge of the editor; absent = off. Window-level, no folder override."
+// SettingsRowHintEditorMinimap says "Show a code overview on the right edge."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintEditorMinimap() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_editorMinimap", nil)
 }
 
-// SettingsRowHintFormatOnSave says "Run Format Document as part of saving a file; absent means off."
+// SettingsRowHintFormatOnSave says "Format the document when saving."
 // in the language the app shows.
 func SettingsRowHintFormatOnSave() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintFormatOnSave() })
 }
 
-// SettingsRowHintFormatOnSave says "Run Format Document as part of saving a file; absent means off."
+// SettingsRowHintFormatOnSave says "Format the document when saving."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintFormatOnSave() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_formatOnSave", nil)
 }
 
-// SettingsRowHintOrganizeImportsOnSave says "Run Organize Imports as part of saving a file; absent means off."
+// SettingsRowHintOrganizeImportsOnSave says "Organize imports when saving."
 // in the language the app shows.
 func SettingsRowHintOrganizeImportsOnSave() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintOrganizeImportsOnSave() })
 }
 
-// SettingsRowHintOrganizeImportsOnSave says "Run Organize Imports as part of saving a file; absent means off."
+// SettingsRowHintOrganizeImportsOnSave says "Organize imports when saving."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintOrganizeImportsOnSave() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_organizeImportsOnSave", nil)
 }
 
-// SettingsRowHintFixAllOnSave says "Run Fix All (source.fixAll) as part of saving a file; absent means off."
+// SettingsRowHintFixAllOnSave says "Apply auto-fixes when saving."
 // in the language the app shows.
 func SettingsRowHintFixAllOnSave() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintFixAllOnSave() })
 }
 
-// SettingsRowHintFixAllOnSave says "Run Fix All (source.fixAll) as part of saving a file; absent means off."
+// SettingsRowHintFixAllOnSave says "Apply auto-fixes when saving."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintFixAllOnSave() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_fixAllOnSave", nil)
 }
 
-// SettingsRowHintAutoSave says "Save automatically after 1s idle (afterDelay) or when switching tabs/panes (onFocusChange); off disables. Window blur…"
+// SettingsRowHintAutoSave says "Save automatically after a pause or focus change."
 // in the language the app shows.
 func SettingsRowHintAutoSave() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintAutoSave() })
 }
 
-// SettingsRowHintAutoSave says "Save automatically after 1s idle (afterDelay) or when switching tabs/panes (onFocusChange); off disables. Window blur…"
+// SettingsRowHintAutoSave says "Save automatically after a pause or focus change."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintAutoSave() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_autoSave", nil)
 }
 
-// SettingsRowHintScmAllBranches says "Source Control history includes commits from all branches and tags."
+// SettingsRowHintScmAllBranches says "Include commits from all branches and tags in history."
 // in the language the app shows.
 func SettingsRowHintScmAllBranches() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintScmAllBranches() })
 }
 
-// SettingsRowHintScmAllBranches says "Source Control history includes commits from all branches and tags."
+// SettingsRowHintScmAllBranches says "Include commits from all branches and tags in history."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintScmAllBranches() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_scmAllBranches", nil)
 }
 
-// SettingsRowHintConfirmBeforeQuit says "Ask before quitting the app."
+// SettingsRowHintConfirmBeforeQuit says "Ask for confirmation before quitting."
 // in the language the app shows.
 func SettingsRowHintConfirmBeforeQuit() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintConfirmBeforeQuit() })
 }
 
-// SettingsRowHintConfirmBeforeQuit says "Ask before quitting the app."
+// SettingsRowHintConfirmBeforeQuit says "Ask for confirmation before quitting."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintConfirmBeforeQuit() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_confirmBeforeQuit", nil)
 }
 
-// SettingsRowHintRestoreLastProject says "Reopen the last project on startup; absent = on."
+// SettingsRowHintRestoreLastProject says "Reopen the last project on startup."
 // in the language the app shows.
 func SettingsRowHintRestoreLastProject() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintRestoreLastProject() })
 }
 
-// SettingsRowHintRestoreLastProject says "Reopen the last project on startup; absent = on."
+// SettingsRowHintRestoreLastProject says "Reopen the last project on startup."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintRestoreLastProject() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_restoreLastProject", nil)
 }
 
-// SettingsRowHintZoom says "Window zoom level; {zoomIn} / {zoomOut} step, {zoomReset} resets."
+// SettingsRowHintZoom says "Zoom level ({zoomIn} / {zoomOut}, {zoomReset} to reset)."
 // in the language the app shows.
 func SettingsRowHintZoom(zoomIn string, zoomOut string, zoomReset string) string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintZoom(zoomIn, zoomOut, zoomReset) })
 }
 
-// SettingsRowHintZoom says "Window zoom level; {zoomIn} / {zoomOut} step, {zoomReset} resets."
+// SettingsRowHintZoom says "Zoom level ({zoomIn} / {zoomOut}, {zoomReset} to reset)."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintZoom(zoomIn string, zoomOut string, zoomReset string) string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_zoom", map[string]any{"zoomIn": zoomIn, "zoomOut": zoomOut, "zoomReset": zoomReset})
 }
 
-// SettingsRowHintKeyboardShortcuts says "Open the Keyboard Shortcuts page: reassign, reset, and inspect conflicts."
+// SettingsRowHintKeyboardShortcuts says "View and customize keyboard shortcuts."
 // in the language the app shows.
 func SettingsRowHintKeyboardShortcuts() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintKeyboardShortcuts() })
 }
 
-// SettingsRowHintKeyboardShortcuts says "Open the Keyboard Shortcuts page: reassign, reset, and inspect conflicts."
+// SettingsRowHintKeyboardShortcuts says "View and customize keyboard shortcuts."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintKeyboardShortcuts() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_keyboardShortcuts", nil)
@@ -2818,13 +2818,13 @@ func (msgs Messages) SettingsDefault() string {
 	return Catalog.Format(msgs.locale, "settings_default", nil)
 }
 
-// SettingsFontFamilyDefault says "Default (monospace generic)"
+// SettingsFontFamilyDefault says "System monospace"
 // in the language the app shows.
 func SettingsFontFamilyDefault() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsFontFamilyDefault() })
 }
 
-// SettingsFontFamilyDefault says "Default (monospace generic)"
+// SettingsFontFamilyDefault says "System monospace"
 // in the language of msgs.
 func (msgs Messages) SettingsFontFamilyDefault() string {
 	return Catalog.Format(msgs.locale, "settings_font_family_default", nil)
@@ -6970,13 +6970,13 @@ func (msgs Messages) SettingsRowExplorerAutoReveal() string {
 	return Catalog.Format(msgs.locale, "settings_row_explorerAutoReveal", nil)
 }
 
-// SettingsRowHintExplorerAutoReveal says "Automatically reveal and select the active file in the Explorer; absent = off."
+// SettingsRowHintExplorerAutoReveal says "Reveal and select the active file in the Explorer."
 // in the language the app shows.
 func SettingsRowHintExplorerAutoReveal() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsRowHintExplorerAutoReveal() })
 }
 
-// SettingsRowHintExplorerAutoReveal says "Automatically reveal and select the active file in the Explorer; absent = off."
+// SettingsRowHintExplorerAutoReveal says "Reveal and select the active file in the Explorer."
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintExplorerAutoReveal() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_explorerAutoReveal", nil)
@@ -7064,4 +7064,904 @@ func KeybindingsColSource() string {
 // in the language of msgs.
 func (msgs Messages) KeybindingsColSource() string {
 	return Catalog.Format(msgs.locale, "keybindings_col_source", nil)
+}
+
+// CommandGitStageActiveFile says "Git: Stage Active File"
+// in the language the app shows.
+func CommandGitStageActiveFile() string {
+	return i18n.Say(func(l string) string { return In(l).CommandGitStageActiveFile() })
+}
+
+// CommandGitStageActiveFile says "Git: Stage Active File"
+// in the language of msgs.
+func (msgs Messages) CommandGitStageActiveFile() string {
+	return Catalog.Format(msgs.locale, "command_git_stageActiveFile", nil)
+}
+
+// CommandGitUnstageActiveFile says "Git: Unstage Active File"
+// in the language the app shows.
+func CommandGitUnstageActiveFile() string {
+	return i18n.Say(func(l string) string { return In(l).CommandGitUnstageActiveFile() })
+}
+
+// CommandGitUnstageActiveFile says "Git: Unstage Active File"
+// in the language of msgs.
+func (msgs Messages) CommandGitUnstageActiveFile() string {
+	return Catalog.Format(msgs.locale, "command_git_unstageActiveFile", nil)
+}
+
+// CommandGitStageAll says "Git: Stage All Changes"
+// in the language the app shows.
+func CommandGitStageAll() string {
+	return i18n.Say(func(l string) string { return In(l).CommandGitStageAll() })
+}
+
+// CommandGitStageAll says "Git: Stage All Changes"
+// in the language of msgs.
+func (msgs Messages) CommandGitStageAll() string {
+	return Catalog.Format(msgs.locale, "command_git_stageAll", nil)
+}
+
+// CommandGitUnstageAll says "Git: Unstage All Changes"
+// in the language the app shows.
+func CommandGitUnstageAll() string {
+	return i18n.Say(func(l string) string { return In(l).CommandGitUnstageAll() })
+}
+
+// CommandGitUnstageAll says "Git: Unstage All Changes"
+// in the language of msgs.
+func (msgs Messages) CommandGitUnstageAll() string {
+	return Catalog.Format(msgs.locale, "command_git_unstageAll", nil)
+}
+
+// CommandGitCommit says "Git: Commit"
+// in the language the app shows.
+func CommandGitCommit() string {
+	return i18n.Say(func(l string) string { return In(l).CommandGitCommit() })
+}
+
+// CommandGitCommit says "Git: Commit"
+// in the language of msgs.
+func (msgs Messages) CommandGitCommit() string {
+	return Catalog.Format(msgs.locale, "command_git_commit", nil)
+}
+
+// CommandEditorActionSortLinesAscending says "Sort Lines Ascending"
+// in the language the app shows.
+func CommandEditorActionSortLinesAscending() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionSortLinesAscending() })
+}
+
+// CommandEditorActionSortLinesAscending says "Sort Lines Ascending"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionSortLinesAscending() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_sortLinesAscending", nil)
+}
+
+// CommandEditorActionSortLinesCaseInsensitive says "Sort Lines Case Insensitive"
+// in the language the app shows.
+func CommandEditorActionSortLinesCaseInsensitive() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionSortLinesCaseInsensitive() })
+}
+
+// CommandEditorActionSortLinesCaseInsensitive says "Sort Lines Case Insensitive"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionSortLinesCaseInsensitive() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_sortLinesCaseInsensitive", nil)
+}
+
+// CommandEditorActionReverseLines says "Reverse Lines"
+// in the language the app shows.
+func CommandEditorActionReverseLines() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionReverseLines() })
+}
+
+// CommandEditorActionReverseLines says "Reverse Lines"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionReverseLines() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_reverseLines", nil)
+}
+
+// CommandEditorActionUniqueLines says "Delete Duplicate Lines"
+// in the language the app shows.
+func CommandEditorActionUniqueLines() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionUniqueLines() })
+}
+
+// CommandEditorActionUniqueLines says "Delete Duplicate Lines"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionUniqueLines() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_uniqueLines", nil)
+}
+
+// CommandEditorActionTransformToUppercase says "Transform to Uppercase"
+// in the language the app shows.
+func CommandEditorActionTransformToUppercase() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionTransformToUppercase() })
+}
+
+// CommandEditorActionTransformToUppercase says "Transform to Uppercase"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionTransformToUppercase() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_transformToUppercase", nil)
+}
+
+// CommandEditorActionTransformToLowercase says "Transform to Lowercase"
+// in the language the app shows.
+func CommandEditorActionTransformToLowercase() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionTransformToLowercase() })
+}
+
+// CommandEditorActionTransformToLowercase says "Transform to Lowercase"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionTransformToLowercase() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_transformToLowercase", nil)
+}
+
+// CommandEditorActionTransformToTitlecase says "Transform to Title Case"
+// in the language the app shows.
+func CommandEditorActionTransformToTitlecase() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionTransformToTitlecase() })
+}
+
+// CommandEditorActionTransformToTitlecase says "Transform to Title Case"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionTransformToTitlecase() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_transformToTitlecase", nil)
+}
+
+// CommandEditorActionTransformToSnakecase says "Transform to Snake Case"
+// in the language the app shows.
+func CommandEditorActionTransformToSnakecase() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionTransformToSnakecase() })
+}
+
+// CommandEditorActionTransformToSnakecase says "Transform to Snake Case"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionTransformToSnakecase() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_transformToSnakecase", nil)
+}
+
+// CommandEditorActionTransformToKebabcase says "Transform to Kebab Case"
+// in the language the app shows.
+func CommandEditorActionTransformToKebabcase() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionTransformToKebabcase() })
+}
+
+// CommandEditorActionTransformToKebabcase says "Transform to Kebab Case"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionTransformToKebabcase() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_transformToKebabcase", nil)
+}
+
+// CommandEditorActionTransformToCamelcase says "Transform to Camel Case"
+// in the language the app shows.
+func CommandEditorActionTransformToCamelcase() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionTransformToCamelcase() })
+}
+
+// CommandEditorActionTransformToCamelcase says "Transform to Camel Case"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionTransformToCamelcase() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_transformToCamelcase", nil)
+}
+
+// CommandEditorActionTransformToPascalcase says "Transform to Pascal Case"
+// in the language the app shows.
+func CommandEditorActionTransformToPascalcase() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionTransformToPascalcase() })
+}
+
+// CommandEditorActionTransformToPascalcase says "Transform to Pascal Case"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionTransformToPascalcase() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_transformToPascalcase", nil)
+}
+
+// CommandEditorActionTrimTrailingWhitespace says "Trim Trailing Whitespace"
+// in the language the app shows.
+func CommandEditorActionTrimTrailingWhitespace() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionTrimTrailingWhitespace() })
+}
+
+// CommandEditorActionTrimTrailingWhitespace says "Trim Trailing Whitespace"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionTrimTrailingWhitespace() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_trimTrailingWhitespace", nil)
+}
+
+// CommandEditorActionTransposeLetters says "Transpose Characters"
+// in the language the app shows.
+func CommandEditorActionTransposeLetters() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionTransposeLetters() })
+}
+
+// CommandEditorActionTransposeLetters says "Transpose Characters"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionTransposeLetters() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_transposeLetters", nil)
+}
+
+// CommandEditorActionDuplicateSelection says "Duplicate Selection"
+// in the language the app shows.
+func CommandEditorActionDuplicateSelection() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionDuplicateSelection() })
+}
+
+// CommandEditorActionDuplicateSelection says "Duplicate Selection"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionDuplicateSelection() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_duplicateSelection", nil)
+}
+
+// CommandEditorActionAddSelectionToPreviousFindMatch says "Add Selection to Previous Find Match"
+// in the language the app shows.
+func CommandEditorActionAddSelectionToPreviousFindMatch() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionAddSelectionToPreviousFindMatch() })
+}
+
+// CommandEditorActionAddSelectionToPreviousFindMatch says "Add Selection to Previous Find Match"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionAddSelectionToPreviousFindMatch() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_addSelectionToPreviousFindMatch", nil)
+}
+
+// CommandEditorActionInsertCursorAbove says "Add Cursor Above"
+// in the language the app shows.
+func CommandEditorActionInsertCursorAbove() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionInsertCursorAbove() })
+}
+
+// CommandEditorActionInsertCursorAbove says "Add Cursor Above"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionInsertCursorAbove() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_insertCursorAbove", nil)
+}
+
+// CommandEditorActionInsertCursorBelow says "Add Cursor Below"
+// in the language the app shows.
+func CommandEditorActionInsertCursorBelow() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionInsertCursorBelow() })
+}
+
+// CommandEditorActionInsertCursorBelow says "Add Cursor Below"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionInsertCursorBelow() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_insertCursorBelow", nil)
+}
+
+// CommandEditorActionInsertCursorAtEndOfEachLineSelected says "Add Cursors to Line Ends"
+// in the language the app shows.
+func CommandEditorActionInsertCursorAtEndOfEachLineSelected() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionInsertCursorAtEndOfEachLineSelected() })
+}
+
+// CommandEditorActionInsertCursorAtEndOfEachLineSelected says "Add Cursors to Line Ends"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionInsertCursorAtEndOfEachLineSelected() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_insertCursorAtEndOfEachLineSelected", nil)
+}
+
+// CommandWorkbenchActionFilesOpenFile says "Open File…"
+// in the language the app shows.
+func CommandWorkbenchActionFilesOpenFile() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionFilesOpenFile() })
+}
+
+// CommandWorkbenchActionFilesOpenFile says "Open File…"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionFilesOpenFile() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_files_openFile", nil)
+}
+
+// CommandEditorActionQuickFix says "Quick Fix…"
+// in the language the app shows.
+func CommandEditorActionQuickFix() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionQuickFix() })
+}
+
+// CommandEditorActionQuickFix says "Quick Fix…"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionQuickFix() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_quickFix", nil)
+}
+
+// CommandEditorActionFormatSelection says "Format Selection"
+// in the language the app shows.
+func CommandEditorActionFormatSelection() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionFormatSelection() })
+}
+
+// CommandEditorActionFormatSelection says "Format Selection"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionFormatSelection() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_formatSelection", nil)
+}
+
+// CommandWorkbenchActionShowAllSymbols says "Go to Symbol in Workspace…"
+// in the language the app shows.
+func CommandWorkbenchActionShowAllSymbols() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionShowAllSymbols() })
+}
+
+// CommandWorkbenchActionShowAllSymbols says "Go to Symbol in Workspace…"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionShowAllSymbols() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_showAllSymbols", nil)
+}
+
+// CommandEditorActionShowHover says "Show Hover"
+// in the language the app shows.
+func CommandEditorActionShowHover() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionShowHover() })
+}
+
+// CommandEditorActionShowHover says "Show Hover"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionShowHover() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_showHover", nil)
+}
+
+// PickerPlaceholderCodeactions says "Select code action…"
+// in the language the app shows.
+func PickerPlaceholderCodeactions() string {
+	return i18n.Say(func(l string) string { return In(l).PickerPlaceholderCodeactions() })
+}
+
+// PickerPlaceholderCodeactions says "Select code action…"
+// in the language of msgs.
+func (msgs Messages) PickerPlaceholderCodeactions() string {
+	return Catalog.Format(msgs.locale, "picker_placeholder_codeactions", nil)
+}
+
+// PickerPlaceholderWsSymbols says "Type to search workspace symbols…"
+// in the language the app shows.
+func PickerPlaceholderWsSymbols() string {
+	return i18n.Say(func(l string) string { return In(l).PickerPlaceholderWsSymbols() })
+}
+
+// PickerPlaceholderWsSymbols says "Type to search workspace symbols…"
+// in the language of msgs.
+func (msgs Messages) PickerPlaceholderWsSymbols() string {
+	return Catalog.Format(msgs.locale, "picker_placeholder_wsSymbols", nil)
+}
+
+// ToastLspRangeFormatUnsupported says "Format Selection: language server does not support range formatting."
+// in the language the app shows.
+func ToastLspRangeFormatUnsupported() string {
+	return i18n.Say(func(l string) string { return In(l).ToastLspRangeFormatUnsupported() })
+}
+
+// ToastLspRangeFormatUnsupported says "Format Selection: language server does not support range formatting."
+// in the language of msgs.
+func (msgs Messages) ToastLspRangeFormatUnsupported() string {
+	return Catalog.Format(msgs.locale, "toast_lsp_range_format_unsupported", nil)
+}
+
+// ToastLspWsSymbolsUnsupported says "Workspace symbols: language server does not support workspace symbols."
+// in the language the app shows.
+func ToastLspWsSymbolsUnsupported() string {
+	return i18n.Say(func(l string) string { return In(l).ToastLspWsSymbolsUnsupported() })
+}
+
+// ToastLspWsSymbolsUnsupported says "Workspace symbols: language server does not support workspace symbols."
+// in the language of msgs.
+func (msgs Messages) ToastLspWsSymbolsUnsupported() string {
+	return Catalog.Format(msgs.locale, "toast_lsp_ws_symbols_unsupported", nil)
+}
+
+// ToastLspWsSymbolsError says "Workspace symbols: {error}"
+// in the language the app shows.
+func ToastLspWsSymbolsError(error string) string {
+	return i18n.Say(func(l string) string { return In(l).ToastLspWsSymbolsError(error) })
+}
+
+// ToastLspWsSymbolsError says "Workspace symbols: {error}"
+// in the language of msgs.
+func (msgs Messages) ToastLspWsSymbolsError(error string) string {
+	return Catalog.Format(msgs.locale, "toast_lsp_ws_symbols_error", map[string]any{"error": error})
+}
+
+// ToastLspNoWsSymbols says "No workspace symbols found."
+// in the language the app shows.
+func ToastLspNoWsSymbols() string {
+	return i18n.Say(func(l string) string { return In(l).ToastLspNoWsSymbols() })
+}
+
+// ToastLspNoWsSymbols says "No workspace symbols found."
+// in the language of msgs.
+func (msgs Messages) ToastLspNoWsSymbols() string {
+	return Catalog.Format(msgs.locale, "toast_lsp_no_ws_symbols", nil)
+}
+
+// SettingsScopeUser says "User"
+// in the language the app shows.
+func SettingsScopeUser() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsScopeUser() })
+}
+
+// SettingsScopeUser says "User"
+// in the language of msgs.
+func (msgs Messages) SettingsScopeUser() string {
+	return Catalog.Format(msgs.locale, "settings_scope_user", nil)
+}
+
+// SettingsScopeFolder says "Folder"
+// in the language the app shows.
+func SettingsScopeFolder() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsScopeFolder() })
+}
+
+// SettingsScopeFolder says "Folder"
+// in the language of msgs.
+func (msgs Messages) SettingsScopeFolder() string {
+	return Catalog.Format(msgs.locale, "settings_scope_folder", nil)
+}
+
+// SettingsThemeDark says "Dark"
+// in the language the app shows.
+func SettingsThemeDark() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsThemeDark() })
+}
+
+// SettingsThemeDark says "Dark"
+// in the language of msgs.
+func (msgs Messages) SettingsThemeDark() string {
+	return Catalog.Format(msgs.locale, "settings_theme_dark", nil)
+}
+
+// SettingsThemeLight says "Light"
+// in the language the app shows.
+func SettingsThemeLight() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsThemeLight() })
+}
+
+// SettingsThemeLight says "Light"
+// in the language of msgs.
+func (msgs Messages) SettingsThemeLight() string {
+	return Catalog.Format(msgs.locale, "settings_theme_light", nil)
+}
+
+// SettingsOpenEllipsis says "Open…"
+// in the language the app shows.
+func SettingsOpenEllipsis() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsOpenEllipsis() })
+}
+
+// SettingsOpenEllipsis says "Open…"
+// in the language of msgs.
+func (msgs Messages) SettingsOpenEllipsis() string {
+	return Catalog.Format(msgs.locale, "settings_open_ellipsis", nil)
+}
+
+// KeybindingsTitle says "Keyboard Shortcuts"
+// in the language the app shows.
+func KeybindingsTitle() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsTitle() })
+}
+
+// KeybindingsTitle says "Keyboard Shortcuts"
+// in the language of msgs.
+func (msgs Messages) KeybindingsTitle() string {
+	return Catalog.Format(msgs.locale, "keybindings_title", nil)
+}
+
+// KeybindingsSearchPlaceholder says "Search commands"
+// in the language the app shows.
+func KeybindingsSearchPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsSearchPlaceholder() })
+}
+
+// KeybindingsSearchPlaceholder says "Search commands"
+// in the language of msgs.
+func (msgs Messages) KeybindingsSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "keybindings_search_placeholder", nil)
+}
+
+// KeybindingsCommandsCount says "{count} commands"
+// in the language the app shows.
+func KeybindingsCommandsCount(count string) string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsCommandsCount(count) })
+}
+
+// KeybindingsCommandsCount says "{count} commands"
+// in the language of msgs.
+func (msgs Messages) KeybindingsCommandsCount(count string) string {
+	return Catalog.Format(msgs.locale, "keybindings_commands_count", map[string]any{"count": count})
+}
+
+// KeybindingsViewByCommand says "By Command"
+// in the language the app shows.
+func KeybindingsViewByCommand() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsViewByCommand() })
+}
+
+// KeybindingsViewByCommand says "By Command"
+// in the language of msgs.
+func (msgs Messages) KeybindingsViewByCommand() string {
+	return Catalog.Format(msgs.locale, "keybindings_view_by_command", nil)
+}
+
+// KeybindingsViewByKey says "By Key"
+// in the language the app shows.
+func KeybindingsViewByKey() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsViewByKey() })
+}
+
+// KeybindingsViewByKey says "By Key"
+// in the language of msgs.
+func (msgs Messages) KeybindingsViewByKey() string {
+	return Catalog.Format(msgs.locale, "keybindings_view_by_key", nil)
+}
+
+// KeybindingsUnassigned says "Unassigned"
+// in the language the app shows.
+func KeybindingsUnassigned() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsUnassigned() })
+}
+
+// KeybindingsUnassigned says "Unassigned"
+// in the language of msgs.
+func (msgs Messages) KeybindingsUnassigned() string {
+	return Catalog.Format(msgs.locale, "keybindings_unassigned", nil)
+}
+
+// KeybindingsConflict says "Conflict"
+// in the language the app shows.
+func KeybindingsConflict() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsConflict() })
+}
+
+// KeybindingsConflict says "Conflict"
+// in the language of msgs.
+func (msgs Messages) KeybindingsConflict() string {
+	return Catalog.Format(msgs.locale, "keybindings_conflict", nil)
+}
+
+// KeybindingsNoMatch says "No shortcuts match"
+// in the language the app shows.
+func KeybindingsNoMatch() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsNoMatch() })
+}
+
+// KeybindingsNoMatch says "No shortcuts match"
+// in the language of msgs.
+func (msgs Messages) KeybindingsNoMatch() string {
+	return Catalog.Format(msgs.locale, "keybindings_no_match", nil)
+}
+
+// KeybindingsClearSearch says "Clear search"
+// in the language the app shows.
+func KeybindingsClearSearch() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsClearSearch() })
+}
+
+// KeybindingsClearSearch says "Clear search"
+// in the language of msgs.
+func (msgs Messages) KeybindingsClearSearch() string {
+	return Catalog.Format(msgs.locale, "keybindings_clear_search", nil)
+}
+
+// KeybindingsFooterCounts says "{total} commands · {custom} custom ·"
+// in the language the app shows.
+func KeybindingsFooterCounts(total string, custom string) string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsFooterCounts(total, custom) })
+}
+
+// KeybindingsFooterCounts says "{total} commands · {custom} custom ·"
+// in the language of msgs.
+func (msgs Messages) KeybindingsFooterCounts(total string, custom string) string {
+	return Catalog.Format(msgs.locale, "keybindings_footer_counts", map[string]any{"total": total, "custom": custom})
+}
+
+// KeybindingsConflictsCount says "{count} conflicts"
+// in the language the app shows.
+func KeybindingsConflictsCount(count string) string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsConflictsCount(count) })
+}
+
+// KeybindingsConflictsCount says "{count} conflicts"
+// in the language of msgs.
+func (msgs Messages) KeybindingsConflictsCount(count string) string {
+	return Catalog.Format(msgs.locale, "keybindings_conflicts_count", map[string]any{"count": count})
+}
+
+// KeybindingsOpenJson says "Open JSON"
+// in the language the app shows.
+func KeybindingsOpenJson() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsOpenJson() })
+}
+
+// KeybindingsOpenJson says "Open JSON"
+// in the language of msgs.
+func (msgs Messages) KeybindingsOpenJson() string {
+	return Catalog.Format(msgs.locale, "keybindings_open_json", nil)
+}
+
+// KeybindingsResetAll says "Reset All…"
+// in the language the app shows.
+func KeybindingsResetAll() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsResetAll() })
+}
+
+// KeybindingsResetAll says "Reset All…"
+// in the language of msgs.
+func (msgs Messages) KeybindingsResetAll() string {
+	return Catalog.Format(msgs.locale, "keybindings_reset_all", nil)
+}
+
+// KeybindingsClose says "Close"
+// in the language the app shows.
+func KeybindingsClose() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsClose() })
+}
+
+// KeybindingsClose says "Close"
+// in the language of msgs.
+func (msgs Messages) KeybindingsClose() string {
+	return Catalog.Format(msgs.locale, "keybindings_close", nil)
+}
+
+// KeybindingsPressKeys says "Press keys… (Esc to cancel)"
+// in the language the app shows.
+func KeybindingsPressKeys() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsPressKeys() })
+}
+
+// KeybindingsPressKeys says "Press keys… (Esc to cancel)"
+// in the language of msgs.
+func (msgs Messages) KeybindingsPressKeys() string {
+	return Catalog.Format(msgs.locale, "keybindings_press_keys", nil)
+}
+
+// KeybindingsUnbound says "Unbound"
+// in the language the app shows.
+func KeybindingsUnbound() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsUnbound() })
+}
+
+// KeybindingsUnbound says "Unbound"
+// in the language of msgs.
+func (msgs Messages) KeybindingsUnbound() string {
+	return Catalog.Format(msgs.locale, "keybindings_unbound", nil)
+}
+
+// KeybindingsBuiltinNote says "Built-in editor shortcut"
+// in the language the app shows.
+func KeybindingsBuiltinNote() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsBuiltinNote() })
+}
+
+// KeybindingsBuiltinNote says "Built-in editor shortcut"
+// in the language of msgs.
+func (msgs Messages) KeybindingsBuiltinNote() string {
+	return Catalog.Format(msgs.locale, "keybindings_builtin_note", nil)
+}
+
+// KeybindingsTwopartUnsupported says "Two-part shortcut not supported here"
+// in the language the app shows.
+func KeybindingsTwopartUnsupported() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsTwopartUnsupported() })
+}
+
+// KeybindingsTwopartUnsupported says "Two-part shortcut not supported here"
+// in the language of msgs.
+func (msgs Messages) KeybindingsTwopartUnsupported() string {
+	return Catalog.Format(msgs.locale, "keybindings_twopart_unsupported", nil)
+}
+
+// KeybindingsTwopartFirstKey says "Recording updates the first key"
+// in the language the app shows.
+func KeybindingsTwopartFirstKey() string {
+	return i18n.Say(func(l string) string { return In(l).KeybindingsTwopartFirstKey() })
+}
+
+// KeybindingsTwopartFirstKey says "Recording updates the first key"
+// in the language of msgs.
+func (msgs Messages) KeybindingsTwopartFirstKey() string {
+	return Catalog.Format(msgs.locale, "keybindings_twopart_first_key", nil)
+}
+
+// PanelExplorer says "EXPLORER"
+// in the language the app shows.
+func PanelExplorer() string {
+	return i18n.Say(func(l string) string { return In(l).PanelExplorer() })
+}
+
+// PanelExplorer says "EXPLORER"
+// in the language of msgs.
+func (msgs Messages) PanelExplorer() string {
+	return Catalog.Format(msgs.locale, "panel_explorer", nil)
+}
+
+// PanelSearch says "SEARCH"
+// in the language the app shows.
+func PanelSearch() string {
+	return i18n.Say(func(l string) string { return In(l).PanelSearch() })
+}
+
+// PanelSearch says "SEARCH"
+// in the language of msgs.
+func (msgs Messages) PanelSearch() string {
+	return Catalog.Format(msgs.locale, "panel_search", nil)
+}
+
+// PanelSourceControl says "SOURCE CONTROL"
+// in the language the app shows.
+func PanelSourceControl() string {
+	return i18n.Say(func(l string) string { return In(l).PanelSourceControl() })
+}
+
+// PanelSourceControl says "SOURCE CONTROL"
+// in the language of msgs.
+func (msgs Messages) PanelSourceControl() string {
+	return Catalog.Format(msgs.locale, "panel_source_control", nil)
+}
+
+// PanelCommits says "COMMITS"
+// in the language the app shows.
+func PanelCommits() string {
+	return i18n.Say(func(l string) string { return In(l).PanelCommits() })
+}
+
+// PanelCommits says "COMMITS"
+// in the language of msgs.
+func (msgs Messages) PanelCommits() string {
+	return Catalog.Format(msgs.locale, "panel_commits", nil)
+}
+
+// PanelProblems says "PROBLEMS"
+// in the language the app shows.
+func PanelProblems() string {
+	return i18n.Say(func(l string) string { return In(l).PanelProblems() })
+}
+
+// PanelProblems says "PROBLEMS"
+// in the language of msgs.
+func (msgs Messages) PanelProblems() string {
+	return Catalog.Format(msgs.locale, "panel_problems", nil)
+}
+
+// PanelErrors says "ERRORS"
+// in the language the app shows.
+func PanelErrors() string {
+	return i18n.Say(func(l string) string { return In(l).PanelErrors() })
+}
+
+// PanelErrors says "ERRORS"
+// in the language of msgs.
+func (msgs Messages) PanelErrors() string {
+	return Catalog.Format(msgs.locale, "panel_errors", nil)
+}
+
+// PanelBlame says "BLAME"
+// in the language the app shows.
+func PanelBlame() string {
+	return i18n.Say(func(l string) string { return In(l).PanelBlame() })
+}
+
+// PanelBlame says "BLAME"
+// in the language of msgs.
+func (msgs Messages) PanelBlame() string {
+	return Catalog.Format(msgs.locale, "panel_blame", nil)
+}
+
+// PanelNoProblems says "No problems found"
+// in the language the app shows.
+func PanelNoProblems() string {
+	return i18n.Say(func(l string) string { return In(l).PanelNoProblems() })
+}
+
+// PanelNoProblems says "No problems found"
+// in the language of msgs.
+func (msgs Messages) PanelNoProblems() string {
+	return Catalog.Format(msgs.locale, "panel_no_problems", nil)
+}
+
+// PanelNoErrors says "No errors recorded"
+// in the language the app shows.
+func PanelNoErrors() string {
+	return i18n.Say(func(l string) string { return In(l).PanelNoErrors() })
+}
+
+// PanelNoErrors says "No errors recorded"
+// in the language of msgs.
+func (msgs Messages) PanelNoErrors() string {
+	return Catalog.Format(msgs.locale, "panel_no_errors", nil)
+}
+
+// PanelNoChanges says "No changes detected."
+// in the language the app shows.
+func PanelNoChanges() string {
+	return i18n.Say(func(l string) string { return In(l).PanelNoChanges() })
+}
+
+// PanelNoChanges says "No changes detected."
+// in the language of msgs.
+func (msgs Messages) PanelNoChanges() string {
+	return Catalog.Format(msgs.locale, "panel_no_changes", nil)
+}
+
+// PanelNotGitRepo says "Not a git repository"
+// in the language the app shows.
+func PanelNotGitRepo() string {
+	return i18n.Say(func(l string) string { return In(l).PanelNotGitRepo() })
+}
+
+// PanelNotGitRepo says "Not a git repository"
+// in the language of msgs.
+func (msgs Messages) PanelNotGitRepo() string {
+	return Catalog.Format(msgs.locale, "panel_not_git_repo", nil)
+}
+
+// PanelNoBlame says "No blame information"
+// in the language the app shows.
+func PanelNoBlame() string {
+	return i18n.Say(func(l string) string { return In(l).PanelNoBlame() })
+}
+
+// PanelNoBlame says "No blame information"
+// in the language of msgs.
+func (msgs Messages) PanelNoBlame() string {
+	return Catalog.Format(msgs.locale, "panel_no_blame", nil)
+}
+
+// SshPasswordsNeverSaved says "Passwords are never saved."
+// in the language the app shows.
+func SshPasswordsNeverSaved() string {
+	return i18n.Say(func(l string) string { return In(l).SshPasswordsNeverSaved() })
+}
+
+// SshPasswordsNeverSaved says "Passwords are never saved."
+// in the language of msgs.
+func (msgs Messages) SshPasswordsNeverSaved() string {
+	return Catalog.Format(msgs.locale, "ssh_passwords_never_saved", nil)
+}
+
+// SshPlaceholderUser says "Current user (optional)"
+// in the language the app shows.
+func SshPlaceholderUser() string {
+	return i18n.Say(func(l string) string { return In(l).SshPlaceholderUser() })
+}
+
+// SshPlaceholderUser says "Current user (optional)"
+// in the language of msgs.
+func (msgs Messages) SshPlaceholderUser() string {
+	return Catalog.Format(msgs.locale, "ssh_placeholder_user", nil)
+}
+
+// SshPlaceholderIdentity says "Optional (agent / default keys)"
+// in the language the app shows.
+func SshPlaceholderIdentity() string {
+	return i18n.Say(func(l string) string { return In(l).SshPlaceholderIdentity() })
+}
+
+// SshPlaceholderIdentity says "Optional (agent / default keys)"
+// in the language of msgs.
+func (msgs Messages) SshPlaceholderIdentity() string {
+	return Catalog.Format(msgs.locale, "ssh_placeholder_identity", nil)
+}
+
+// SshPlaceholderPassword says "Optional"
+// in the language the app shows.
+func SshPlaceholderPassword() string {
+	return i18n.Say(func(l string) string { return In(l).SshPlaceholderPassword() })
+}
+
+// SshPlaceholderPassword says "Optional"
+// in the language of msgs.
+func (msgs Messages) SshPlaceholderPassword() string {
+	return Catalog.Format(msgs.locale, "ssh_placeholder_password", nil)
+}
+
+// RemotePlaceholderAbsPath says "Enter absolute path…"
+// in the language the app shows.
+func RemotePlaceholderAbsPath() string {
+	return i18n.Say(func(l string) string { return In(l).RemotePlaceholderAbsPath() })
+}
+
+// RemotePlaceholderAbsPath says "Enter absolute path…"
+// in the language of msgs.
+func (msgs Messages) RemotePlaceholderAbsPath() string {
+	return Catalog.Format(msgs.locale, "remote_placeholder_abs_path", nil)
 }

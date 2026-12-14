@@ -667,7 +667,7 @@ var styleSettingsSegmentChoice = s.Of(
 // the content header. Folder is disabled (with tooltip) when no
 // project is open or the project is not trusted. w>0 pins its width.
 func (a *App) panelScopeControlEl(st *settingsPanelState, w float32) {
-	seg := ui.Segmented(st.scope, "User", "Folder")
+	seg := ui.Segmented(st.scope, locales.SettingsScopeUser(), locales.SettingsScopeFolder())
 	seg.Label("Settings scope")
 	if w > 0 {
 		seg.FillEqually()
@@ -684,16 +684,17 @@ func (a *App) panelScopeControlEl(st *settingsPanelState, w float32) {
 	}
 }
 
-// panelScopeHintEl is the scope explanation shown in the footer.
+// panelScopeHintEl shows the target file in Folder scope (or lock reason)
+// without repeating the already-selected User scope in the footer.
 func (a *App) panelScopeHintEl(grow bool) {
 	el := ui.Text(func() string {
 		if a.panelScopeBound() == panelScopeFolder {
 			if !a.activeTrusted() {
-				return "Folder scope: locked — project not trusted, folder settings are not applied"
+				return "Folder settings locked (untrusted project)"
 			}
-			return "Folder scope: .vsgo/settings.json in this project"
+			return ".vsgo/settings.json"
 		}
-		return "User scope: your settings.json"
+		return ""
 	}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.MinWidth(0))
 	el.TooltipTruncated()
 	if grow {
@@ -1020,9 +1021,8 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 					ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(s.Palette.Accent), s.NoShrink(true))
 				}
 				ui.Text(row.Title).Style(s.FontSize(13), s.TextColor(colChromeText),
-					s.FontWeight(s.Semibold), s.SingleLine(true), s.MinWidth(0))
-				ui.Text(row.Key()).Style(s.FontSize(11), s.TextColor(colChromeMuted),
-					s.Font("monospace"), s.SingleLine(true), s.MinWidth(0))
+					s.FontWeight(s.Semibold), s.SingleLine(true), s.MinWidth(0)).
+					Tooltip(row.Key())
 				if overridden {
 					ui.Text(locales.SettingsFolderBadge()).Style(s.FontSize(11), s.TextColor(s.Palette.Accent)).
 						Tooltip(locales.SettingsOverriddenTooltip())

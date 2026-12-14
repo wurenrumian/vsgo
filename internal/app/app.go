@@ -297,10 +297,21 @@ type App struct {
 	cmdRecentVer                *ui.Signal[int]
 	symItems                    []pickItem
 	symVer                      *ui.Signal[int]
+	codeActionItems             []pickItem
+	codeActions                 []lsp.CodeAction
+	codeActionDoc               *buffers.Doc
+	codeActionVer               uint64
+	wsSymItems                  []pickItem
+	wsSymGen                    int
+	wsSymTimer                  *bg.Timer
 	pickerLoading               *ui.Signal[bool]
 	pickerLoadGen               int
 	pickerFilesCancel           context.CancelFunc
 	symbolSource                func(context.Context, string) ([]lsp.Symbol, error)
+	codeActionSource            func(context.Context, string, int, int) ([]lsp.CodeAction, error)
+	rangeFormatSource           func(context.Context, string, int, int, int, bool) ([]lsp.Edit, error)
+	wsSymbolSource              func(context.Context, string) ([]lsp.WorkspaceSymbol, error)
+	openFileDialog              func() ([]string, error)
 	pickerInputEl               ui.Element
 	editorEl                    ui.Element
 	editorEl2                   ui.Element
@@ -648,6 +659,10 @@ func newApp(hub *runtimeHub) *App {
 			return filterPickItems(a.moveTabWindowItems(g, t), query)
 		case "symbols":
 			return filterPickItems(a.symItems, query)
+		case "wsSymbols":
+			return filterPickItems(a.wsSymItems, query)
+		case "codeactions":
+			return filterPickItems(a.codeActionItems, query)
 		case "line":
 			return a.linePickItems(query)
 		case "language":

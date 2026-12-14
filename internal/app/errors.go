@@ -196,7 +196,7 @@ func (a *App) errorsPanel() {
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Background(colSidebarBG),
 		s.Radius(radiusCard), s.Overflow(s.Clip)).Role(ui.RoleRegion).Label("Errors").Children(func() {
 		ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("ERRORS").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+			ui.Text(locales.PanelErrors()).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
 			ui.Text(func() string {
 				if n := len(a.errorEntries.Get()); n > 0 {
 					return fmt.Sprintf("(%d)", n)
@@ -233,7 +233,7 @@ func (a *App) errorsPanel() {
 		ui.Show(func() bool {
 			return len(a.errorEntries.Get()) == 0
 		}, func() {
-			ui.Text("No errors recorded").Style(mutedText, s.Padding(6, 12))
+			ui.Text(locales.PanelNoErrors()).Style(mutedText, s.Padding(6, 12))
 		})
 		list := ui.List(a.errorEntries,
 			func(e errorEntry) string { return fmt.Sprintf("err-%d", e.seq) },

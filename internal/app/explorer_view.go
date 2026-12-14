@@ -263,7 +263,7 @@ func (a *App) treeSelectedNodes() []workspace.Node {
 
 func (a *App) explorerView() {
 	ui.Column().Group().Style(fill).Role(ui.RoleRegion).Label("Explorer").Children(func() {
-		ui.Text("EXPLORER").Style(sectionHead)
+		ui.Text(locales.PanelExplorer()).Style(sectionHead)
 		ui.Row().Style(s.Padding(2, 12, 6), s.Gap(4), s.Align(s.Center)).Children(func() {
 			// The whole project row (chevron + name)
 			toggle := ui.Button("").Style(

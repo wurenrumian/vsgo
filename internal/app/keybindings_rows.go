@@ -269,7 +269,7 @@ func (a *App) kbResetAll() {
 	a.requestKeybindingsReload()
 }
 
-func (a *App) kbSourcePillEl(src kbRowSource) {
+func (a *App) kbSourcePillEl(id string, src kbRowSource) {
 	pillColor := colChromeMuted
 	switch src {
 	case kbSrcUser:
@@ -277,36 +277,62 @@ func (a *App) kbSourcePillEl(src kbRowSource) {
 	case kbSrcUnbound:
 		pillColor = colWarning
 	}
-	ui.Row().Style(s.Width(kbSrcColW)).Children(func() {
+	ui.Row().Style(s.Width(kbSrcColW), s.Justify(s.End), s.Align(s.Center)).
+		Label("kb-src:" + id).Children(func() {
 		ui.Text(src.label()).Style(s.FontSize(11), s.TextColor(pillColor),
 			s.Background(colButtonBG), s.Padding(2, 8), s.Radius(radiusControl), s.SingleLine(true)).
 			Tooltip(kbSourceTooltip(src))
 	})
 }
 
-// kbRowActionsEl is the fixed-width hover slot at the row's right edge:
-// Reset restores the default (deletes user rows); Remove clears the user
-// binding, or unbinds a default-only command.
-func (a *App) kbRowActionsEl(id, title string, src kbRowSource, defaultChord string, twoPart, handled bool) {
-	showReset := !handled && (src != kbSrcDefault || twoPart)
-	removeSrc := src
-	if twoPart {
+// kbCellActions holds the inline icon-button metadata rendered at the
+// trailing edge of a row's Keybinding cell on hover or focus.
+type kbCellActions struct {
+	id           string
+	title        string
+	src          kbRowSource
+	defaultChord string
+	twoPart      bool
+	handled      bool
+}
+
+var styleKbCellIconBtn = s.Of(
+	s.Width(24), s.Height(24), s.Padding(0), s.NoShrink(true),
+	s.Radius(4), s.BorderWidth(0), s.Background(s.Transparent),
+	s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
+	s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer),
+	s.Justify(s.Center), s.Align(s.Center),
+)
+
+func (a *App) kbCellActionsEl(act kbCellActions) {
+	showReset := !act.handled && (act.src != kbSrcDefault || act.twoPart)
+	removeSrc := act.src
+	if act.twoPart {
 		removeSrc = kbSrcUser
 	}
-	showRemove := !handled && src != kbSrcUnbound && (removeSrc == kbSrcUser || defaultChord != "")
-	ui.Row().Style(s.Width(kbActionsColW), s.Gap(4), s.Align(s.Center),
+	showRemove := !act.handled && act.src != kbSrcUnbound && (removeSrc == kbSrcUser || act.defaultChord != "")
+	if !showReset && !showRemove {
+		return
+	}
+	ui.Row().Style(s.Gap(2), s.Align(s.Center), s.NoShrink(true),
 		s.Opacity(0), s.GroupHover(s.Opacity(1)), s.GroupFocusWithin(s.Opacity(1))).Children(func() {
 		if showReset {
-			ui.Button("Reset").Style(styleBoxButton).
-				Label(title + " reset").
+			ui.Button("").Style(styleKbCellIconBtn).FocusRing(false).
+				Label(act.title + " reset").
 				Tooltip("Remove this command's rows from keybindings.json").
-				OnClick(func() { a.kbResetRow(id) })
+				Children(func() {
+					ui.Icon(iconKbReset).Style(s.Width(13), s.Height(13))
+				}).
+				OnClick(func() { a.kbResetRow(act.id) })
 		}
 		if showRemove {
-			ui.Button("Remove").Style(styleBoxButton).
-				Label(title + " remove").
+			ui.Button("").Style(styleKbCellIconBtn).FocusRing(false).
+				Label(act.title + " remove").
 				Tooltip("Remove this shortcut").
-				OnClick(func() { a.kbRemoveRow(id, removeSrc, defaultChord) })
+				Children(func() {
+					ui.Icon(iconKbRemove).Style(s.Width(13), s.Height(13))
+				}).
+				OnClick(func() { a.kbRemoveRow(act.id, removeSrc, act.defaultChord) })
 		}
 	})
 }
@@ -386,22 +412,24 @@ func (a *App) kbWrapValidate(fn func(ui.KeyShortcut) error) func(ui.KeyShortcut)
 	}
 }
 
-// kbRecorderWrapEl overlays the keycaps (or the recording hint) on the
-// native recorder, whose placeholder stays empty; the recorder keeps
-// global key capture, Esc-cancel, and refusal handling.
-func (a *App) kbRecorderWrapEl(rec *ui.ShortcutRecorderElement, id, label string, display []chordPart, placeholder string, src kbRowSource, disabled bool, tooltip string) {
+// kbRecorderWrapEl overlays the keycaps (or the recording hint) and
+// inline hover Reset/Remove icon buttons on the native recorder.
+func (a *App) kbRecorderWrapEl(rec *ui.ShortcutRecorderElement, id, label string, display []chordPart, placeholder string, src kbRowSource, disabled bool, tooltip string, act kbCellActions) {
 	if a.kbRecEls == nil {
 		a.kbRecEls = map[string]*ui.ShortcutRecorderElement{}
 	}
 	a.kbRecEls[id] = rec
-	ui.Row().Style(s.Width(kbKeyColW), s.Height(28), s.Justify(s.Center), s.Align(s.Center), s.Radius(radiusControl), s.Background(colInputBG)).Children(func() {
+	ui.Row().Style(s.Width(func() float32 { return a.kbKeyColWidth() }), s.Height(28),
+		s.Padding(0, 4, 0, 8), s.Gap(4), s.Align(s.Center),
+		s.Radius(radiusControl), s.Background(colInputBG)).Children(func() {
 		// The native recorder stays mounted at width 0: it keeps global
 		// key capture and Esc handling, while the keycaps (or the
 		// recording hint) show in its place.
 		rec.Style(s.Width(0), s.MinWidth(0), s.Height(28), s.Opacity(0), s.Radius(radiusControl),
 			s.BorderWidth(0), s.Background(colInputBG))
 		ui.Show(func() bool { return a.kbRecordingID.Get() != id }, func() {
-			caps := ui.Row().Style(s.Gap(3), s.Align(s.Center), s.Justify(s.Center))
+			caps := ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill),
+				s.Gap(3), s.Align(s.Center), s.Justify(s.Start))
 			caps.Label(label).Role(ui.RoleButton)
 			if tooltip != "" {
 				caps.Tooltip(tooltip)
@@ -416,7 +444,7 @@ func (a *App) kbRecorderWrapEl(rec *ui.ShortcutRecorderElement, id, label string
 					return
 				}
 				if src == kbSrcUnbound {
-					ui.Text("Unbound").Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
+					ui.Text(locales.KeybindingsUnbound()).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
 					return
 				}
 				// Unbound-by-default rows stay visually empty; the hint
@@ -426,14 +454,15 @@ func (a *App) kbRecorderWrapEl(rec *ui.ShortcutRecorderElement, id, label string
 					s.SingleLine(true), s.Opacity(0),
 					s.GroupHover(s.Opacity(1)), s.GroupFocusWithin(s.Opacity(1)))
 			})
+			a.kbCellActionsEl(act)
 		})
 		ui.Show(func() bool { return a.kbRecordingID.Get() == id }, func() {
 			ui.Text(func() string {
 				if err := a.kbRecErrSig().Get(); err != "" {
 					return err
 				}
-				return "Press keys… (Esc to cancel)"
-			}).Style(s.FontSize(11), s.SingleLine(true),
+				return locales.KeybindingsPressKeys()
+			}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(11), s.SingleLine(true),
 				s.TextColor(func() s.Color {
 					if a.kbRecErrSig().Get() != "" {
 						return colWarning
@@ -446,23 +475,16 @@ func (a *App) kbRecorderWrapEl(rec *ui.ShortcutRecorderElement, id, label string
 
 func (a *App) kbByKeyRowEl(row kbUnifiedRow) {
 	defaultChord := ""
-	handled := false
-	twoPart := false
-	if row.IsEditor {
-		defaultChord = renderChord(row.Ed.DefaultParts)
-	} else {
-		handled = row.App.Cmd.EditorHandled
-		twoPart = row.App.TwoPart
-		if row.App.Cmd.DefaultKey != 0 {
-			defaultChord = renderChord([]chordPart{{Mods: row.App.Cmd.DefaultMods, Key: row.App.Cmd.DefaultKey}})
-		}
+	if !row.IsEditor && row.App.Cmd.DefaultKey != 0 {
+		defaultChord = renderChord([]chordPart{{Mods: row.App.Cmd.DefaultMods, Key: row.App.Cmd.DefaultKey}})
 	}
 	a.kbRowShell(row.ID, func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-			ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Text(row.Title).Style(s.FontSize(13), s.TextColor(colChromeText),
 					s.FontWeight(s.Medium), s.SingleLine(true))
 				ui.Text(row.Category).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
+				a.kbConflictBadgeEl(row)
 			})
 			ui.Text(row.ID).Style(s.FontSize(12), s.TextColor(colChromeMuted),
 				s.Font("monospace"), s.SingleLine(true))
@@ -472,28 +494,26 @@ func (a *App) kbByKeyRowEl(row kbUnifiedRow) {
 		if row.IsEditor {
 			a.kbEditorRecorderEl(row.Ed, row)
 		} else {
-			a.kbAppRecorderEl(row.App, row)
+			a.kbAppRecorderEl(row.App, row, defaultChord)
 		}
-		a.kbSourcePillEl(row.Source)
-		a.kbConflictEl(row)
-		a.kbRowActionsEl(row.ID, row.Title, row.Source, defaultChord, twoPart, handled)
+		a.kbSourcePillEl(row.ID, row.Source)
 	})
 }
 
-func (a *App) kbConflictEl(row kbUnifiedRow) {
-	ui.Row().Style(s.Width(kbConflictColW), s.Gap(6), s.Align(s.Center)).Children(func() {
-		if !row.conflicted() {
-			return
-		}
-		ui.Icon(iconWarning).Style(s.Width(16), s.Height(16), s.TextColor(colWarning)).
+func (a *App) kbConflictBadgeEl(row kbUnifiedRow) {
+	if !row.conflicted() {
+		return
+	}
+	ui.Row().Style(s.Gap(3), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+		ui.Icon(iconWarning).Style(s.Width(13), s.Height(13), s.TextColor(colWarning)).
 			Tooltip(row.conflictTooltip()).Label("Shortcut conflict")
-		ui.Text("Conflict").Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colWarning),
+		ui.Text(locales.KeybindingsConflict()).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colWarning),
 			s.SingleLine(true)).
 			Tooltip(row.conflictTooltip()).Label(row.Title + " conflict")
 	})
 }
 
-func (a *App) kbAppRecorderEl(row kbCommandRow, uni kbUnifiedRow) {
+func (a *App) kbAppRecorderEl(row kbCommandRow, uni kbUnifiedRow, defaultChord string) {
 	cmd, sig := row.Cmd, a.kbRecSig(row.Cmd.ID)
 	rec := ui.ShortcutRecorder(sig)
 	rec.Label(cmd.Title + " shortcut").
@@ -511,9 +531,13 @@ func (a *App) kbAppRecorderEl(row kbCommandRow, uni kbUnifiedRow) {
 	if uni.conflicted() {
 		tooltip = uni.conflictTooltip()
 	}
-	a.kbRecorderWrapEl(rec, cmd.ID, cmd.Title+" shortcut", row.DisplayParts, row.Placeholder, row.Source, cmd.EditorHandled, tooltip)
+	act := kbCellActions{
+		id: cmd.ID, title: cmd.Title, src: row.Source,
+		defaultChord: defaultChord, twoPart: row.TwoPart, handled: cmd.EditorHandled,
+	}
+	a.kbRecorderWrapEl(rec, cmd.ID, cmd.Title+" shortcut", row.DisplayParts, row.Placeholder, row.Source, cmd.EditorHandled, tooltip, act)
 	if cmd.EditorHandled {
-		rec.Disabled(true).Tooltip("Handled natively by the editor")
+		rec.Disabled(true).Tooltip(locales.KeybindingsBuiltinNote())
 	}
 }
 
@@ -535,5 +559,9 @@ func (a *App) kbEditorRecorderEl(row editorKbRow, uni kbUnifiedRow) {
 	if uni.conflicted() {
 		tooltip = uni.conflictTooltip()
 	}
-	a.kbRecorderWrapEl(rec, row.ID, row.Title+" shortcut", row.DisplayParts, row.Placeholder, row.Source, false, tooltip)
+	act := kbCellActions{
+		id: row.ID, title: row.Title, src: row.Source,
+		defaultChord: renderChord(row.DefaultParts),
+	}
+	a.kbRecorderWrapEl(rec, row.ID, row.Title+" shortcut", row.DisplayParts, row.Placeholder, row.Source, false, tooltip, act)
 }

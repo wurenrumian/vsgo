@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/bg"
+	"vsgo/internal/locales"
 )
 
 // searchState is the Search view's state: query/options
@@ -55,7 +56,7 @@ type searchState struct {
 // searchView is the VS Code Search panel: query box + result list.
 func (a *App) searchView() {
 	ui.Column().Style(fill, s.Padding(8), s.Gap(8)).Role(ui.RoleRegion).Label("Search").Children(func() {
-		ui.Text("SEARCH").Style(sectionHead)
+		ui.Text(locales.PanelSearch()).Style(sectionHead)
 		a.sidebarOfflineBanner()
 		q := ui.SearchField(a.search.query)
 		q.Label("Search")

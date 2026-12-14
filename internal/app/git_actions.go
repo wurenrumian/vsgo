@@ -14,6 +14,34 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
+// gitStageActiveFile stages or unstages the active project document.
+func (a *App) gitStageActiveFile(stage bool) {
+	if a.gitWriteBlocked() {
+		return
+	}
+	d := a.activeDoc()
+	if d == nil || d.Rel == "" || d.Untitled() || d.External() {
+		a.toastMsg(locales.ToastGitSelectFileFirst())
+		return
+	}
+	a.gitStageRel(d.Rel, stage)
+}
+
+// gitFocusCommit reveals the Source Control sidebar and moves keyboard
+// focus to the commit message field (next frame if the panel just mounted).
+func (a *App) gitFocusCommit() {
+	a.revealActivity("git")
+	if a.gitState.msgEl.Valid() {
+		a.gitState.msgEl.Focus()
+		return
+	}
+	a.postRun(func() {
+		if a.gitState.msgEl.Valid() {
+			a.gitState.msgEl.Focus()
+		}
+	})
+}
+
 // gitStageRel stages (or unstages) one path (the per-row SCM actions).
 func (a *App) gitStageRel(rel string, stage bool) {
 	if a.gitWriteBlocked() {
@@ -902,6 +930,7 @@ type gitState struct {
 	commitDiff        *ui.Signal[string]
 	hunks             *ui.Signal[[]gitsvc.Hunk]
 	msg               *ui.Signal[string]
+	msgEl             ui.Element
 	amend             *ui.Signal[bool]
 	timer             *bg.Timer
 	diffRel           *ui.Signal[string]

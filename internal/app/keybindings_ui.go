@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -15,10 +16,17 @@ import (
 
 // iconWarning is the conflict marker: a triangle with "!" in the
 // same 1.8-stroke line set as icons.go.
-var iconWarning = iconSVG(
-	`<path d="M12 3.5 21.5 20h-19Z" fill="none" ` + inkRound + `/>` +
-		`<path d="M12 10v4" fill="none" ` + inkRound + `/>` +
-		`<circle cx="12" cy="17" r="0.6" fill="#000"/>`)
+var (
+	iconWarning = iconSVG(
+		`<path d="M12 3.5 21.5 20h-19Z" fill="none" ` + inkRound + `/>` +
+			`<path d="M12 10v4" fill="none" ` + inkRound + `/>` +
+			`<circle cx="12" cy="17" r="0.6" fill="#000"/>`)
+	iconKbReset = iconSVG(
+		`<path d="M4 9h10a5 5 0 0 1 0 10H9" fill="none" ` + inkRound + `/>` +
+			`<path d="M8 5 4 9l4 4" fill="none" ` + inkRound + `/>`)
+	iconKbRemove = iconSVG(
+		`<path d="M6 6l12 12M18 6 6 18" fill="none" ` + inkRound + `/>`)
+)
 
 // formatChordForFile renders one recorded chord as a VS Code
 func formatChordForFile(mods ui.Modifiers, key ui.Key) string {
@@ -45,14 +53,20 @@ func (src kbRowSource) label() string {
 	}
 }
 
-// Fixed column widths shared by the header row and every row view,
-// so Command / Keybinding / Source stay aligned in both views.
+// Shared column widths for the header and every row view, so
+// Command / Keybinding / Source stay aligned in wide and narrow cards.
 const (
-	kbKeyColW      = 168
-	kbSrcColW      = 76
-	kbConflictColW = 70
-	kbActionsColW  = 118
+	kbKeyColW       = 236
+	kbKeyColWNarrow = 176
+	kbSrcColW       = 64
 )
+
+func (a *App) kbKeyColWidth() float32 {
+	if a.windowNarrow() {
+		return kbKeyColWNarrow
+	}
+	return kbKeyColW
+}
 
 // kbCommandRow is one page line derived from the registry + model.
 type kbCommandRow struct {
@@ -527,29 +541,31 @@ func (a *App) kbFilteredUnified() []kbUnifiedRow {
 }
 
 // kbColumnHeaderEl is the Command / Keybinding / Source column header,
-// aligned with the row columns by the shared fixed widths.
+// aligned with the row columns by the shared widths.
 func (a *App) kbColumnHeaderEl() {
-	ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center)).Children(func() {
+	ui.Row().Style(s.Width(s.Fill), s.Padding(4, 4), s.Gap(10), s.Align(s.Center)).Children(func() {
 		ui.Text(locales.KeybindingsColCommand()).Style(s.FontSize(12), s.FontWeight(s.Bold),
-			s.TextColor(colChromeMuted), s.Grow(1), s.SingleLine(true))
+			s.TextColor(colChromeMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 		ui.Text(locales.KeybindingsColKeybinding()).Style(s.FontSize(12), s.FontWeight(s.Bold),
-			s.TextColor(colChromeMuted), s.Width(kbKeyColW), s.SingleLine(true))
-		ui.Text(locales.KeybindingsColSource()).Style(s.FontSize(12), s.FontWeight(s.Bold),
-			s.TextColor(colChromeMuted), s.Width(kbSrcColW), s.SingleLine(true))
-		ui.Row().Style(s.Width(kbConflictColW))
-		ui.Row().Style(s.Width(kbActionsColW))
+			s.TextColor(colChromeMuted), s.Width(func() float32 { return a.kbKeyColWidth() }), s.SingleLine(true))
+		ui.Row().Style(s.Width(kbSrcColW), s.Justify(s.End), s.Align(s.Center)).Children(func() {
+			ui.Text(locales.KeybindingsColSource()).Style(s.FontSize(12), s.FontWeight(s.Bold),
+				s.TextColor(colChromeMuted), s.SingleLine(true))
+		})
 	})
 }
 
 func (a *App) keybindingsCard() {
-	// The card chrome (header, search field, footer) is built
+	// The card chrome (header, search field, footer) is built once;
+	// card horizontal padding (12) + inner row padding (4) gives one
+	// consistent 16px inset across header, table columns, and footer.
 	card := ui.Column().Style(
 		s.Dynamic(func() s.Attr {
 			return s.Of(s.Width(a.cardWidth(840, 32, 360)), s.Height(a.cardHeight(560, 32, 280)))
-		}), s.Padding(12), s.Gap(8),
+		}), s.Padding(16, 12), s.Gap(8), s.Align(s.Stretch),
 		s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
 		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}))
-	card.Role(ui.RoleDialog).Label("Keyboard Shortcuts")
+	card.Role(ui.RoleDialog).Label(locales.KeybindingsTitle())
 	card.OverlayShortcut(0, ui.KeyEscape, func() { a.closeKeybindingsPage() })
 	card.OnKey(func(k ui.KeyEvent) bool {
 		if a.kbRecordingID.Peek() != "" {
@@ -580,14 +596,20 @@ func (a *App) keybindingsCard() {
 		return false
 	})
 	card.Children(func() {
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("Keyboard Shortcuts").Style(s.FontSize(16), s.FontWeight(s.Bold),
-				s.TextColor(colChromeText), s.Grow(1))
+		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 4), s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Text(locales.KeybindingsTitle()).Style(s.FontSize(16), s.FontWeight(s.Bold),
+				s.TextColor(colChromeText), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 			field := ui.SearchField(a.kbPageQuery)
-			field.Placeholder("Search commands")
-			field.Label("Search commands")
+			field.Placeholder(locales.KeybindingsSearchPlaceholder())
+			field.Label(locales.KeybindingsSearchPlaceholder())
 			field.Ref(&a.kbPageInputEl)
-			search := field.Style(s.Width(240), s.Height(28), s.Radius(radiusControl),
+			search := field.Style(
+				s.Width(func() float32 {
+					if a.windowNarrow() {
+						return 160
+					}
+					return 240
+				}), s.Height(28), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Background(colInputBG))
 			search.Focus()
 			search.OnKey(func(k ui.KeyEvent) bool {
@@ -599,15 +621,16 @@ func (a *App) keybindingsCard() {
 			})
 			ui.Text(func() string {
 				_ = a.kbReloadVer.Get()
-				return fmt.Sprintf("%d commands", len(a.kbFilteredUnified()))
-			}).Style(s.FontSize(12), s.TextColor(colChromeMuted))
-			ui.Button("×").Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(radiusControl),
+				return locales.KeybindingsCommandsCount(strconv.Itoa(len(a.kbFilteredUnified())))
+			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
+			ui.Button("×").Style(s.Width(28), s.Height(28), s.Padding(0), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
-				s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).
+				s.Hover(s.Background(colChromeHover)), s.FontSize(14), s.TextColor(colChromeMuted),
+				s.Justify(s.Center), s.Align(s.Center)).
 				FocusRing(false).Label("Close Keyboard Shortcuts").Tooltip("Close Keyboard Shortcuts").OnClick(func() { a.closeKeybindingsPage() })
 		})
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
-			seg := ui.Segmented(a.kbViewSig(), "By Command", "By Key")
+		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 4), s.Gap(8), s.Align(s.Center)).Children(func() {
+			seg := ui.Segmented(a.kbViewSig(), locales.KeybindingsViewByCommand(), locales.KeybindingsViewByKey())
 			seg.Label("Keyboard Shortcuts view")
 			seg.FillEqually()
 			seg.Style(s.Height(30), s.Padding(3), s.Gap(3), s.Radius(15),
@@ -625,24 +648,26 @@ func (a *App) keybindingsCard() {
 		a.kbColumnHeaderEl()
 		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
 			ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Align(s.Stretch)).Children(func() {
 					ui.Dynamic(func() {
 						_ = a.kbReloadVer.Get() // rebuild when the model reload lands
 						view := a.kbViewSig().Get()
 						filtered := a.kbFilteredUnified()
 						if len(filtered) == 0 {
 							q := strings.TrimSpace(a.kbPageQuery.Get())
-							msg := "No shortcuts match"
+							msg := locales.KeybindingsNoMatch()
 							if q != "" {
-								msg = fmt.Sprintf("No shortcuts match %q", q)
+								msg = fmt.Sprintf("%s %q", locales.KeybindingsNoMatch(), q)
 							}
-							ui.Text(msg).Style(mutedText, s.Padding(0, 10, 0, 4))
-							ui.Button("Clear search").Style(styleBoxButton).
-								Label("Clear search").Tooltip("Clear the search").
-								OnClick(func() {
-									a.kbPageQuery.Set("")
-									a.kbOnlyConflictsSig().Set(false)
-								})
+							ui.Text(msg).Style(mutedText, s.Padding(10, 4, 4, 4))
+							ui.Row().Style(s.Padding(0, 4)).Children(func() {
+								ui.Button(locales.KeybindingsClearSearch()).Style(styleBoxButton).
+									Label(locales.KeybindingsClearSearch()).Tooltip(locales.KeybindingsClearSearch()).
+									OnClick(func() {
+										a.kbPageQuery.Set("")
+										a.kbOnlyConflictsSig().Set(false)
+									})
+							})
 							return
 						}
 						if view == 1 {
@@ -651,8 +676,8 @@ func (a *App) keybindingsCard() {
 								a.kbByKeyRowEl(row)
 							}
 							if len(unassigned) > 0 {
-								ui.Text("Unassigned").Style(s.FontSize(12), s.FontWeight(s.Bold),
-									s.TextColor(colChromeMuted), s.Padding(8, 4, 0, 2))
+								ui.Text(locales.KeybindingsUnassigned()).Style(s.FontSize(12), s.FontWeight(s.Bold),
+									s.TextColor(colChromeMuted), s.Padding(8, 4, 2, 4))
 								for _, row := range unassigned {
 									a.kbByKeyRowEl(row)
 								}
@@ -661,7 +686,7 @@ func (a *App) keybindingsCard() {
 						}
 						for _, g := range kbGroupByCategory(filtered) {
 							ui.Text(g.Category).Style(s.FontSize(12), s.FontWeight(s.Bold),
-								s.TextColor(colChromeMuted), s.Padding(8, 4, 0, 2))
+								s.TextColor(colChromeMuted), s.Padding(8, 4, 2, 4))
 							for _, row := range g.Rows {
 								if row.IsEditor {
 									a.kbEditorRowEl(row.Ed, row)
@@ -674,18 +699,18 @@ func (a *App) keybindingsCard() {
 				})
 			})
 		})
-		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 4), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
 				_ = a.kbReloadVer.Get()
 				c := kbCounts(a.kbUnifiedAll())
-				return fmt.Sprintf("%d commands · %d custom ·", c.Total, c.Custom)
-			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
+				return locales.KeybindingsFooterCounts(strconv.Itoa(c.Total), strconv.Itoa(c.Custom))
+			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true)).Label("kb-footer-counts")
 			ui.Dynamic(func() {
 				_ = a.kbReloadVer.Get()
 				on := a.kbOnlyConflictsSig().Get()
 				c := kbCounts(a.kbUnifiedAll())
-				label := fmt.Sprintf("%d conflicts", c.Conflicts)
-				btn := ui.Button(label).Style(styleBoxButton).
+				label := locales.KeybindingsConflictsCount(strconv.Itoa(c.Conflicts))
+				btn := ui.Button(label).Style(styleBoxButton, s.Height(28), s.Padding(0, 10), s.FontSize(12)).
 					Label(label).Tooltip("Show only conflicting shortcuts").
 					OnClick(func() { a.kbOnlyConflictsSig().Set(!a.kbOnlyConflictsSig().Peek()) })
 				if on {
@@ -697,41 +722,69 @@ func (a *App) keybindingsCard() {
 				}
 			})
 			ui.Row().Style(s.Grow(1))
+			kbPath := keybindingsPath()
+			openJSON := ui.Button(locales.KeybindingsOpenJson()).Style(styleBoxButton, s.Height(28)).
+				Label("Open keybindings.json").
+				Tooltip(func() string {
+					if kbPath == "" {
+						return "keybindings.json unavailable"
+					}
+					return kbPath
+				}).
+				OnClick(func() { a.openKeybindingsFile() })
+			if kbPath == "" {
+				openJSON.Disabled(true)
+			}
 			ui.Dynamic(func() {
 				_ = a.kbReloadVer.Get()
-				btn := ui.Button("Reset All…").Style(styleBoxButton).
+				btn := ui.Button(locales.KeybindingsResetAll()).Style(styleBoxButton, s.Height(28)).
 					Label("Reset All").Tooltip("Remove every custom shortcut from keybindings.json").
 					OnClick(func() { a.kbResetAll() })
 				if !a.kbHasOverrides() {
 					btn.Disabled(true)
 				}
 			})
-			ui.Button("Close").Style(styleBoxButton).
+			ui.Button(locales.KeybindingsClose()).Style(styleBoxButton, s.Height(28)).
 				Label("Close").Tooltip("Close Keyboard Shortcuts").
 				OnClick(func() { a.closeKeybindingsPage() })
 		})
-		ui.Column().Style(s.Gap(2)).Children(func() {
-			path := keybindingsPath()
-			if path == "" {
-				ui.Text("keybindings.json: not enabled (no settings file path)").
-					Style(s.FontSize(11), s.TextColor(colChromeMuted))
-			} else {
-				ui.Text("keybindings.json: "+path).
-					Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
+		ui.Dynamic(func() {
+			_ = a.kbReloadVer.Get()
+			msg := kbDiagnosticSummary(a.kbModel.UnrecognizedCount, a.kbModel.AppTwoCount)
+			if msg == "" {
+				return
 			}
-			ui.Text(func() string {
-				_ = a.kbReloadVer.Get()
-				return fmt.Sprintf("%d unrecognized rows kept but inactive · %d two-part app rows not registered · %d editor bindings in keybindings.json",
-					a.kbModel.UnrecognizedCount, a.kbModel.AppTwoCount, a.kbModel.EditorCount)
-			}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
-			ui.Text("Changes made here apply immediately. Edits made directly in keybindings.json take effect after restarting the app (hot reload is deferred).").
-				Style(s.FontSize(11), s.TextColor(colChromeMuted))
+			ui.Row().Style(s.Width(s.Fill), s.Padding(0, 4)).Children(func() {
+				ui.Text(msg).Style(s.FontSize(11), s.TextColor(colWarning), s.SingleLine(true))
+			})
 		})
 	})
 }
+
+func kbDiagnosticSummary(unrec, twoPart int) string {
+	var parts []string
+	if unrec > 0 {
+		parts = append(parts, fmt.Sprintf("%d unrecognized", unrec))
+	}
+	if twoPart > 0 {
+		parts = append(parts, fmt.Sprintf("%d unsupported two-part", twoPart))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, " · ") + " in keybindings.json"
+}
+
 func (a *App) kbRowShell(id string, children func()) {
-	row := ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center),
-		s.Radius(radiusControl), s.Hover(s.Background(colChromeHover)))
+	row := ui.Row().Group().Style(s.Width(s.Fill), s.Padding(6, 4), s.Gap(10), s.Align(s.Center),
+		s.Radius(radiusControl),
+		s.Dynamic(func() s.Attr {
+			if a.kbSelSig().Get() == id {
+				return s.Of(s.Background(colSelection))
+			}
+			return s.Of(s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)))
+		}))
+	row.Label("kb-row:" + id)
 	row.OnClick(func() { a.kbSelSig().Set(id) })
 	row.Children(children)
 }
@@ -744,22 +797,23 @@ func (a *App) kbRowEl(row kbCommandRow, uni kbUnifiedRow) {
 	}
 	a.kbRowShell(cmd.ID, func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-			ui.Text(cmd.Title).Style(s.FontSize(13), s.TextColor(colChromeText),
-				s.FontWeight(s.Medium), s.SingleLine(true))
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Text(cmd.Title).Style(s.FontSize(13), s.TextColor(colChromeText),
+					s.FontWeight(s.Medium), s.SingleLine(true))
+				a.kbConflictBadgeEl(uni)
+			})
 			ui.Text(cmd.ID).Style(s.FontSize(12), s.TextColor(colChromeMuted),
 				s.Font("monospace"), s.SingleLine(true))
 			switch {
 			case cmd.EditorHandled:
-				ui.Text("Handled natively by the editor").Style(s.FontSize(11), s.TextColor(colChromeMuted))
+				ui.Text(locales.KeybindingsBuiltinNote()).Style(s.FontSize(11), s.TextColor(colChromeMuted))
 			case row.TwoPart:
-				ui.Text("Two-part binding not registered (framework limitation)").
+				ui.Text(locales.KeybindingsTwopartUnsupported()).
 					Style(s.FontSize(11), s.TextColor(colChromeMuted))
 			}
 		})
-		a.kbAppRecorderEl(row, uni)
-		a.kbSourcePillEl(row.Source)
-		a.kbConflictEl(uni)
-		a.kbRowActionsEl(cmd.ID, cmd.Title, row.Source, defaultChord, row.TwoPart, cmd.EditorHandled)
+		a.kbAppRecorderEl(row, uni, defaultChord)
+		a.kbSourcePillEl(cmd.ID, row.Source)
 	})
 }
 
@@ -768,19 +822,20 @@ func (a *App) kbRowEl(row kbCommandRow, uni kbUnifiedRow) {
 func (a *App) kbEditorRowEl(row editorKbRow, uni kbUnifiedRow) {
 	a.kbRowShell(row.ID, func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {
-			ui.Text(row.Title).Style(s.FontSize(13), s.TextColor(colChromeText),
-				s.FontWeight(s.Medium), s.SingleLine(true))
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.Text(row.Title).Style(s.FontSize(13), s.TextColor(colChromeText),
+					s.FontWeight(s.Medium), s.SingleLine(true))
+				a.kbConflictBadgeEl(uni)
+			})
 			ui.Text(row.ID).Style(s.FontSize(12), s.TextColor(colChromeMuted),
 				s.Font("monospace"), s.SingleLine(true))
 			if len(row.DefaultParts) == 2 || len(row.Parts) == 2 {
-				ui.Text("Two-part chord: recording replaces only the first key").
+				ui.Text(locales.KeybindingsTwopartFirstKey()).
 					Style(s.FontSize(11), s.TextColor(colChromeMuted))
 			}
 		})
 		a.kbEditorRecorderEl(row, uni)
-		a.kbSourcePillEl(row.Source)
-		a.kbConflictEl(uni)
-		a.kbRowActionsEl(row.ID, row.Title, row.Source, renderChord(row.DefaultParts), false, false)
+		a.kbSourcePillEl(row.ID, row.Source)
 	})
 }
 

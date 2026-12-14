@@ -1,6 +1,8 @@
 package app
 
 import (
+	"context"
+	"os"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -11,6 +13,8 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/lsp"
 )
 
 func captureToasts(a *App) *[]string {
@@ -282,5 +286,359 @@ func TestActivateLastTabSingleTabNoop(t *testing.T) {
 	tt.Advance(50 * time.Millisecond)
 	if got := a.focusedGroupPeek().activeRel(); got != "main.go" {
 		t.Fatalf("single-tab Alt+0 active = %q, want main.go unchanged", got)
+	}
+}
+
+func TestGitWriteCommandsPack(t *testing.T) {
+	a, tt := openGitFixture(t)
+	dir := a.proj.T.RootAbs()
+	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte("package main\n// v2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "extra.txt"), []byte("new\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.refreshGit()
+	if !pollUntil(tt, func() bool {
+		st := a.gitState.status.Peek()
+		return st != nil && st.Files["main.go"].Worktree == 'M' && st.Files["extra.txt"].Untracked
+	}) {
+		t.Fatalf("fixture git status never settled: %+v", a.gitState.status.Peek())
+	}
+
+	a.openRel("main.go", nil, false)
+	tt.Advance(100 * time.Millisecond)
+
+	// git.stageActiveFile stages the active file only (no default key).
+	if !a.runCommandByID("git.stageActiveFile") {
+		t.Fatal("git.stageActiveFile missing")
+	}
+	if !pollUntil(tt, func() bool {
+		st := a.gitState.status.Peek()
+		return st != nil && st.Files["main.go"].Staged == 'M'
+	}) {
+		t.Fatalf("git.stageActiveFile did not stage main.go; status=%+v", a.gitState.status.Peek())
+	}
+	if st := a.gitState.status.Peek(); st.Files["extra.txt"].Staged == 'A' {
+		t.Fatalf("git.stageActiveFile unexpectedly staged extra.txt")
+	}
+
+	// git.unstageActiveFile unstages main.go.
+	if !a.runCommandByID("git.unstageActiveFile") {
+		t.Fatal("git.unstageActiveFile missing")
+	}
+	if !pollUntil(tt, func() bool {
+		st := a.gitState.status.Peek()
+		return st != nil && (st.Files["main.go"].Staged == '.' || st.Files["main.go"].Staged == ' ' || st.Files["main.go"].Staged == 0)
+	}) {
+		t.Fatalf("git.unstageActiveFile did not unstage main.go; status=%+v", a.gitState.status.Peek())
+	}
+
+	// git.stageAll stages both files, git.unstageAll unstages both.
+	if !a.runCommandByID("git.stageAll") {
+		t.Fatal("git.stageAll missing")
+	}
+	if !pollUntil(tt, func() bool {
+		st := a.gitState.status.Peek()
+		return st != nil && st.Files["main.go"].Staged == 'M' && st.Files["extra.txt"].Staged == 'A'
+	}) {
+		t.Fatalf("git.stageAll did not stage both files; status=%+v", a.gitState.status.Peek())
+	}
+	if !a.runCommandByID("git.unstageAll") {
+		t.Fatal("git.unstageAll missing")
+	}
+	if !pollUntil(tt, func() bool {
+		st := a.gitState.status.Peek()
+		unstaged := func(c byte) bool { return c == '.' || c == ' ' || c == 0 }
+		return st != nil && unstaged(st.Files["main.go"].Staged) &&
+			(st.Files["extra.txt"].Untracked || unstaged(st.Files["extra.txt"].Staged))
+	}) {
+		t.Fatalf("git.unstageAll did not unstage both files; status=%+v", a.gitState.status.Peek())
+	}
+
+	// git.commit reveals SCM sidebar and focuses the commit message field.
+	a.setSidebarVisible(false)
+	tt.Advance(50 * time.Millisecond)
+	if !a.runCommandByID("git.commit") {
+		t.Fatal("git.commit missing")
+	}
+	if !pollUntil(tt, func() bool {
+		return a.sidebarVisible.Peek() && a.activity.Peek() == "git" && a.gitState.msgEl.Focused()
+	}) {
+		t.Fatalf("git.commit did not reveal SCM + focus msg: visible=%v activity=%q focused=%v",
+			a.sidebarVisible.Peek(), a.activity.Peek(), a.gitState.msgEl.Focused())
+	}
+}
+
+func TestPromotedEditorCommands(t *testing.T) {
+	dir := writeViewsFixture(t)
+	if err := os.WriteFile(filepath.Join(dir, "lines.txt"), []byte("cherry  \napple\nbanana\napple\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a, tt := openViewsApp(t, dir)
+	d := a.openRel("lines.txt", nil, false)
+	if d == nil || d.State == nil {
+		t.Fatal("openRel failed")
+	}
+	d.Transient = true
+	a.previewRel = d.Rel
+	tt.Advance(100 * time.Millisecond)
+
+	// Pure selection command must not pin a transient preview tab.
+	d.State.Run(editor.SelectAll)
+	tt.Key(ui.Shift|ui.Alt, ui.KeyI)
+	tt.Advance(50 * time.Millisecond)
+	if !d.Transient {
+		t.Fatal("Shift+Alt+I (selection-only) pinned transient preview tab")
+	}
+	if n := len(d.State.Selections()); n < 2 {
+		t.Fatalf("Shift+Alt+I selections = %d, want multiple cursors", n)
+	}
+
+	// Trim trailing whitespace + Sort + Unique mutate buffer and pin preview.
+	d.State.Run(editor.SelectAll)
+	if !a.runCommandByID("editor.action.trimTrailingWhitespace") {
+		t.Fatal("trimTrailingWhitespace missing")
+	}
+	if d.Transient {
+		t.Fatal("text-mutating command did not pin transient preview tab")
+	}
+	if strings.Contains(d.Buffer.String(), "  \n") {
+		t.Fatalf("trailing whitespace remained: %q", d.Buffer.String())
+	}
+
+	d.State.Run(editor.SelectAll)
+	if !a.runCommandByID("editor.action.sortLinesAscending") {
+		t.Fatal("sortLinesAscending missing")
+	}
+	d.State.Run(editor.SelectAll)
+	if !a.runCommandByID("editor.action.uniqueLines") {
+		t.Fatal("uniqueLines missing")
+	}
+	got := strings.TrimSpace(d.Buffer.String())
+	if got != "apple\nbanana\ncherry" {
+		t.Fatalf("after sort+unique = %q, want %q", got, "apple\nbanana\ncherry")
+	}
+
+	// Transform to uppercase via command palette registry.
+	d.State.Run(editor.SelectAll)
+	if !a.runCommandByID("editor.action.transformToUppercase") {
+		t.Fatal("transformToUppercase missing")
+	}
+	if got := strings.TrimSpace(d.Buffer.String()); got != "APPLE\nBANANA\nCHERRY" {
+		t.Fatalf("after uppercase = %q, want %q", got, "APPLE\nBANANA\nCHERRY")
+	}
+}
+
+func TestOpenFileCommandInsideAndOutsideProject(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	inside := filepath.Join(dir, "main.go")
+	a.openFileDialog = func() ([]string, error) {
+		return []string{inside}, nil
+	}
+	tt.Key(ui.Cmd, ui.KeyO)
+	tt.Advance(150 * time.Millisecond)
+	if d := a.activeDoc(); d == nil || d.Rel != "main.go" {
+		t.Fatalf("Cmd+O inside project active = %v, want main.go", d)
+	}
+
+	// Empty window opens a picked file through OpenFileOnlyLaunch.
+	extDir := t.TempDir()
+	extFile := filepath.Join(extDir, "note.txt")
+	if err := os.WriteFile(extFile, []byte("hello outside\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a2 := New()
+	closeAppOnCleanup(t, a2)
+	tt2 := ui.NewTester(a2.View, 1000, 700)
+	t.Cleanup(tt2.Close)
+	tt2.Advance(100 * time.Millisecond)
+	a2.openFileDialog = func() ([]string, error) {
+		return []string{extFile}, nil
+	}
+	tt2.Key(ui.Cmd, ui.KeyO)
+	if !pollUntil(tt2, func() bool {
+		d := a2.activeDoc()
+		return d != nil && d.Rel == "note.txt"
+	}) {
+		t.Fatalf("Cmd+O on empty window did not open note.txt; active=%v", a2.activeDoc())
+	}
+}
+
+func TestQuickFixCommandAppliesChosenEditAndEmptyToasts(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	d := a.openRel("main.go", nil, false)
+	if d == nil {
+		t.Fatal("openRel failed")
+	}
+	d.Buffer.Edit(editor.Edit{Start: 0, End: d.Buffer.Len(), Text: "package main\nfunc foo() {}\n"})
+	tt.Advance(100 * time.Millisecond)
+	toasts := captureToasts(a)
+
+	var gotStart, gotEnd int
+	a.codeActionSource = func(_ context.Context, uri string, startOff, endOff int) ([]lsp.CodeAction, error) {
+		gotStart, gotEnd = startOff, endOff
+		return []lsp.CodeAction{
+			{
+				Title: "Rename foo to bar",
+				Kind:  "quickfix",
+				Edits: []lsp.Edit{{
+					URI: uri, StartLine: 1, StartChar: 5, EndLine: 1, EndChar: 8,
+					NewText: "bar", Encoding: "utf-8",
+				}},
+			},
+		}, nil
+	}
+	d.State.GoTo(editor.Pos{Line: 1, Col: 5})
+	tt.Key(ui.Cmd, ui.KeyPeriod)
+	if !pollUntil(tt, func() bool {
+		return a.pickerOpen.Peek() && a.pickerMode.Peek() == "codeactions" && tt.HasText("Rename foo to bar")
+	}) {
+		t.Fatalf("Cmd+. did not show Quick Fix picker: open=%v mode=%q texts=%q",
+			a.pickerOpen.Peek(), a.pickerMode.Peek(), tt.Texts())
+	}
+	if gotStart != gotEnd || gotStart <= 0 {
+		t.Fatalf("caret codeAction range = [%d,%d], want caret offset > 0", gotStart, gotEnd)
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Advance(100 * time.Millisecond)
+	if !strings.Contains(d.Buffer.String(), "func bar()") {
+		t.Fatalf("Quick Fix edit not applied: %q", d.Buffer.String())
+	}
+
+	// No available actions -> toast, picker stays closed.
+	a.codeActionSource = func(context.Context, string, int, int) ([]lsp.CodeAction, error) {
+		return nil, nil
+	}
+	a.QuickFixActive()
+	if !pollUntil(tt, func() bool { return len(*toasts) > 0 }) {
+		t.Fatal("empty Quick Fix did not toast")
+	}
+	if a.pickerOpen.Peek() {
+		t.Fatal("empty Quick Fix opened picker")
+	}
+}
+
+func TestFormatSelectionCommandAndUnsupportedFallback(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	d := a.openRel("main.go", nil, false)
+	if d == nil {
+		t.Fatal("openRel failed")
+	}
+	d.Buffer.Edit(editor.Edit{Start: 0, End: d.Buffer.Len(), Text: "package main\nvar   x=1\nvar y = 2\n"})
+	tt.Advance(100 * time.Millisecond)
+	toasts := captureToasts(a)
+
+	var gotStart, gotEnd int
+	a.rangeFormatSource = func(_ context.Context, uri string, startOff, endOff, tabSize int, insertSpaces bool) ([]lsp.Edit, error) {
+		gotStart, gotEnd = startOff, endOff
+		return []lsp.Edit{{
+			URI: uri, StartLine: 1, StartChar: 0, EndLine: 1, EndChar: 9,
+			NewText: "var x = 1", Encoding: "utf-8",
+		}}, nil
+	}
+	// Empty selection on line 1 expands to the full line.
+	d.State.GoTo(editor.Pos{Line: 1, Col: 3})
+	if !a.runCommandByID("editor.action.formatSelection") {
+		t.Fatal("formatSelection not registered")
+	}
+	if !pollUntil(tt, func() bool {
+		return strings.Contains(d.Buffer.String(), "var x = 1")
+	}) {
+		t.Fatalf("Format Selection did not apply edit: %q", d.Buffer.String())
+	}
+	if gotEnd <= gotStart {
+		t.Fatalf("empty-selection Format Selection range = [%d,%d], want expanded line", gotStart, gotEnd)
+	}
+
+	// Unsupported server -> friendly toast.
+	a.rangeFormatSource = func(context.Context, string, int, int, int, bool) ([]lsp.Edit, error) {
+		return nil, lsp.ErrUnsupportedRangeFormat
+	}
+	a.FormatSelectionActive()
+	if !pollUntil(tt, func() bool { return len(*toasts) > 0 }) {
+		t.Fatal("unsupported Format Selection did not toast")
+	}
+	if !strings.Contains((*toasts)[len(*toasts)-1], "range formatting") {
+		t.Fatalf("unsupported toast = %q, want range formatting message", (*toasts)[len(*toasts)-1])
+	}
+}
+
+func TestWorkspaceSymbolsCommandPickerJumpAndUnsupported(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	d := a.openRel("main.go", nil, false)
+	if d == nil {
+		t.Fatal("openRel failed")
+	}
+	d.Buffer.Edit(editor.Edit{Start: 0, End: d.Buffer.Len(), Text: "package main\n\nfunc TargetSym() {}\n"})
+	tt.Advance(100 * time.Millisecond)
+	toasts := captureToasts(a)
+
+	a.wsSymbolSource = func(_ context.Context, query string) ([]lsp.WorkspaceSymbol, error) {
+		return []lsp.WorkspaceSymbol{{
+			Name:      "TargetSym",
+			Container: "main",
+			Location:  lsp.Location{URI: d.URI(), Line: 2, Character: 5, Encoding: "utf-8"},
+		}}, nil
+	}
+	tt.Key(ui.Cmd, ui.KeyT)
+	if !pollUntil(tt, func() bool {
+		return a.pickerOpen.Peek() && a.pickerMode.Peek() == "wsSymbols" && tt.HasText("TargetSym")
+	}) {
+		t.Fatalf("Cmd+T did not show workspace symbols: open=%v mode=%q texts=%q",
+			a.pickerOpen.Peek(), a.pickerMode.Peek(), tt.Texts())
+	}
+	// Pressing Cmd+T again toggles closed.
+	tt.Key(ui.Cmd, ui.KeyT)
+	tt.Advance(100 * time.Millisecond)
+	if a.pickerOpen.Peek() {
+		t.Fatal("second Cmd+T did not close workspace symbols picker")
+	}
+	// Reopen and jump to symbol line 2.
+	tt.Key(ui.Cmd, ui.KeyT)
+	if !pollUntil(tt, func() bool { return tt.HasText("TargetSym") }) {
+		t.Fatal("reopen Cmd+T missing TargetSym")
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Advance(150 * time.Millisecond)
+	if got := d.Buffer.Pos(d.State.Cursor()).Line; got != 2 {
+		t.Fatalf("cursor line after workspace symbol jump = %d, want 2", got)
+	}
+
+	// Unsupported server closes picker and toasts.
+	a.wsSymbolSource = func(context.Context, string) ([]lsp.WorkspaceSymbol, error) {
+		return nil, lsp.ErrUnsupportedWorkspaceSymbol
+	}
+	tt.Key(ui.Cmd, ui.KeyT)
+	if !pollUntil(tt, func() bool { return len(*toasts) > 0 && !a.pickerOpen.Peek() }) {
+		t.Fatalf("unsupported workspace symbols did not toast and close: toasts=%q open=%v", *toasts, a.pickerOpen.Peek())
+	}
+}
+
+func TestShowHoverCommandTriggersOnHoverAtCaret(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	d := a.openRel("main.go", nil, false)
+	if d == nil || d.State == nil {
+		t.Fatal("openRel failed")
+	}
+	d.Buffer.Edit(editor.Edit{Start: 0, End: d.Buffer.Len(), Text: "package main\nfunc alpha() {}\n"})
+	tt.Advance(100 * time.Millisecond)
+
+	hoverOff := -1
+	d.State.OnHover = func(r editor.HoverRequest) {
+		hoverOff = r.Offset
+	}
+	d.State.GoTo(editor.Pos{Line: 1, Col: 6})
+	wantOff := d.State.Cursor()
+	if !a.runCommandByID("editor.action.showHover") {
+		t.Fatal("editor.action.showHover not registered")
+	}
+	if hoverOff != wantOff {
+		t.Fatalf("showHover offset = %d, want caret %d", hoverOff, wantOff)
 	}
 }

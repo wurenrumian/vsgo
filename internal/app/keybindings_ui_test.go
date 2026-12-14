@@ -166,10 +166,16 @@ func TestKeybindingsPageRowsAndFilter(t *testing.T) {
 	if !tt.HasText("User") || !tt.HasText("Unbound") {
 		t.Fatalf("source pills missing; texts=%q", tt.Texts())
 	}
-	if !tt.HasText("1 unrecognized rows") || !tt.HasText("1 two-part app rows") || !tt.HasText("1 editor bindings") {
-		t.Fatalf("footer counts missing; texts=%q", tt.Texts())
+	if !tt.HasText("1 unrecognized") || !tt.HasText("1 unsupported two-part") {
+		t.Fatalf("footer diagnostic warning missing; texts=%q", tt.Texts())
 	}
-	if !tt.HasText("Handled natively by the editor") {
+	if tt.HasText("hot reload is deferred") {
+		t.Fatalf("removed dev note still shown; texts=%q", tt.Texts())
+	}
+	if !tt.HasText("Open JSON") {
+		t.Fatalf("Open JSON button missing; texts=%q", tt.Texts())
+	}
+	if !tt.HasText("Built-in editor shortcut") {
 		t.Fatalf("EditorHandled note missing; texts=%q", tt.Texts())
 	}
 
@@ -358,6 +364,9 @@ func TestKeybindingsPageResetAll(t *testing.T) {
 		kbOpenPage(t, a, tt)
 		if a.kbHasOverrides() {
 			t.Fatal("empty seed reports overrides")
+		}
+		if tt.HasText("unrecognized") || tt.HasText("unsupported two-part") || tt.HasText("hot reload") {
+			t.Fatalf("clean keybindings page should not show diagnostic footer; texts=%q", tt.Texts())
 		}
 		_ = tt.Click("Reset All")
 		tt.Advance(100 * time.Millisecond)
@@ -577,4 +586,97 @@ func TestKeybindingsPageKeyboardNavEnterRecords(t *testing.T) {
 	if a.kbRecordingID.Peek() != "" || !a.kbPageOpen.Peek() {
 		t.Fatalf("Esc cancel: recording=%q pageOpen=%v", a.kbRecordingID.Peek(), a.kbPageOpen.Peek())
 	}
+}
+
+// Wide (1350px) and narrow (600px) layout check: the Source column
+// aligns to the same right inset as the header close button and the
+// footer Close button (no trailing dead gutter), footer buttons share
+// height 28 and align vertically with the footer count text, and
+// hovering a row does not change its height or shift its Source cell.
+func TestKeybindingsPageLayoutAlignmentAndHoverNoReflow(t *testing.T) {
+	checkRightEdge := func(t *testing.T, width, height float32) {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "keybindings.json")
+		if err := os.WriteFile(path, []byte(kbSeed), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("VSGO_KEYBINDINGS", path)
+		a := New()
+		closeAppOnCleanup(t, a)
+		tt := ui.NewTester(a.View, width, height)
+		t.Cleanup(tt.Close)
+		tt.Advance(150 * time.Millisecond)
+		kbOpenPage(t, a, tt)
+
+		closeHdr, ok := tt.Find("Close Keyboard Shortcuts")
+		if !ok {
+			t.Fatal("header close button missing")
+		}
+		closeFtr, ok := tt.Find("Close")
+		if !ok {
+			t.Fatal("footer Close button missing")
+		}
+		resetAll, ok := tt.Find("Reset All")
+		if !ok {
+			t.Fatal("footer Reset All button missing")
+		}
+		conflictsLabel := fmt.Sprintf("%d conflicts", kbCounts(a.kbUnifiedAll()).Conflicts)
+		conflictsBtn, ok := tt.Find(conflictsLabel)
+		if !ok {
+			t.Fatalf("footer conflicts button %q missing", conflictsLabel)
+		}
+		countsText, ok := tt.Find("kb-footer-counts")
+		if !ok {
+			t.Fatal("footer counts text missing")
+		}
+		rows := a.kbFilteredUnified()
+		if len(rows) == 0 {
+			t.Fatal("no rows")
+		}
+		firstID := rows[0].ID
+		rowBefore, ok := tt.Find("kb-row:" + firstID)
+		if !ok {
+			t.Fatalf("first row %q missing", firstID)
+		}
+		srcBefore, ok := tt.Find("kb-src:" + firstID)
+		if !ok {
+			t.Fatalf("first row source %q missing", firstID)
+		}
+
+		hdrRight := closeHdr.X + closeHdr.W
+		ftrRight := closeFtr.X + closeFtr.W
+		srcRight := srcBefore.X + srcBefore.W
+		if d := hdrRight - ftrRight; d < -2 || d > 2 {
+			t.Errorf("width=%.0f: header close right=%.1f != footer Close right=%.1f", width, hdrRight, ftrRight)
+		}
+		if d := srcRight - ftrRight; d < -2 || d > 2 {
+			t.Errorf("width=%.0f: row Source right=%.1f != footer Close right=%.1f (trailing gutter?)", width, srcRight, ftrRight)
+		}
+		for name, r := range map[string]ui.Rect{
+			"conflicts": conflictsBtn, "Reset All": resetAll, "Close": closeFtr,
+		} {
+			if r.H < 27.5 || r.H > 28.5 {
+				t.Errorf("width=%.0f: footer %s height=%.1f, want 28", width, name, r.H)
+			}
+		}
+		mid := func(r ui.Rect) float32 { return r.Y + r.H/2 }
+		if d := mid(conflictsBtn) - mid(closeFtr); d < -1.5 || d > 1.5 {
+			t.Errorf("width=%.0f: conflicts centerY=%.1f != Close centerY=%.1f", width, mid(conflictsBtn), mid(closeFtr))
+		}
+		if d := mid(countsText) - mid(conflictsBtn); d < -2 || d > 2 {
+			t.Errorf("width=%.0f: counts text centerY=%.1f != conflicts centerY=%.1f", width, mid(countsText), mid(conflictsBtn))
+		}
+
+		// Hovering the first row must not alter its height or Source x.
+		tt.MoveTo(ui.Point{X: rowBefore.X + rowBefore.W/2, Y: rowBefore.Y + rowBefore.H/2})
+		tt.Advance(50 * time.Millisecond)
+		rowAfter, _ := tt.Find("kb-row:" + firstID)
+		srcAfter, _ := tt.Find("kb-src:" + firstID)
+		if rowAfter.H != rowBefore.H || srcAfter.X != srcBefore.X || srcAfter.W != srcBefore.W {
+			t.Errorf("width=%.0f: hover triggered reflow: rowH %.1f->%.1f src (%.1f,%.1f)->(%.1f,%.1f)",
+				width, rowBefore.H, rowAfter.H, srcBefore.X, srcBefore.W, srcAfter.X, srcAfter.W)
+		}
+	}
+	t.Run("wide-1350", func(t *testing.T) { checkRightEdge(t, 1350, 820) })
+	t.Run("narrow-600", func(t *testing.T) { checkRightEdge(t, 600, 560) })
 }

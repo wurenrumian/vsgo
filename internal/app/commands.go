@@ -8,7 +8,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
@@ -89,6 +91,8 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.revealActivity("search") }},
 		{ID: "workbench.action.replaceInFiles", Title: locales.CommandWorkbenchActionReplaceInFiles(), Category: "Search", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyH,
 			Run: func() { a.showReplaceInFiles() }},
+		{ID: "workbench.action.files.openFile", Title: locales.CommandWorkbenchActionFilesOpenFile(), Category: "File", DefaultMods: ui.Cmd, DefaultKey: ui.KeyO,
+			Run: func() { a.openFileDialogAction() }},
 		{ID: "workbench.action.files.openFolder", Title: locales.CommandWorkbenchActionFilesOpenFolder(), Category: "File",
 			Run: func() { a.openFolder() }},
 		{ID: "workbench.action.openRecentProject", Title: locales.CommandWorkbenchActionOpenRecentProject(), Category: "File", DefaultMods: ui.Cmd, DefaultKey: ui.KeyR,
@@ -121,6 +125,16 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.trustActiveProject() }},
 		{ID: "workbench.action.restrictProject", Title: locales.CommandWorkbenchActionRestrictProject(), Category: "Workbench",
 			Run: func() { a.restrictActiveProject() }},
+		{ID: "git.stageActiveFile", Title: locales.CommandGitStageActiveFile(), Category: "Git",
+			Run: func() { a.gitStageActiveFile(true) }},
+		{ID: "git.unstageActiveFile", Title: locales.CommandGitUnstageActiveFile(), Category: "Git",
+			Run: func() { a.gitStageActiveFile(false) }},
+		{ID: "git.stageAll", Title: locales.CommandGitStageAll(), Category: "Git",
+			Run: func() { a.gitStageAll() }},
+		{ID: "git.unstageAll", Title: locales.CommandGitUnstageAll(), Category: "Git",
+			Run: func() { a.gitUnstageAll() }},
+		{ID: "git.commit", Title: locales.CommandGitCommit(), Category: "Git",
+			Run: func() { a.gitFocusCommit() }},
 		{ID: "git.fetch", Title: locales.CommandGitFetch(), Category: "Git",
 			Run: func() { a.gitFetch() }},
 		{ID: "git.pull", Title: locales.CommandGitPull(), Category: "Git",
@@ -178,14 +192,58 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.gotoDiagnostic(-1) }},
 		{ID: "workbench.action.showDocumentSymbols", Title: locales.CommandWorkbenchActionShowDocumentSymbols(), Category: "Editor", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyO,
 			Run: func() { a.OpenOutline() }},
+		{ID: "workbench.action.showAllSymbols", Title: locales.CommandWorkbenchActionShowAllSymbols(), Category: "Editor", DefaultMods: ui.Cmd, DefaultKey: ui.KeyT,
+			Run: func() { a.openWorkspaceSymbolsPicker() }},
 		{ID: "editor.action.rename", Title: locales.CommandEditorActionRename(), Category: "Editor", DefaultKey: ui.KeyF2,
 			Run: func() { a.BeginRename() }},
 		{ID: "editor.action.formatDocument", Title: locales.CommandEditorActionFormatDocument(), Category: "Editor", DefaultMods: ui.Shift | ui.Alt, DefaultKey: ui.KeyF,
 			Run: func() { a.FormatActive() }},
+		{ID: "editor.action.formatSelection", Title: locales.CommandEditorActionFormatSelection(), Category: "Editor",
+			Run: func() { a.FormatSelectionActive() }},
 		{ID: "editor.action.organizeImports", Title: locales.CommandEditorActionOrganizeImports(), Category: "Editor", DefaultMods: ui.Shift | ui.Alt, DefaultKey: ui.KeyO,
 			Run: func() { a.OrganizeImportsActive() }},
 		{ID: "editor.action.fixAll", Title: locales.CommandEditorActionFixAll(), Category: "Editor",
 			Run: func() { a.FixAllActive() }},
+		{ID: "editor.action.quickFix", Title: locales.CommandEditorActionQuickFix(), Category: "Editor", DefaultMods: ui.Cmd, DefaultKey: ui.KeyPeriod,
+			Run: func() { a.QuickFixActive() }},
+		{ID: "editor.action.showHover", Title: locales.CommandEditorActionShowHover(), Category: "Editor",
+			Run: func() { a.ShowHoverActive() }},
+		{ID: "editor.action.sortLinesAscending", Title: locales.CommandEditorActionSortLinesAscending(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.SortLines) }},
+		{ID: "editor.action.sortLinesCaseInsensitive", Title: locales.CommandEditorActionSortLinesCaseInsensitive(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.SortLinesCaseInsensitive) }},
+		{ID: "editor.action.reverseLines", Title: locales.CommandEditorActionReverseLines(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.ReverseLines) }},
+		{ID: "editor.action.uniqueLines", Title: locales.CommandEditorActionUniqueLines(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.UniqueLines) }},
+		{ID: "editor.action.transformToUppercase", Title: locales.CommandEditorActionTransformToUppercase(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.Uppercase) }},
+		{ID: "editor.action.transformToLowercase", Title: locales.CommandEditorActionTransformToLowercase(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.Lowercase) }},
+		{ID: "editor.action.transformToTitlecase", Title: locales.CommandEditorActionTransformToTitlecase(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.TitleCase) }},
+		{ID: "editor.action.transformToSnakecase", Title: locales.CommandEditorActionTransformToSnakecase(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.SnakeCase) }},
+		{ID: "editor.action.transformToKebabcase", Title: locales.CommandEditorActionTransformToKebabcase(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.KebabCase) }},
+		{ID: "editor.action.transformToCamelcase", Title: locales.CommandEditorActionTransformToCamelcase(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.CamelCase) }},
+		{ID: "editor.action.transformToPascalcase", Title: locales.CommandEditorActionTransformToPascalcase(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.PascalCase) }},
+		{ID: "editor.action.trimTrailingWhitespace", Title: locales.CommandEditorActionTrimTrailingWhitespace(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.TrimTrailingWhitespace) }},
+		{ID: "editor.action.transposeLetters", Title: locales.CommandEditorActionTransposeLetters(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.Transpose) }},
+		{ID: "editor.action.duplicateSelection", Title: locales.CommandEditorActionDuplicateSelection(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.DuplicateSelection) }},
+		{ID: "editor.action.addSelectionToPreviousFindMatch", Title: locales.CommandEditorActionAddSelectionToPreviousFindMatch(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.SelectPrevious) }},
+		{ID: "editor.action.insertCursorAbove", Title: locales.CommandEditorActionInsertCursorAbove(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.AddCursorAbove) }},
+		{ID: "editor.action.insertCursorBelow", Title: locales.CommandEditorActionInsertCursorBelow(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.AddCursorBelow) }},
+		{ID: "editor.action.insertCursorAtEndOfEachLineSelected", Title: locales.CommandEditorActionInsertCursorAtEndOfEachLineSelected(), Category: "Editor", DefaultMods: ui.Shift | ui.Alt, DefaultKey: ui.KeyI,
+			Run: func() { a.runActiveEditorCommand(editor.SplitSelectionIntoLines) }},
 		{ID: "editor.action.markdownPreview", Title: locales.CommandEditorActionMarkdownPreview(), Category: "Editor",
 			Run: func() { a.toggleMarkdownPreview() }},
 		{ID: "editor.action.markdownPreviewTab", Title: locales.CommandEditorActionMarkdownPreviewTab(), Category: "Editor",
@@ -348,6 +406,46 @@ func (a *App) buildCommandList() []Command {
 	}
 }
 
+// runActiveEditorCommand dispatches a framework editor command to the
+// focused editor state of the active document and pins preview tabs
+// only when the buffer text actually changed.
+func (a *App) runActiveEditorCommand(cmd editor.Command) bool {
+	d := a.activeDoc()
+	if d == nil || d.IsImage || d.Buffer == nil {
+		return false
+	}
+	st := a.focusedEditorStateFor(d)
+	if st == nil {
+		return false
+	}
+	beforeVer := d.Buffer.Version()
+	ok := st.Run(cmd)
+	if ok && d.Buffer.Version() != beforeVer {
+		a.pinEditedPreview(d)
+	}
+	return ok
+}
+
+// openFileDialogAction prompts for one or more local files and routes
+// them through OpenFileOnlyLaunch (inside-project files open in their
+// owner project; outside files reuse or open an editor-only window).
+func (a *App) openFileDialogAction() {
+	pick := a.openFileDialog
+	if pick == nil {
+		pick = func() ([]string, error) {
+			return mygo.Dialog.Open(mygo.OpenDialogOptions{
+				Title:    locales.CommandWorkbenchActionFilesOpenFile(),
+				Multiple: true,
+			})
+		}
+	}
+	paths, err := pick()
+	if err != nil || len(paths) == 0 {
+		return
+	}
+	a.OpenFileOnlyLaunch(paths, false)
+}
+
 // commandByID is an O(1) cache lookup by registry ID.
 func (a *App) commandByID(id string) (Command, bool) {
 	_ = a.commandList()
@@ -361,6 +459,7 @@ var pickerOpenerCommands = map[string]bool{
 	"workbench.action.showCommands":      true,
 	"workbench.action.openRecentProject": true,
 	"workbench.action.gotoLine":          true,
+	"workbench.action.showAllSymbols":    true,
 }
 
 // noteCommandRecent folds id to the front of the persisted recents (cap 10, deduped).

@@ -127,7 +127,7 @@ func TestOpenFolderDispatchRemote(t *testing.T) {
 	if !a.remoteBrowse.open.Peek() {
 		t.Fatalf("remote browser did not open; texts=%q", tt.Texts())
 	}
-	if !tt.HasText("Folder: . (current project root)") {
+	if !tt.HasText("Folder: .") {
 		t.Fatalf("browser root path line missing; texts=%q", tt.Texts())
 	}
 

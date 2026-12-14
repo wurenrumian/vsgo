@@ -420,7 +420,7 @@ func (a *App) problemsPanel() {
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Background(colSidebarBG),
 		s.Radius(radiusCard), s.Overflow(s.Clip)).Role(ui.RoleRegion).Label("Problems").Children(func() {
 		ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
-			ui.Text("PROBLEMS").Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+			ui.Text(locales.PanelProblems()).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
 			ui.Text(func() string {
 				if n := a.diagCount.Get(); n > 0 {
 					return fmt.Sprintf("(%d)", n)
@@ -440,7 +440,7 @@ func (a *App) problemsPanel() {
 		ui.Show(func() bool {
 			return len(st.memo.Get()) == 0
 		}, func() {
-			ui.Text("No problems found").Style(mutedText, s.Padding(6, 12))
+			ui.Text(locales.PanelNoProblems()).Style(mutedText, s.Padding(6, 12))
 		})
 		list := ui.List(st.memo,
 			func(row problemRow) string { return row.ID },

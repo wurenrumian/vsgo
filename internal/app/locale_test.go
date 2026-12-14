@@ -88,7 +88,7 @@ func TestLocalePanelRowVisible(t *testing.T) {
 	_, tt, _ := openSettingsApp(t)
 	tt.Key(ui.Cmd, ui.KeyComma)
 	tt.Advance(200 * time.Millisecond)
-	if !tt.HasText("Locale") || !tt.HasText("locale") {
+	if !tt.HasText("Locale") || !tt.HasText("Interface language.") {
 		t.Fatalf("Locale row missing from Appearance panel; texts=%q", tt.Texts())
 	}
 }

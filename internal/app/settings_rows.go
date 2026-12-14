@@ -660,7 +660,7 @@ func (a *App) panelControlEl(row settingsRow, scope string, overridden bool) {
 		return
 	}
 	if row.ManualKeybindings {
-		ui.Button("Open…").Style(styleBoxButton).Label("Keyboard Shortcuts…").
+		ui.Button(locales.SettingsOpenEllipsis()).Style(styleBoxButton).Label("Keyboard Shortcuts…").
 			OnClick(func() { a.openKeybindingsPage() })
 		return
 	}
@@ -763,9 +763,9 @@ func (a *App) panelThemeControl(row settingsRow, scope string, overridden bool) 
 		mode  string
 		label string
 	}{
-		{"system", "Follow System"},
-		{"dark", "Dark"},
-		{"light", "Light"},
+		{"system", locales.SettingsEnumFollowSystem()},
+		{"dark", locales.SettingsThemeDark()},
+		{"light", locales.SettingsThemeLight()},
 	}
 	cur := func() string {
 		if scope == panelScopeFolder {
