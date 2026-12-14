@@ -101,14 +101,20 @@ func (a *App) noteEditorInputFocus(d *buffers.Doc, st *editor.State) {
 }
 
 // splitEditorRight splits the focused group to the right.
-func (a *App) splitEditorRight() { a.splitFocusedGroup(splitAxisRow) }
+func (a *App) splitEditorRight() { a.splitFocusedGroup(splitAxisRow, false) }
 
 // splitEditorDown splits the focused group downward.
-func (a *App) splitEditorDown() { a.splitFocusedGroup(splitAxisColumn) }
+func (a *App) splitEditorDown() { a.splitFocusedGroup(splitAxisColumn, false) }
+
+// splitEditorLeft splits the focused group to the left.
+func (a *App) splitEditorLeft() { a.splitFocusedGroup(splitAxisRow, true) }
+
+// splitEditorUp splits the focused group upward.
+func (a *App) splitEditorUp() { a.splitFocusedGroup(splitAxisColumn, true) }
 
 // splitFocusedGroup adds a group on the requested axis and copies the
 // focused file into it as an independent view (Ctrl+\, D-10).
-func (a *App) splitFocusedGroup(axis string) {
+func (a *App) splitFocusedGroup(axis string, before bool) {
 	a.ensureLayout()
 	if a.groupCount() >= maxEditorGroups {
 		a.toastGroupLimit()
@@ -127,7 +133,7 @@ func (a *App) splitFocusedGroup(axis string) {
 		return
 	}
 	fresh := a.newGroup()
-	root, ok := insertGroup(a.layout, target.ID, fresh, axis, false)
+	root, ok := insertGroup(a.layout, target.ID, fresh, axis, before)
 	if !ok {
 		return
 	}
@@ -386,7 +392,7 @@ func (a *App) openMarkdownPreviewToSide() {
 		a.openMarkdownPreviewTab()
 		return
 	}
-	a.splitFocusedGroup(splitAxisRow)
+	a.splitFocusedGroup(splitAxisRow, false)
 	if a.groupCount() < 2 {
 		return
 	}

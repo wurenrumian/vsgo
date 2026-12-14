@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/buffers"
+	"vsgo/internal/locales"
 )
 
 // problemItem is one diagnostic with its document position resolved.
@@ -367,6 +368,50 @@ func (a *App) jumpToProblem(it problemItem) {
 	if st := a.focusedEditorStateFor(d); st != nil {
 		st.GoTo(it.Pos)
 	}
+}
+
+// gotoDiagnostic jumps to the next/previous diagnostic after/before
+// the caret in the flattened problemGroups order, wrapping at the
+// ends; with no diagnostics it toasts instead.
+func (a *App) gotoDiagnostic(delta int) {
+	var flat []problemItem
+	for _, g := range a.problemGroups() {
+		flat = append(flat, g.Items...)
+	}
+	if len(flat) == 0 {
+		a.toastMsg(locales.ToastNoDiagnostics())
+		return
+	}
+	idx := -1
+	if d := a.activeDoc(); d != nil {
+		off := a.activeEditorOffset(d)
+		if delta > 0 {
+			for i, it := range flat {
+				if it.Rel == d.Rel && it.Diag.Start > off {
+					idx = i
+					break
+				}
+			}
+			if idx < 0 {
+				idx = 0
+			}
+		} else {
+			for i := len(flat) - 1; i >= 0; i-- {
+				if flat[i].Rel == d.Rel && flat[i].Diag.Start < off {
+					idx = i
+					break
+				}
+			}
+			if idx < 0 {
+				idx = len(flat) - 1
+			}
+		}
+	} else if delta > 0 {
+		idx = 0
+	} else {
+		idx = len(flat) - 1
+	}
+	a.jumpToProblem(flat[idx])
 }
 
 // problemsPanel is the VS Code-style bottom panel: header with a close

@@ -64,8 +64,8 @@ func TestRecentPickerViaCommandEnterLocal(t *testing.T) {
 	if !ok {
 		t.Fatal("registry missing workbench.action.openRecentProject")
 	}
-	if cmd.Title != "Open Recent Project…" || cmd.DefaultKey != 0 {
-		t.Fatalf("command = %+v, want title Open Recent Project… with no default chord", cmd)
+	if cmd.Title != "Open Recent Project…" || cmd.DefaultMods != ui.Cmd || cmd.DefaultKey != ui.KeyR {
+		t.Fatalf("command = %+v, want title Open Recent Project… with Cmd+R default chord", cmd)
 	}
 	if !a.runCommandByID("workbench.action.openRecentProject") {
 		t.Fatal("runCommandByID(openRecentProject) = false")

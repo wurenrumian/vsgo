@@ -366,7 +366,9 @@ func partsEqual(a, b []chordPart) bool {
 
 // reservedEditorBindings are the built-in editor reservations from
 func reservedEditorBindings(goos string) []editor.Binding {
-	out := []editor.Binding{{Mods: ui.Cmd, Key: ui.KeyP, Command: editor.NoCommand}}
+	out := []editor.Binding{{Mods: ui.Cmd, Key: ui.KeyP, Command: editor.NoCommand},
+		{Mods: 0, Key: ui.KeyF8, Command: editor.NoCommand},
+		{Mods: ui.Shift, Key: ui.KeyF8, Command: editor.NoCommand}}
 	if goos != "darwin" {
 		out = append(out, editor.Binding{Mods: ui.Alt, Key: ui.KeyZ, Command: editor.NoCommand})
 	}

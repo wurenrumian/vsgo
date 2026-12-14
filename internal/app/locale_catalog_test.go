@@ -31,8 +31,8 @@ func TestLocaleCatalogKeysMatch(t *testing.T) {
 	if en["@@locale"] != "en" || zh["@@locale"] != "zh-Hans" {
 		t.Fatalf("@@locale en=%q zh=%q", en["@@locale"], zh["@@locale"])
 	}
-	if len(en) != 569 || len(zh) != 569 {
-		t.Fatalf("catalog sizes en=%d zh=%d, want 569 incl @@locale (568 messages)", len(en), len(zh))
+	if len(en) != 584 || len(zh) != 584 {
+		t.Fatalf("catalog sizes en=%d zh=%d, want 584 incl @@locale (583 messages)", len(en), len(zh))
 	}
 	for k := range en {
 		zv, ok := zh[k]
@@ -50,31 +50,43 @@ func TestLocaleCatalogKeysMatch(t *testing.T) {
 }
 
 var commandTitleSamples = map[string][2]string{
-	"workbench.action.quickOpen":           {"Quick Open File…", "快速打开文件…"},
-	"workbench.action.files.openFolder":    {"Open Folder…", "打开文件夹…"},
-	"workbench.action.findInFiles":         {"Find in Files", "在文件中查找"},
-	"git.fetch":                            {"Git: Fetch From All Remotes", "Git：从所有远程仓库获取"},
-	"git.push":                             {"Git: Push", "Git：推送"},
-	"workbench.view.explorer":              {"View: Show Explorer", "查看：显示资源管理器"},
-	"workbench.view.scm":                   {"View: Show Source Control", "查看：显示源代码管理"},
-	"workbench.action.openCrashLogFolder":  {"Help: Open Crash Log Folder", "帮助：打开崩溃日志文件夹"},
-	"help.checkForUpdates":                 {"Help: Check for Updates…", "帮助：检查更新…"},
-	"workbench.action.openSettings":        {"Preferences: Open Settings", "首选项：打开设置"},
-	"workbench.action.remote.disconnect":   {"Remote: Disconnect from SSH Host", "远程：断开 SSH 主机连接"},
-	"editor.action.formatDocument":         {"Format Document", "格式化文档"},
-	"workbench.action.files.saveAll":       {"Save All", "保存全部"},
-	"workbench.action.toggleProblemsPanel": {"View: Show Problems", "查看：显示问题面板"},
-	"workbench.action.files.saveAs":        {"Save As…", "另存为…"},
-	"workbench.action.activateProject2":    {"Project: Open Shortcut 2", "项目：打开第 2 个快捷方式"},
-	"workbench.action.activateTab2":        {"View: Open Tab 2", "视图：打开第 2 个标签"},
+	"workbench.action.quickOpen":                 {"Quick Open File…", "快速打开文件…"},
+	"workbench.action.files.openFolder":          {"Open Folder…", "打开文件夹…"},
+	"workbench.action.findInFiles":               {"Find in Files", "在文件中查找"},
+	"git.fetch":                                  {"Git: Fetch From All Remotes", "Git：从所有远程仓库获取"},
+	"git.push":                                   {"Git: Push", "Git：推送"},
+	"workbench.view.explorer":                    {"View: Show Explorer", "查看：显示资源管理器"},
+	"workbench.view.scm":                         {"View: Show Source Control", "查看：显示源代码管理"},
+	"workbench.action.openCrashLogFolder":        {"Help: Open Crash Log Folder", "帮助：打开崩溃日志文件夹"},
+	"help.checkForUpdates":                       {"Help: Check for Updates…", "帮助：检查更新…"},
+	"workbench.action.openSettings":              {"Preferences: Open Settings", "首选项：打开设置"},
+	"workbench.action.remote.disconnect":         {"Remote: Disconnect from SSH Host", "远程：断开 SSH 主机连接"},
+	"editor.action.formatDocument":               {"Format Document", "格式化文档"},
+	"workbench.action.files.saveAll":             {"Save All", "保存全部"},
+	"workbench.action.toggleProblemsPanel":       {"View: Show Problems", "查看：显示问题面板"},
+	"workbench.action.files.saveAs":              {"Save As…", "另存为…"},
+	"workbench.action.activateProject2":          {"Project: Open Shortcut 2", "项目：打开第 2 个快捷方式"},
+	"workbench.action.activateTab2":              {"View: Open Tab 2", "视图：打开第 2 个标签"},
+	"workbench.action.files.copyPath":            {"Copy Path of Active File", "复制活动文件的路径"},
+	"workbench.action.files.copyRelativePath":    {"Copy Relative Path of Active File", "复制活动文件的相对路径"},
+	"editor.action.nextMarker":                   {"Go to Next Diagnostic", "转到下一个诊断"},
+	"editor.action.prevMarker":                   {"Go to Previous Diagnostic", "转到上一个诊断"},
+	"workbench.action.revealInOSFileManager":     {"Reveal Active File in OS File Manager", "在系统文件管理器中显示活动文件"},
+	"workbench.action.moveEditorToPreviousGroup": {"Move Editor to Previous Group", "将编辑器移动到上一个组"},
+	"workbench.action.toggleFullScreen":          {"Toggle Full Screen", "切换全屏"},
+	"workbench.action.splitEditorLeft":           {"Split Editor Left", "向左拆分编辑器"},
+	"workbench.action.splitEditorUp":             {"Split Editor Up", "向上拆分编辑器"},
+	"workbench.action.moveTabLeftInGroup":        {"Move Tab Left in Group", "在组内左移标签页"},
+	"workbench.action.moveTabRightInGroup":       {"Move Tab Right in Group", "在组内右移标签页"},
+	"workbench.action.activateLastTabInGroup":    {"View: Open Last Tab", "视图：打开最后一个标签"},
 }
 
 func TestCommandTitlesEnglishVerbatim(t *testing.T) {
 	a := New()
 	closeAppOnCleanup(t, a)
 	cmds := a.commandList()
-	if len(cmds) != 107 {
-		t.Fatalf("command count = %d, want 107", len(cmds))
+	if len(cmds) != 119 {
+		t.Fatalf("command count = %d, want 119", len(cmds))
 	}
 	for id, want := range commandTitleSamples {
 		c, ok := a.commandByID(id)

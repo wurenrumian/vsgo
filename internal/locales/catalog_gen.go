@@ -706,6 +706,30 @@ func (msgs Messages) CommandWorkbenchActionSplitEditorDown() string {
 	return Catalog.Format(msgs.locale, "command_workbench_action_splitEditorDown", nil)
 }
 
+// CommandWorkbenchActionSplitEditorLeft says "Split Editor Left"
+// in the language the app shows.
+func CommandWorkbenchActionSplitEditorLeft() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionSplitEditorLeft() })
+}
+
+// CommandWorkbenchActionSplitEditorLeft says "Split Editor Left"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionSplitEditorLeft() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_splitEditorLeft", nil)
+}
+
+// CommandWorkbenchActionSplitEditorUp says "Split Editor Up"
+// in the language the app shows.
+func CommandWorkbenchActionSplitEditorUp() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionSplitEditorUp() })
+}
+
+// CommandWorkbenchActionSplitEditorUp says "Split Editor Up"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionSplitEditorUp() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_splitEditorUp", nil)
+}
+
 // CommandWorkbenchActionCloseSplitEditor says "Close Split Editor"
 // in the language the app shows.
 func CommandWorkbenchActionCloseSplitEditor() string {
@@ -826,6 +850,42 @@ func (msgs Messages) CommandWorkbenchActionMoveEditorToNextGroup() string {
 	return Catalog.Format(msgs.locale, "command_workbench_action_moveEditorToNextGroup", nil)
 }
 
+// CommandWorkbenchActionMoveEditorToPreviousGroup says "Move Editor to Previous Group"
+// in the language the app shows.
+func CommandWorkbenchActionMoveEditorToPreviousGroup() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionMoveEditorToPreviousGroup() })
+}
+
+// CommandWorkbenchActionMoveEditorToPreviousGroup says "Move Editor to Previous Group"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionMoveEditorToPreviousGroup() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_moveEditorToPreviousGroup", nil)
+}
+
+// CommandWorkbenchActionMoveTabLeftInGroup says "Move Tab Left in Group"
+// in the language the app shows.
+func CommandWorkbenchActionMoveTabLeftInGroup() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionMoveTabLeftInGroup() })
+}
+
+// CommandWorkbenchActionMoveTabLeftInGroup says "Move Tab Left in Group"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionMoveTabLeftInGroup() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_moveTabLeftInGroup", nil)
+}
+
+// CommandWorkbenchActionMoveTabRightInGroup says "Move Tab Right in Group"
+// in the language the app shows.
+func CommandWorkbenchActionMoveTabRightInGroup() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionMoveTabRightInGroup() })
+}
+
+// CommandWorkbenchActionMoveTabRightInGroup says "Move Tab Right in Group"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionMoveTabRightInGroup() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_moveTabRightInGroup", nil)
+}
+
 // CommandWorkbenchActionMoveEditorToLeftGroup says "Move Editor to Left Group"
 // in the language the app shows.
 func CommandWorkbenchActionMoveEditorToLeftGroup() string {
@@ -920,6 +980,90 @@ func CommandWorkbenchActionRevealInExplorer() string {
 // in the language of msgs.
 func (msgs Messages) CommandWorkbenchActionRevealInExplorer() string {
 	return Catalog.Format(msgs.locale, "command_workbench_action_revealInExplorer", nil)
+}
+
+// CommandWorkbenchActionFilesCopyPath says "Copy Path of Active File"
+// in the language the app shows.
+func CommandWorkbenchActionFilesCopyPath() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionFilesCopyPath() })
+}
+
+// CommandWorkbenchActionFilesCopyPath says "Copy Path of Active File"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionFilesCopyPath() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_files_copyPath", nil)
+}
+
+// CommandWorkbenchActionFilesCopyRelativePath says "Copy Relative Path of Active File"
+// in the language the app shows.
+func CommandWorkbenchActionFilesCopyRelativePath() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionFilesCopyRelativePath() })
+}
+
+// CommandWorkbenchActionFilesCopyRelativePath says "Copy Relative Path of Active File"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionFilesCopyRelativePath() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_files_copyRelativePath", nil)
+}
+
+// CommandWorkbenchActionRevealInOSFileManager says "Reveal Active File in OS File Manager"
+// in the language the app shows.
+func CommandWorkbenchActionRevealInOSFileManager() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionRevealInOSFileManager() })
+}
+
+// CommandWorkbenchActionRevealInOSFileManager says "Reveal Active File in OS File Manager"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionRevealInOSFileManager() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_revealInOSFileManager", nil)
+}
+
+// CommandEditorActionNextMarker says "Go to Next Diagnostic"
+// in the language the app shows.
+func CommandEditorActionNextMarker() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionNextMarker() })
+}
+
+// CommandEditorActionNextMarker says "Go to Next Diagnostic"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionNextMarker() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_nextMarker", nil)
+}
+
+// CommandEditorActionPrevMarker says "Go to Previous Diagnostic"
+// in the language the app shows.
+func CommandEditorActionPrevMarker() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionPrevMarker() })
+}
+
+// CommandEditorActionPrevMarker says "Go to Previous Diagnostic"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionPrevMarker() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_prevMarker", nil)
+}
+
+// CommandWorkbenchActionToggleFullScreen says "Toggle Full Screen"
+// in the language the app shows.
+func CommandWorkbenchActionToggleFullScreen() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionToggleFullScreen() })
+}
+
+// CommandWorkbenchActionToggleFullScreen says "Toggle Full Screen"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionToggleFullScreen() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_toggleFullScreen", nil)
+}
+
+// CommandWorkbenchActionActivateLastTabInGroup says "View: Open Last Tab"
+// in the language the app shows.
+func CommandWorkbenchActionActivateLastTabInGroup() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionActivateLastTabInGroup() })
+}
+
+// CommandWorkbenchActionActivateLastTabInGroup says "View: Open Last Tab"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionActivateLastTabInGroup() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_activateLastTabInGroup", nil)
 }
 
 // CommandEditorActionToggleWordWrap says "View: Toggle Word Wrap"
@@ -5180,6 +5324,42 @@ func ToastNoActiveFileToReveal() string {
 // in the language of msgs.
 func (msgs Messages) ToastNoActiveFileToReveal() string {
 	return Catalog.Format(msgs.locale, "toast_no_active_file_to_reveal", nil)
+}
+
+// ToastNoActiveFileToCopy says "No active file to copy a path from."
+// in the language the app shows.
+func ToastNoActiveFileToCopy() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoActiveFileToCopy() })
+}
+
+// ToastNoActiveFileToCopy says "No active file to copy a path from."
+// in the language of msgs.
+func (msgs Messages) ToastNoActiveFileToCopy() string {
+	return Catalog.Format(msgs.locale, "toast_no_active_file_to_copy", nil)
+}
+
+// ToastNoDiagnostics says "No diagnostics found."
+// in the language the app shows.
+func ToastNoDiagnostics() string {
+	return i18n.Say(func(l string) string { return In(l).ToastNoDiagnostics() })
+}
+
+// ToastNoDiagnostics says "No diagnostics found."
+// in the language of msgs.
+func (msgs Messages) ToastNoDiagnostics() string {
+	return Catalog.Format(msgs.locale, "toast_no_diagnostics", nil)
+}
+
+// ToastCannotRevealInOsFileManager says "Cannot reveal the active file in the OS file manager."
+// in the language the app shows.
+func ToastCannotRevealInOsFileManager() string {
+	return i18n.Say(func(l string) string { return In(l).ToastCannotRevealInOsFileManager() })
+}
+
+// ToastCannotRevealInOsFileManager says "Cannot reveal the active file in the OS file manager."
+// in the language of msgs.
+func (msgs Messages) ToastCannotRevealInOsFileManager() string {
+	return Catalog.Format(msgs.locale, "toast_cannot_reveal_in_os_file_manager", nil)
 }
 
 // ToastTabAlreadyInWindow says "This tab is already in this window."

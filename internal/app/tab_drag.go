@@ -300,6 +300,28 @@ func (a *App) reorderGroupTab(g *editorGroup, id string, index int) bool {
 	return true
 }
 
+// moveActiveTabInGroup moves the focused group's active tab one
+// slot left/right via reorderGroupTab; the ends do not wrap.
+func (a *App) moveActiveTabInGroup(delta int) bool {
+	g := a.focusedGroupPeek()
+	if g == nil {
+		return false
+	}
+	t, ok := g.activeTab()
+	if !ok {
+		return false
+	}
+	idx := g.tabIndex(t.ID)
+	to := idx + delta
+	if idx < 0 || to < 0 || to >= len(g.Tabs) {
+		return false
+	}
+	if delta > 0 {
+		return a.reorderGroupTab(g, t.ID, to+1)
+	}
+	return a.reorderGroupTab(g, t.ID, to)
+}
+
 // splitGroupWithTab makes a new group beside target and moves the tab
 // into it; the source group is kept even when it becomes empty.
 func (a *App) splitGroupWithTab(from, target *editorGroup, id, axis string, before bool) bool {

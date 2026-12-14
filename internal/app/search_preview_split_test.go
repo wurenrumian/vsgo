@@ -108,7 +108,7 @@ func TestSearchPreviewFallsBackAtGroupLimit(t *testing.T) {
 		t.Fatal("openRel README.md nil")
 	}
 	for a.groupCount() < maxEditorGroups {
-		a.splitFocusedGroup(splitAxisRow)
+		a.splitFocusedGroup(splitAxisRow, false)
 	}
 	if got := a.groupCount(); got != maxEditorGroups {
 		t.Fatalf("groupCount = %d, want %d", got, maxEditorGroups)

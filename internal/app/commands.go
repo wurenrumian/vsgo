@@ -91,7 +91,7 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.showReplaceInFiles() }},
 		{ID: "workbench.action.files.openFolder", Title: locales.CommandWorkbenchActionFilesOpenFolder(), Category: "File",
 			Run: func() { a.openFolder() }},
-		{ID: "workbench.action.openRecentProject", Title: locales.CommandWorkbenchActionOpenRecentProject(), Category: "File",
+		{ID: "workbench.action.openRecentProject", Title: locales.CommandWorkbenchActionOpenRecentProject(), Category: "File", DefaultMods: ui.Cmd, DefaultKey: ui.KeyR,
 			Run: func() { a.openRecentPicker() }},
 		{ID: "workbench.action.activateProject1", Title: locales.CommandWorkbenchActionActivateProject1(), Category: "Workbench", DefaultMods: ui.Ctrl | ui.Alt, DefaultKey: ui.Key1,
 			Run: func() { a.activateByIndex(0) }},
@@ -172,6 +172,10 @@ func (a *App) buildCommandList() []Command {
 					a.gotoSourceDefinition(d, a.activeEditorOffset(d))
 				}
 			}},
+		{ID: "editor.action.nextMarker", Title: locales.CommandEditorActionNextMarker(), Category: "Editor", DefaultKey: ui.KeyF8,
+			Run: func() { a.gotoDiagnostic(1) }},
+		{ID: "editor.action.prevMarker", Title: locales.CommandEditorActionPrevMarker(), Category: "Editor", DefaultMods: ui.Shift, DefaultKey: ui.KeyF8,
+			Run: func() { a.gotoDiagnostic(-1) }},
 		{ID: "workbench.action.showDocumentSymbols", Title: locales.CommandWorkbenchActionShowDocumentSymbols(), Category: "Editor", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyO,
 			Run: func() { a.OpenOutline() }},
 		{ID: "editor.action.rename", Title: locales.CommandEditorActionRename(), Category: "Editor", DefaultKey: ui.KeyF2,
@@ -192,6 +196,10 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.splitEditorRight() }},
 		{ID: "workbench.action.splitEditorDown", Title: locales.CommandWorkbenchActionSplitEditorDown(), Category: "Editor",
 			Run: func() { a.splitEditorDown() }},
+		{ID: "workbench.action.splitEditorLeft", Title: locales.CommandWorkbenchActionSplitEditorLeft(), Category: "Editor",
+			Run: func() { a.splitEditorLeft() }},
+		{ID: "workbench.action.splitEditorUp", Title: locales.CommandWorkbenchActionSplitEditorUp(), Category: "Editor",
+			Run: func() { a.splitEditorUp() }},
 		{ID: "workbench.action.closeSplitEditor", Title: locales.CommandWorkbenchActionCloseSplitEditor(), Category: "Editor",
 			Run: func() { a.closeSplitEditor() }},
 		{ID: "workbench.action.closeEditorGroup", Title: locales.CommandWorkbenchActionCloseEditorGroup(), Category: "Editor",
@@ -226,14 +234,22 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.activateTabByIndex(7) }},
 		{ID: "workbench.action.activateTab9", Title: locales.CommandWorkbenchActionActivateTab9(), Category: "View", DefaultMods: tabMods, DefaultKey: ui.Key9,
 			Run: func() { a.activateTabByIndex(8) }},
+		{ID: "workbench.action.activateLastTabInGroup", Title: locales.CommandWorkbenchActionActivateLastTabInGroup(), Category: "View", DefaultMods: ui.Alt, DefaultKey: ui.Key0,
+			Run: func() { a.activateLastTabInGroup() }},
 		{ID: "workbench.action.focusNextGroup", Title: locales.CommandWorkbenchActionFocusNextGroup(), Category: "Editor",
 			Run: func() { a.focusNextGroup() }},
-		{ID: "workbench.action.moveEditorToNextGroup", Title: locales.CommandWorkbenchActionMoveEditorToNextGroup(), Category: "Editor",
+		{ID: "workbench.action.moveEditorToNextGroup", Title: locales.CommandWorkbenchActionMoveEditorToNextGroup(), Category: "Editor", DefaultMods: ui.Cmd | ui.Alt, DefaultKey: ui.KeyRight,
 			Run: func() { a.moveActiveTabByGroup(1) }},
+		{ID: "workbench.action.moveEditorToPreviousGroup", Title: locales.CommandWorkbenchActionMoveEditorToPreviousGroup(), Category: "Editor", DefaultMods: ui.Cmd | ui.Alt, DefaultKey: ui.KeyLeft,
+			Run: func() { a.moveActiveTabByGroup(-1) }},
 		{ID: "workbench.action.moveEditorToLeftGroup", Title: locales.CommandWorkbenchActionMoveEditorToLeftGroup(), Category: "Editor",
 			Run: func() { a.moveActiveTabDirection(-1) }},
 		{ID: "workbench.action.moveEditorToRightGroup", Title: locales.CommandWorkbenchActionMoveEditorToRightGroup(), Category: "Editor",
 			Run: func() { a.moveActiveTabDirection(1) }},
+		{ID: "workbench.action.moveTabLeftInGroup", Title: locales.CommandWorkbenchActionMoveTabLeftInGroup(), Category: "Editor", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyPageUp,
+			Run: func() { a.moveActiveTabInGroup(-1) }},
+		{ID: "workbench.action.moveTabRightInGroup", Title: locales.CommandWorkbenchActionMoveTabRightInGroup(), Category: "Editor", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyPageDown,
+			Run: func() { a.moveActiveTabInGroup(1) }},
 		{ID: "workbench.action.moveTabToWindow", Title: locales.CommandWorkbenchActionMoveTabToWindow(), Category: "Editor",
 			Run: func() { a.openMoveTabWindowPicker() }},
 		{ID: "workbench.action.moveEditorToNewWindow", Title: locales.CommandWorkbenchActionMoveEditorToNewWindow(), Category: "Editor",
@@ -246,6 +262,12 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.closeAllInGroup(a.focusedGroupPeek()) }},
 		{ID: "workbench.action.revealInExplorer", Title: locales.CommandWorkbenchActionRevealInExplorer(), Category: "File",
 			Run: func() { a.revealInExplorer() }},
+		{ID: "workbench.action.files.copyPath", Title: locales.CommandWorkbenchActionFilesCopyPath(), Category: "File", DefaultMods: ui.Shift | ui.Alt, DefaultKey: ui.KeyC,
+			Run: func() { a.copyActiveFilePath(false) }},
+		{ID: "workbench.action.files.copyRelativePath", Title: locales.CommandWorkbenchActionFilesCopyRelativePath(), Category: "File",
+			Run: func() { a.copyActiveFilePath(true) }},
+		{ID: "workbench.action.revealInOSFileManager", Title: locales.CommandWorkbenchActionRevealInOSFileManager(), Category: "File", DefaultMods: ui.Cmd | ui.Alt, DefaultKey: ui.KeyR,
+			Run: func() { a.revealActiveInOSFileManager() }},
 		{ID: "editor.action.toggleWordWrap", Title: locales.CommandEditorActionToggleWordWrap(), Category: "Editor", DefaultMods: ui.Alt, DefaultKey: ui.KeyZ,
 			Run: func() { a.toggleWordWrap() }},
 		{ID: "workbench.action.files.save", Title: locales.CommandWorkbenchActionFilesSave(), Category: "File", DefaultMods: ui.Cmd, DefaultKey: ui.KeyS,
@@ -288,7 +310,7 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.openLinePicker() }},
 		{ID: "workbench.action.toggleSidebarVisibility", Title: locales.CommandWorkbenchActionToggleSidebarVisibility(), Category: "View", DefaultMods: ui.Cmd, DefaultKey: ui.KeyB,
 			Run: func() { a.toggleSidebarManual() }},
-		{ID: "workbench.action.files.saveAll", Title: locales.CommandWorkbenchActionFilesSaveAll(), Category: "File",
+		{ID: "workbench.action.files.saveAll", Title: locales.CommandWorkbenchActionFilesSaveAll(), Category: "File", DefaultMods: ui.Cmd | ui.Alt, DefaultKey: ui.KeyS,
 			Run: func() { a.saveAllDocs() }},
 		{ID: "workbench.action.toggleTheme", Title: locales.CommandWorkbenchActionToggleTheme(), Category: "View",
 			Run: func() { a.toggleTheme() }},
@@ -308,6 +330,8 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.zoomBy(-1) }},
 		{ID: "workbench.action.zoomReset", Title: locales.CommandWorkbenchActionZoomReset(), Category: "View", DefaultMods: ui.Cmd, DefaultKey: ui.Key0,
 			Run: func() { a.resetZoom() }},
+		{ID: "workbench.action.toggleFullScreen", Title: locales.CommandWorkbenchActionToggleFullScreen(), Category: "View", DefaultKey: ui.KeyF11,
+			Run: func() { a.toggleFullScreen() }},
 		{ID: "workbench.action.showErrors", Title: locales.CommandWorkbenchActionShowErrors(), Category: "View",
 			Run: func() { a.toggleErrors() }},
 		{ID: "workbench.action.openCrashLogFolder", Title: locales.CommandWorkbenchActionOpenCrashLogFolder(), Category: "Help",
@@ -374,6 +398,16 @@ func (a *App) activateTabByIndex(i int) {
 		return
 	}
 	a.activateTabInGroup(g, g.Tabs[i].ID)
+}
+
+// activateLastTabInGroup is the Alt+0 command body: the focused
+// group's last tab; fewer than two tabs is a no-op.
+func (a *App) activateLastTabInGroup() {
+	g := a.focusedGroupPeek()
+	if g == nil || len(g.Tabs) < 2 {
+		return
+	}
+	a.activateTabInGroup(g, g.Tabs[len(g.Tabs)-1].ID)
 }
 
 // toggleSidebarManual is the manual primary-sidebar toggle behind
@@ -480,6 +514,9 @@ var editorWindowHiddenCommands = map[string]bool{
 	"workbench.action.openNextRecentlyUsedEditorInGroup":     true,
 	"workbench.action.openPreviousRecentlyUsedEditorInGroup": true,
 	"help.checkForUpdates":                                   true, // app-level updater window, not editor-window scope
+	"workbench.action.toggleFullScreen":                      true,
+	"workbench.action.moveTabLeftInGroup":                    true,
+	"workbench.action.moveTabRightInGroup":                   true,
 }
 
 func editorWindowHiddenCommand(id string) bool {

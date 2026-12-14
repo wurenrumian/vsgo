@@ -407,6 +407,24 @@ func (a *App) AttachWindow(w *mygo.Window) {
 	a.orchestrator.wireWindow(w, a)
 }
 
+// toggleFullScreenCmd is the test seam for the native fullscreen toggle.
+var toggleFullScreenCmd = func(w *mygo.Window) {
+	if w != nil {
+		w.ToggleFullScreen()
+	}
+}
+
+// toggleFullScreen toggles full screen on this App's own window.
+func (a *App) toggleFullScreen() {
+	var w *mygo.Window
+	if a.orchestrator != nil {
+		if e := a.orchestrator.entryForApp(a); e != nil {
+			w = e.win
+		}
+	}
+	toggleFullScreenCmd(w)
+}
+
 // Orchestrator returns a's window orchestrator, creating it lazily
 // for Apps that bypassed New. Exported for main.go wiring/tests.
 func (a *App) Orchestrator() *windowOrchestrator {

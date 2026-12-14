@@ -97,6 +97,40 @@ func (a *App) revealInOSFileManager(rel string) {
 	}
 }
 
+// copyActiveFilePath copies the active doc's absolute (or, when
+// relative, project-relative) path; external/untitled docs have none.
+func (a *App) copyActiveFilePath(relative bool) {
+	d := a.activeDoc()
+	if d == nil || d.External() || d.Untitled() {
+		a.toastMsg(locales.ToastNoActiveFileToCopy())
+		return
+	}
+	if relative {
+		a.copyText(d.Rel)
+		return
+	}
+	if a.proj == nil || a.proj.T == nil {
+		a.toastMsg(locales.ToastNoActiveFileToCopy())
+		return
+	}
+	a.copyText(a.proj.T.RelToAbs(d.Rel))
+}
+
+// revealActiveInOSFileManager reveals the active doc in the OS file
+// manager; external/untitled/remote docs have no local path to reveal.
+func (a *App) revealActiveInOSFileManager() {
+	d := a.activeDoc()
+	if d == nil || a.proj == nil || a.proj.T == nil || d.External() || d.Untitled() {
+		a.toastMsg(locales.ToastCannotRevealInOsFileManager())
+		return
+	}
+	if _, isLocal := a.proj.T.(*transport.Local); !isLocal {
+		a.toastMsg(locales.ToastCannotRevealInOsFileManager())
+		return
+	}
+	a.revealInOSFileManager(d.Rel)
+}
+
 func (a *App) copyTreeSelection() bool {
 	nodes := a.treeSelectedNodes()
 	if len(nodes) == 0 {
