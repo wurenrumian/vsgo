@@ -245,7 +245,7 @@ func TestPinProjectShortcutKeepsIndex(t *testing.T) {
 	}
 }
 
-func TestPinProjectShortcutNewPrependsAndCaps(t *testing.T) {
+func TestPinProjectShortcutNewAppendsAndCaps(t *testing.T) {
 	tempSettingsFile(t)
 	a := New()
 	closeAppOnCleanup(t, a)
@@ -255,12 +255,15 @@ func TestPinProjectShortcutNewPrependsAndCaps(t *testing.T) {
 	if len(a.settings.ProjectShortcuts) != isettings.MaxProjectShortcuts {
 		t.Fatalf("row len = %d, want cap %d", len(a.settings.ProjectShortcuts), isettings.MaxProjectShortcuts)
 	}
+	if got := shortcutNames(a.settings.ProjectShortcuts); got[0] != "p00" || got[len(got)-1] != "p11" {
+		t.Fatalf("initial shortcut order = %v, want p00…p11", got)
+	}
 	a.pinProjectShortcut(shortcutTestDesc("fresh"))
 	if len(a.settings.ProjectShortcuts) != isettings.MaxProjectShortcuts {
 		t.Fatalf("row len after new pin = %d, want cap %d", len(a.settings.ProjectShortcuts), isettings.MaxProjectShortcuts)
 	}
-	if got := recentProjectName(a.settings.ProjectShortcuts[0]); got != "fresh" {
-		t.Fatalf("new shortcut not at front: %q", got)
+	if got := recentProjectName(a.settings.ProjectShortcuts[len(a.settings.ProjectShortcuts)-1]); got != "fresh" {
+		t.Fatalf("new shortcut not at end: %q", got)
 	}
 	if a.projectShortcutIndex(sessionKeyForDesc(shortcutTestDesc("p00"))) >= 0 {
 		t.Fatal("oldest shortcut should have been capped out")
@@ -309,7 +312,7 @@ func TestProjectChipDragReordersRow(t *testing.T) {
 	openBundleDir(t, a, bundleProjDir(t, "beta", map[string]string{"b.txt": "b\n"}))
 	gamma := openBundleDir(t, a, bundleProjDir(t, "gamma", map[string]string{"g.txt": "g\n"}))
 	ttA.Advance(150 * time.Millisecond)
-	if got, want := shortcutNames(a.settings.ProjectShortcuts), []string{"gamma", "beta", "alpha"}; fmt.Sprint(got) != fmt.Sprint(want) {
+	if got, want := shortcutNames(a.settings.ProjectShortcuts), []string{"alpha", "beta", "gamma"}; fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("precondition shortcuts = %v, want %v", got, want)
 	}
 	alphaRect, ok := ttA.Find("alpha")
@@ -324,7 +327,7 @@ func TestProjectChipDragReordersRow(t *testing.T) {
 	to := ui.Point{X: gammaRect.X + 2, Y: gammaRect.Y + gammaRect.H/2}
 	ttA.Drag(from, to)
 	ttA.Advance(150 * time.Millisecond)
-	if got, want := shortcutNames(a.settings.ProjectShortcuts), []string{"alpha", "gamma", "beta"}; fmt.Sprint(got) != fmt.Sprint(want) {
+	if got, want := shortcutNames(a.settings.ProjectShortcuts), []string{"beta", "alpha", "gamma"}; fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("shortcuts after chip drag = %v, want %v", got, want)
 	}
 	if a.capsuleDrag != nil && a.capsuleDrag.Active {

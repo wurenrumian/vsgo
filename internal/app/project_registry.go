@@ -288,8 +288,8 @@ func (a *App) projectShortcutIndex(key string) int {
 
 // pinProjectShortcut records desc in the shortcut row and publishes
 // it: other windows see the chip right away. A project already in
-// the row keeps its index (its fields may have changed); only a
-// genuinely new project prepends, subject to the row cap.
+// the row keeps its index (its fields may have changed); a genuinely
+// new project appends at the end, and the oldest entry drops at the cap.
 func (a *App) pinProjectShortcut(desc RecentProject) {
 	key := sessionKeyForDesc(desc)
 	if key == "" {
@@ -303,16 +303,9 @@ func (a *App) pinProjectShortcut(desc RecentProject) {
 		a.bumpBundlesVer()
 		return
 	}
-	list := make([]RecentProject, 0, len(a.settings.ProjectShortcuts)+1)
-	list = append(list, desc)
-	for _, r := range a.settings.ProjectShortcuts {
-		if sessionKeyForDesc(r) == key {
-			continue
-		}
-		list = append(list, r)
-	}
+	list := append(append([]RecentProject(nil), a.settings.ProjectShortcuts...), desc)
 	if len(list) > isettings.MaxProjectShortcuts {
-		list = list[:isettings.MaxProjectShortcuts]
+		list = list[len(list)-isettings.MaxProjectShortcuts:]
 	}
 	a.settings.ProjectShortcuts = list
 	a.saveSettings()
