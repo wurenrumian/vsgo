@@ -344,8 +344,9 @@ func (a *App) loadSSHBrowserDir(rel string) {
 	a.sshBrowse.err.Set("")
 	a.sshBrowse.loading.Set(true)
 	a.sshBrowse.entries.Set(nil)
+	ctx := a.rootContext()
 	bg.Go(func() {
-		entries, err := t.List(rel)
+		entries, err := t.List(ctx, rel)
 		a.postRun(func() {
 			if gen != a.sshBrowse.gen {
 				return

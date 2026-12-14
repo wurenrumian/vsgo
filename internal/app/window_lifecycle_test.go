@@ -270,9 +270,9 @@ type removeCountingTransport struct {
 	removes atomic.Int32
 }
 
-func (c *removeCountingTransport) Remove(rel string) error {
+func (c *removeCountingTransport) Remove(ctx context.Context, rel string) error {
 	c.removes.Add(1)
-	return c.Transport.Remove(rel)
+	return c.Transport.Remove(ctx, rel)
 }
 
 func TestDeleteRecycleFailureKeepsFileUntilConfirmed(t *testing.T) {

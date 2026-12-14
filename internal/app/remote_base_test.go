@@ -245,7 +245,7 @@ func TestSSHStubSameHostIndependentTransports(t *testing.T) {
 	if tB.closes.Load() != 0 {
 		t.Fatal("destroying A closed B's transport")
 	}
-	if _, err := tB.Stat("."); err != nil {
+	if _, err := tB.Stat(context.Background(), "."); err != nil {
 		t.Fatalf("B transport unusable after A destroy: %v", err)
 	}
 	if got := dials.Load(); got != 2 {

@@ -41,15 +41,15 @@ type Transport interface {
 	// RelURI is RelToAbs + AbsURI.
 	RelURI(rel string) string
 
-	List(rel string) ([]DirEntry, error)
-	Stat(rel string) (Info, error)
-	Read(rel string) ([]byte, error)
+	List(ctx context.Context, rel string) ([]DirEntry, error)
+	Stat(ctx context.Context, rel string) (Info, error)
+	Read(ctx context.Context, rel string) ([]byte, error)
 	// ReadPrefix reads at most n bytes from the start of rel.
 	ReadPrefix(rel string, n int64) ([]byte, error)
 	// Write creates/truncates rel; atomic (temp+rename) where possible.
-	Write(rel string, data []byte) error
+	Write(ctx context.Context, rel string, data []byte) error
 	MkdirAll(rel string) error
-	Remove(rel string) error
+	Remove(ctx context.Context, rel string) error
 	Rename(oldRel, newRel string) error
 
 	// Run runs a short command in dirRel and returns stdout.

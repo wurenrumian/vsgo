@@ -97,8 +97,9 @@ func (a *App) loadRemoteBrowseDir(rel string) {
 	a.remoteBrowse.err.Set("")
 	a.remoteBrowse.loading.Set(true)
 	a.remoteBrowse.entries.Set(nil)
+	ctx := a.gitCtx()
 	bg.Go(func() {
-		entries, err := t.List(rel)
+		entries, err := t.List(ctx, rel)
 		a.postRun(func() {
 			if gen != a.remoteBrowse.gen {
 				return

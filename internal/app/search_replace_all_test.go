@@ -19,7 +19,7 @@ type fakeClosedTransport struct {
 	onRead   func(string)
 }
 
-func (f *fakeClosedTransport) Read(rel string) ([]byte, error) {
+func (f *fakeClosedTransport) Read(ctx context.Context, rel string) ([]byte, error) {
 	if f.onRead != nil {
 		f.onRead(rel)
 	}
@@ -33,7 +33,7 @@ func (f *fakeClosedTransport) Read(rel string) ([]byte, error) {
 	return append([]byte(nil), data...), nil
 }
 
-func (f *fakeClosedTransport) Write(rel string, data []byte) error {
+func (f *fakeClosedTransport) Write(ctx context.Context, rel string, data []byte) error {
 	if err := f.writeErr[rel]; err != nil {
 		return err
 	}

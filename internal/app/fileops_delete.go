@@ -160,13 +160,13 @@ func removeForDelete(ctx context.Context, t transport.Transport, rel string, isD
 	}
 	if !canRecycle {
 		if _, isLocal := t.(*transport.Local); isLocal {
-			return t.Remove(rel)
+			return t.Remove(ctx, rel)
 		}
 		rctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		err := remoteTrash(rctx, t, rel, isDir)
 		cancel()
 		if errors.Is(err, errRemoteTrashUnavailable) {
-			return t.Remove(rel)
+			return t.Remove(ctx, rel)
 		}
 		return err
 	}
@@ -388,7 +388,7 @@ func (a *App) performDeleteCaptured(ctx context.Context, t transport.Transport, 
 					abandon()
 					return
 				}
-				done(t.Remove(rel))
+				done(t.Remove(rmCtx, rel))
 			})
 		})
 	}
@@ -420,7 +420,7 @@ func (a *App) performDeleteCaptured(ctx context.Context, t transport.Transport, 
 				locales.ToastCouldNotMoveToTrash(rel, terr.Error()))
 			return
 		}
-		done(t.Remove(rel))
+		done(t.Remove(ctx, rel))
 		return
 	}
 	if err := ctx.Err(); err != nil {

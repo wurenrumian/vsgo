@@ -2,6 +2,7 @@ package buffers
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"unicode/utf8"
 
@@ -24,7 +25,7 @@ func (m *Manager) OpenPreview(rel string) (*Doc, error) {
 	if ok {
 		return d, nil
 	}
-	info, err := m.t.Stat(rel)
+	info, err := m.t.Stat(context.Background(), rel)
 	if err != nil {
 		return nil, err
 	}

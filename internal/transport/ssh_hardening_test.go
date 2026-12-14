@@ -9,6 +9,7 @@ package transport
 
 import (
 	"bytes"
+	"context"
 	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/rand"
@@ -462,7 +463,7 @@ func TestLocalListSymlinkedDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ents, err := lt.List(".")
+	ents, err := lt.List(context.Background(), ".")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -487,7 +488,7 @@ func TestSSHListSymlinkedDir(t *testing.T) {
 	srv := s2PasswordServer(t)
 	port, _ := srv.listen(t, "tcp")
 	st := s2Dial(t, port, func(cfg *SSHConfig) { cfg.Root = filepath.ToSlash(dir) })
-	ents, err := st.List(".")
+	ents, err := st.List(context.Background(), ".")
 	if err != nil {
 		t.Fatal(err)
 	}

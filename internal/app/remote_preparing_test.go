@@ -23,7 +23,7 @@ type slowRemoteTransport struct {
 	execHit  chan struct{}
 }
 
-func (s *slowRemoteTransport) List(rel string) ([]transport.DirEntry, error) {
+func (s *slowRemoteTransport) List(ctx context.Context, rel string) ([]transport.DirEntry, error) {
 	if rel == "." && s.listGate != nil {
 		s.listOnce.Do(func() {
 			if s.listHit != nil {
@@ -32,7 +32,7 @@ func (s *slowRemoteTransport) List(rel string) ([]transport.DirEntry, error) {
 		})
 		<-s.listGate
 	}
-	return s.Transport.List(rel)
+	return s.Transport.List(ctx, rel)
 }
 
 func (s *slowRemoteTransport) Run(ctx context.Context, relDir, name string, args ...string) ([]byte, error) {

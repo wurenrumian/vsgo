@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"slices"
 
 	"vsgo/internal/buffers"
@@ -124,7 +125,7 @@ func (a *App) reopenClosedEditor() {
 			a.openRel(top, nil, false)
 			return
 		}
-		if _, err := a.proj.T.Stat(top); err != nil {
+		if _, err := a.proj.T.Stat(context.Background(), top); err != nil {
 			continue
 		}
 		if a.openRel(top, nil, false) != nil {

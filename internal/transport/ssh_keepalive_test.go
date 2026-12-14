@@ -1,6 +1,7 @@
 package transport_test
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"fmt"
@@ -244,9 +245,9 @@ func waitClosed(t *testing.T, st *transport.SSH, what string) {
 func assertCleanClosedOps(t *testing.T, st *transport.SSH) {
 	t.Helper()
 	ops := map[string]func() error{
-		"Stat": func() error { _, err := st.Stat("."); return err },
-		"Read": func() error { _, err := st.Read("a.txt"); return err },
-		"List": func() error { _, err := st.List("."); return err },
+		"Stat": func() error { _, err := st.Stat(context.Background(), "."); return err },
+		"Read": func() error { _, err := st.Read(context.Background(), "a.txt"); return err },
+		"List": func() error { _, err := st.List(context.Background(), "."); return err },
 	}
 	for name, op := range ops {
 		if err := op(); err == nil || !strings.Contains(err.Error(), "transport closed") {

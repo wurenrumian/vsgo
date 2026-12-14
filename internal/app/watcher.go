@@ -381,7 +381,7 @@ func (lw *localWatcher) flush(ctx context.Context, dirs, files map[string]bool) 
 		slices.Sort(rels)
 		for _, rel := range rels {
 			typ := lsp.WatchedDeleted
-			if _, err := lw.proj.T.Stat(rel); err == nil {
+			if _, err := lw.proj.T.Stat(ctx, rel); err == nil {
 				typ = lsp.WatchedChanged
 			}
 			watched = append(watched, lsp.WatchedFile{URI: lw.proj.T.RelURI(rel), Type: typ})
@@ -459,7 +459,7 @@ func (a *App) prefetchTree(ctx context.Context, proj *workspace.Project) {
 		if ctx.Err() != nil {
 			return
 		}
-		proj.Prefetch(dirs[0])
+		proj.PrefetchCtx(ctx, dirs[0])
 		if ctx.Err() != nil {
 			return
 		}
@@ -470,7 +470,7 @@ func (a *App) prefetchTree(ctx context.Context, proj *workspace.Project) {
 				return
 			}
 			if !proj.Cached(rel) {
-				proj.Prefetch(rel)
+				proj.PrefetchCtx(ctx, rel)
 				loadedSub = true
 			}
 		}
@@ -514,7 +514,7 @@ func (a *App) prefetchDirAsync(rel string) {
 	ctx := a.gitCtx()
 	bg.Go(func() {
 		if ctx.Err() == nil {
-			proj.Prefetch(rel)
+			proj.PrefetchCtx(ctx, rel)
 		}
 		a.postRun(func() {
 			delete(a.dirPrefetching, rel)

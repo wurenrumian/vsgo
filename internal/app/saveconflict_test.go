@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -325,14 +326,14 @@ type guardCountingTransport struct {
 	reads int
 }
 
-func (g *guardCountingTransport) Stat(rel string) (transport.Info, error) {
+func (g *guardCountingTransport) Stat(ctx context.Context, rel string) (transport.Info, error) {
 	g.stats++
-	return g.Transport.Stat(rel)
+	return g.Transport.Stat(ctx, rel)
 }
 
-func (g *guardCountingTransport) Read(rel string) ([]byte, error) {
+func (g *guardCountingTransport) Read(ctx context.Context, rel string) ([]byte, error) {
 	g.reads++
-	return g.Transport.Read(rel)
+	return g.Transport.Read(ctx, rel)
 }
 
 func TestSaveConflictRemoteTransportOverwrite(t *testing.T) {

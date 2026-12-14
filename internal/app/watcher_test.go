@@ -52,9 +52,9 @@ type statCountingTransport struct {
 	stats atomic.Int64
 }
 
-func (c *statCountingTransport) Stat(rel string) (transport.Info, error) {
+func (c *statCountingTransport) Stat(ctx context.Context, rel string) (transport.Info, error) {
 	c.stats.Add(1)
-	return c.Transport.Stat(rel)
+	return c.Transport.Stat(ctx, rel)
 }
 
 func writeWatchFixture(t *testing.T) string {

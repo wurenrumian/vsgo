@@ -260,9 +260,10 @@ func (a *App) moveNodeToDir(n workspace.Node, dirRel string) bool {
 		return false
 	}
 	t, bundle := a.proj.T, a.activeBundle
+	ctx := a.gitCtx()
 	if _, isLocal := t.(*transport.Local); !isLocal {
 		bg.Go(func() {
-			_, serr := t.Stat(newRel)
+			_, serr := t.Stat(ctx, newRel)
 			a.postRun(func() {
 				if !a.bundleTransportActive(bundle, t) {
 					return

@@ -118,13 +118,26 @@ func escapePathPreservingSlashes(p string) string {
 	return strings.Join(parts, "/")
 }
 
-func (l *Local) List(rel string) ([]DirEntry, error) {
+func ctxErr(ctx context.Context) error {
+	if ctx != nil {
+		return ctx.Err()
+	}
+	return nil
+}
+
+func (l *Local) List(ctx context.Context, rel string) ([]DirEntry, error) {
+	if err := ctxErr(ctx); err != nil {
+		return nil, err
+	}
 	ents, err := os.ReadDir(l.RelToAbs(rel))
 	if err != nil {
 		return nil, err
 	}
 	out := make([]DirEntry, 0, len(ents))
 	for _, e := range ents {
+		if err := ctxErr(ctx); err != nil {
+			return nil, err
+		}
 		info, err := e.Info()
 		if err != nil {
 			continue
@@ -141,7 +154,10 @@ func (l *Local) List(rel string) ([]DirEntry, error) {
 	return out, nil
 }
 
-func (l *Local) Stat(rel string) (Info, error) {
+func (l *Local) Stat(ctx context.Context, rel string) (Info, error) {
+	if err := ctxErr(ctx); err != nil {
+		return Info{}, err
+	}
 	fi, err := os.Stat(l.RelToAbs(rel))
 	if err != nil {
 		return Info{}, err
@@ -149,7 +165,10 @@ func (l *Local) Stat(rel string) (Info, error) {
 	return Info{IsDir: fi.IsDir(), Size: fi.Size(), ModTime: fi.ModTime()}, nil
 }
 
-func (l *Local) Read(rel string) ([]byte, error) {
+func (l *Local) Read(ctx context.Context, rel string) ([]byte, error) {
+	if err := ctxErr(ctx); err != nil {
+		return nil, err
+	}
 	return os.ReadFile(l.RelToAbs(rel))
 }
 
@@ -166,7 +185,10 @@ func (l *Local) ReadPrefix(rel string, n int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, n))
 }
 
-func (l *Local) Write(rel string, data []byte) error {
+func (l *Local) Write(ctx context.Context, rel string, data []byte) error {
+	if err := ctxErr(ctx); err != nil {
+		return err
+	}
 	abs := l.RelToAbs(rel)
 	dir := filepath.Dir(abs)
 	tmp, err := os.CreateTemp(dir, ".vsgo-tmp-*")
@@ -182,6 +204,9 @@ func (l *Local) Write(rel string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
+	if err := ctxErr(ctx); err != nil {
+		return err
+	}
 	if fi, err := os.Stat(abs); err == nil {
 		_ = os.Chmod(tmpName, fi.Mode().Perm())
 	}
@@ -192,7 +217,10 @@ func (l *Local) MkdirAll(rel string) error { return os.MkdirAll(l.RelToAbs(rel),
 
 // Remove deletes rel under the root; empty/root/escaping/absolute
 // rels are refused before any filesystem call.
-func (l *Local) Remove(rel string) error {
+func (l *Local) Remove(ctx context.Context, rel string) error {
+	if err := ctxErr(ctx); err != nil {
+		return err
+	}
 	cleaned, err := CleanRel(rel)
 	if err != nil || cleaned == "." || cleaned == "" {
 		return fmt.Errorf("remove: refusing to remove invalid or root path %q", rel)

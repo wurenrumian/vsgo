@@ -21,12 +21,12 @@ type blockingStatTransport struct {
 	once    sync.Once
 }
 
-func (b *blockingStatTransport) Stat(rel string) (transport.Info, error) {
+func (b *blockingStatTransport) Stat(ctx context.Context, rel string) (transport.Info, error) {
 	if rel == folderSettingsRel {
 		b.once.Do(func() { close(b.entered) })
 		<-b.release
 	}
-	return b.Transport.Stat(rel)
+	return b.Transport.Stat(ctx, rel)
 }
 
 func TestOpenFolderSettingsDoesNotBlockOnSlowStat(t *testing.T) {

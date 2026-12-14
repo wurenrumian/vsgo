@@ -92,8 +92,9 @@ func (a *App) gitDiscardRel(rel string) {
 		}
 		t := a.proj.T
 		bundle := a.activeBundle
+		ctx := a.gitCtx()
 		bg.Go(func() {
-			err := t.Remove(rel)
+			err := t.Remove(ctx, rel)
 			a.postRun(func() {
 				if !a.bundleIsActive(bundle) {
 					return
@@ -662,7 +663,7 @@ func (a *App) refreshGit() {
 		st := git.Refresh(ctx)
 		lost := false
 		if (st.NotRepo || st.Err != nil) && t != nil {
-			if _, err := t.Stat("."); err != nil {
+			if _, err := t.Stat(ctx, "."); err != nil {
 				lost = true
 			}
 		}

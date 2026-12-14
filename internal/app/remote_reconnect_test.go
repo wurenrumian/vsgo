@@ -57,11 +57,11 @@ type flakyTransport struct {
 	fail atomic.Bool
 }
 
-func (f *flakyTransport) Stat(rel string) (transport.Info, error) {
+func (f *flakyTransport) Stat(ctx context.Context, rel string) (transport.Info, error) {
 	if f.fail.Load() {
 		return transport.Info{}, errors.New("connection lost")
 	}
-	return f.Transport.Stat(rel)
+	return f.Transport.Stat(ctx, rel)
 }
 
 func (f *flakyTransport) Run(ctx context.Context, dirRel, name string, args ...string) ([]byte, error) {

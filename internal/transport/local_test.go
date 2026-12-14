@@ -18,10 +18,10 @@ func TestLocalRoundTrip(t *testing.T) {
 	if err := lt.MkdirAll("sub dir"); err != nil {
 		t.Fatal(err)
 	}
-	if err := lt.Write("sub dir/hello world.txt", []byte("hi")); err != nil {
+	if err := lt.Write(context.Background(), "sub dir/hello world.txt", []byte("hi")); err != nil {
 		t.Fatal(err)
 	}
-	data, err := lt.Read("sub dir/hello world.txt")
+	data, err := lt.Read(context.Background(), "sub dir/hello world.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,7 +42,7 @@ func TestLocalRoundTrip(t *testing.T) {
 	if cleaned, err := CleanRel("../escape"); err == nil {
 		t.Errorf("CleanRel(../escape) = %q, want error", cleaned)
 	}
-	entries, err := lt.List("sub dir")
+	entries, err := lt.List(context.Background(), "sub dir")
 	if err != nil || len(entries) != 1 {
 		t.Errorf("List = %v err=%v", entries, err)
 	}
@@ -164,21 +164,21 @@ func TestLocalRemoveRefusesRootAndEscapes(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{"", ".", "../escape", "/abs"} {
-		if err := lt.Remove(rel); err == nil {
+		if err := lt.Remove(context.Background(), rel); err == nil {
 			t.Errorf("Remove(%q) = nil, want refusal error", rel)
 		}
 	}
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("project root gone after refused removes: %v", err)
 	}
-	data, err := lt.Read("keep.txt")
+	data, err := lt.Read(context.Background(), "keep.txt")
 	if err != nil || string(data) != "keep" {
 		t.Fatalf("keep.txt = %q err=%v, want intact", data, err)
 	}
-	if err := lt.Remove("keep.txt"); err != nil {
+	if err := lt.Remove(context.Background(), "keep.txt"); err != nil {
 		t.Fatalf("Remove(keep.txt): %v", err)
 	}
-	if err := lt.Remove("sub"); err != nil {
+	if err := lt.Remove(context.Background(), "sub"); err != nil {
 		t.Fatalf("Remove(sub): %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "keep.txt")); !os.IsNotExist(err) {

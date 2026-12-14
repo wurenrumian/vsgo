@@ -81,7 +81,7 @@ func (f *fakeTrashTransport) Run(ctx context.Context, dirRel, name string, args 
 	return nil, nil
 }
 
-func (f *fakeTrashTransport) Remove(rel string) error {
+func (f *fakeTrashTransport) Remove(ctx context.Context, rel string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.removes++

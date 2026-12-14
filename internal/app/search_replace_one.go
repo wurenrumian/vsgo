@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"strings"
@@ -88,10 +89,10 @@ func replaceFirstMatchInClosedText(text string, line int, with string, re *regex
 }
 
 func replaceOneMatchInClosedFile(t interface {
-	Read(string) ([]byte, error)
-	Write(string, []byte) error
+	Read(context.Context, string) ([]byte, error)
+	Write(context.Context, string, []byte) error
 }, rel string, line int, with string, re *regexp.Regexp, expand bool) (int, error) {
-	data, err := t.Read(rel)
+	data, err := t.Read(context.Background(), rel)
 	if err != nil {
 		return 0, fmt.Errorf("replace: %s: %w", rel, err)
 	}
@@ -106,7 +107,7 @@ func replaceOneMatchInClosedFile(t interface {
 	if !ok {
 		return 0, nil
 	}
-	if err := t.Write(rel, buffers.EncodeText(newText, meta)); err != nil {
+	if err := t.Write(context.Background(), rel, buffers.EncodeText(newText, meta)); err != nil {
 		return 0, fmt.Errorf("replace: %s: %w", rel, err)
 	}
 	return 1, nil

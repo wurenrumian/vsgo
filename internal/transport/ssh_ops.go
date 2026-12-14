@@ -16,37 +16,71 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func (s *SSH) List(rel string) ([]DirEntry, error) {
+// runWithCtx runs a read-only SFTP call and unblocks the caller promptly
+// if ctx is cancelled. A nil or non-cancellable ctx runs inline.
+func runWithCtx[T any](ctx context.Context, fn func() (T, error)) (T, error) {
+	var zero T
+	if err := ctxErr(ctx); err != nil {
+		return zero, err
+	}
+	if ctx == nil || ctx.Done() == nil {
+		return fn()
+	}
+	type res struct {
+		val T
+		err error
+	}
+	ch := make(chan res, 1)
+	go func() {
+		v, err := fn()
+		ch <- res{val: v, err: err}
+	}()
+	select {
+	case <-ctx.Done():
+		return zero, ctx.Err()
+	case r := <-ch:
+		return r.val, r.err
+	}
+}
+
+func (s *SSH) List(ctx context.Context, rel string) ([]DirEntry, error) {
 	if s.closed.Load() {
 		return nil, errClosed
 	}
-	fis, err := s.sftp.ReadDir(s.RelToAbs(rel))
-	if err != nil {
-		return nil, err
-	}
-	out := make([]DirEntry, 0, len(fis))
-	for _, fi := range fis {
-		isDir, size := fi.IsDir(), fi.Size()
-		if fi.Mode()&os.ModeSymlink != 0 {
-			// Follow symlinks so a linked directory lists as a directory.
-			if tgt, err := s.sftp.Stat(s.RelToAbs(path.Join(rel, fi.Name()))); err == nil {
-				isDir, size = tgt.IsDir(), tgt.Size()
-			}
+	return runWithCtx(ctx, func() ([]DirEntry, error) {
+		fis, err := s.sftp.ReadDir(s.RelToAbs(rel))
+		if err != nil {
+			return nil, err
 		}
-		out = append(out, DirEntry{Name: fi.Name(), IsDir: isDir, Size: size})
-	}
-	return out, nil
+		out := make([]DirEntry, 0, len(fis))
+		for _, fi := range fis {
+			if err := ctxErr(ctx); err != nil {
+				return nil, err
+			}
+			isDir, size := fi.IsDir(), fi.Size()
+			if fi.Mode()&os.ModeSymlink != 0 {
+				// Follow symlinks so a linked directory lists as a directory.
+				if tgt, err := s.sftp.Stat(s.RelToAbs(path.Join(rel, fi.Name()))); err == nil {
+					isDir, size = tgt.IsDir(), tgt.Size()
+				}
+			}
+			out = append(out, DirEntry{Name: fi.Name(), IsDir: isDir, Size: size})
+		}
+		return out, nil
+	})
 }
 
-func (s *SSH) Stat(rel string) (Info, error) {
+func (s *SSH) Stat(ctx context.Context, rel string) (Info, error) {
 	if s.closed.Load() {
 		return Info{}, errClosed
 	}
-	fi, err := s.sftp.Stat(s.RelToAbs(rel))
-	if err != nil {
-		return Info{}, err
-	}
-	return Info{IsDir: fi.IsDir(), Size: fi.Size(), ModTime: fi.ModTime()}, nil
+	return runWithCtx(ctx, func() (Info, error) {
+		fi, err := s.sftp.Stat(s.RelToAbs(rel))
+		if err != nil {
+			return Info{}, err
+		}
+		return Info{IsDir: fi.IsDir(), Size: fi.Size(), ModTime: fi.ModTime()}, nil
+	})
 }
 
 // ReadAbs reads a remote absolute POSIX path over SFTP.
@@ -62,8 +96,13 @@ func (s *SSH) ReadAbs(abs string) ([]byte, error) {
 	return io.ReadAll(f)
 }
 
-func (s *SSH) Read(rel string) ([]byte, error) {
-	return s.ReadAbs(s.RelToAbs(rel))
+func (s *SSH) Read(ctx context.Context, rel string) ([]byte, error) {
+	if s.closed.Load() {
+		return nil, errClosed
+	}
+	return runWithCtx(ctx, func() ([]byte, error) {
+		return s.ReadAbs(s.RelToAbs(rel))
+	})
 }
 
 // ReadPrefix reads at most n bytes from the start of rel over SFTP.
@@ -82,9 +121,12 @@ func (s *SSH) ReadPrefix(rel string, n int64) ([]byte, error) {
 	return io.ReadAll(io.LimitReader(f, n))
 }
 
-func (s *SSH) Write(rel string, data []byte) error {
+func (s *SSH) Write(ctx context.Context, rel string, data []byte) error {
 	if s.closed.Load() {
 		return errClosed
+	}
+	if err := ctxErr(ctx); err != nil {
+		return err
 	}
 	abs := s.RelToAbs(rel)
 	dir := path.Dir(abs)
@@ -104,6 +146,9 @@ func (s *SSH) Write(rel string, data []byte) error {
 		return err
 	}
 	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := ctxErr(ctx); err != nil {
 		return err
 	}
 	if fi, err := s.sftp.Stat(abs); err == nil {
@@ -158,13 +203,16 @@ func (s *SSH) MkdirAll(rel string) error {
 
 // Remove refuses empty/root/escaping/absolute rels before any SFTP
 // call: RelToAbs would map them onto the root itself.
-func (s *SSH) Remove(rel string) error {
+func (s *SSH) Remove(ctx context.Context, rel string) error {
 	cleaned, err := CleanRel(rel)
 	if err != nil || cleaned == "." || cleaned == "" {
 		return fmt.Errorf("remove: refusing to remove invalid or root path %q", rel)
 	}
 	if s.closed.Load() {
 		return errClosed
+	}
+	if err := ctxErr(ctx); err != nil {
+		return err
 	}
 	return s.sftp.RemoveAll(path.Join(s.root, cleaned))
 }

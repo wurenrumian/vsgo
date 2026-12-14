@@ -720,10 +720,10 @@ func (a *App) openFolderSettings() {
 		var err error
 		if cerr := ctx.Err(); cerr != nil {
 			err = cerr
-		} else if _, serr := t.Stat(folderSettingsRel); serr != nil {
+		} else if _, serr := t.Stat(ctx, folderSettingsRel); serr != nil {
 			if merr := t.MkdirAll(".vsgo"); merr != nil {
 				err = merr
-			} else if werr := t.Write(folderSettingsRel, []byte("{}")); werr != nil {
+			} else if werr := t.Write(ctx, folderSettingsRel, []byte("{}")); werr != nil {
 				err = werr
 			} else {
 				created = true

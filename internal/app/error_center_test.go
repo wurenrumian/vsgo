@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"testing"
 	"time"
@@ -14,7 +15,7 @@ import (
 // failWriteTransport fails every Write; reads etc. delegate locally.
 type failWriteTransport struct{ transport.Transport }
 
-func (f *failWriteTransport) Write(rel string, data []byte) error {
+func (f *failWriteTransport) Write(ctx context.Context, rel string, data []byte) error {
 	return errors.New("boom write")
 }
 

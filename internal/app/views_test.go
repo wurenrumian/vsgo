@@ -74,9 +74,9 @@ type countingTransport struct {
 	reads []string
 }
 
-func (c *countingTransport) Read(rel string) ([]byte, error) {
+func (c *countingTransport) Read(ctx context.Context, rel string) ([]byte, error) {
 	c.reads = append(c.reads, rel)
-	return c.Transport.Read(rel)
+	return c.Transport.Read(ctx, rel)
 }
 
 func TestImageDocReadsBytesThroughTransport(t *testing.T) {

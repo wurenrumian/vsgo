@@ -33,7 +33,7 @@ func newFakeTransport(listings map[string][]transport.DirEntry) *fakeTransport {
 	}
 }
 
-func (f *fakeTransport) List(rel string) ([]transport.DirEntry, error) {
+func (f *fakeTransport) List(ctx context.Context, rel string) ([]transport.DirEntry, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.calls[rel]++
@@ -72,15 +72,17 @@ func (f *fakeTransport) RelToAbs(rel string) string       { return "/proj/" + re
 func (f *fakeTransport) URIToRel(string) (string, bool)   { return "", false }
 func (f *fakeTransport) AbsFromURI(string) (string, bool) { return "", false }
 func (f *fakeTransport) ReadAbs(string) ([]byte, error)   { return nil, errors.New("unused") }
-func (f *fakeTransport) Stat(string) (transport.Info, error) {
+func (f *fakeTransport) Stat(context.Context, string) (transport.Info, error) {
 	return transport.Info{}, errors.New("unused")
 }
-func (f *fakeTransport) Read(string) ([]byte, error)              { return nil, errors.New("unused") }
-func (f *fakeTransport) ReadPrefix(string, int64) ([]byte, error) { return nil, errors.New("unused") }
-func (f *fakeTransport) Write(string, []byte) error               { return errors.New("unused") }
-func (f *fakeTransport) MkdirAll(string) error                    { return errors.New("unused") }
-func (f *fakeTransport) Remove(string) error                      { return errors.New("unused") }
-func (f *fakeTransport) Rename(string, string) error              { return errors.New("unused") }
+func (f *fakeTransport) Read(context.Context, string) ([]byte, error) {
+	return nil, errors.New("unused")
+}
+func (f *fakeTransport) ReadPrefix(string, int64) ([]byte, error)    { return nil, errors.New("unused") }
+func (f *fakeTransport) Write(context.Context, string, []byte) error { return errors.New("unused") }
+func (f *fakeTransport) MkdirAll(string) error                       { return errors.New("unused") }
+func (f *fakeTransport) Remove(context.Context, string) error        { return errors.New("unused") }
+func (f *fakeTransport) Rename(string, string) error                 { return errors.New("unused") }
 func (f *fakeTransport) Run(context.Context, string, string, ...string) ([]byte, error) {
 	return nil, errors.New("unused")
 }
@@ -364,8 +366,8 @@ type cancelAfterListTransport struct {
 	calls  int
 }
 
-func (c *cancelAfterListTransport) List(rel string) ([]transport.DirEntry, error) {
-	ents, err := c.fakeTransport.List(rel)
+func (c *cancelAfterListTransport) List(ctx context.Context, rel string) ([]transport.DirEntry, error) {
+	ents, err := c.fakeTransport.List(ctx, rel)
 	c.calls++
 	if c.calls >= 1 {
 		c.cancel()

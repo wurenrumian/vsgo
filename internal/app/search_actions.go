@@ -569,8 +569,8 @@ func (a *App) replaceAllOpenDoc(d *buffers.Doc, re *regexp.Regexp, with string, 
 }
 
 type closedReplaceTransport interface {
-	Read(string) ([]byte, error)
-	Write(string, []byte) error
+	Read(context.Context, string) ([]byte, error)
+	Write(context.Context, string, []byte) error
 }
 
 // runReplaceAllClosed replaces in each closed rel in order, stopping
@@ -600,7 +600,7 @@ func replaceClosedForAll(ctx context.Context, t closedReplaceTransport, rel, q, 
 	if ctx.Err() != nil {
 		return replaceFileResult{}, true
 	}
-	data, err := t.Read(rel)
+	data, err := t.Read(ctx, rel)
 	if err != nil {
 		return replaceFileResult{Rel: rel, Status: "failed", Reason: "read failed: " + err.Error()}, false
 	}
@@ -621,7 +621,7 @@ func replaceClosedForAll(ctx context.Context, t closedReplaceTransport, rel, q, 
 	if ctx.Err() != nil {
 		return replaceFileResult{}, true
 	}
-	if err := t.Write(rel, buffers.EncodeText(newText, meta)); err != nil {
+	if err := t.Write(ctx, rel, buffers.EncodeText(newText, meta)); err != nil {
 		return replaceFileResult{Rel: rel, Status: "failed", Reason: "write failed: " + err.Error()}, false
 	}
 	return replaceFileResult{Rel: rel, Replaced: n, Status: "replaced"}, false
@@ -820,10 +820,10 @@ func (a *App) ReplaceInFile(rel string) {
 
 // replaceInClosedFile applies the scoped replace to one closed
 func replaceInClosedFile(t interface {
-	Read(string) ([]byte, error)
-	Write(string, []byte) error
+	Read(context.Context, string) ([]byte, error)
+	Write(context.Context, string, []byte) error
 }, rel, q, with string, re *regexp.Regexp, expand bool) (int, error) {
-	data, err := t.Read(rel)
+	data, err := t.Read(context.Background(), rel)
 	if err != nil {
 		return 0, fmt.Errorf("replace: %s: %w", rel, err)
 	}
@@ -838,7 +838,7 @@ func replaceInClosedFile(t interface {
 	if n == 0 {
 		return 0, nil
 	}
-	if err := t.Write(rel, buffers.EncodeText(newText, meta)); err != nil {
+	if err := t.Write(context.Background(), rel, buffers.EncodeText(newText, meta)); err != nil {
 		return 0, fmt.Errorf("replace: %s: %w", rel, err)
 	}
 	return n, nil

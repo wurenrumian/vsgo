@@ -137,10 +137,10 @@ func (s *Service) applyHunkPatch(ctx context.Context, h Hunk, mode string) error
 		return err
 	}
 	relPath := s.hunkPatchRel(ctx)
-	if err := s.t.Write(relPath, []byte(h.Patch)); err != nil {
+	if err := s.t.Write(ctx, relPath, []byte(h.Patch)); err != nil {
 		return err
 	}
-	defer func() { _ = s.t.Remove(relPath) }()
+	defer func() { _ = s.t.Remove(context.Background(), relPath) }()
 	_, err := s.t.Run(ctx, ".", "git", safeGitArgs("apply", mode, relPath)...)
 	return err
 }

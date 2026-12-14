@@ -4,6 +4,7 @@ package buffers
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -254,7 +255,7 @@ func (m *Manager) Open(rel string) (*Doc, error) {
 	if ok {
 		return d, nil
 	}
-	info, err := m.t.Stat(rel)
+	info, err := m.t.Stat(context.Background(), rel)
 	if err != nil {
 		return nil, err
 	}
@@ -264,7 +265,7 @@ func (m *Manager) Open(rel string) (*Doc, error) {
 	if info.Size > MaxOpenSize {
 		return nil, fmt.Errorf("%w: %s is too large to edit (%d > %d bytes)", ErrTooLarge, rel, info.Size, MaxOpenSize)
 	}
-	data, err := m.t.Read(rel)
+	data, err := m.t.Read(context.Background(), rel)
 	if err != nil {
 		return nil, err
 	}
@@ -476,11 +477,11 @@ func (m *Manager) Save(d *Doc) error {
 	if _, err := snap.WriteTo(&buf); err != nil {
 		return err
 	}
-	if err := m.t.Write(rel, encodeText(buf.String(), enc)); err != nil {
+	if err := m.t.Write(context.Background(), rel, encodeText(buf.String(), enc)); err != nil {
 		return err
 	}
 	d.Buffer.MarkSaved()
-	info, statErr := m.t.Stat(rel)
+	info, statErr := m.t.Stat(context.Background(), rel)
 	m.mu.Lock()
 	d.savedText = buf.String()
 	if statErr == nil {
@@ -528,10 +529,10 @@ func (m *Manager) SaveAs(d *Doc, newRel string) error {
 	if _, err := snap.WriteTo(&buf); err != nil {
 		return err
 	}
-	if err := m.t.Write(newRel, encodeText(buf.String(), enc)); err != nil {
+	if err := m.t.Write(context.Background(), newRel, encodeText(buf.String(), enc)); err != nil {
 		return err
 	}
-	info, statErr := m.t.Stat(newRel)
+	info, statErr := m.t.Stat(context.Background(), newRel)
 	uri := m.t.RelURI(newRel)
 	m.mu.Lock()
 	if _, taken := m.docs[newRel]; taken {
@@ -606,7 +607,7 @@ func (m *Manager) FetchExternal(d *Doc) (ExternalSnapshot, bool) {
 	if IsUntitledKey(rel) || truncated {
 		return ExternalSnapshot{}, false
 	}
-	info, err := m.t.Stat(rel)
+	info, err := m.t.Stat(context.Background(), rel)
 	if err != nil {
 		return ExternalSnapshot{}, false
 	}
@@ -616,7 +617,7 @@ func (m *Manager) FetchExternal(d *Doc) (ExternalSnapshot, bool) {
 	if info.Size > MaxOpenSize {
 		return ExternalSnapshot{}, false // never pull an unbounded file into RAM
 	}
-	data, err := m.t.Read(rel)
+	data, err := m.t.Read(context.Background(), rel)
 	if err != nil || int64(len(data)) > MaxOpenSize {
 		return ExternalSnapshot{}, false
 	}
@@ -688,7 +689,7 @@ func (m *Manager) CheckExternal(d *Doc) ReloadResult {
 	if IsUntitledKey(rel) || truncated {
 		return ReloadNone
 	}
-	info, err := m.t.Stat(rel)
+	info, err := m.t.Stat(context.Background(), rel)
 	if err != nil {
 		return ReloadGone
 	}
@@ -698,7 +699,7 @@ func (m *Manager) CheckExternal(d *Doc) ReloadResult {
 	if info.Size > MaxOpenSize {
 		return ReloadNone
 	}
-	data, err := m.t.Read(rel)
+	data, err := m.t.Read(context.Background(), rel)
 	if err != nil || int64(len(data)) > MaxOpenSize {
 		return ReloadNone
 	}
@@ -740,7 +741,7 @@ func (m *Manager) CheckSaveConflict(d *Doc) SaveConflict {
 	if IsUntitledKey(rel) {
 		return SaveOK
 	}
-	info, err := m.t.Stat(rel)
+	info, err := m.t.Stat(context.Background(), rel)
 	if err != nil {
 		if isNotExistErr(err) {
 			return SaveGone
@@ -753,7 +754,7 @@ func (m *Manager) CheckSaveConflict(d *Doc) SaveConflict {
 	if info.Size > MaxOpenSize {
 		return SaveChanged // cannot prove unchanged without an unbounded read
 	}
-	data, err := m.t.Read(rel)
+	data, err := m.t.Read(context.Background(), rel)
 	if err != nil {
 		if isNotExistErr(err) {
 			return SaveGone
@@ -791,14 +792,14 @@ func (m *Manager) Reload(d *Doc) error {
 	if truncated {
 		return ErrTruncatedReadOnly
 	}
-	info, err := m.t.Stat(rel)
+	info, err := m.t.Stat(context.Background(), rel)
 	if err != nil {
 		return err
 	}
 	if info.Size > MaxOpenSize {
 		return fmt.Errorf("%w: %s is too large to edit (%d > %d bytes)", ErrTooLarge, rel, info.Size, MaxOpenSize)
 	}
-	data, err := m.t.Read(rel)
+	data, err := m.t.Read(context.Background(), rel)
 	if err != nil {
 		return err
 	}

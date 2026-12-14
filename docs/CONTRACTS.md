@@ -9,6 +9,7 @@
   - `CleanRel`/`cleanRel`：`""`/`"."` 归一为 `"."`；绝对路径（`/` 前缀、`X:` 盘符）
     与向上逃逸（`..`、`../…`）一律拒绝。
   - 实现必须拒绝逃出项目根的 rel；删除类入口另有前置拒绝（见下）。
+  - `List`/`Stat`/`Read`/`Write`/`Remove` 均接受 `ctx`：前置检查取消；`SSH` 只读操作（`List`/`Stat`/`Read`）在可取消 `ctx` 下支持立即解除阻塞返回 `ctx.Err()`，`Write` 在原子提交前复检取消。
 - `Local`：本机目录实现。`RelToAbs` 对非法 rel 回退到根（绝不逃逸）；
   `AbsURI` 保证 `file:///` 前导斜杠（`E:/…` 裸写会解析成主机名）。
 - `SSHConfig`：`Host/User/Port/IdentityFile/Password/Root/Logf/HostKeyCallback/

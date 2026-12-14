@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -31,9 +32,9 @@ type recordingTransport struct {
 	reads []string
 }
 
-func (r *recordingTransport) Read(rel string) ([]byte, error) {
+func (r *recordingTransport) Read(ctx context.Context, rel string) ([]byte, error) {
 	r.reads = append(r.reads, rel)
-	return r.Local.Read(rel)
+	return r.Local.Read(ctx, rel)
 }
 
 func (r *recordingTransport) readCount(rel string) int {

@@ -49,10 +49,10 @@ func TestSSHCloseIdempotentAndOpsFailClean(t *testing.T) {
 		t.Fatalf("second Close = %v, want nil (idempotent)", err)
 	}
 	checks := map[string]error{
-		"List":  func() error { _, err := st.List("."); return err }(),
-		"Stat":  func() error { _, err := st.Stat("."); return err }(),
-		"Read":  func() error { _, err := st.Read("a.txt"); return err }(),
-		"Write": st.Write("a.txt", []byte("x")),
+		"List":  func() error { _, err := st.List(context.Background(), "."); return err }(),
+		"Stat":  func() error { _, err := st.Stat(context.Background(), "."); return err }(),
+		"Read":  func() error { _, err := st.Read(context.Background(), "a.txt"); return err }(),
+		"Write": st.Write(context.Background(), "a.txt", []byte("x")),
 		"Run": func() error {
 			_, err := st.Run(context.Background(), ".", "echo", "hi")
 			return err

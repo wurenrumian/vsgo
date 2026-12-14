@@ -322,11 +322,11 @@ type failRemoveTransport struct {
 	failRel string
 }
 
-func (f *failRemoveTransport) Remove(rel string) error {
+func (f *failRemoveTransport) Remove(ctx context.Context, rel string) error {
 	if rel == f.failRel {
 		return errors.New("remove refused")
 	}
-	return f.Transport.Remove(rel)
+	return f.Transport.Remove(ctx, rel)
 }
 
 // LookPath reports no remote trash tools so the wrapped transport falls

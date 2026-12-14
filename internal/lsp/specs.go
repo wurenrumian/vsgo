@@ -1,6 +1,7 @@
 package lsp
 
 import (
+	"context"
 	"path"
 	"sort"
 	"strings"
@@ -184,7 +185,7 @@ func (m *Manager) findRoot(spec Spec, docURI string) (rootRel, rootURI string) {
 			if dir != "." {
 				candidate = dir + "/" + marker
 			}
-			if _, err := m.t.Stat(candidate); err == nil {
+			if _, err := m.t.Stat(context.Background(), candidate); err == nil {
 				return dir, m.t.RelURI(dir)
 			}
 		}

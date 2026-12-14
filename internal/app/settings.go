@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -166,7 +167,7 @@ func loadFolderPrefs(t transport.Transport) folderPrefs {
 	if t == nil {
 		return folderPrefs{}
 	}
-	data, err := t.Read(folderSettingsRel)
+	data, err := t.Read(context.Background(), folderSettingsRel)
 	if err != nil {
 		return folderPrefs{}
 	}
@@ -775,7 +776,7 @@ func isNotExistErr(err error) bool {
 
 // readFolderSettingsMap reads .vsgo/settings.json as raw key/value
 func readFolderSettingsMap(t transport.Transport) (map[string]json.RawMessage, error) {
-	data, err := t.Read(folderSettingsRel)
+	data, err := t.Read(context.Background(), folderSettingsRel)
 	if err != nil {
 		if isNotExistErr(err) {
 			return map[string]json.RawMessage{}, nil
@@ -823,7 +824,7 @@ func (a *App) mutateFolderPref(key string, raw json.RawMessage, clear bool) erro
 	if err := t.MkdirAll(path.Dir(folderSettingsRel)); err != nil {
 		return err
 	}
-	if err := t.Write(folderSettingsRel, data); err != nil {
+	if err := t.Write(context.Background(), folderSettingsRel, data); err != nil {
 		return err
 	}
 	a.folder = loadFolderPrefs(t)

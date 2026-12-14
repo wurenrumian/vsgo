@@ -34,13 +34,18 @@ func (p *Project) Roots() []Node { return p.Children(".") }
 // Children returns cached children of rel, directories first. A
 // failed List caches nothing (next call retries); lock never spans I/O.
 func (p *Project) Children(rel string) []Node {
+	return p.ChildrenCtx(context.Background(), rel)
+}
+
+// ChildrenCtx is Children with cancellation passed through to Transport.List.
+func (p *Project) ChildrenCtx(ctx context.Context, rel string) []Node {
 	p.mu.Lock()
 	if kids, ok := p.cache[rel]; ok {
 		p.mu.Unlock()
 		return kids
 	}
 	p.mu.Unlock()
-	ents, err := p.T.List(rel)
+	ents, err := p.T.List(ctx, rel)
 	if err != nil {
 		return nil
 	}
@@ -122,7 +127,12 @@ func (p *Project) Cached(rel string) bool {
 
 // Prefetch fills rel's cache off the UI thread; failures stay uncached.
 func (p *Project) Prefetch(rel string) {
-	ents, err := p.T.List(rel)
+	p.PrefetchCtx(context.Background(), rel)
+}
+
+// PrefetchCtx is Prefetch with cancellation passed through to Transport.List.
+func (p *Project) PrefetchCtx(ctx context.Context, rel string) {
+	ents, err := p.T.List(ctx, rel)
 	if err != nil {
 		return
 	}
@@ -155,7 +165,7 @@ func (p *Project) WalkAllCtx(ctx context.Context, maxDepth, maxFiles int) []stri
 		if maxFiles > 0 && len(out) >= maxFiles {
 			return
 		}
-		for _, kid := range p.Children(rel) {
+		for _, kid := range p.ChildrenCtx(ctx, rel) {
 			if ctx.Err() != nil {
 				return
 			}

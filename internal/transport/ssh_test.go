@@ -223,15 +223,15 @@ func TestSSHTransportOps(t *testing.T) {
 	if err := st.MkdirAll("sub dir"); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Write("sub dir/hello world.txt", []byte("hi remote")); err != nil {
+	if err := st.Write(context.Background(), "sub dir/hello world.txt", []byte("hi remote")); err != nil {
 		t.Fatal(err)
 	}
-	data, err := st.Read("sub dir/hello world.txt")
+	data, err := st.Read(context.Background(), "sub dir/hello world.txt")
 	if err != nil || string(data) != "hi remote" {
 		t.Fatalf("Read = %q err=%v", data, err)
 	}
 	// Atomic write leaves no temp file behind.
-	entries, err := st.List("sub dir")
+	entries, err := st.List(context.Background(), "sub dir")
 	if err != nil || len(entries) != 1 {
 		t.Fatalf("List = %v err=%v", entries, err)
 	}
@@ -405,28 +405,28 @@ func TestSSHRemoveRefusesRootAndEscapes(t *testing.T) {
 	dir := t.TempDir()
 	port := startTestSSHServer(t)
 	st := testSSHTransport(t, port, filepath.ToSlash(dir))
-	if err := st.Write("keep.txt", []byte("keep")); err != nil {
+	if err := st.Write(context.Background(), "keep.txt", []byte("keep")); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.MkdirAll("sub"); err != nil {
 		t.Fatal(err)
 	}
 	for _, rel := range []string{"", ".", "../escape", "/abs"} {
-		if err := st.Remove(rel); err == nil {
+		if err := st.Remove(context.Background(), rel); err == nil {
 			t.Errorf("Remove(%q) = nil, want refusal error", rel)
 		}
 	}
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("project root gone after refused removes: %v", err)
 	}
-	data, err := st.Read("keep.txt")
+	data, err := st.Read(context.Background(), "keep.txt")
 	if err != nil || string(data) != "keep" {
 		t.Fatalf("keep.txt = %q err=%v, want intact", data, err)
 	}
-	if err := st.Remove("keep.txt"); err != nil {
+	if err := st.Remove(context.Background(), "keep.txt"); err != nil {
 		t.Fatalf("Remove(keep.txt): %v", err)
 	}
-	if err := st.Remove("sub"); err != nil {
+	if err := st.Remove(context.Background(), "sub"); err != nil {
 		t.Fatalf("Remove(sub): %v", err)
 	}
 }
@@ -440,28 +440,28 @@ func TestSSHRenameOverPreservesDestinationOnFailure(t *testing.T) {
 	port := startTestSSHServer(t)
 	st := testSSHTransport(t, port, filepath.ToSlash(dir))
 
-	if err := st.Write("dest.txt", []byte("original")); err != nil {
+	if err := st.Write(context.Background(), "dest.txt", []byte("original")); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.Write("src.txt", []byte("replacement")); err != nil {
+	if err := st.Write(context.Background(), "src.txt", []byte("replacement")); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.Rename("src.txt", "dest.txt"); err != nil {
 		t.Fatalf("Rename over existing dest: %v", err)
 	}
-	data, err := st.Read("dest.txt")
+	data, err := st.Read(context.Background(), "dest.txt")
 	if err != nil || string(data) != "replacement" {
 		t.Fatalf("dest.txt = %q err=%v, want replacement (overwrite)", data, err)
 	}
 	// Atomic Write over the same path also overwrites cleanly.
-	if err := st.Write("dest.txt", []byte("written over")); err != nil {
+	if err := st.Write(context.Background(), "dest.txt", []byte("written over")); err != nil {
 		t.Fatalf("Write over existing: %v", err)
 	}
 	// Failing rename (missing source) must preserve the destination.
 	if err := st.Rename("missing.txt", "dest.txt"); err == nil {
 		t.Fatal("Rename(missing -> dest) = nil, want error")
 	}
-	data, err = st.Read("dest.txt")
+	data, err = st.Read(context.Background(), "dest.txt")
 	if err != nil || string(data) != "written over" {
 		t.Fatalf("dest.txt after failed rename = %q err=%v, want preserved %q", data, err, "written over")
 	}

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"path"
 	"runtime"
@@ -162,7 +163,7 @@ func (a *App) pasteTreeSelection() bool {
 }
 
 // uniqueCopyRel picks a non-colliding copy target under dstDir ("a copy.go", "a copy 2.go", ...).
-func uniqueCopyRel(t transport.Transport, dstDir, base string, isDir bool) (string, error) {
+func uniqueCopyRel(ctx context.Context, t transport.Transport, dstDir, base string, isDir bool) (string, error) {
 	ext := ""
 	stem := base
 	if !isDir {
@@ -174,7 +175,7 @@ func uniqueCopyRel(t transport.Transport, dstDir, base string, isDir bool) (stri
 	if err != nil {
 		return "", err
 	}
-	if _, serr := t.Stat(cand); serr != nil {
+	if _, serr := t.Stat(ctx, cand); serr != nil {
 		return cand, nil
 	}
 	for n := 1; n < 1000; n++ {
@@ -186,27 +187,27 @@ func uniqueCopyRel(t transport.Transport, dstDir, base string, isDir bool) (stri
 		if err != nil {
 			return "", err
 		}
-		if _, serr := t.Stat(cand); serr != nil {
+		if _, serr := t.Stat(ctx, cand); serr != nil {
 			return cand, nil
 		}
 	}
 	return "", fmt.Errorf("too many copies of %s", base)
 }
 
-func copyRelRecursive(t transport.Transport, srcRel, dstRel string, depth int) error {
+func copyRelRecursive(ctx context.Context, t transport.Transport, srcRel, dstRel string, depth int) error {
 	if depth > 32 {
 		return fmt.Errorf("copy depth limit exceeded at %s", srcRel)
 	}
-	info, err := t.Stat(srcRel)
+	info, err := t.Stat(ctx, srcRel)
 	if err != nil {
 		return err
 	}
 	if !info.IsDir {
-		data, err := t.Read(srcRel)
+		data, err := t.Read(ctx, srcRel)
 		if err != nil {
 			return err
 		}
-		return t.Write(dstRel, data)
+		return t.Write(ctx, dstRel, data)
 	}
 	if dstRel == srcRel || strings.HasPrefix(dstRel, srcRel+"/") {
 		return fmt.Errorf("cannot copy folder %s into itself", srcRel)
@@ -214,7 +215,7 @@ func copyRelRecursive(t transport.Transport, srcRel, dstRel string, depth int) e
 	if err := t.MkdirAll(dstRel); err != nil {
 		return err
 	}
-	entries, err := t.List(srcRel)
+	entries, err := t.List(ctx, srcRel)
 	if err != nil {
 		return err
 	}
@@ -227,7 +228,7 @@ func copyRelRecursive(t transport.Transport, srcRel, dstRel string, depth int) e
 		if err != nil {
 			return err
 		}
-		if err := copyRelRecursive(t, childSrc, childDst, depth+1); err != nil {
+		if err := copyRelRecursive(ctx, t, childSrc, childDst, depth+1); err != nil {
 			return err
 		}
 	}
@@ -240,18 +241,19 @@ func (a *App) pasteTreeIntoDir(dstDir string) {
 	}
 	sources := append([]string(nil), a.treeClipRels...)
 	t, bundle := a.proj.T, a.activeBundle
+	ctx := a.gitCtx()
 	runPaste := func() ([]string, error) {
 		var created []string
 		for _, src := range sources {
-			info, err := t.Stat(src)
+			info, err := t.Stat(ctx, src)
 			if err != nil {
 				return created, err
 			}
-			dst, err := uniqueCopyRel(t, dstDir, path.Base(src), info.IsDir)
+			dst, err := uniqueCopyRel(ctx, t, dstDir, path.Base(src), info.IsDir)
 			if err != nil {
 				return created, err
 			}
-			if err := copyRelRecursive(t, src, dst, 0); err != nil {
+			if err := copyRelRecursive(ctx, t, src, dst, 0); err != nil {
 				return created, err
 			}
 			created = append(created, dst)
@@ -349,10 +351,11 @@ func (a *App) promptNewFile(dir string) {
 			return
 		}
 		t, bundle := a.proj.T, a.activeBundle
+		ctx := a.gitCtx()
 		if _, isLocal := t.(*transport.Local); !isLocal {
 			bg.Go(func() {
 				msg, ok := "", true
-				if _, err := t.Stat(rel); err == nil {
+				if _, err := t.Stat(ctx, rel); err == nil {
 					msg, ok = locales.ToastFileAlreadyExists(rel), false
 				} else if p := path.Dir(rel); p != "." {
 					if err := t.MkdirAll(p); err != nil {
@@ -360,7 +363,7 @@ func (a *App) promptNewFile(dir string) {
 					}
 				}
 				if ok {
-					if err := t.Write(rel, []byte{}); err != nil {
+					if err := t.Write(ctx, rel, []byte{}); err != nil {
 						msg, ok = err.Error(), false
 					}
 				}
@@ -381,7 +384,7 @@ func (a *App) promptNewFile(dir string) {
 			})
 			return
 		}
-		if _, err := t.Stat(rel); err == nil {
+		if _, err := t.Stat(ctx, rel); err == nil {
 			a.toastMsg(locales.ToastFileAlreadyExists(rel))
 			return
 		}
@@ -391,7 +394,7 @@ func (a *App) promptNewFile(dir string) {
 				return
 			}
 		}
-		if err := t.Write(rel, []byte{}); err != nil {
+		if err := t.Write(ctx, rel, []byte{}); err != nil {
 			a.toastMsg(err.Error())
 			return
 		}
@@ -564,7 +567,7 @@ func (a *App) saveAsToDoc(d *buffers.Doc, target string) {
 		a.saveDocMode(d, true)
 		return
 	}
-	if _, err := a.proj.T.Stat(target); err == nil {
+	if _, err := a.proj.T.Stat(context.Background(), target); err == nil {
 		if !a.confirmCloseRemote(locales.DialogOverwriteConfirm(target), locales.DialogOverwrite()) {
 			return
 		}

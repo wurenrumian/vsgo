@@ -2,6 +2,7 @@ package buffers
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -198,7 +199,7 @@ func TestApplyExternalAdoptsNewCoding(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "a.txt"), gbk, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	info, err := lt.Stat("a.txt")
+	info, err := lt.Stat(context.Background(), "a.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +253,7 @@ func TestApplyExternalUnchangedCRLFIsNone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	info, err := lt.Stat("a.txt")
+	info, err := lt.Stat(context.Background(), "a.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
