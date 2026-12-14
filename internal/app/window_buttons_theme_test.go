@@ -2,8 +2,10 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 // The native caption-button theme follows the effective appearance via
@@ -64,6 +66,41 @@ func TestWindowButtonsThemeFollowsEffectiveDark(t *testing.T) {
 	// Source mapping is the whole selection rule.
 	if windowButtonsThemeSource(true) != mygo.ThemeDark || windowButtonsThemeSource(false) != mygo.ThemeLight {
 		t.Fatal("windowButtonsThemeSource mapping wrong")
+	}
+}
+
+// Follow-system mode: when the OS flips appearance, the resolved window
+// theme change re-syncs the caption buttons without a manual theme action.
+func TestWindowButtonsThemeFollowsSystemAppearance(t *testing.T) {
+	prev := setWindowButtonsTheme
+	var calls []mygo.ThemeSource
+	setWindowButtonsTheme = func(w *mygo.Window, src mygo.ThemeSource) {
+		calls = append(calls, src)
+	}
+	t.Cleanup(func() { setWindowButtonsTheme = prev })
+
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.themeMode.Set("system")
+	o := newWindowOrchestrator()
+	a.orchestrator = o
+	e := o.ensureRegistered(a)
+	e.win = &mygo.Window{}
+	tt := ui.NewTester(a.View, 800, 600)
+	defer tt.Close()
+	tt.Advance(50 * time.Millisecond)
+	calls = nil
+
+	tt.SetDark(true)
+	tt.Advance(100 * time.Millisecond)
+	if len(calls) == 0 || calls[len(calls)-1] != mygo.ThemeDark {
+		t.Fatalf("system dark sync calls = %v, want ThemeDark", calls)
+	}
+	calls = nil
+	tt.SetDark(false)
+	tt.Advance(100 * time.Millisecond)
+	if len(calls) == 0 || calls[len(calls)-1] != mygo.ThemeLight {
+		t.Fatalf("system light sync calls = %v, want ThemeLight", calls)
 	}
 }
 

@@ -23,6 +23,7 @@ func (a *App) editorWindowView(ew *editorWindow) {
 	ew.toastAction = c.ToastAction
 	c.SetMenuPresentation(ui.PopoverMenus)
 	a.applyTheme(c)
+	a.watchWindowButtonsTheme(c)
 	if z := a.settings.Zoom; z != 0 {
 		c.SetZoom(z)
 	} else {

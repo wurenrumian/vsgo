@@ -123,6 +123,7 @@ func (a *App) View() {
 	a.initUpdater()
 
 	a.applyTheme(c)
+	a.watchWindowButtonsTheme(c)
 	if a.settings.Zoom != 0 && a.settings.Zoom != 1 {
 		c.SetZoom(a.settings.Zoom)
 	}
@@ -438,12 +439,15 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 			ui.Icon(icon).Style(s.Width(24), s.Height(24), s.TextColor(ink))
 			if id == "git" {
 				ui.Show(func() bool { return gitChangeCount(a.gitState.status.Get()) > 0 }, func() {
-					ui.Text(func() string { return badgeCount(gitChangeCount(a.gitState.status.Get())) }).Style(
+					ui.Box().Style(
 						s.MinWidth(14), s.Height(14), s.Padding(0, 3), s.Radius(7),
-						s.Background(s.Hex("#4c7da8")), s.TextColor(s.Hex("#ffffff")),
-						s.FontSize(9), s.TextAlign(s.Center), s.SingleLine(true),
+						s.Background(s.Hex("#4c7da8")), s.Justify(s.Center), s.Align(s.Center),
 						s.JustifySelf(s.End), s.AlignSelf(s.End), s.Margin(2),
-					)
+					).Children(func() {
+						ui.Text(func() string { return badgeCount(gitChangeCount(a.gitState.status.Get())) }).Style(
+							s.FontSize(9), s.TextColor(s.Hex("#ffffff")), s.SingleLine(true),
+						)
+					})
 				})
 			}
 		})

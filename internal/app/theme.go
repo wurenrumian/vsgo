@@ -206,6 +206,19 @@ func (a *App) applyWindowButtonsTheme(w *mygo.Window) {
 	setWindowButtonsTheme(w, windowButtonsThemeSource(a.effectiveDark()))
 }
 
+// watchWindowButtonsTheme re-applies the caption theme when the window's
+// resolved theme flips (OS auto light/dark while following the system).
+func (a *App) watchWindowButtonsTheme(c *ui.Context) {
+	if a == nil || c == nil {
+		return
+	}
+	ui.Watch(func() bool { return c.Theme().Dark }, func(dark, prev bool) {
+		if dark != prev {
+			a.syncWindowButtonsTheme()
+		}
+	})
+}
+
 // syncWindowButtonsTheme re-applies the caption theme to this App's own
 // workspace window and its editor-only satellite windows. Other Apps
 // cover their own windows when their theme re-applies.
