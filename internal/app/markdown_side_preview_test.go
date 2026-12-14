@@ -170,13 +170,26 @@ func TestMarkdownPreviewEyeMenuAndSplitIcon(t *testing.T) {
 	// ▾ menu lists all three modes; choosing one remembers + opens it.
 	click("md-eye-menu")
 	tt.Advance(150 * time.Millisecond)
-	menu := tt.Menu()
+	if tt.Menu() != nil {
+		t.Fatalf("mode menu should be drawn in the window, not a system menu: %q", tt.Menu())
+	}
 	for _, want := range []string{"Preview in Editor", "Preview in New Tab", "Preview to the Side"} {
-		if !slices.Contains(menu, want) {
-			t.Fatalf("eye menu missing %q: menu=%q", want, menu)
+		if !tt.HasText(want) {
+			t.Fatalf("eye menu missing %q; texts=%q", want, tt.Texts())
 		}
 	}
-	if err := tt.ChooseMenuItem("Preview in Editor"); err != nil {
+	// Drawn below the ▾ and lined up with its end, not the eye's.
+	if btn, ok := tt.Find("md-eye-menu"); ok {
+		if row, ok := tt.Find("Preview in Editor"); ok {
+			if row.Y < btn.Y+btn.H {
+				t.Fatalf("menu opens above its button: row %+v, button %+v", row, btn)
+			}
+			if d := row.X + row.W - (btn.X + btn.W); d < -10 || d > 6 {
+				t.Fatalf("menu not lined up with the button's end: row right %.1f, button right %.1f", row.X+row.W, btn.X+btn.W)
+			}
+		}
+	}
+	if err := tt.Click("Preview in Editor"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(200 * time.Millisecond)
@@ -192,15 +205,21 @@ func TestMarkdownPreviewEyeMenuAndSplitIcon(t *testing.T) {
 		t.Fatal("eye click did not close the pane preview")
 	}
 
-	// Split icon: one click opens side preview, next click closes it.
+	// Split icon is a plain editor split: it never opens a preview.
 	click("md-split")
 	tt.Advance(200 * time.Millisecond)
 	if n := a.groupCount(); n != 2 {
 		t.Fatalf("split icon groups = %d, want 2", n)
 	}
-	click("md-split")
+	if slices.Contains(a.mdPreviewTabs.Peek(), "note.md") {
+		t.Fatalf("split icon opened a preview tab; tabs=%v", a.mdPreviewTabs.Peek())
+	}
+	if open := a.markdownPreviewOpenMode("note.md"); open != "" {
+		t.Fatalf("split icon opened a %q preview, want none", open)
+	}
+	a.closeGroup(a.groupAt(1))
 	if !pollUntil(tt, func() bool { return a.groupCount() == 1 }) {
-		t.Fatalf("second split click did not restore one group; groups=%d", a.groupCount())
+		t.Fatalf("closing the split group left %d groups", a.groupCount())
 	}
 
 	// Non-Markdown files show neither icon.

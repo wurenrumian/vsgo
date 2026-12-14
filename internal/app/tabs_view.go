@@ -341,19 +341,15 @@ func (a *App) breadcrumbs(rel string) {
 	})
 }
 
-// markdownPreviewButtons are the breadcrumb row's Markdown preview
-// controls: the eye (toggle per markdownPreviewMode), its ▾ mode
-// menu, and the one-click side split. Fixed-size so narrow windows
+// markdownPreviewButtons are the breadcrumb row's Markdown controls:
+// the eye (toggle per markdownPreviewMode) with its compact mode
+// menu, and a plain split-editor button. Fixed-size so narrow windows
 // keep them clickable while the path truncates.
 func (a *App) markdownPreviewButtons(rel string) {
 	open := a.markdownPreviewOpenMode(displayRelForMarkdown(rel, a.bufsDoc(rel)))
 	eyeInk := colChromeMuted
 	if open != "" {
 		eyeInk = s.Palette.Accent
-	}
-	splitInk := colChromeMuted
-	if open == "side" {
-		splitInk = s.Palette.Accent
 	}
 	btnStyle := func(ink s.Color) s.Attr {
 		return s.Of(s.Width(24), s.Height(20), s.NoShrink(true), s.Radius(radiusControl), s.BorderWidth(0),
@@ -367,13 +363,16 @@ func (a *App) markdownPreviewButtons(rel string) {
 			ui.Icon(iconEye).Style(s.Width(15), s.Height(15))
 		}).
 		OnClick(func() { a.toggleMarkdownPreviewBySetting() })
-	ui.Button("▾").Style(s.Width(14), s.Height(20), s.NoShrink(true), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0),
-		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-		s.FontSize(10), s.TextColor(eyeInk), s.Cursor(s.CursorPointer),
-		s.Justify(s.Center), s.Align(s.Center)).FocusRing(false).
+	// The mode menu is drawn in the window, not by the platform: it
+	// lines up with this button's end and takes the app's compact
+	// rows, where a system menu lands elsewhere in its own look.
+	ui.Button("").Style(btnStyle(eyeInk)).FocusRing(false).
 		Label("md-eye-menu").
 		Tooltip(locales.MarkdownPreviewTooltip()).
-		Menu(func(m *ui.Menu) {
+		Children(func() {
+			ui.Icon(iconChevronDown).Style(s.Width(12), s.Height(12))
+		}).
+		PopoverMenuButton(func(m *ui.Menu) {
 			checked := a.markdownPreviewOpenMode(displayRelForMarkdown(rel, a.bufsDoc(rel)))
 			if checked == "" {
 				checked = a.effectiveMarkdownPreviewMode()
@@ -389,14 +388,20 @@ func (a *App) markdownPreviewButtons(rel string) {
 				m.Item(locales.MarkdownPreviewClose()).
 					OnClick(func() { a.closeMarkdownPreviewFor(a.focusedEffectiveRelPeek()) })
 			}
+		}, ui.PopoverMenuButtonOptions{
+			Placement: ui.Placement{Align: s.End},
+			Panel: s.Of(s.Padding(4), s.Radius(radiusControl), s.Background(colOverlayBG), s.BorderWidth(0),
+				s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, 0.22)})),
+			Item:      s.Of(s.Padding(0, 10), s.MinHeight(26), s.FontSize(13), s.Radius(radiusControl)),
+			Separator: s.Margin(3, 4),
 		})
-	ui.Button("").Style(btnStyle(splitInk)).FocusRing(false).
+	ui.Button("").Style(btnStyle(colChromeMuted)).FocusRing(false).
 		Label("md-split").
-		Tooltip(locales.MarkdownPreviewToSide()).
+		Tooltip(locales.CommandWorkbenchActionSplitEditorRight()).
 		Children(func() {
 			ui.Icon(iconSplit).Style(s.Width(15), s.Height(15))
 		}).
-		OnClick(func() { a.toggleMarkdownPreviewToSide() })
+		OnClick(func() { a.splitEditorRight() })
 }
 
 // formatBytes is the short size label for binary previews
