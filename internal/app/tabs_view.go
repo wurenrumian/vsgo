@@ -416,9 +416,11 @@ func formatBytes(n int64) string {
 	}
 }
 
-// welcomeView is the no-doc left pane (pre-split behavior).
+// welcomeView is the no-doc left pane (pre-split behavior): the hero
+// sits at the top of the editor, as a welcome, rather than floating in
+// the middle of an empty window.
 func (a *App) welcomeView() {
-	ui.Column().Style(editorPane, s.Align(s.Center), s.Justify(s.Center), s.Gap(16)).Children(func() {
+	ui.Column().Style(editorPane, s.Align(s.Center), s.Justify(s.Start), s.Padding(40, 24, 24), s.Gap(16)).Children(func() {
 		if src := a.appIconSourcePeek(); src != nil {
 			img := ui.Image(func() ui.ImageSource { return a.appIconSource() }).Fit(ui.Contain)
 			img.Label("vsgo").Style(s.Width(96), s.Height(96))
