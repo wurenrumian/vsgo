@@ -137,10 +137,13 @@ type App struct {
 	groupContents map[int]ui.Element
 	tabChips      map[int]map[string]ui.Element
 	tabTitles     map[int]map[string]ui.Element
-	tabDrag       *tabDragState
-	tabDragVer    *ui.Signal[int]
-	tabDragLayer  ui.Element
-	tabDragGhost  ui.Element
+	// Per-group tab strip scroll: lets the wheel scroll it sideways and
+	// tells whether the strip overflows, for the all-tabs menu.
+	tabScrolls   map[int]*ui.ScrollState
+	tabDrag      *tabDragState
+	tabDragVer   *ui.Signal[int]
+	tabDragLayer ui.Element
+	tabDragGhost ui.Element
 	// Project shortcut chip drag: cached chip elements by session
 	// key and the drag state signal driving the insertion line.
 	capsuleChipEls   map[string]ui.Element
@@ -562,6 +565,7 @@ func newApp(hub *runtimeHub) *App {
 	a.groupContents = map[int]ui.Element{}
 	a.tabChips = map[int]map[string]ui.Element{}
 	a.tabTitles = map[int]map[string]ui.Element{}
+	a.tabScrolls = map[int]*ui.ScrollState{}
 	a.tabDragVer = ui.NewSignal(0)
 	a.capsuleChipEls = map[string]ui.Element{}
 	a.capsuleDragVer = ui.NewSignal(0)

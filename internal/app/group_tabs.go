@@ -21,7 +21,10 @@ func (a *App) groupTabBar(g *editorGroup) {
 			if a.narrowGroups() {
 				a.groupSwitchPill(g)
 			}
-			ui.ScrollView().Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(28)).Children(func() {
+			scroll := a.tabScrollFor(g)
+			strip := ui.ScrollView().Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(28)).TrackScroll(scroll)
+			strip.OnScroll(func(ev ui.ScrollEvent) bool { return a.tabStripScroll(scroll, ev) })
+			strip.Children(func() {
 				if a.tabChips == nil {
 					a.tabChips = map[int]map[string]ui.Element{}
 				}
@@ -35,6 +38,11 @@ func (a *App) groupTabBar(g *editorGroup) {
 						a.groupTabChip(g, t)
 					}
 				})
+			})
+			// Tabs that do not fit: the strip scrolls (wheel, drag) and
+			// this lists them all, so none is reachable only by dragging.
+			ui.Show(func() bool { return scroll.MaxX() > 0.5 }, func() {
+				a.tabOverflowButton(g)
 			})
 			if a.groupCount() > 1 {
 				closeBtn := ui.Button("×").Style(
@@ -59,6 +67,68 @@ func (a *App) groupTabBar(g *editorGroup) {
 		}
 		a.groupTabBars[g.ID] = bar
 	})
+}
+
+// tabScrollFor returns the group's tab-strip scroll state, made on
+// first use and kept so the strip stays where the user left it.
+func (a *App) tabScrollFor(g *editorGroup) *ui.ScrollState {
+	if a.tabScrolls == nil {
+		a.tabScrolls = map[int]*ui.ScrollState{}
+	}
+	if a.tabScrolls[g.ID] == nil {
+		a.tabScrolls[g.ID] = ui.NewScrollState()
+	}
+	return a.tabScrolls[g.ID]
+}
+
+// tabStripScroll scrolls the tab strip from the wheel: a vertical wheel
+// or a horizontal one moves it sideways, as strips of tabs do. It
+// reports whether the strip moved, so the wheel does not go on to the
+// editor.
+func (a *App) tabStripScroll(st *ui.ScrollState, ev ui.ScrollEvent) bool {
+	dx, dy := ev.Distance()
+	if dx == 0 {
+		dx = dy
+	}
+	if dx == 0 {
+		return false
+	}
+	from := st.X()
+	to := max(0, min(from+dx, st.MaxX()))
+	if to == from {
+		return false
+	}
+	st.ScrollTo(to, st.Y())
+	return true
+}
+
+// tabOverflowButton lists the group's open tabs when the strip cannot
+// show them all: the tabs past its edge stay one click away.
+func (a *App) tabOverflowButton(g *editorGroup) {
+	ui.Button("").Style(s.Width(20), s.Height(20), s.Padding(0), s.NoShrink(true), s.Radius(radiusControl), s.BorderWidth(0),
+		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+		s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), s.Justify(s.Center), s.Align(s.Center)).
+		FocusRing(false).
+		Label("Show Open Editors").
+		Tooltip("Show Open Editors").
+		Children(func() {
+			ui.Icon(iconChevronDown).Style(s.Width(12), s.Height(12))
+		}).
+		PopoverMenuButton(func(m *ui.Menu) {
+			active := g.Active.Peek()
+			for _, t := range g.Tabs {
+				id := t.ID
+				m.Item(tabDisplayName(t, a.docNameForTab)).Checked(id == active).OnClick(func() {
+					a.activateTabInGroup(g, id)
+				})
+			}
+		}, ui.PopoverMenuButtonOptions{
+			Placement: ui.Placement{Align: s.End},
+			Panel: s.Of(s.Padding(4), s.Radius(radiusControl), s.Background(colOverlayBG), s.BorderWidth(0),
+				s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, 0.22)})),
+			Item:      s.Of(s.Padding(0, 10), s.MinHeight(26), s.FontSize(13), s.Radius(radiusControl)),
+			Separator: s.Margin(3, 4),
+		})
 }
 
 func (a *App) pointOnGroupTabChip(g *editorGroup, pt ui.Point) bool {
