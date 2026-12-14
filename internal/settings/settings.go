@@ -33,6 +33,29 @@ const MaxProjectShortcuts = 12
 // MaxSearchHistory bounds the search query history (most recent first).
 const MaxSearchHistory = 20
 
+// StickyScrollDepthDefault is the pinned scope levels shown when unset.
+const StickyScrollDepthDefault = 2
+
+// ClampStickyScrollDepth clamps a pinned-scope depth to 1-3.
+func ClampStickyScrollDepth(v int) int {
+	if v < 1 {
+		return 1
+	}
+	if v > 3 {
+		return 3
+	}
+	return v
+}
+
+// NormalizeStickyScrollDepth clamps a set depth; nil (default 2) stays nil.
+func NormalizeStickyScrollDepth(v *int) *int {
+	if v == nil {
+		return nil
+	}
+	n := ClampStickyScrollDepth(*v)
+	return &n
+}
+
 var validAppIconIDs = map[string]bool{
 	"a1": true, "a2": true, "a3": true, "a4": true, "a5": true,
 	"b1": true, "b2": true, "b3": true, "b4": true, "b5": true,
@@ -77,35 +100,36 @@ func clampBottomPanelHeight(v float32) float32 {
 type Settings struct {
 	SchemaVersion int `json:"schemaVersion"` // 0 in old files = v1; always CURRENT on save
 
-	ThemeMode             string   `json:"themeMode,omitempty"`             // "system" (default) | "dark" | "light"
-	EditorSoftWrap        *bool    `json:"editorSoftWrap,omitempty"`        // nil = framework default (off)
-	EditorTabSize         int      `json:"editorTabSize,omitempty"`         // 0 = framework default
-	EditorFontSize        int      `json:"editorFontSize,omitempty"`        // 0 = framework default (13)
-	EditorFontFamily      string   `json:"editorFontFamily,omitempty"`      // stored verbatim; "" = framework default (monospace generic added at apply time)
-	EditorFontWeight      int      `json:"editorFontWeight,omitempty"`      // 0 = unset (400)
-	EditorLineHeight      float32  `json:"editorLineHeight,omitempty"`      // 0 = unset sentinel, framework default 1.5 applies
-	EditorFontFeatures    string   `json:"editorFontFeatures,omitempty"`    // comma-separated OpenType features, e.g. calt=0, liga=0
-	ColumnGuides          []int    `json:"columnGuides,omitempty"`          // column ruler positions; empty hides
-	PreviewMermaid        *bool    `json:"previewMermaid,omitempty"`        // nil = render enabled (framework behaviour)
-	EditorStickyScroll    *bool    `json:"editorStickyScroll,omitempty"`    // nil = sticky scroll on
-	EditorMinimap         *bool    `json:"editorMinimap,omitempty"`         // nil = off; window-level, no folder override
-	FormatOnSave          *bool    `json:"formatOnSave,omitempty"`          // nil = off; save-chain format step
-	OrganizeImportsOnSave *bool    `json:"organizeImportsOnSave,omitempty"` // nil = off; save-chain organize-imports step
-	FixAllOnSave          *bool    `json:"fixAllOnSave,omitempty"`          // nil = off; save-chain fix-all step
-	ConfirmBeforeQuit     bool     `json:"confirmBeforeQuit,omitempty"`
-	AutoSave              string   `json:"autoSave,omitempty"`           // ""/"off" (default) | "afterDelay" | "onFocusChange"
-	RestoreLastProject    *bool    `json:"restoreLastProject,omitempty"` // nil = restore last project on startup
-	ExplorerAutoReveal    *bool    `json:"explorerAutoReveal,omitempty"` // nil = auto-reveal active file in Explorer
-	ScmAllBranches        bool     `json:"scmAllBranches,omitempty"`
-	UiFontSize            int      `json:"uiFontSize,omitempty"`          // window UI font size, 0 = framework default (13); window-level like Zoom, no folder override
-	UiFontFamily          *string  `json:"uiFontFamily,omitempty"`        // nil/empty = system default; window-level, no folder override
-	AppIcon               string   `json:"appIcon,omitempty"`             // candidate ID; ""/unknown = default a3; user-level only, no folder override
-	Locale                string   `json:"locale,omitempty"`              // "" follow system | "en" | "zh-Hans"; user-level only, no folder override
-	UiDensity             string   `json:"uiDensity,omitempty"`           // ""/"comfortable" (default) | "compact"; user-level only, no folder override
-	SidebarHidden         bool     `json:"sidebarHidden,omitempty"`       // activity-bar sidebar folded away
-	UpdatesAutoCheck      bool     `json:"updatesAutoCheck,omitempty"`    // background update checks; off = no network until manual check
-	UpdatesAutoDownload   bool     `json:"updatesAutoDownload,omitempty"` // install found updates without asking; needs UpdatesAutoCheck
-	SearchHistory         []string `json:"searchHistory,omitempty"`       // last 20 queries, most recent first
+	ThemeMode               string   `json:"themeMode,omitempty"`               // "system" (default) | "dark" | "light"
+	EditorSoftWrap          *bool    `json:"editorSoftWrap,omitempty"`          // nil = framework default (off)
+	EditorTabSize           int      `json:"editorTabSize,omitempty"`           // 0 = framework default
+	EditorFontSize          int      `json:"editorFontSize,omitempty"`          // 0 = framework default (13)
+	EditorFontFamily        string   `json:"editorFontFamily,omitempty"`        // stored verbatim; "" = framework default (monospace generic added at apply time)
+	EditorFontWeight        int      `json:"editorFontWeight,omitempty"`        // 0 = unset (400)
+	EditorLineHeight        float32  `json:"editorLineHeight,omitempty"`        // 0 = unset sentinel, framework default 1.5 applies
+	EditorFontFeatures      string   `json:"editorFontFeatures,omitempty"`      // comma-separated OpenType features, e.g. calt=0, liga=0
+	ColumnGuides            []int    `json:"columnGuides,omitempty"`            // column ruler positions; empty hides
+	PreviewMermaid          *bool    `json:"previewMermaid,omitempty"`          // nil = render enabled (framework behaviour)
+	EditorStickyScroll      *bool    `json:"editorStickyScroll,omitempty"`      // nil = sticky scroll on
+	EditorStickyScrollDepth *int     `json:"editorStickyScrollDepth,omitempty"` // nil = 2 levels; clamped 1-3 when set
+	EditorMinimap           *bool    `json:"editorMinimap,omitempty"`           // nil = off; window-level, no folder override
+	FormatOnSave            *bool    `json:"formatOnSave,omitempty"`            // nil = off; save-chain format step
+	OrganizeImportsOnSave   *bool    `json:"organizeImportsOnSave,omitempty"`   // nil = off; save-chain organize-imports step
+	FixAllOnSave            *bool    `json:"fixAllOnSave,omitempty"`            // nil = off; save-chain fix-all step
+	ConfirmBeforeQuit       bool     `json:"confirmBeforeQuit,omitempty"`
+	AutoSave                string   `json:"autoSave,omitempty"`           // ""/"off" (default) | "afterDelay" | "onFocusChange"
+	RestoreLastProject      *bool    `json:"restoreLastProject,omitempty"` // nil = restore last project on startup
+	ExplorerAutoReveal      *bool    `json:"explorerAutoReveal,omitempty"` // nil = auto-reveal active file in Explorer
+	ScmAllBranches          bool     `json:"scmAllBranches,omitempty"`
+	UiFontSize              int      `json:"uiFontSize,omitempty"`          // window UI font size, 0 = framework default (13); window-level like Zoom, no folder override
+	UiFontFamily            *string  `json:"uiFontFamily,omitempty"`        // nil/empty = system default; window-level, no folder override
+	AppIcon                 string   `json:"appIcon,omitempty"`             // candidate ID; ""/unknown = default a3; user-level only, no folder override
+	Locale                  string   `json:"locale,omitempty"`              // "" follow system | "en" | "zh-Hans"; user-level only, no folder override
+	UiDensity               string   `json:"uiDensity,omitempty"`           // ""/"comfortable" (default) | "compact"; user-level only, no folder override
+	SidebarHidden           bool     `json:"sidebarHidden,omitempty"`       // activity-bar sidebar folded away
+	UpdatesAutoCheck        bool     `json:"updatesAutoCheck,omitempty"`    // background update checks; off = no network until manual check
+	UpdatesAutoDownload     bool     `json:"updatesAutoDownload,omitempty"` // install found updates without asking; needs UpdatesAutoCheck
+	SearchHistory           []string `json:"searchHistory,omitempty"`       // last 20 queries, most recent first
 
 	SidebarWidth      float32            `json:"sidebarWidth,omitempty"`
 	BottomPanelHeight float32            `json:"bottomPanelHeight,omitempty"` // bottom panel area height, 0 = default (180)
@@ -366,6 +390,7 @@ func Load(path string, prefsKeys, stateKeys []string) Settings {
 	}
 	loaded.EditorFontWeight = NormalizeEditorFontWeight(loaded.EditorFontWeight)
 	loaded.EditorLineHeight = NormalizeEditorLineHeight(loaded.EditorLineHeight)
+	loaded.EditorStickyScrollDepth = NormalizeStickyScrollDepth(loaded.EditorStickyScrollDepth)
 	loaded.ColumnGuides = NormalizeColumnGuides(loaded.ColumnGuides)
 	loaded.AppIcon = normalizeAppIcon(loaded.AppIcon)
 	loaded.Locale = NormalizeLocale(loaded.Locale)
@@ -482,6 +507,8 @@ type FolderPrefs struct {
 	ColumnGuides             []int
 	HasStickyScroll          bool
 	StickyScroll             bool
+	HasStickyScrollDepth     bool
+	StickyScrollDepth        int
 	HasFormatOnSave          bool
 	FormatOnSave             bool
 	HasOrganizeImportsOnSave bool
@@ -494,7 +521,7 @@ type FolderPrefs struct {
 var folderKeysSet = map[string]bool{
 	"themeMode": true, "editorSoftWrap": true, "editorTabSize": true,
 	"columnGuides": true, "formatOnSave": true,
-	"organizeImportsOnSave": true, "fixAllOnSave": true, "editorStickyScroll": true,
+	"organizeImportsOnSave": true, "fixAllOnSave": true, "editorStickyScroll": true, "editorStickyScrollDepth": true,
 }
 
 // ParseFolderPrefs honors whitelisted keys only; a bad columnGuides
@@ -541,6 +568,10 @@ func ParseFolderPrefs(data []byte) (FolderPrefs, error) {
 	if _, ok := present["editorStickyScroll"]; ok && folderKeysSet["editorStickyScroll"] && s.EditorStickyScroll != nil {
 		fp.HasStickyScroll = true
 		fp.StickyScroll = *s.EditorStickyScroll
+	}
+	if _, ok := present["editorStickyScrollDepth"]; ok && folderKeysSet["editorStickyScrollDepth"] && s.EditorStickyScrollDepth != nil {
+		fp.HasStickyScrollDepth = true
+		fp.StickyScrollDepth = ClampStickyScrollDepth(*s.EditorStickyScrollDepth)
 	}
 	if _, ok := present["editorTabSize"]; ok && folderKeysSet["editorTabSize"] && s.EditorTabSize >= 0 && s.EditorTabSize <= 32 {
 		fp.HasTabSize = true

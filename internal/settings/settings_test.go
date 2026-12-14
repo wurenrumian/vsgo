@@ -18,7 +18,7 @@ var (
 		"appIcon", "sidebarHidden", "editorSoftWrap", "editorFontFamily",
 		"editorFontWeight", "editorLineHeight", "editorFontFeatures",
 		"columnGuides", "previewMermaid", "formatOnSave",
-		"editorStickyScroll",
+		"editorStickyScroll", "editorStickyScrollDepth",
 		"organizeImportsOnSave", "fixAllOnSave", "confirmBeforeQuit",
 		"restoreLastProject", "explorerAutoReveal", "scmAllBranches", "autoSave", "locale", "uiDensity",
 	}
@@ -130,6 +130,35 @@ func TestLoadV1Normalization(t *testing.T) {
 	}
 	if out.SidebarWidth != defaultSidebarWidth || out.BottomPanelHeight != defaultBottomPanelHeight {
 		t.Errorf("defaults = %v/%v", out.SidebarWidth, out.BottomPanelHeight)
+	}
+}
+
+func TestStickyScrollDepthClampAndFolder(t *testing.T) {
+	if got := Default().EditorStickyScrollDepth; got != nil {
+		t.Fatalf("default depth = %v, want nil (effective 2)", *got)
+	}
+	for in, want := range map[int]int{0: 1, 1: 1, 2: 2, 3: 3, 99: 3, -5: 1} {
+		v := in
+		if got := *NormalizeStickyScrollDepth(&v); got != want {
+			t.Errorf("Normalize(%d) = %d, want %d", in, got, want)
+		}
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	if err := os.WriteFile(path, []byte(`{"editorStickyScrollDepth":99}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out := Load(path, testPrefsKeys, testStateKeys)
+	if out.EditorStickyScrollDepth == nil || *out.EditorStickyScrollDepth != 3 {
+		t.Fatalf("loaded depth = %v, want clamped 3", out.EditorStickyScrollDepth)
+	}
+	fp, err := ParseFolderPrefs([]byte(`{"editorStickyScrollDepth":1}`))
+	if err != nil || !fp.HasStickyScrollDepth || fp.StickyScrollDepth != 1 {
+		t.Fatalf("folder depth = %+v err=%v, want 1", fp, err)
+	}
+	fp, err = ParseFolderPrefs([]byte(`{"editorStickyScrollDepth":99}`))
+	if err != nil || !fp.HasStickyScrollDepth || fp.StickyScrollDepth != 3 {
+		t.Fatalf("folder depth 99 = %+v err=%v, want clamped 3", fp, err)
 	}
 }
 

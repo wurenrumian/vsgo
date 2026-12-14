@@ -2014,6 +2014,18 @@ func (msgs Messages) SettingsRowEditorStickyScroll() string {
 	return Catalog.Format(msgs.locale, "settings_row_editorStickyScroll", nil)
 }
 
+// SettingsRowEditorStickyScrollDepth says "Sticky Scroll Depth"
+// in the language the app shows.
+func SettingsRowEditorStickyScrollDepth() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowEditorStickyScrollDepth() })
+}
+
+// SettingsRowEditorStickyScrollDepth says "Sticky Scroll Depth"
+// in the language of msgs.
+func (msgs Messages) SettingsRowEditorStickyScrollDepth() string {
+	return Catalog.Format(msgs.locale, "settings_row_editorStickyScrollDepth", nil)
+}
+
 // SettingsRowEditorMinimap says "Editor Minimap"
 // in the language the app shows.
 func SettingsRowEditorMinimap() string {
@@ -2336,6 +2348,18 @@ func SettingsRowHintEditorStickyScroll() string {
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintEditorStickyScroll() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_editorStickyScroll", nil)
+}
+
+// SettingsRowHintEditorStickyScrollDepth says "Number of pinned scope levels to show (1-3); absent = 2. Only applies when Sticky Scroll is on."
+// in the language the app shows.
+func SettingsRowHintEditorStickyScrollDepth() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintEditorStickyScrollDepth() })
+}
+
+// SettingsRowHintEditorStickyScrollDepth says "Number of pinned scope levels to show (1-3); absent = 2. Only applies when Sticky Scroll is on."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintEditorStickyScrollDepth() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_editorStickyScrollDepth", nil)
 }
 
 // SettingsRowHintEditorMinimap says "Show a per-line minimap at the right edge of the editor; absent = off. Window-level, no folder override."

@@ -47,14 +47,14 @@ func TestStickyScopeGoFunction(t *testing.T) {
 		8: {"2:func Alpha() {"},
 	}
 	for fv, want := range cases {
-		got := pinLines(stickyPinsForLines(lines, fv, true, 4))
+		got := pinLines(stickyPinsForLines(lines, fv, 2, true, 4))
 		if strings.Join(got, "|") != strings.Join(want, "|") {
 			t.Errorf("pinsFor(%d) = %v, want %v", fv, got, want)
 		}
 	}
 	// A blank first-visible line pins by the next non-blank line's indent.
 	blankLines := []string{"func F() {", "\tx := 1", "", "\ty := 2", "}"}
-	if got := pinLines(stickyPinsForLines(blankLines, 2, true, 4)); strings.Join(got, "|") != "0:func F() {" {
+	if got := pinLines(stickyPinsForLines(blankLines, 2, 2, true, 4)); strings.Join(got, "|") != "0:func F() {" {
 		t.Errorf("blank first-visible pins = %v, want func line", got)
 	}
 }
@@ -69,10 +69,10 @@ func TestStickyScopeNestedStruct(t *testing.T) {
 		"\tName string",        // 5
 		"}",                    // 6
 	}
-	if got := pinLines(stickyPinsForLines(lines, 2, true, 4)); strings.Join(got, "|") != "0:type Config struct {|1:Server struct {" {
+	if got := pinLines(stickyPinsForLines(lines, 2, 2, true, 4)); strings.Join(got, "|") != "0:type Config struct {|1:Server struct {" {
 		t.Errorf("struct pins = %v, want type + Server", got)
 	}
-	if got := pinLines(stickyPinsForLines(lines, 5, true, 4)); strings.Join(got, "|") != "0:type Config struct {" {
+	if got := pinLines(stickyPinsForLines(lines, 5, 2, true, 4)); strings.Join(got, "|") != "0:type Config struct {" {
 		t.Errorf("after struct pins = %v, want type only", got)
 	}
 }
@@ -87,20 +87,20 @@ func TestStickyScopePlainText(t *testing.T) {
 		"  Section B",      // 5
 		"    other detail", // 6
 	}
-	if got := pinLines(stickyPinsForLines(lines, 3, false, 4)); strings.Join(got, "|") != "0:Chapter One|2:Section A" {
+	if got := pinLines(stickyPinsForLines(lines, 3, 2, false, 4)); strings.Join(got, "|") != "0:Chapter One|2:Section A" {
 		t.Errorf("text pins = %v, want chapter + section A", got)
 	}
-	if got := pinLines(stickyPinsForLines(lines, 6, false, 4)); strings.Join(got, "|") != "0:Chapter One|5:Section B" {
+	if got := pinLines(stickyPinsForLines(lines, 6, 2, false, 4)); strings.Join(got, "|") != "0:Chapter One|5:Section B" {
 		t.Errorf("text pins in B = %v, want chapter + section B", got)
 	}
 }
 
 func TestStickyScopeNoScope(t *testing.T) {
 	lines := []string{"one", "two", "three", "four", "five", "six"}
-	if got := stickyPinsForLines(lines, 3, false, 4); len(got) != 0 {
+	if got := stickyPinsForLines(lines, 3, 2, false, 4); len(got) != 0 {
 		t.Errorf("flat text pins = %v, want none", pinLines(got))
 	}
-	if got := stickyPinsForLines(lines, 3, true, 4); len(got) != 0 {
+	if got := stickyPinsForLines(lines, 3, 2, true, 4); len(got) != 0 {
 		t.Errorf("flat go pins = %v, want none", pinLines(got))
 	}
 }
@@ -117,9 +117,78 @@ func TestStickyScopeTwoLevelLimit(t *testing.T) {
 		"\t}",            // 7
 		"}",              // 8
 	}
-	got := pinLines(stickyPinsForLines(lines, 4, true, 4))
+	got := pinLines(stickyPinsForLines(lines, 4, 2, true, 4))
 	if strings.Join(got, "|") != "2:if b {|3:if c {" {
 		t.Fatalf("two-level pins = %v, want innermost two", got)
+	}
+}
+
+func TestStickyScopeDepthLimit(t *testing.T) {
+	lines := []string{
+		"func F() {",     // 0
+		"\tif a {",       // 1
+		"\t\tif b {",     // 2
+		"\t\t\tif c {",   // 3
+		"\t\t\t\tdeep()", // 4
+	}
+	cases := map[int]string{
+		1: "3:if c {",
+		2: "2:if b {|3:if c {",
+		3: "1:if a {|2:if b {|3:if c {",
+	}
+	for depth, want := range cases {
+		got := pinLines(stickyPinsForLines(lines, 4, depth, true, 4))
+		if strings.Join(got, "|") != want {
+			t.Errorf("depth %d pins = %v, want %v", depth, got, want)
+		}
+	}
+}
+
+func TestStickyScrollDepthEffective(t *testing.T) {
+	three := 3
+	a, _, _, _ := openPanelProjectAppUser(t, `{"editorStickyScrollDepth":1}`, &Settings{EditorStickyScrollDepth: &three})
+	if got := a.effectiveEditorStickyScrollDepth(); got != 1 {
+		t.Fatalf("folder depth = %d, want 1", got)
+	}
+	a.folder = folderPrefs{}
+	if got := a.effectiveEditorStickyScrollDepth(); got != 3 {
+		t.Fatalf("user depth = %d, want 3", got)
+	}
+	a.settings.EditorStickyScrollDepth = nil
+	if got := a.effectiveEditorStickyScrollDepth(); got != 2 {
+		t.Fatalf("unset depth = %d, want default 2", got)
+	}
+	big, zero := 99, 0
+	a.settings.EditorStickyScrollDepth = &big
+	if got := a.effectiveEditorStickyScrollDepth(); got != 3 {
+		t.Fatalf("depth 99 = %d, want clamped 3", got)
+	}
+	a.settings.EditorStickyScrollDepth = &zero
+	if got := a.effectiveEditorStickyScrollDepth(); got != 1 {
+		t.Fatalf("depth 0 = %d, want clamped 1", got)
+	}
+}
+
+func TestStickyScrollDepthSettingsPanelRow(t *testing.T) {
+	_, tt, p, _ := openPanelProjectApp(t, "")
+	panelOpen(t, tt)
+	panelClick(t, tt, "Editor category")
+	if !tt.HasText("Sticky Scroll Depth") {
+		t.Fatalf("depth row missing; texts=%q", tt.Texts())
+	}
+	panelClick(t, tt, "Sticky Scroll Depth increase")
+	if !pollUntil(tt, func() bool {
+		d := loadSettings(p).EditorStickyScrollDepth
+		return d != nil && *d == 3
+	}) {
+		t.Fatalf("depth after increase = %v, want 3", loadSettings(p).EditorStickyScrollDepth)
+	}
+	panelClick(t, tt, "Sticky Scroll Depth decrease")
+	if !pollUntil(tt, func() bool {
+		d := loadSettings(p).EditorStickyScrollDepth
+		return d != nil && *d == 2
+	}) {
+		t.Fatalf("depth after decrease = %v, want 2", loadSettings(p).EditorStickyScrollDepth)
 	}
 }
 

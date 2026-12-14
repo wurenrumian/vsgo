@@ -71,6 +71,9 @@ func CrashLogDir() string {
 	return filepath.Join(filepath.Dir(p), "crashlogs")
 }
 
+func normalizeStickyScrollDepth(v *int) *int { return isettings.NormalizeStickyScrollDepth(v) }
+func clampStickyScrollDepth(v int) int       { return isettings.ClampStickyScrollDepth(v) }
+
 func defaultSettings() Settings {
 	return Settings{SidebarWidth: sidebarDefaultWidth, BottomPanelHeight: bottomPanelDefaultHeight, AppIcon: defaultAppIconID}
 }
@@ -146,6 +149,8 @@ type folderPrefs struct {
 	FixAllOnSave             bool
 	hasStickyScroll          bool
 	StickyScroll             bool
+	hasStickyScrollDepth     bool
+	StickyScrollDepth        int
 }
 
 // loadFolderPrefs reads .vsgo/settings.json through the project's own
@@ -180,6 +185,7 @@ func parseFolderPrefs(data []byte) (folderPrefs, error) {
 		hasOrganizeImportsOnSave: p.HasOrganizeImportsOnSave, OrganizeImportsOnSave: p.OrganizeImportsOnSave,
 		hasFixAllOnSave: p.HasFixAllOnSave, FixAllOnSave: p.FixAllOnSave,
 		hasStickyScroll: p.HasStickyScroll, StickyScroll: p.StickyScroll,
+		hasStickyScrollDepth: p.HasStickyScrollDepth, StickyScrollDepth: p.StickyScrollDepth,
 	}, nil
 }
 
@@ -279,6 +285,18 @@ func (a *App) effectiveEditorStickyScroll() bool {
 		return f.StickyScroll
 	}
 	return a.settings.EditorStickyScroll == nil || *a.settings.EditorStickyScroll
+}
+
+// effectiveEditorStickyScrollDepth is the pinned levels in force:
+// folder, else user, else 2; always clamped to 1-3.
+func (a *App) effectiveEditorStickyScrollDepth() int {
+	if f := a.folderEffective(); f.hasStickyScrollDepth {
+		return clampStickyScrollDepth(f.StickyScrollDepth)
+	}
+	if a.settings.EditorStickyScrollDepth != nil {
+		return clampStickyScrollDepth(*a.settings.EditorStickyScrollDepth)
+	}
+	return isettings.StickyScrollDepthDefault
 }
 
 // effectiveEditorMinimap reports whether the minimap strip shows;
@@ -454,6 +472,8 @@ func (a *App) normalizeUserPref(key string) {
 		a.settings.AutoSave = normalizeAutoSave(a.settings.AutoSave)
 	case "searchHistory":
 		a.settings.SearchHistory = isettings.NormalizeSearchHistory(a.settings.SearchHistory)
+	case "editorStickyScrollDepth":
+		a.settings.EditorStickyScrollDepth = normalizeStickyScrollDepth(a.settings.EditorStickyScrollDepth)
 	}
 }
 
@@ -562,6 +582,12 @@ func (a *App) setUserPref(key string, raw json.RawMessage) error {
 			return err
 		}
 		a.settings.EditorStickyScroll = v
+	case "editorStickyScrollDepth":
+		v, err := decodePrefJSON[*int](raw)
+		if err != nil {
+			return err
+		}
+		a.settings.EditorStickyScrollDepth = v
 	case "editorMinimap":
 		v, err := decodePrefJSON[*bool](raw)
 		if err != nil {
@@ -678,7 +704,7 @@ func (a *App) applySettingsKey(key string) {
 		updaterSetAutomaticChecks(a.settings.UpdatesAutoCheck)
 	case "updatesAutoDownload":
 		updaterSetAutomaticDownloads(a.settings.UpdatesAutoDownload)
-	case "editorStickyScroll":
+	case "editorStickyScroll", "editorStickyScrollDepth":
 		a.publishStickyScroll()
 	}
 }
@@ -715,6 +741,8 @@ func (a *App) folderHas(key string) bool {
 		return f.hasFixAllOnSave
 	case "editorStickyScroll":
 		return f.hasStickyScroll
+	case "editorStickyScrollDepth":
+		return f.hasStickyScrollDepth
 	}
 	return false
 }

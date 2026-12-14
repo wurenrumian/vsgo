@@ -78,6 +78,8 @@ func settingsRowTitle(key string) string {
 		return locales.SettingsRowPreviewMermaid()
 	case "editorStickyScroll":
 		return locales.SettingsRowEditorStickyScroll()
+	case "editorStickyScrollDepth":
+		return locales.SettingsRowEditorStickyScrollDepth()
 	case "editorMinimap":
 		return locales.SettingsRowEditorMinimap()
 	case "formatOnSave":
@@ -154,6 +156,8 @@ func settingsRowEnglishTitle(key string) string {
 		return en.SettingsRowPreviewMermaid()
 	case "editorStickyScroll":
 		return en.SettingsRowEditorStickyScroll()
+	case "editorStickyScrollDepth":
+		return en.SettingsRowEditorStickyScrollDepth()
 	case "editorMinimap":
 		return en.SettingsRowEditorMinimap()
 	case "formatOnSave":
@@ -229,6 +233,8 @@ func settingsRowHint(key string) string {
 		return locales.SettingsRowHintPreviewMermaid()
 	case "editorStickyScroll":
 		return locales.SettingsRowHintEditorStickyScroll()
+	case "editorStickyScrollDepth":
+		return locales.SettingsRowHintEditorStickyScrollDepth()
 	case "editorMinimap":
 		return locales.SettingsRowHintEditorMinimap()
 	case "formatOnSave":
@@ -303,6 +309,8 @@ func settingsRowEnglishHint(key string) string {
 		return en.SettingsRowHintPreviewMermaid()
 	case "editorStickyScroll":
 		return en.SettingsRowHintEditorStickyScroll()
+	case "editorStickyScrollDepth":
+		return en.SettingsRowHintEditorStickyScrollDepth()
 	case "editorMinimap":
 		return en.SettingsRowHintEditorMinimap()
 	case "formatOnSave":
@@ -533,6 +541,8 @@ func (a *App) panelEffectiveRaw(key string) json.RawMessage {
 		return jsonBoolRaw(a.effectiveSoftWrapOn())
 	case "editorTabSize":
 		return json.RawMessage(strconv.Itoa(a.effectiveTabSize()))
+	case "editorStickyScrollDepth":
+		return json.RawMessage(strconv.Itoa(a.effectiveEditorStickyScrollDepth()))
 	case "uiFontSize":
 		return json.RawMessage(strconv.Itoa(a.effectiveUiFontSize()))
 	case "appIcon":
@@ -901,6 +911,8 @@ func panelNumberDefault(key string, f settingsField) float64 {
 	switch key {
 	case "editorTabSize":
 		return 4
+	case "editorStickyScrollDepth":
+		return 2
 	case "editorFontSize", "uiFontSize":
 		return 13
 	case "editorFontWeight":

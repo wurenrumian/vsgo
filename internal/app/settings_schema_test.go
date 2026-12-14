@@ -37,11 +37,11 @@ func readJSONKeys(t *testing.T, path string) map[string]any {
 }
 
 // The schema is the single source of truth for the Prefs group: it must
-// cover exactly the twenty-eight Prefs JSON keys of Settings — no missing,
+// cover exactly the twenty-nine Prefs JSON keys of Settings — no missing,
 // no unknown, no duplicates — and the folder whitelist must stay the
-// eight Folder keys (themeMode, editorSoftWrap, editorTabSize,
+// nine Folder keys (themeMode, editorSoftWrap, editorTabSize,
 // columnGuides, formatOnSave, organizeImportsOnSave, fixAllOnSave,
-// editorStickyScroll).
+// editorStickyScroll, editorStickyScrollDepth).
 func TestSettingsSchemaCoversPrefs(t *testing.T) {
 	wantPrefs := []string{
 		"themeMode", "editorSoftWrap", "editorTabSize",
@@ -50,7 +50,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 		"appIcon", "locale",
 		"editorFontFamily", "editorFontWeight", "editorLineHeight",
 		"editorFontFeatures", "columnGuides", "previewMermaid",
-		"editorStickyScroll", "editorMinimap",
+		"editorStickyScroll", "editorStickyScrollDepth", "editorMinimap",
 		"formatOnSave", "organizeImportsOnSave", "fixAllOnSave",
 		"confirmBeforeQuit", "restoreLastProject", "explorerAutoReveal", "scmAllBranches", "autoSave",
 		"searchHistory",
@@ -84,7 +84,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 		}
 	}
 
-	wantFolder := map[string]bool{"themeMode": true, "editorSoftWrap": true, "editorTabSize": true, "columnGuides": true, "formatOnSave": true, "organizeImportsOnSave": true, "fixAllOnSave": true, "editorStickyScroll": true}
+	wantFolder := map[string]bool{"themeMode": true, "editorSoftWrap": true, "editorTabSize": true, "columnGuides": true, "formatOnSave": true, "organizeImportsOnSave": true, "fixAllOnSave": true, "editorStickyScroll": true, "editorStickyScrollDepth": true}
 	gotFolder := folderKeys()
 	if len(gotFolder) != len(wantFolder) {
 		t.Fatalf("folderKeys() = %v, want %v", gotFolder, wantFolder)
@@ -115,9 +115,10 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 		t.Errorf("themeMode options = %v, want [system dark light]", theme.Options)
 	}
 	for key, rng := range map[string][2]float64{
-		"editorTabSize":  {0, 32},
-		"editorFontSize": {9, 24},
-		"uiFontSize":     {11, 16},
+		"editorTabSize":           {0, 32},
+		"editorFontSize":          {9, 24},
+		"editorStickyScrollDepth": {1, 3},
+		"uiFontSize":              {11, 16},
 	} {
 		f, ok := fieldOf(key)
 		if !ok || f.Min != rng[0] || f.Max != rng[1] || f.Step != 1 {

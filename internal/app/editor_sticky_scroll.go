@@ -131,7 +131,7 @@ func buildStickyIndex(lines []string, isGo bool, tabSize int) stickyIndex {
 	return idx
 }
 
-func (idx stickyIndex) pinsFor(firstVisible int) []stickyPin {
+func (idx stickyIndex) pinsFor(firstVisible int, depth int) []stickyPin {
 	if firstVisible <= 0 || len(idx.candidates) == 0 || firstVisible >= len(idx.indents) {
 		return nil
 	}
@@ -149,7 +149,7 @@ func (idx stickyIndex) pinsFor(firstVisible int) []stickyPin {
 		return idx.candidates[i].line >= firstVisible
 	})
 	var out []stickyPin
-	for i := end - 1; i >= 0 && len(out) < 2; i-- {
+	for i := end - 1; i >= 0 && len(out) < depth; i-- {
 		c := idx.candidates[i]
 		if c.indent < need {
 			out = append([]stickyPin{{line: c.line, text: c.text}}, out...)
@@ -159,8 +159,8 @@ func (idx stickyIndex) pinsFor(firstVisible int) []stickyPin {
 	return out
 }
 
-func stickyPinsForLines(lines []string, firstVisible int, isGo bool, tabSize int) []stickyPin {
-	return buildStickyIndex(lines, isGo, tabSize).pinsFor(firstVisible)
+func stickyPinsForLines(lines []string, firstVisible int, depth int, isGo bool, tabSize int) []stickyPin {
+	return buildStickyIndex(lines, isGo, tabSize).pinsFor(firstVisible, depth)
 }
 
 func stickyFirstVisible(st *editor.State, count int) int {
@@ -211,6 +211,7 @@ type stickyController struct {
 	memoVer   uint64
 	memoOK    bool
 	memoCount int
+	memoDepth int
 }
 
 func newStickyController() *stickyController {
@@ -276,12 +277,13 @@ func (c *stickyController) compute(a *App) ([]stickyPin, string) {
 		return nil, ""
 	}
 	fv := stickyFirstVisible(st, count)
-	if c.memoOK && c.memoFirst == fv && c.memoVer == ver && c.memoCount == count {
+	depth := a.effectiveEditorStickyScrollDepth()
+	if c.memoOK && c.memoFirst == fv && c.memoVer == ver && c.memoCount == count && c.memoDepth == depth {
 		return c.pins, stickyPinsKey(c.pins)
 	}
-	pins := c.index.pinsFor(fv)
+	pins := c.index.pinsFor(fv, depth)
 	c.pins = pins
-	c.memoFirst, c.memoVer, c.memoCount, c.memoOK = fv, ver, count, true
+	c.memoFirst, c.memoVer, c.memoCount, c.memoDepth, c.memoOK = fv, ver, count, depth, true
 	return pins, stickyPinsKey(pins)
 }
 

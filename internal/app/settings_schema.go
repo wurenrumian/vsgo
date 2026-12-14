@@ -118,6 +118,10 @@ var settingsSchema = []settingsField{
 		Folder: true,
 	},
 	{
+		Key: "editorStickyScrollDepth", Category: settingsCategoryEditor, Kind: settingsKindNumber,
+		Min: 1, Max: 3, Step: 1, Folder: true,
+	},
+	{
 		Key: "editorMinimap", Category: settingsCategoryEditor, Kind: settingsKindBool,
 		Folder: false,
 	},

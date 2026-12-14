@@ -62,6 +62,7 @@ func (a *App) applySharedPrefs(loaded Settings) {
 	a.settings.ColumnGuides = slices.Clone(loaded.ColumnGuides)
 	a.settings.PreviewMermaid = loaded.PreviewMermaid
 	a.settings.EditorStickyScroll = loaded.EditorStickyScroll
+	a.settings.EditorStickyScrollDepth = loaded.EditorStickyScrollDepth
 	minimapWas := a.effectiveEditorMinimap()
 	a.settings.EditorMinimap = loaded.EditorMinimap
 	if a.effectiveEditorMinimap() != minimapWas {
@@ -95,6 +96,7 @@ func (a *App) applySharedPrefs(loaded Settings) {
 	a.applySettingsKey("updatesAutoCheck")
 	a.applySettingsKey("updatesAutoDownload")
 	a.applySettingsKey("editorStickyScroll")
+	a.applySettingsKey("editorStickyScrollDepth")
 	if a.themeMode != nil {
 		a.themeMode.Set(a.settings.ThemeMode)
 	}
