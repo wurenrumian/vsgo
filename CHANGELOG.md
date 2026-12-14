@@ -3,6 +3,32 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 格式，版本号见
 `mygo.json` 的 `version`。
 
+## [1.3.0] - 2026-12-14
+
+### 新增
+
+- **命令补齐（107 → 147 条）与极简默认键**：
+  - 新增文件/路径/诊断/编辑组命令：`Open File…`（`Cmd/Ctrl+O`）、`Copy Path`（`Shift+Alt+C`）、`Copy Relative Path`、`Reveal in OS File Manager`（`Cmd/Ctrl+Alt+R`）、`Go to Next/Previous Diagnostic`（`F8`/`Shift+F8`）、`Toggle Full Screen`（`F11`）、四向拆分与标签左右移动、按编号切换标签（`Alt+1..9`/`Alt+0`）与项目快捷方式（`Ctrl+Alt+1..4`）。
+  - 新增 LSP 与编辑命令：`Quick Fix…`（`Cmd/Ctrl+.`）、`Go to Symbol in Workspace…`（`Cmd/Ctrl+T`）、`Format Selection`、`Show Hover`、Git 写操作命令组（Stage/Unstage 当前文件与全部、Commit 聚焦），以及 18 条常用文本/多光标编辑命令（行排序/去重/反转、大小写与命名风格转换、`Add Cursors to Line Ends` `Shift+Alt+I` 等）。
+- **固定宽度滚动 Minimap**：升级为 80px 固定宽度滚动切片，每行圆角条带并过滤极短噪点条；注释行使用编辑器主题注释色（亮色绿/暗色绿）与代码行清晰区分，带最右侧自绘滚动条。
+- **Sticky Scroll 吸顶滚动增强**：支持 `editorStickyScrollDepth`（1–3 层，folder 可覆盖），与标签栏无缝衔接且不遮挡 minimap。
+- **Markdown 预览入口**：面包屑右侧提供一键预览与分栏预览，内置模式菜单支持 `pane` / `tab` / `side`（`markdownPreviewMode`）切换。
+- **标签栏溢出导航**：支持鼠标滚轮横向滚动，标签溢出时右侧显示 `Show Open Editors` 列表菜单。
+- **最近使用置顶**：命令面板与文件快速打开空查询时将最近使用项置顶显示（`Recently Used`）。
+- **SCM 行数统计**：Staged 与 Changes 列表行新增每文件 `+n / -n` 变更行数。
+
+### 变更
+
+- **设置面板重塑与文案瘦身**：整宽搜索行、`User / Folder` 移至内容头、左栏分类计数与键盘导航、App Icon 缩略图与友好名；全部 35 条设置说明重写为 1 行简洁中文/英文，隐藏行内裸露 JSON key（改作标题 hover 提示）并去掉重复底栏说明。
+- **快捷键面板重做**：`Command / Keybinding / Source` 三列对齐、按键胶囊、行内 hover `Reset / Remove` 图标按钮、键盘选中态高亮、底部 `Open JSON` 按钮，仅在存在异常配置时显示诊断警告。
+- **SSH / 远程与多语言收口**：SSH/远程目录弹窗冗长说明移入输入框 placeholder；补齐快捷键页、侧栏与底栏标题/空态翻译（locale 增至 662 键）；去掉 Git 面板列表行与文字按钮的冗余悬浮提示。
+- **依赖与文档**：升级 MyGo 至 `v1.0.0-beta.13`；刷新 README 封面图（展示 minimap 绿色注释与 sticky scroll）及功能截图。
+
+### 修复
+
+- 修复 Windows 大小写变体路径重复打开出两个独立标签的问题。
+- 修复空编辑器欢迎页垂直居中导致顶部留白过多、标签栏悬停滚动条遮挡文字、Markdown 预览图标偏移与关闭预览后出现空白组等问题。
+
 ## [1.1.1] - 2026-12-14
 
 ### 新增
