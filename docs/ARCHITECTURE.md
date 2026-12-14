@@ -34,7 +34,8 @@
 | `internal/buffers` | 打开的文档：相对路径 → `Doc` 映射、编码处理、外部变更检测 |
 | `internal/gitsvc` | Git：对项目所在机器执行 git，porcelain v2 状态解析与写操作 |
 | `internal/lsp` | LSP 管理：服务器进程、JSON-RPC、文档同步、位置换算与编辑器能力 |
-| `internal/bg` | 后台任务基础设施：panic 恢复与崩溃日志 |
+| `internal/bg` | 后台任务基础设施：panic 恢复、崩溃日志与 `Gen`/`Ticket` 代数守卫 |
+| `internal/launch` | 启动与路由纯逻辑：CLI 旗标、`:line[:col]` 路径分类、`vsgo://` 深链与跨通道去重 |
 | `internal/procutil` | 子进程启动（主要是 Windows 无窗口） |
 | `internal/settings` | 独立设置存储/合并层：数据模型、规范化、原子分区读写（settings.json / state.json）、3-way 合并与自写哈希抑制 |
 | `internal/app` | 编辑器外壳：窗口、视图、命令、设置/键位 UI、Git/SSH 面板 |
@@ -94,16 +95,16 @@ identifier 为 `io.github.wurenrumian.vsgo`。
 
 `internal/app` 是单包 UI 外壳，文件按域组织（包内互访零成本，所有文件保持在 ~990 行以内）：
 
-- **外壳/生命周期**：`app.go`、`view.go`、`window_orchestrator.go`、`instance.go`
+- **外壳/生命周期**：`app.go`、`app_state.go`（按域分组的内嵌状态结构）、`view.go`、`window_orchestrator.go`、`instance.go`
   （单实例）、`project.go`、`project_bundle.go`（bundle 表与切换）、`lifecycle.go`（启动恢复/关闭/欢迎页）、`session.go`、`resize.go`、`zoom.go`。
 - **视图**：`explorer_view.go`、`search_view.go`、`gitview.go`、`tabs.go`、`tabs_view.go`、
-  `statusbar.go`、`titlebar.go`、`picker.go`、`split.go`、`theme.go`、`icons.go`、`fileicons.go`。
+  `statusbar.go`、`titlebar.go`、`picker.go`、`picker_view.go`、`split.go`、`theme.go`、`icons.go`、`fileicons.go`。
 - **阅读面**：`editor_sticky_scroll.go`（作用域索引与覆盖层）、`editor_minimap.go`（按行聚合色块）、
   `search_history.go`（最近 20 条查询与逐结果替换预览）、`updater.go`（手动优先的更新接线）。
 - **设置/键位**：`settings.go`、`settings_schema.go`、`settings_merge.go`、`settings_watch.go`、
-  `settings_ui.go`（面板生命周期/容器）、`settings_rows.go`（schema 行与控件）、
+  `settings_ui.go`（面板生命周期/过滤逻辑）、`settings_view.go`（面板视图渲染）、`settings_rows.go`（schema 行数据）、`settings_controls.go`（行控件）、
   `keybindings.go`、`keybindings_ui.go`、`keybindings_rows.go`（按键视图排序/冲突纯函数）。
-- **编辑/LSP 接线**：`editorwire.go`、`edits.go`、`search_actions.go`、`lsp_actions.go`、`commands.go`、`editor_cmds_table.go`、
+- **编辑/LSP 接线**：`editorwire.go`、`editor_save.go`、`fileops.go`、`fileops_rename.go`、`fileops_delete.go`、`edits.go`、`search_actions.go`、`lsp_actions.go`、`commands.go`、`editor_cmds_table.go`、
   `problems.go`、`docsymbols.go`、`blame_inlay.go`、`lsp_configuration.go`、`language.go`。
 - **编辑器窗（卫星窗）**：`editor_window.go`（窗/标签模型与生命周期）、`editor_window_actions.go`（打开/分离/关闭/归位）、`editor_window_view.go`（窗 chrome 与标签条渲染）、`editor_window_drag.go`（拖回宿主的指针/落点判定）。
 - **Git/远程**：`git_actions.go`、`git_diff_actions.go`、`sshpanel.go`（状态/拨号编排）、`sshpanel_view.go`

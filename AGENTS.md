@@ -14,7 +14,8 @@
 | `internal/transport` | 传输抽象："项目文件所在机器"。本地实现走 os/exec，SSH 实现走 SFTP + Exec（agent/密钥/密码/keyboard-interactive、known_hosts、保活与原子 `ConnState`）。其上层只见相对路径 + 正斜杠。 |
 | `internal/workspace` | 项目模型：Transport + 惰加载目录列表与限深限量 `WalkAllCtx`，喂文件树与快速打开。 |
 | `internal/buffers` | 打开的文档：RWMutex 保护的相对路径→`Doc` 映射、编码/BOM/CRLF 读写、外部变更检测。 |
-| `internal/bg` | 后台任务基础设施：`bg.Go` 统一 panic 恢复与崩溃日志回调。 |
+| `internal/bg` | 后台任务基础设施：`bg.Go` 统一 panic 恢复与崩溃日志回调、`bg.Gen`/`Ticket` 代数守卫。 |
+| `internal/launch` | 启动纯逻辑：CLI 旗标解析、`:line[:col]` 路径分类、`vsgo://` 深链与跨通道打开去重。 |
 | `internal/procutil` | 子进程启动（主要是 Windows）：CREATE_NO_WINDOW + HideWindow，防 gopls/git/rg 闪控制台窗。 |
 
 构建配置：`mygo.json`（name/identifier/version/out）。identifier 为
