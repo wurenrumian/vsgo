@@ -31,6 +31,12 @@ type Location struct {
 // ErrUnsupportedNavigation: provider absent from the initialize result.
 var ErrUnsupportedNavigation = errors.New("lsp: server does not support this navigation")
 
+// ErrUnsupportedRangeFormat: documentRangeFormattingProvider absent.
+var ErrUnsupportedRangeFormat = errors.New("lsp: server does not support range formatting")
+
+// ErrUnsupportedWorkspaceSymbol: workspaceSymbolProvider absent.
+var ErrUnsupportedWorkspaceSymbol = errors.New("lsp: server does not support workspace symbols")
+
 // WatchedFile is one didChangeWatchedFiles change (1/2/3 = created/changed/deleted).
 type WatchedFile struct {
 	URI  string `json:"uri"`
@@ -96,6 +102,14 @@ type Symbol struct {
 	EndCharacter int
 	Depth        int
 	Encoding     string
+}
+
+// WorkspaceSymbol is one workspace/symbol result entry.
+type WorkspaceSymbol struct {
+	Name      string
+	Container string
+	Kind      int
+	Location  Location
 }
 
 // Edit is one WorkspaceEdit replacement in Encoding units.

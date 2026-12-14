@@ -44,7 +44,7 @@ func TestNavigateUnsupported(t *testing.T) {
 	buf := editor.NewBuffer("package x\n")
 	doc := &fakeDoc{uri: uri, buf: buf}
 	srv := &server{encoding: "utf-16"} // no providers, no client: gate must fire first
-	mgr.docs[uri] = &trackedDoc{src: doc, server: srv}
+	mgr.docs[uri] = &trackedDoc{src: doc, server: srv, opened: true}
 	ctx := context.Background()
 	if _, err := mgr.TypeDefinition(ctx, uri, 0); !errors.Is(err, ErrUnsupportedNavigation) {
 		t.Fatalf("TypeDefinition err = %v, want ErrUnsupportedNavigation", err)
@@ -187,5 +187,60 @@ func TestGoplsImplementation(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("locs = %+v, want one on line %d (Dog.Speak)", locs, implLine)
+	}
+}
+
+func TestParseExtraCapabilities(t *testing.T) {
+	rf, ws := parseExtraCapabilities(json.RawMessage(
+		`{"capabilities":{"documentRangeFormattingProvider":true,"workspaceSymbolProvider":{"resolveProvider":true}}}`))
+	if !rf || !ws {
+		t.Fatalf("got rf=%v ws=%v, want true/true", rf, ws)
+	}
+	rf, ws = parseExtraCapabilities(json.RawMessage(
+		`{"capabilities":{"documentRangeFormattingProvider":false,"workspaceSymbolProvider":null}}`))
+	if rf || ws {
+		t.Fatalf("got rf=%v ws=%v, want false/false", rf, ws)
+	}
+	rf, ws = parseExtraCapabilities(json.RawMessage(`not json`))
+	if rf || ws {
+		t.Fatalf("garbage got rf=%v ws=%v, want false/false", rf, ws)
+	}
+}
+
+func TestRangeFormatAndWorkspaceSymbolsUnsupported(t *testing.T) {
+	mgr := NewManager(nil)
+	uri := "file:///x/main.go"
+	buf := editor.NewBuffer("package x\n")
+	doc := &fakeDoc{uri: uri, buf: buf}
+	srv := &server{encoding: "utf-8", client: &rpcClient{}}
+	mgr.docs[uri] = &trackedDoc{src: doc, server: srv, opened: true}
+	mgr.servers["gopls|file:///x"] = srv
+	ctx := context.Background()
+	if _, err := mgr.RangeFormat(ctx, uri, 0, 5, 4, true); !errors.Is(err, ErrUnsupportedRangeFormat) {
+		t.Fatalf("RangeFormat err = %v, want ErrUnsupportedRangeFormat", err)
+	}
+	if _, err := mgr.WorkspaceSymbols(ctx, uri, "Foo"); !errors.Is(err, ErrUnsupportedWorkspaceSymbol) {
+		t.Fatalf("WorkspaceSymbols err = %v, want ErrUnsupportedWorkspaceSymbol", err)
+	}
+}
+
+func TestParseWorkspaceSymbols(t *testing.T) {
+	raw := json.RawMessage(`[
+		{"name":"HandleReq","kind":12,"containerName":"srv","location":{"uri":"file:///x/a.go","range":{"start":{"line":10,"character":5},"end":{"line":10,"character":14}}}},
+		{"name":"OnlyURI","kind":5,"location":{"uri":"file:///x/b.go"}},
+		{"name":"","kind":5,"location":{"uri":"file:///x/c.go"}}
+	]`)
+	syms, err := parseWorkspaceSymbols(raw, "utf-8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(syms) != 2 {
+		t.Fatalf("len = %d, want 2: %+v", len(syms), syms)
+	}
+	if syms[0].Name != "HandleReq" || syms[0].Container != "srv" || syms[0].Location.Line != 10 || syms[0].Location.Character != 5 {
+		t.Fatalf("syms[0] = %+v", syms[0])
+	}
+	if syms[1].Name != "OnlyURI" || syms[1].Location.URI != "file:///x/b.go" || syms[1].Location.Line != 0 {
+		t.Fatalf("syms[1] = %+v", syms[1])
 	}
 }

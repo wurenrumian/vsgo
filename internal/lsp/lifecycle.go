@@ -30,8 +30,10 @@ type server struct {
 	encoding string
 	// Provider presence from initialize (true/object counts); gates
 	// typeDefinition/implementation only, never sourceDefinition.
-	hasTypeDefinition bool
-	hasImplementation bool
+	hasTypeDefinition  bool
+	hasImplementation  bool
+	hasRangeFormatting bool
+	hasWorkspaceSymbol bool
 	// watchMu guards watchers: registration id -> dynamic
 	// didChangeWatchedFiles watchers (cleared on exit/shutdown).
 	watchMu  sync.RWMutex
@@ -330,7 +332,11 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 				"codeAction": map[string]any{
 					"codeActionLiteralSupport": map[string]any{
 						"codeActionKind": map[string]any{
-							"valueSet": []string{"source.organizeImports", "source.fixAll"},
+							"valueSet": []string{
+								"quickfix", "refactor", "refactor.extract",
+								"refactor.inline", "refactor.rewrite",
+								"source", "source.organizeImports", "source.fixAll",
+							},
 						},
 					},
 				},
@@ -361,12 +367,15 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 	initResult, err := client.Call(initCtx, "initialize", params)
 	if err == nil {
 		enc, syncKind, hasType, hasImpl := parseInitCapabilities(initResult)
+		hasRangeFmt, hasWsSym := parseExtraCapabilities(initResult)
 		if enc != "" {
 			s.encoding = enc
 		}
 		s.syncKind = syncKind
 		s.hasTypeDefinition = hasType
 		s.hasImplementation = hasImpl
+		s.hasRangeFormatting = hasRangeFmt
+		s.hasWorkspaceSymbol = hasWsSym
 		m.recordServerStarted(key, s.startedAt)
 		m.logf("lsp: %s position encoding %s", spec.Name, s.encoding)
 	}
@@ -429,6 +438,22 @@ func parseInitCapabilities(result json.RawMessage) (encoding string, syncKind in
 		parseSyncKind(parsed.Capabilities.TextDocumentSync),
 		providerPresent(parsed.Capabilities.TypeDefinition),
 		providerPresent(parsed.Capabilities.Implementation)
+}
+
+// parseExtraCapabilities reads range-formatting and workspace-symbol
+// provider presence from an initialize result. Pure.
+func parseExtraCapabilities(result json.RawMessage) (hasRangeFormatting, hasWorkspaceSymbol bool) {
+	var parsed struct {
+		Capabilities struct {
+			RangeFormatting json.RawMessage `json:"documentRangeFormattingProvider"`
+			WorkspaceSymbol json.RawMessage `json:"workspaceSymbolProvider"`
+		} `json:"capabilities"`
+	}
+	if json.Unmarshal(result, &parsed) != nil {
+		return false, false
+	}
+	return providerPresent(parsed.Capabilities.RangeFormatting),
+		providerPresent(parsed.Capabilities.WorkspaceSymbol)
 }
 
 // parseSyncKind accepts int 0|1|2 or object form. Default Full (1).

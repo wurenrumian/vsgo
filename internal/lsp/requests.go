@@ -461,6 +461,138 @@ func (m *Manager) Format(ctx context.Context, uri string, tabSize int, insertSpa
 	return parseTextEdits(res, uri, s.encoding)
 }
 
+// RangeFormat formats byte range [startOff, endOff] of uri using
+// textDocument/rangeFormatting; returns ErrUnsupportedRangeFormat when
+// the server did not advertise documentRangeFormattingProvider.
+func (m *Manager) RangeFormat(ctx context.Context, uri string, startOff, endOff, tabSize int, insertSpaces bool) ([]Edit, error) {
+	td, s := m.serverForURI(uri)
+	if s == nil {
+		return nil, fmt.Errorf("lsp: no server for %s", uri)
+	}
+	if !s.hasRangeFormatting {
+		return nil, ErrUnsupportedRangeFormat
+	}
+	if endOff < startOff {
+		startOff, endOff = endOff, startOff
+	}
+	snap := td.src.Snapshot()
+	res, err := s.client.Call(ctx, "textDocument/rangeFormatting", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"range": map[string]any{
+			"start": lspPosFromOffset(snap, startOff, s.encoding),
+			"end":   lspPosFromOffset(snap, endOff, s.encoding),
+		},
+		"options": map[string]any{"tabSize": tabSize, "insertSpaces": insertSpaces},
+	})
+	if err != nil {
+		return nil, err
+	}
+	return parseTextEdits(res, uri, s.encoding)
+}
+
+// CodeActionsAtOffsets converts byte offsets to the server's negotiated
+// position encoding and queries textDocument/codeAction.
+func (m *Manager) CodeActionsAtOffsets(ctx context.Context, uri string, startOff, endOff int, kinds []string) ([]CodeAction, error) {
+	td, s := m.serverForURI(uri)
+	if s == nil {
+		return nil, fmt.Errorf("lsp: no server for %s", uri)
+	}
+	if endOff < startOff {
+		startOff, endOff = endOff, startOff
+	}
+	snap := td.src.Snapshot()
+	sp := lspPosFromOffset(snap, startOff, s.encoding)
+	ep := lspPosFromOffset(snap, endOff, s.encoding)
+	return m.CodeActions(ctx, uri, Range{
+		StartLine: sp.Line, StartChar: sp.Character,
+		EndLine: ep.Line, EndChar: ep.Character,
+	}, kinds)
+}
+
+// WorkspaceSymbols queries workspace/symbol across all running servers
+// that advertise workspaceSymbolProvider (starting hintURI's server when
+// none are running yet). Returns ErrUnsupportedWorkspaceSymbol when
+// running servers exist but none advertise the provider.
+func (m *Manager) WorkspaceSymbols(ctx context.Context, hintURI, query string) ([]WorkspaceSymbol, error) {
+	servers := m.runningServers()
+	if len(servers) == 0 && hintURI != "" {
+		if _, s := m.serverForURI(hintURI); s != nil {
+			servers = []*server{s}
+		}
+	}
+	if len(servers) == 0 {
+		return nil, fmt.Errorf("lsp: no active language server")
+	}
+	supported := 0
+	var out []WorkspaceSymbol
+	var firstErr error
+	for _, s := range servers {
+		if !s.hasWorkspaceSymbol {
+			continue
+		}
+		supported++
+		res, err := s.client.Call(ctx, "workspace/symbol", map[string]any{"query": query})
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		syms, err := parseWorkspaceSymbols(res, s.encoding)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		out = append(out, syms...)
+	}
+	if supported == 0 {
+		return nil, ErrUnsupportedWorkspaceSymbol
+	}
+	if len(out) == 0 && firstErr != nil {
+		return nil, firstErr
+	}
+	return out, nil
+}
+
+func parseWorkspaceSymbols(res json.RawMessage, encoding string) ([]WorkspaceSymbol, error) {
+	if len(res) == 0 || string(res) == "null" {
+		return nil, nil
+	}
+	type rawSym struct {
+		Name          string `json:"name"`
+		Kind          int    `json:"kind"`
+		ContainerName string `json:"containerName"`
+		Location      struct {
+			URI   string    `json:"uri"`
+			Range *rawRange `json:"range,omitempty"`
+		} `json:"location"`
+	}
+	var raw []rawSym
+	if err := json.Unmarshal(res, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]WorkspaceSymbol, 0, len(raw))
+	for _, sy := range raw {
+		if sy.Name == "" || sy.Location.URI == "" {
+			continue
+		}
+		loc := Location{URI: sy.Location.URI, Encoding: encoding}
+		if sy.Location.Range != nil {
+			loc.Line = sy.Location.Range.Start.Line
+			loc.Character = sy.Location.Range.Start.Character
+		}
+		out = append(out, WorkspaceSymbol{
+			Name:      sy.Name,
+			Container: sy.ContainerName,
+			Kind:      sy.Kind,
+			Location:  loc,
+		})
+	}
+	return out, nil
+}
+
 // CodeActions: edit-bearing actions only, edits for uri only (single-doc
 // apply path); command-only rejected; stale TextDocumentEdit.version rejects all.
 func (m *Manager) CodeActions(ctx context.Context, uri string, rng Range, kinds []string) ([]CodeAction, error) {
