@@ -11,7 +11,7 @@
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
-![VSGO editing Go source with the explorer, breadcrumbs and minimap](assets/readme/editor.png)
+![VSGO editing Go source with the explorer, breadcrumbs, sticky scroll and minimap](assets/readme/editor.png)
 
 VSGO is a desktop code editor for Windows, macOS and Linux, written in Go on [MyGo](https://github.com/egoist/mygo) and drawn with native UI — no Electron, no embedded browser. Its layout follows the classic VS Code shape: activity bar, sidebar, tabs, editor groups and status bar, with a command palette and the familiar shortcuts. What it deliberately leaves out is the IDE machinery: no built-in terminal, debugger, plugin marketplace, Vim mode or merge editor. It is built for the part of the day spent reading code, jumping between definitions, reviewing a diff and making a small edit.
 

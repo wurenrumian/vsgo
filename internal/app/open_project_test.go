@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -226,30 +227,61 @@ func TestScreenshotUI(t *testing.T) {
 		}
 		a := New()
 		a.OpenProjectSoon(lt)
-		tt := ui.NewTester(a.View, 1400, 850)
+		w, h := float32(1400), float32(850)
+		if v, err := strconv.Atoi(os.Getenv("VSGO_SHOT_W")); err == nil && v > 0 {
+			w = float32(v)
+		}
+		if v, err := strconv.Atoi(os.Getenv("VSGO_SHOT_H")); err == nil && v > 0 {
+			h = float32(v)
+		}
+		tt := ui.NewTester(a.View, w, h)
 		tt.Advance(300 * time.Millisecond)
+		waitGit := func() {
+			for i := 0; i < 60 && tt.HasText("Loading git"); i++ {
+				time.Sleep(20 * time.Millisecond)
+				tt.Advance(100 * time.Millisecond)
+			}
+		}
 		if os.Getenv("VSGO_VIEW") == "picker" {
+			if bgFile := os.Getenv("VSGO_SHOT_FILE"); bgFile != "" {
+				a.openRel(bgFile, nil, false)
+				tt.Advance(150 * time.Millisecond)
+			}
+			waitGit()
 			a.openFilesPicker()
 			for i := 0; i < 100 && len(a.pickerItems.Peek()) == 0; i++ {
 				time.Sleep(30 * time.Millisecond)
 				tt.Advance(100 * time.Millisecond)
+			}
+			if q := os.Getenv("VSGO_SHOT_QUERY"); q != "" {
+				a.pickerQuery.Set(q)
+				tt.Advance(150 * time.Millisecond)
 			}
 			tt.Advance(150 * time.Millisecond)
 			writeScreenshot(t, tt, out)
 			return
 		}
 		if os.Getenv("VSGO_VIEW") == "settings" {
-			a.openSettings()
-			for i := 0; i < 60 && tt.HasText("Loading git"); i++ {
-				time.Sleep(20 * time.Millisecond)
-				tt.Advance(100 * time.Millisecond)
+			if bgFile := os.Getenv("VSGO_SHOT_FILE"); bgFile != "" {
+				a.openRel(bgFile, nil, false)
+				tt.Advance(150 * time.Millisecond)
 			}
+			a.openSettings()
+			if cat := os.Getenv("VSGO_SHOT_CAT"); cat != "" {
+				a.panelState().cat.Set(cat)
+			}
+			waitGit()
 			tt.Advance(250 * time.Millisecond)
 			writeScreenshot(t, tt, out)
 			return
 		}
 		if os.Getenv("VSGO_VIEW") == "keybindings" {
+			if bgFile := os.Getenv("VSGO_SHOT_FILE"); bgFile != "" {
+				a.openRel(bgFile, nil, false)
+				tt.Advance(150 * time.Millisecond)
+			}
 			a.openKeybindingsPage()
+			waitGit()
 			tt.Advance(250 * time.Millisecond)
 			writeScreenshot(t, tt, out)
 			return
@@ -257,14 +289,32 @@ func TestScreenshotUI(t *testing.T) {
 		if os.Getenv("VSGO_VIEW") == "editor" {
 			a.setActivity("explorer")
 			tt.Advance(100 * time.Millisecond)
-			if d := a.openRel("internal/app/breadcrumb_symbols_test.go", nil, false); d != nil {
+			_ = tt.Click("internal")
+			tt.Advance(100 * time.Millisecond)
+			rel := os.Getenv("VSGO_SHOT_FILE")
+			if rel == "" {
+				rel = "internal/app/editor_minimap.go"
+			}
+			if d := a.openRel(rel, nil, false); d != nil {
 				if os.Getenv("VSGO_MINIMAP") == "1" {
 					_ = a.setUserPref("editorMinimap", json.RawMessage(`true`))
 				}
-				d.State.ScrollTo(120)
-				d.State.GoTo(editor.Pos{Line: 120, Col: 8})
+				tt.Advance(150 * time.Millisecond)
+				line := 454
+				if v, err := strconv.Atoi(os.Getenv("VSGO_SHOT_LINE")); err == nil && v >= 0 {
+					line = v
+				} else if rel != "internal/app/editor_minimap.go" {
+					line = 120
+				}
+				d.State.SetScrollY(d.State.LineTop(line))
+				d.State.GoTo(editor.Pos{Line: line + 5, Col: 8})
+				d.State.Refresh()
 				tt.Advance(100 * time.Millisecond)
+				a.publishStickyScroll()
+				a.repaintMinimapForState(d.State)
+				tt.Advance(150 * time.Millisecond)
 			}
+			waitGit()
 			tt.Advance(250 * time.Millisecond)
 			writeScreenshot(t, tt, out)
 			return
@@ -274,7 +324,12 @@ func TestScreenshotUI(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Advance(100 * time.Millisecond)
-			a.search.query.Set("func")
+			q := os.Getenv("VSGO_SHOT_QUERY")
+			if q == "" {
+				q = "func"
+			}
+			a.search.word.Set(true)
+			a.search.query.Set(q)
 			for i := 0; i < 100 && len(a.search.results.Peek()) == 0; i++ {
 				time.Sleep(30 * time.Millisecond)
 				tt.Advance(100 * time.Millisecond)
@@ -285,6 +340,7 @@ func TestScreenshotUI(t *testing.T) {
 					break
 				}
 			}
+			waitGit()
 			time.Sleep(150 * time.Millisecond)
 			tt.Advance(250 * time.Millisecond)
 			writeScreenshot(t, tt, out)
