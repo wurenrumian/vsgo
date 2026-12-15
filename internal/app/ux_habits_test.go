@@ -134,7 +134,16 @@ func TestSCMAmendEnabledWithoutStagedAndPrefillsLastCommit(t *testing.T) {
 		Branch: "main",
 		Files:  map[string]gitsvc.FileStatus{"README.md": {Staged: ' ', Worktree: 'M'}},
 	})
+	// Mark the pre-seed list so the panel's own async refresh can be
+	// observed landing before we seed the deterministic history.
+	a.gitState.commits.Set([]gitsvc.LogCommit{{Hash: "seed", Short: "seed", Subject: "await-refresh"}})
 	a.setActivity("git")
+	if !pollWall(tt, 10*time.Second, func() bool {
+		cs := a.gitState.commits.Peek()
+		return len(cs) == 0 || cs[0].Subject != "await-refresh"
+	}) {
+		t.Fatal("panel commits refresh never landed")
+	}
 	tt.Advance(150 * time.Millisecond)
 	// Seed the history after the panel's own refresh landed: an
 	// in-flight refreshCommits would otherwise overwrite it.
