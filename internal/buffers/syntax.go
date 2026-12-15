@@ -9,7 +9,8 @@ import (
 )
 
 // SyntaxLanguageFor returns the syntax definition for filename, extending
-// mygo's built-in set with CUDA (.cu/.cuh) and C++ template/inline headers.
+// mygo's built-in set with CUDA (.cu/.cuh), C++ template/inline headers, and
+// JSX-aware JavaScript/TypeScript (.jsx/.tsx).
 func SyntaxLanguageFor(filename string) *editor.Language {
 	base := path.Base(strings.ReplaceAll(filename, "\\", "/"))
 	switch strings.ToLower(path.Ext(base)) {
@@ -17,6 +18,10 @@ func SyntaxLanguageFor(filename string) *editor.Language {
 		return cudaSyntaxLanguage()
 	case ".tpp", ".ipp", ".inl", ".ixx", ".txx", ".c++", ".h++":
 		return cppTemplateSyntaxLanguage()
+	case ".jsx":
+		return jsxSyntaxLanguage("JavaScript")
+	case ".tsx":
+		return jsxSyntaxLanguage("TypeScript")
 	}
 	return editor.LanguageFor(filename)
 }

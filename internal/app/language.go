@@ -16,6 +16,14 @@ func syntaxLanguageForID(id string) *editor.Language {
 	if id == "" || id == "plaintext" {
 		return nil
 	}
+	// The React language IDs carry JSX support the framework's plain
+	// JavaScript/TypeScript definitions do not.
+	switch id {
+	case "javascriptreact":
+		return buffers.SyntaxLanguageFor("x.jsx")
+	case "typescriptreact":
+		return buffers.SyntaxLanguageFor("x.tsx")
+	}
 	if l := editor.LanguageNamed(id); l != nil {
 		return l
 	}
