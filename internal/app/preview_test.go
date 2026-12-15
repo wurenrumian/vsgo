@@ -13,6 +13,25 @@ import (
 	"vsgo/internal/transport"
 )
 
+// waitTreePrefetched waits until the asynchronous root prefetch has
+// delivered its rootsVersion update, so later UI clicks cannot race a
+// late tree re-render (flaky on slow CI runners).
+func waitTreePrefetched(t *testing.T, tt *ui.Tester, a *App) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		if a.proj != nil && (a.treeLoading == nil || !a.treeLoading.Peek()) {
+			tt.Advance(20 * time.Millisecond)
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("tree prefetch did not settle")
+		}
+		tt.Advance(20 * time.Millisecond)
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func openTreeApp(t *testing.T) (*App, *ui.Tester) {
 	t.Helper()
 	dir := writeTreeFixture(t)
@@ -25,6 +44,7 @@ func openTreeApp(t *testing.T) (*App, *ui.Tester) {
 	a.OpenProjectSoon(lt)
 	tt := ui.NewTester(a.View, 1200, 800)
 	tt.Advance(200 * time.Millisecond)
+	waitTreePrefetched(t, tt, a)
 	return a, tt
 }
 

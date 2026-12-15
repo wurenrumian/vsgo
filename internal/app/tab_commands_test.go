@@ -36,6 +36,7 @@ func openBatch20App(t *testing.T, files map[string]string) (*App, *ui.Tester, st
 	a.OpenProjectSoon(lt)
 	tt := ui.NewTester(a.View, 1200, 800)
 	tt.Advance(200 * time.Millisecond)
+	waitTreePrefetched(t, tt, a)
 	if a.bufs == nil {
 		t.Fatal("project did not open (bufs nil)")
 	}

@@ -22,6 +22,7 @@ func openTreeAppThemed(t *testing.T) (*App, *ui.Tester) {
 	a.OpenProjectSoon(lt)
 	tt := ui.NewTester(a.ThemedView, 1200, 800)
 	tt.Advance(200 * time.Millisecond)
+	waitTreePrefetched(t, tt, a)
 	return a, tt
 }
 
