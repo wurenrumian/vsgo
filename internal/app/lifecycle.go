@@ -37,6 +37,30 @@ func (a *App) recordOpenProjects() {
 	a.saveSettings()
 }
 
+// stopSearchAndWSTimers stops debounced search/preview/workspace-symbol
+// timers and cancels any in-flight ripgrep search.
+func (a *App) stopSearchAndWSTimers() {
+	if a.search != nil {
+		if a.search.timer != nil {
+			a.search.timer.Stop()
+			a.search.timer = nil
+		}
+		if a.search.previewTimer != nil {
+			a.search.previewTimer.Stop()
+			a.search.previewTimer = nil
+		}
+		if a.search.cancel != nil {
+			a.search.cancel()
+			a.search.cancel = nil
+		}
+	}
+	if a.wsSymTimer != nil {
+		a.wsSymTimer.Stop()
+		a.wsSymTimer = nil
+	}
+	a.stopDocHighlights()
+}
+
 // parkBundle snapshots the active bundle and runs the active-only
 func (a *App) parkBundle(b *projectBundle) {
 	if b == nil || a.activeBundle != b {
@@ -55,10 +79,7 @@ func (a *App) parkBundle(b *projectBundle) {
 		a.gitState.timer.Stop()
 		a.gitState.timer = nil
 	}
-	if a.search.timer != nil {
-		a.search.timer.Stop()
-		a.search.timer = nil
-	}
+	a.stopSearchAndWSTimers()
 	a.search.gen++
 	a.search.running.Set(false)
 	a.gitState.busy.Set("")
@@ -79,6 +100,11 @@ func (a *App) parkBundle(b *projectBundle) {
 	a.pickerLoadGen.Bump()
 	a.pickerLoading.Set(false)
 	a.closeCommitStat()
+	if a.showRefs != nil {
+		a.showRefs.Set(false)
+		a.refsItems.Set(nil)
+		a.refsSel.Set("")
+	}
 	a.closeRemoteFolderBrowser()
 	a.closeSSHBrowser()
 }
@@ -131,6 +157,11 @@ func (a *App) coldActivate(b *projectBundle) {
 	a.treeOpen.Clear()
 	a.mruVer.Update(func(v int) int { return v + 1 })
 	a.backStack, a.fwdStack = nil, nil
+	if a.showRefs != nil {
+		a.showRefs.Set(false)
+		a.refsItems.Set(nil)
+		a.refsSel.Set("")
+	}
 	a.wired = map[string]bool{}
 	a.pendingGoto = map[string]pendingJumpPos{}
 	a.docSyms = nil
@@ -369,10 +400,7 @@ func (a *App) disposeForClose() {
 		a.gitState.timer.Stop()
 		a.gitState.timer = nil
 	}
-	if a.search != nil && a.search.timer != nil {
-		a.search.timer.Stop()
-		a.search.timer = nil
-	}
+	a.stopSearchAndWSTimers()
 	if a.sshDialCancel != nil {
 		a.sshDialCancel()
 		a.sshDialCancel = nil
@@ -518,6 +546,7 @@ func (a *App) resetToWelcome() {
 		a.gitState.timer.Stop()
 		a.gitState.timer = nil
 	}
+	a.stopSearchAndWSTimers()
 	a.search.gen++
 	if a.lspCancel != nil {
 		a.lspCancel()
@@ -551,6 +580,11 @@ func (a *App) resetToWelcome() {
 	a.mru = nil
 	a.mruVer.Update(func(v int) int { return v + 1 })
 	a.backStack, a.fwdStack = nil, nil
+	if a.showRefs != nil {
+		a.showRefs.Set(false)
+		a.refsItems.Set(nil)
+		a.refsSel.Set("")
+	}
 	a.wired = map[string]bool{}
 	a.pendingGoto = map[string]pendingJumpPos{}
 	a.previewRel = ""

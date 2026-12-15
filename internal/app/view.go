@@ -540,6 +540,9 @@ func (a *App) mainArea() {
 					ui.Show(func() bool { return a.activeBottomTab() == "blame" }, func() {
 						a.blamePanel()
 					})
+					ui.Show(func() bool { return a.activeBottomTab() == "references" }, func() {
+						a.referencesPanel()
+					})
 				})
 			})
 		})

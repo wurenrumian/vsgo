@@ -381,7 +381,7 @@ func (m *Manager) openFromBytes(key, abs string, data []byte, size int64, modtim
 		previewBytes = data
 	}
 	buf := editor.NewBuffer(text)
-	buf.SetLanguage(SyntaxLanguageFor(langPath))
+	buf.SetLanguage(SyntaxLanguageForText(langPath, text))
 	uri := m.t.RelURI(key)
 	if abs != "" {
 		uri = m.t.AbsURI(abs)
@@ -658,6 +658,17 @@ type ExternalSnapshot struct {
 // FetchExternal does the round's only Stat (and Read if changed);
 // safe off UI thread (reads only DiskSize/DiskMod under RLock).
 func (m *Manager) FetchExternal(d *Doc) (ExternalSnapshot, bool) {
+	return m.FetchExternalCtx(context.Background(), d)
+}
+
+// FetchExternalCtx is FetchExternal with caller cancellation.
+func (m *Manager) FetchExternalCtx(ctx context.Context, d *Doc) (ExternalSnapshot, bool) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		return ExternalSnapshot{}, false
+	}
 	m.mu.RLock()
 	rel, diskSize, diskMod, isExt, truncated := d.Rel, d.DiskSize, d.DiskMod, d.External(), d.Truncated
 	m.mu.RUnlock()
@@ -667,7 +678,7 @@ func (m *Manager) FetchExternal(d *Doc) (ExternalSnapshot, bool) {
 	if IsUntitledKey(rel) || truncated {
 		return ExternalSnapshot{}, false
 	}
-	info, err := m.t.Stat(context.Background(), rel)
+	info, err := m.t.Stat(ctx, rel)
 	if err != nil {
 		return ExternalSnapshot{}, false
 	}
@@ -677,7 +688,7 @@ func (m *Manager) FetchExternal(d *Doc) (ExternalSnapshot, bool) {
 	if info.Size > MaxOpenSize {
 		return ExternalSnapshot{}, false // never pull an unbounded file into RAM
 	}
-	data, err := m.t.Read(context.Background(), rel)
+	data, err := m.t.Read(ctx, rel)
 	if err != nil || int64(len(data)) > MaxOpenSize {
 		return ExternalSnapshot{}, false
 	}

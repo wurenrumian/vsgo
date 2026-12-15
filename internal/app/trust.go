@@ -110,7 +110,8 @@ func (a *App) trustBundle(b *projectBundle) {
 					b.folder = prefs
 					a.syncBundleLSPCommandOverride(b)
 					if changedOverrides && b.lspm != nil {
-						b.lspm.StopServers()
+						lspm := b.lspm
+						bg.Go(func() { lspm.StopServers() })
 					}
 					if b == a.activeBundle {
 						a.folder = prefs
@@ -155,9 +156,10 @@ func (a *App) restrictBundle(b *projectBundle) {
 	b.trustDecided = true
 	a.markProjectTrusted(b.key, false)
 	if b.lspm != nil {
-		b.lspm.SetDisabled(true)
-		b.lspm.StopServers()
+		lspm := b.lspm
+		lspm.SetDisabled(true)
 		a.syncBundleLSPCommandOverride(b)
+		bg.Go(func() { lspm.StopServers() })
 	}
 	if b == a.activeBundle {
 		a.applyEditorPrefs()

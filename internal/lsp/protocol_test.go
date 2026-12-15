@@ -191,17 +191,17 @@ func TestGoplsImplementation(t *testing.T) {
 }
 
 func TestParseExtraCapabilities(t *testing.T) {
-	rf, ws := parseExtraCapabilities(json.RawMessage(
+	rf, ws, _ := parseExtraCapabilities(json.RawMessage(
 		`{"capabilities":{"documentRangeFormattingProvider":true,"workspaceSymbolProvider":{"resolveProvider":true}}}`))
 	if !rf || !ws {
 		t.Fatalf("got rf=%v ws=%v, want true/true", rf, ws)
 	}
-	rf, ws = parseExtraCapabilities(json.RawMessage(
+	rf, ws, _ = parseExtraCapabilities(json.RawMessage(
 		`{"capabilities":{"documentRangeFormattingProvider":false,"workspaceSymbolProvider":null}}`))
 	if rf || ws {
 		t.Fatalf("got rf=%v ws=%v, want false/false", rf, ws)
 	}
-	rf, ws = parseExtraCapabilities(json.RawMessage(`not json`))
+	rf, ws, _ = parseExtraCapabilities(json.RawMessage(`not json`))
 	if rf || ws {
 		t.Fatalf("garbage got rf=%v ws=%v, want false/false", rf, ws)
 	}

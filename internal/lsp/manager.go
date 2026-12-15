@@ -50,8 +50,7 @@ type Manager struct {
 	mu sync.Mutex
 	// startMu single-flights starts (no duplicate servers).
 	startMu sync.Mutex
-	// syncMu serializes the background sync pass with Track/Untrack, so
-	// a doc's Rel/URI cannot be rewritten mid-read by SaveAs/Rekey.
+	// syncMu serializes background syncOnce passes (Track/Untrack use mu only).
 	syncMu sync.Mutex
 	docs   map[string]*trackedDoc // by URI
 	// forceSync URIs skip the 120ms debounce on the next sync pass.
@@ -103,12 +102,32 @@ func (m *Manager) logf(format string, args ...any) {
 // Symbol is one outline entry; Line/Character in server Encoding units.
 type Symbol struct {
 	Name         string
+	Kind         int
 	Line         int
 	Character    int
 	EndLine      int
 	EndCharacter int
 	Depth        int
 	Encoding     string
+}
+
+// CodeActionDiagnostic carries an editor diagnostic into textDocument/codeAction.
+type CodeActionDiagnostic struct {
+	StartLine int
+	StartChar int
+	EndLine   int
+	EndChar   int
+	Severity  int
+	Code      string
+	Message   string
+}
+
+// DocumentHighlight is a byte-offset semantic occurrence returned by
+// textDocument/documentHighlight (Kind: 1=Text, 2=Read, 3=Write).
+type DocumentHighlight struct {
+	Start int
+	End   int
+	Kind  int
 }
 
 // WorkspaceSymbol is one workspace/symbol result entry.

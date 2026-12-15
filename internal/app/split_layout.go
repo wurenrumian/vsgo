@@ -75,6 +75,10 @@ func diffGroupTab(rel string) groupTab {
 	return groupTab{ID: "diff:" + rel, Kind: tabDiff, Rel: rel}
 }
 
+func stagedDiffGroupTab(rel string) groupTab {
+	return groupTab{ID: "staged:" + rel, Kind: tabDiff, Rel: rel, Commit: "staged"}
+}
+
 func commitDiffGroupTab(hash, rel string) groupTab {
 	return groupTab{ID: "commit:" + hash + ":" + rel, Kind: tabCommitDiff, Rel: rel, Commit: hash}
 }
@@ -97,11 +101,13 @@ type editorGroup struct {
 	Preview *ui.Signal[string] // active Markdown preview rel (legacy mirror)
 	// States holds this group's secondary editor states, keyed by rel.
 	// The group in primaryGroup shows the doc's own State instead.
-	States    map[string]*editor.State
-	Diffs     map[string]*editor.DiffState
-	Conflicts map[string]*conflictViewState
-	Loading   map[string]bool
-	DiffGen   map[string]int
+	States          map[string]*editor.State
+	Diffs           map[string]*editor.DiffState
+	DiffHunkIdx     map[string]int
+	PendingHunkLine map[string]int
+	Conflicts       map[string]*conflictViewState
+	Loading         map[string]bool
+	DiffGen         map[string]int
 	// shownRel is the file currently mounted in this group; a re-render
 	// for the same doc must not steal focus from a sidebar.
 	shownRel string
@@ -120,15 +126,17 @@ func newEditorGroup(id int, active, preview *ui.Signal[string]) *editorGroup {
 		preview = ui.NewSignal("")
 	}
 	return &editorGroup{
-		ID:        id,
-		Active:    active,
-		Preview:   preview,
-		Diffs:     map[string]*editor.DiffState{},
-		Conflicts: map[string]*conflictViewState{},
-		States:    map[string]*editor.State{},
-		Loading:   map[string]bool{},
-		DiffGen:   map[string]int{},
-		Ver:       ui.NewSignal(0),
+		ID:              id,
+		Active:          active,
+		Preview:         preview,
+		Diffs:           map[string]*editor.DiffState{},
+		DiffHunkIdx:     map[string]int{},
+		PendingHunkLine: map[string]int{},
+		Conflicts:       map[string]*conflictViewState{},
+		States:          map[string]*editor.State{},
+		Loading:         map[string]bool{},
+		DiffGen:         map[string]int{},
+		Ver:             ui.NewSignal(0),
 	}
 }
 
@@ -474,6 +482,9 @@ func tabIDFromSnapshot(ts settings.TabSnapshot) string {
 	kind := groupTabKindFromSnapshot(ts.Kind)
 	switch kind {
 	case tabDiff:
+		if ts.Commit == "staged" {
+			return stagedDiffGroupTab(ts.Rel).ID
+		}
 		return diffGroupTab(ts.Rel).ID
 	case tabCommitDiff:
 		return commitDiffGroupTab(ts.Commit, ts.Rel).ID
@@ -489,6 +500,9 @@ func tabIDFromSnapshot(ts settings.TabSnapshot) string {
 func tabFromSnapshot(ts settings.TabSnapshot) groupTab {
 	switch groupTabKindFromSnapshot(ts.Kind) {
 	case tabDiff:
+		if ts.Commit == "staged" {
+			return stagedDiffGroupTab(ts.Rel)
+		}
 		return diffGroupTab(ts.Rel)
 	case tabCommitDiff:
 		return commitDiffGroupTab(ts.Commit, ts.Rel)
@@ -509,6 +523,9 @@ func tabDisplayName(t groupTab, name func(string) string) string {
 	}
 	switch t.Kind {
 	case tabDiff:
+		if t.Commit == "staged" {
+			return n + " (staged)"
+		}
 		return n + " (diff)"
 	case tabCommitDiff:
 		if t.Commit != "" {

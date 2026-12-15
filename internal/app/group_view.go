@@ -250,7 +250,7 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 func (a *App) groupDiffView(g *editorGroup, t groupTab) {
 	ds := g.Diffs[t.ID]
 	ui.Column().Style(editorPane, a.editorPaneFocus(g)).Children(func() {
-		ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
+		ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(6), s.Background(colEditorBG)).Children(func() {
 			flatButton("← Editor", func() {
 				if ft, ok := g.fileTab(t.Rel); ok {
 					a.activateTabInGroup(g, ft.ID)
@@ -259,12 +259,86 @@ func (a *App) groupDiffView(g *editorGroup, t groupTab) {
 				a.closeTabInGroup(g, t.ID)
 			})
 			label := a.docNameForTab(t.Rel)
-			if t.Kind == tabCommitDiff && t.Commit != "" {
+			switch {
+			case t.Kind == tabCommitDiff && t.Commit != "":
 				label += " (" + shortHash(t.Commit) + ")"
-			} else {
+			case t.Kind == tabDiff && t.Commit == "staged":
+				label += " (staged)"
+			default:
 				label += " (diff)"
 			}
-			ui.Text(label).Style(mutedText)
+			ui.Text(label).Style(mutedText, s.SingleLine(true), s.MinWidth(0))
+			if ds != nil {
+				ui.Text(func() string {
+					add, _ := ds.Stats()
+					if add == 0 {
+						return ""
+					}
+					return fmt.Sprintf("+%d", add)
+				}).Style(s.FontSize(11), s.TextColor(colorAdded), s.NoShrink(true))
+				ui.Text(func() string {
+					_, del := ds.Stats()
+					if del == 0 {
+						return ""
+					}
+					return fmt.Sprintf("-%d", del)
+				}).Style(s.FontSize(11), s.TextColor(colorDeleted), s.NoShrink(true))
+			}
+			ui.Box().Style(s.Grow(1))
+			if ds != nil {
+				diffToolBtn := func(text, tip string, active bool, fn func()) {
+					bgCol := s.Transparent
+					fgCol := colChromeMuted
+					if active {
+						bgCol = colChromeHover
+						fgCol = colChromeText
+					}
+					ui.Button(text).Style(
+						s.Height(22), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0),
+						s.Cursor(s.CursorPointer), s.Background(bgCol), s.Hover(s.Background(colChromeHover)),
+						s.FontSize(11), s.TextColor(fgCol), s.NoShrink(true),
+					).FocusRing(false).Tooltip(tip).OnClick(fn)
+				}
+				ui.Show(func() bool { return len(ds.Hunks()) > 0 }, func() {
+					diffToolBtn("↑", "Previous Change", false, func() { a.stepDiffHunk(g, t.ID, ds, -1) })
+					ui.Text(func() string {
+						n := len(ds.Hunks())
+						if idx, ok := g.DiffHunkIdx[t.ID]; ok && idx >= 0 && idx < n {
+							return fmt.Sprintf("%d/%d", idx+1, n)
+						}
+						return fmt.Sprintf("%d", n)
+					}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
+					diffToolBtn("↓", "Next Change", false, func() { a.stepDiffHunk(g, t.ID, ds, 1) })
+				})
+				layoutLabel := "Unified"
+				if ds.Layout == editor.DiffUnified {
+					layoutLabel = "Split"
+				}
+				diffToolBtn(layoutLabel, "Toggle Split / Unified Diff", ds.Layout == editor.DiffUnified, func() {
+					if ds.Layout == editor.DiffUnified {
+						ds.Layout = editor.DiffSplit
+					} else {
+						ds.Layout = editor.DiffUnified
+					}
+					g.bump()
+				})
+				ctxLabel := "Expand"
+				if ds.ExpandUnchanged {
+					ctxLabel = "Collapse"
+				}
+				diffToolBtn(ctxLabel, "Expand or Collapse Unchanged Context", ds.ExpandUnchanged, func() {
+					if ds.ExpandUnchanged {
+						ds.CollapseAll()
+					} else {
+						ds.ExpandAll()
+					}
+					g.bump()
+				})
+				diffToolBtn("Wrap", "Toggle Word Wrap in Diff", ds.Wrap, func() {
+					ds.Wrap = !ds.Wrap
+					g.bump()
+				})
+			}
 		})
 		if ds == nil {
 			a.ensureGroupDiff(g, t)

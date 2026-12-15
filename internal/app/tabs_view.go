@@ -474,6 +474,15 @@ func (a *App) markdownSurface(g *editorGroup, doc *buffers.Doc, onBack func()) {
 				ui.Dynamic(func() {
 					_ = doc.State.Version()
 					_ = a.previewVersion().Get()
+					var views []*markdown.ViewElement
+					scrollAnyAnchor := func(name string) bool {
+						for _, v := range views {
+							if v != nil && v.ScrollToAnchor(name) {
+								return true
+							}
+						}
+						return false
+					}
 					for _, chunk := range splitMermaidChunksFor(doc.Buffer.String(), a.effectivePreviewMermaid()) {
 						chunk := chunk
 						if chunk.diagram {
@@ -482,17 +491,12 @@ func (a *App) markdownSurface(g *editorGroup, doc *buffers.Doc, onBack func()) {
 						}
 						text := chunk.text
 						doc := doc
-						var view *markdown.ViewElement
-						opts := a.markdownOptions(doc, func(name string) bool {
-							if view == nil {
-								return false
-							}
-							return view.ScrollToAnchor(name)
-						})
-						view = markdown.View(func() string {
+						opts := a.markdownOptions(doc, scrollAnyAnchor)
+						view := markdown.View(func() string {
 							_ = doc.State.Version()
 							return text
 						}, opts)
+						views = append(views, view)
 					}
 				})
 			})
@@ -570,6 +574,7 @@ func (a *App) handleMarkdownLink(doc *buffers.Doc, scrollAnchor func(string) boo
 		return
 	}
 	if rel, ok := markdownRelativeRel(doc.Rel, dest); ok {
+		a.pushCurrent()
 		a.openRel(rel, nil, false)
 	}
 }

@@ -88,11 +88,14 @@ func replaceFirstMatchInClosedText(text string, line int, with string, re *regex
 	return strings.Join(parts, ""), true
 }
 
-func replaceOneMatchInClosedFile(t interface {
+func replaceOneMatchInClosedFile(ctx context.Context, t interface {
 	Read(context.Context, string) ([]byte, error)
 	Write(context.Context, string, []byte) error
 }, rel string, line int, with string, re *regexp.Regexp, expand bool) (int, error) {
-	data, err := t.Read(context.Background(), rel)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	data, err := t.Read(ctx, rel)
 	if err != nil {
 		return 0, fmt.Errorf("replace: %s: %w", rel, err)
 	}
@@ -107,7 +110,7 @@ func replaceOneMatchInClosedFile(t interface {
 	if !ok {
 		return 0, nil
 	}
-	if err := t.Write(context.Background(), rel, buffers.EncodeText(newText, meta)); err != nil {
+	if err := t.Write(ctx, rel, buffers.EncodeText(newText, meta)); err != nil {
 		return 0, fmt.Errorf("replace: %s: %w", rel, err)
 	}
 	return 1, nil
@@ -162,9 +165,10 @@ func (a *App) ReplaceSearchHit(id string) {
 		return
 	}
 	t, bundle := a.proj.T, a.activeBundle
+	ctx := a.gitCtx()
 	rel, line := hit.Rel, hit.Line
 	bg.Go(func() {
-		n, rerr := replaceOneMatchInClosedFile(t, rel, line, with, re, expand)
+		n, rerr := replaceOneMatchInClosedFile(ctx, t, rel, line, with, re, expand)
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
 				return

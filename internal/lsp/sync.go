@@ -13,8 +13,11 @@ import (
 
 type trackedDoc struct {
 	src         DocSource
+	uri         string
+	lang        string
 	server      *server
 	opened      bool
+	closed      bool
 	sentVersion uint64
 	sentText    string
 	pendingVer  uint64
@@ -23,14 +26,27 @@ type trackedDoc struct {
 	openMu sync.Mutex
 }
 
-// Track registers a doc; the sync loop starts its server and didOpens it.
+func (td *trackedDoc) docURI() string {
+	if td.uri != "" {
+		return td.uri
+	}
+	return td.src.URI()
+}
+
+func (td *trackedDoc) docLang() string {
+	if td.lang != "" {
+		return td.lang
+	}
+	return td.src.LanguageID()
+}
+
+// Track registers a doc without blocking on in-flight server startup.
 func (m *Manager) Track(src DocSource) {
-	m.syncMu.Lock()
-	defer m.syncMu.Unlock()
+	uri, lang := src.URI(), src.LanguageID()
 	m.mu.Lock()
 	added := false
-	if _, ok := m.docs[src.URI()]; !ok {
-		m.docs[src.URI()] = &trackedDoc{src: src}
+	if _, ok := m.docs[uri]; !ok {
+		m.docs[uri] = &trackedDoc{src: src, uri: uri, lang: lang}
 		added = true
 	}
 	m.mu.Unlock()
@@ -50,15 +66,15 @@ func (m *Manager) wakeSync() {
 }
 
 func (m *Manager) Untrack(uri string) {
-	m.syncMu.Lock()
-	defer m.syncMu.Unlock()
 	m.mu.Lock()
 	td, ok := m.docs[uri]
 	delete(m.docs, uri)
 	var srv *server
 	opened := false
 	if ok {
+		td.closed = true
 		srv, opened = td.server, td.opened
+		td.opened = false
 	}
 	m.mu.Unlock()
 	if ok && opened && srv != nil && srv.client != nil {
@@ -82,16 +98,26 @@ func (m *Manager) ensureOpened(td *trackedDoc, srv *server) bool {
 	td.openMu.Lock()
 	defer td.openMu.Unlock()
 	m.mu.Lock()
+	if td.closed {
+		m.mu.Unlock()
+		return false
+	}
 	if td.opened && td.server == srv {
 		m.mu.Unlock()
 		return true
 	}
-	uri, lang := td.src.URI(), td.src.LanguageID()
+	uri, lang := td.docURI(), td.docLang()
 	m.mu.Unlock()
 	snap := td.src.Snapshot()
 	version, text := snap.Version(), snap.String()
 	if err := m.prepareClangdDoc(srv, td); err != nil {
 		m.logf("lsp: configure %s: %v", uri, err)
+		return false
+	}
+	m.mu.Lock()
+	closedBeforeOpen := td.closed
+	m.mu.Unlock()
+	if closedBeforeOpen {
 		return false
 	}
 	if err := srv.client.Notify("textDocument/didOpen", map[string]any{
@@ -104,6 +130,13 @@ func (m *Manager) ensureOpened(td *trackedDoc, srv *server) bool {
 		return false
 	}
 	m.mu.Lock()
+	if td.closed {
+		m.mu.Unlock()
+		_ = srv.client.Notify("textDocument/didClose", map[string]any{
+			"textDocument": map[string]any{"uri": uri},
+		})
+		return false
+	}
 	if td.server == srv {
 		td.opened = true
 		td.sentVersion = version
@@ -141,19 +174,27 @@ func (m *Manager) syncOnce() {
 	m.mu.Unlock()
 
 	for _, td := range docs {
-		uri := td.src.URI()
-		if len(SpecsForLanguage(td.src.LanguageID())) == 0 {
+		uri, lang := td.docURI(), td.docLang()
+		if len(SpecsForLanguage(lang)) == 0 {
 			continue
 		}
 		m.mu.Lock()
+		if td.closed {
+			m.mu.Unlock()
+			continue
+		}
 		srv := td.server
 		m.mu.Unlock()
 		if srv == nil {
-			s := m.serverForLanguage(td.src.LanguageID(), uri)
+			s := m.serverForLanguage(lang, uri)
 			if s == nil {
 				continue
 			}
 			m.mu.Lock()
+			if td.closed {
+				m.mu.Unlock()
+				continue
+			}
 			td.server = s
 			m.mu.Unlock()
 			srv = s
@@ -162,6 +203,10 @@ func (m *Manager) syncOnce() {
 		version := snap.Version()
 		// Force-sync pending: skip debounce this pass.
 		m.mu.Lock()
+		if td.closed {
+			m.mu.Unlock()
+			continue
+		}
 		force := m.forceSync[uri]
 		delete(m.forceSync, uri)
 		opened, sentVersion, sentText := td.opened, td.sentVersion, td.sentText

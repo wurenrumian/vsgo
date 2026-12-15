@@ -59,5 +59,5 @@ func (a *App) setBottomPanelHeight(h float32) {
 
 // anyBottomPanelOpen reports whether the bottom panel area is shown
 func (a *App) anyBottomPanelOpen() bool {
-	return a.showProblems.Get() || a.showErrors.Get() || a.gitState.blameOpen.Get()
+	return a.showProblems.Get() || a.showErrors.Get() || a.gitState.blameOpen.Get() || (a.showRefs != nil && a.showRefs.Get())
 }

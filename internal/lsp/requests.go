@@ -120,14 +120,19 @@ func (m *Manager) serverForURI(uri string) (*trackedDoc, *server) {
 	s := td.server
 	m.mu.Unlock()
 	if s == nil {
-		if len(SpecsForLanguage(td.src.LanguageID())) == 0 {
+		lang := td.docLang()
+		if len(SpecsForLanguage(lang)) == 0 {
 			return td, nil
 		}
-		s = m.serverForLanguage(td.src.LanguageID(), uri)
+		s = m.serverForLanguage(lang, uri)
 		if s == nil {
 			return td, nil
 		}
 		m.mu.Lock()
+		if td.closed {
+			m.mu.Unlock()
+			return nil, nil
+		}
 		td.server = s
 		m.mu.Unlock()
 	}
@@ -420,7 +425,7 @@ func parseDocumentSymbols(res json.RawMessage, encoding string) ([]Symbol, error
 		out := make([]Symbol, 0, len(syms))
 		for _, sy := range syms {
 			r := sy.Location.Range
-			out = append(out, Symbol{Name: sy.Name, Line: r.Start.Line, Character: r.Start.Character, EndLine: r.End.Line, EndCharacter: r.End.Character, Encoding: encoding})
+			out = append(out, Symbol{Name: sy.Name, Kind: sy.Kind, Line: r.Start.Line, Character: r.Start.Character, EndLine: r.End.Line, EndCharacter: r.End.Character, Encoding: encoding})
 		}
 		return out, nil
 	}
@@ -438,7 +443,7 @@ func parseDocumentSymbols(res json.RawMessage, encoding string) ([]Symbol, error
 	var walk func(list []docSym, depth int)
 	walk = func(list []docSym, depth int) {
 		for _, sy := range list {
-			out = append(out, Symbol{Name: sy.Name, Line: sy.Range.Start.Line, Character: sy.Range.Start.Character, EndLine: sy.Range.End.Line, EndCharacter: sy.Range.End.Character, Depth: depth, Encoding: encoding})
+			out = append(out, Symbol{Name: sy.Name, Kind: sy.Kind, Line: sy.Range.Start.Line, Character: sy.Range.Start.Character, EndLine: sy.Range.End.Line, EndCharacter: sy.Range.End.Character, Depth: depth, Encoding: encoding})
 			walk(sy.Children, depth+1)
 		}
 	}
@@ -493,6 +498,12 @@ func (m *Manager) RangeFormat(ctx context.Context, uri string, startOff, endOff,
 // CodeActionsAtOffsets converts byte offsets to the server's negotiated
 // position encoding and queries textDocument/codeAction.
 func (m *Manager) CodeActionsAtOffsets(ctx context.Context, uri string, startOff, endOff int, kinds []string) ([]CodeAction, error) {
+	return m.CodeActionsAtOffsetsWithDiagnostics(ctx, uri, startOff, endOff, kinds, nil)
+}
+
+// CodeActionsAtOffsetsWithDiagnostics converts byte offsets and overlapping
+// editor diagnostics to the server's encoding for textDocument/codeAction.
+func (m *Manager) CodeActionsAtOffsetsWithDiagnostics(ctx context.Context, uri string, startOff, endOff int, kinds []string, diags []editor.Diagnostic, codes ...string) ([]CodeAction, error) {
 	td, s := m.serverForURI(uri)
 	if s == nil {
 		return nil, fmt.Errorf("lsp: no server for %s", uri)
@@ -503,10 +514,36 @@ func (m *Manager) CodeActionsAtOffsets(ctx context.Context, uri string, startOff
 	snap := td.src.Snapshot()
 	sp := lspPosFromOffset(snap, startOff, s.encoding)
 	ep := lspPosFromOffset(snap, endOff, s.encoding)
-	return m.CodeActions(ctx, uri, Range{
+	var lspDiags []CodeActionDiagnostic
+	for i, dg := range diags {
+		if dg.End < startOff || dg.Start > endOff {
+			continue
+		}
+		dsp := lspPosFromOffset(snap, dg.Start, s.encoding)
+		dep := lspPosFromOffset(snap, dg.End, s.encoding)
+		sev := 1
+		switch dg.Severity {
+		case editor.SeverityWarning:
+			sev = 2
+		case editor.SeverityInfo:
+			sev = 3
+		case editor.SeverityHint:
+			sev = 4
+		}
+		code := ""
+		if i < len(codes) {
+			code = codes[i]
+		}
+		lspDiags = append(lspDiags, CodeActionDiagnostic{
+			StartLine: dsp.Line, StartChar: dsp.Character,
+			EndLine: dep.Line, EndChar: dep.Character,
+			Severity: sev, Code: code, Message: dg.Message,
+		})
+	}
+	return m.CodeActionsWithDiagnostics(ctx, uri, Range{
 		StartLine: sp.Line, StartChar: sp.Character,
 		EndLine: ep.Line, EndChar: ep.Character,
-	}, kinds)
+	}, kinds, lspDiags)
 }
 
 // WorkspaceSymbols queries workspace/symbol across all running servers
@@ -596,12 +633,32 @@ func parseWorkspaceSymbols(res json.RawMessage, encoding string) ([]WorkspaceSym
 // CodeActions: edit-bearing actions only, edits for uri only (single-doc
 // apply path); command-only rejected; stale TextDocumentEdit.version rejects all.
 func (m *Manager) CodeActions(ctx context.Context, uri string, rng Range, kinds []string) ([]CodeAction, error) {
+	return m.CodeActionsWithDiagnostics(ctx, uri, rng, kinds, nil)
+}
+
+// CodeActionsWithDiagnostics is CodeActions with context.diagnostics populated.
+func (m *Manager) CodeActionsWithDiagnostics(ctx context.Context, uri string, rng Range, kinds []string, diags []CodeActionDiagnostic) ([]CodeAction, error) {
 	_, s := m.serverForURI(uri)
 	if s == nil {
 		return nil, fmt.Errorf("lsp: no server for %s", uri)
 	}
 	expectVersion, tracked := m.sentVersionOf(uri)
-	codeCtx := map[string]any{"diagnostics": []any{}}
+	rawDiags := make([]any, 0, len(diags))
+	for _, dg := range diags {
+		entry := map[string]any{
+			"range": map[string]any{
+				"start": map[string]any{"line": dg.StartLine, "character": dg.StartChar},
+				"end":   map[string]any{"line": dg.EndLine, "character": dg.EndChar},
+			},
+			"severity": dg.Severity,
+			"message":  dg.Message,
+		}
+		if dg.Code != "" {
+			entry["code"] = dg.Code
+		}
+		rawDiags = append(rawDiags, entry)
+	}
+	codeCtx := map[string]any{"diagnostics": rawDiags}
 	if len(kinds) > 0 {
 		codeCtx["only"] = kinds
 	}
@@ -623,6 +680,47 @@ func (m *Manager) CodeActions(ctx context.Context, uri string, rng Range, kinds 
 	if stats.SkippedCommands > 0 || stats.DroppedOtherDoc > 0 || stats.RejectedVersion > 0 {
 		m.logf("lsp: codeAction %s: skipped %d command-only, dropped %d other-doc edits, rejected %d stale-version actions",
 			uri, stats.SkippedCommands, stats.DroppedOtherDoc, stats.RejectedVersion)
+	}
+	return out, nil
+}
+
+// DocumentHighlights returns semantic symbol occurrences for offset, or nil
+// when the server does not advertise documentHighlightProvider.
+func (m *Manager) DocumentHighlights(ctx context.Context, uri string, offset int) ([]DocumentHighlight, error) {
+	td, s := m.serverForURI(uri)
+	if s == nil || !s.hasDocumentHighlight {
+		return nil, nil
+	}
+	snap := td.src.Snapshot()
+	res, err := s.client.Call(ctx, "textDocument/documentHighlight", map[string]any{
+		"textDocument": map[string]any{"uri": uri},
+		"position":     lspPosFromOffset(snap, offset, s.encoding),
+	})
+	if err != nil {
+		return nil, err
+	}
+	if len(res) == 0 || string(res) == "null" {
+		return nil, nil
+	}
+	var raw []struct {
+		Range rawRange `json:"range"`
+		Kind  int      `json:"kind"`
+	}
+	if err := json.Unmarshal(res, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]DocumentHighlight, 0, len(raw))
+	for _, item := range raw {
+		start := offsetFromLSPPos(snap, lspPosition{Line: item.Range.Start.Line, Character: item.Range.Start.Character}, s.encoding)
+		end := offsetFromLSPPos(snap, lspPosition{Line: item.Range.End.Line, Character: item.Range.End.Character}, s.encoding)
+		if end <= start {
+			continue
+		}
+		kind := item.Kind
+		if kind == 0 {
+			kind = 1
+		}
+		out = append(out, DocumentHighlight{Start: start, End: end, Kind: kind})
 	}
 	return out, nil
 }

@@ -23,6 +23,8 @@ func syntaxLanguageForID(id string) *editor.Language {
 		return buffers.SyntaxLanguageFor("x.jsx")
 	case "typescriptreact":
 		return buffers.SyntaxLanguageFor("x.tsx")
+	case "shellscript":
+		return editor.LanguageNamed("bash")
 	}
 	if l := editor.LanguageNamed(id); l != nil {
 		return l
@@ -118,7 +120,9 @@ func (a *App) languagePickItems() []pickItem {
 		LangRel: rel,
 		LangID:  "",
 	}}
+	seen := map[string]bool{}
 	for _, li := range lsp.AllLanguages() {
+		seen[li.ID] = true
 		items = append(items, pickItem{
 			ID:      "lang:" + li.ID,
 			Title:   languageDisplayName(li.ID),
@@ -126,6 +130,35 @@ func (a *App) languagePickItems() []pickItem {
 			Search:  li.ID + " " + strings.Join(li.Extensions, " "),
 			LangRel: rel,
 			LangID:  li.ID,
+		})
+	}
+	for _, extra := range []struct {
+		id     string
+		search string
+	}{
+		{"json", "json"},
+		{"yaml", "yaml yml"},
+		{"toml", "toml"},
+		{"markdown", "markdown md"},
+		{"shellscript", "shell bash sh zsh"},
+		{"sql", "sql"},
+		{"rust", "rust rs"},
+		{"html", "html htm"},
+		{"css", "css scss"},
+		{"xml", "xml svg"},
+		{"dockerfile", "dockerfile docker"},
+		{"diff", "diff patch"},
+	} {
+		if seen[extra.id] || syntaxLanguageForID(extra.id) == nil {
+			continue
+		}
+		items = append(items, pickItem{
+			ID:      "lang:" + extra.id,
+			Title:   languageDisplayName(extra.id),
+			Sub:     extra.id,
+			Search:  extra.search,
+			LangRel: rel,
+			LangID:  extra.id,
 		})
 	}
 	items = append(items, pickItem{

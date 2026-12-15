@@ -31,10 +31,11 @@ type server struct {
 	encoding string
 	// Provider presence from initialize (true/object counts); gates
 	// typeDefinition/implementation only, never sourceDefinition.
-	hasTypeDefinition  bool
-	hasImplementation  bool
-	hasRangeFormatting bool
-	hasWorkspaceSymbol bool
+	hasTypeDefinition    bool
+	hasImplementation    bool
+	hasRangeFormatting   bool
+	hasWorkspaceSymbol   bool
+	hasDocumentHighlight bool
 	// watchMu guards watchers: registration id -> dynamic
 	// didChangeWatchedFiles watchers (cleared on exit/shutdown).
 	watchMu  sync.RWMutex
@@ -403,7 +404,7 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 	initResult, err := client.Call(initCtx, "initialize", params)
 	if err == nil {
 		enc, syncKind, hasType, hasImpl := parseInitCapabilities(initResult)
-		hasRangeFmt, hasWsSym := parseExtraCapabilities(initResult)
+		hasRangeFmt, hasWsSym, hasDocHL := parseExtraCapabilities(initResult)
 		if enc != "" {
 			s.encoding = enc
 		}
@@ -412,6 +413,7 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 		s.hasImplementation = hasImpl
 		s.hasRangeFormatting = hasRangeFmt
 		s.hasWorkspaceSymbol = hasWsSym
+		s.hasDocumentHighlight = hasDocHL
 		m.recordServerStarted(key, s.startedAt)
 		m.logf("lsp: %s (%s) position encoding %s", spec.Name, command, s.encoding)
 	}
@@ -447,7 +449,11 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 		}
 		m.logf("lsp: %s exited", spec.Name)
 		if m.OnServerState != nil {
-			m.OnServerState(spec.Name, false, fmt.Errorf("%s exited", spec.Name))
+			var exitErr error
+			if !intentional {
+				exitErr = fmt.Errorf("%s exited", spec.Name)
+			}
+			m.OnServerState(spec.Name, false, exitErr)
 		}
 	}()
 	if m.OnServerState != nil {
@@ -476,20 +482,22 @@ func parseInitCapabilities(result json.RawMessage) (encoding string, syncKind in
 		providerPresent(parsed.Capabilities.Implementation)
 }
 
-// parseExtraCapabilities reads range-formatting and workspace-symbol
-// provider presence from an initialize result. Pure.
-func parseExtraCapabilities(result json.RawMessage) (hasRangeFormatting, hasWorkspaceSymbol bool) {
+// parseExtraCapabilities reads range-formatting, workspace-symbol, and
+// document-highlight provider presence from an initialize result. Pure.
+func parseExtraCapabilities(result json.RawMessage) (hasRangeFormatting, hasWorkspaceSymbol, hasDocumentHighlight bool) {
 	var parsed struct {
 		Capabilities struct {
-			RangeFormatting json.RawMessage `json:"documentRangeFormattingProvider"`
-			WorkspaceSymbol json.RawMessage `json:"workspaceSymbolProvider"`
+			RangeFormatting   json.RawMessage `json:"documentRangeFormattingProvider"`
+			WorkspaceSymbol   json.RawMessage `json:"workspaceSymbolProvider"`
+			DocumentHighlight json.RawMessage `json:"documentHighlightProvider"`
 		} `json:"capabilities"`
 	}
 	if json.Unmarshal(result, &parsed) != nil {
-		return false, false
+		return false, false, false
 	}
 	return providerPresent(parsed.Capabilities.RangeFormatting),
-		providerPresent(parsed.Capabilities.WorkspaceSymbol)
+		providerPresent(parsed.Capabilities.WorkspaceSymbol),
+		providerPresent(parsed.Capabilities.DocumentHighlight)
 }
 
 // parseSyncKind accepts int 0|1|2 or object form. Default Full (1).

@@ -662,5 +662,18 @@
   "ssh_placeholder_identity": "Optional (agent / default keys)",
   "ssh_placeholder_password": "Optional",
   "ssh_browser_close": "Close folder browser",
-  "remote_placeholder_abs_path": "Enter absolute path…"
+  "remote_placeholder_abs_path": "Enter absolute path…",
+  "panel_references": "REFERENCES",
+  "panel_no_references": "No references",
+  "toast_lsp_restarting": "Restarting language servers…",
+  "command_lsp_restartServers": "LSP: Restart Language Server",
+  "command_workbench_actions_view_references": "View: Show References",
+  "command_diff_toggleLayout": "Diff: Toggle Split / Unified View",
+  "command_editor_fold": "Fold",
+  "command_editor_unfold": "Unfold",
+  "command_editor_foldAll": "Fold All",
+  "command_editor_unfoldAll": "Unfold All",
+  "command_editor_action_jumpToBracket": "Go to Bracket",
+  "command_workbench_action_editor_nextChange": "Go to Next Change (Hunk)",
+  "command_workbench_action_editor_previousChange": "Go to Previous Change (Hunk)"
 }

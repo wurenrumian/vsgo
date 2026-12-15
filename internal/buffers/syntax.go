@@ -12,6 +12,12 @@ import (
 // mygo's built-in set with CUDA (.cu/.cuh), C++ template/inline headers, and
 // JSX-aware JavaScript/TypeScript (.jsx/.tsx).
 func SyntaxLanguageFor(filename string) *editor.Language {
+	return SyntaxLanguageForText(filename, "")
+}
+
+// SyntaxLanguageForText resolves syntax by filename and falls back to shebang
+// detection on text when filename has no matching extension.
+func SyntaxLanguageForText(filename, text string) *editor.Language {
 	base := path.Base(strings.ReplaceAll(filename, "\\", "/"))
 	switch strings.ToLower(path.Ext(base)) {
 	case ".cu", ".cuh":
@@ -22,6 +28,9 @@ func SyntaxLanguageFor(filename string) *editor.Language {
 		return jsxSyntaxLanguage("JavaScript")
 	case ".tsx":
 		return jsxSyntaxLanguage("TypeScript")
+	}
+	if text != "" {
+		return editor.LanguageForText(filename, text)
 	}
 	return editor.LanguageFor(filename)
 }

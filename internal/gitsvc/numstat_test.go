@@ -53,10 +53,22 @@ func TestParseNumstatCRLF(t *testing.T) {
 	}
 }
 
+func TestParseNumstatRename(t *testing.T) {
+	got := ParseNumstat([]byte("1\t2\t\x00old.go\x00new.go\x003\t0\tplain.go\x00"))
+	if len(got) != 2 {
+		t.Fatalf("want 2 entries, got %+v", got)
+	}
+	if got["new.go"] != (DiffStat{Additions: 1, Deletions: 2}) {
+		t.Errorf("new.go = %+v, want {1 2}", got["new.go"])
+	}
+	if got["plain.go"] != (DiffStat{Additions: 3}) {
+		t.Errorf("plain.go = %+v, want {3 0}", got["plain.go"])
+	}
+}
+
 func TestParseNumstatSkipsMalformed(t *testing.T) {
-	// Rename shape under -z ("add\tdel\t<NUL>src<NUL>dst") and entries
-	// with extra fields / bad counts yield no entry and no error.
-	got := ParseNumstat([]byte("1\t0\t\x00old.go\x00new.go\x002\t1\tpath.go\textra\x00x\ty\tz.go\x00"))
+	// Truncated rename, extra tab fields, and non-numeric counts yield no entry.
+	got := ParseNumstat([]byte("1\t0\t\x00onlyone.go\x002\t1\tpath.go\textra\x00x\ty\tz.go\x00"))
 	if len(got) != 0 {
 		t.Fatalf("malformed entries parsed: %+v", got)
 	}

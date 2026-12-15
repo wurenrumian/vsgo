@@ -342,6 +342,9 @@ func (a *App) groupTabMenu(m *ui.Menu, g *editorGroup, t groupTab, doc *buffers.
 func (a *App) groupTabTooltip(t groupTab, doc *buffers.Doc, isPreview bool) string {
 	switch t.Kind {
 	case tabDiff:
+		if t.Commit == "staged" {
+			return "Staged diff: " + t.Rel
+		}
 		return "Diff: " + t.Rel
 	case tabCommitDiff:
 		return "Commit diff: " + shortHash(t.Commit) + " " + t.Rel

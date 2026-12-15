@@ -181,6 +181,7 @@ type App struct {
 	diffState     *editor.DiffState
 	backStack     []jumpEntry
 	fwdStack      []jumpEntry
+	inJumpHistory bool
 	closedStack   []string
 
 	activity *ui.Signal[string]
@@ -197,6 +198,8 @@ type App struct {
 	promptOverlayState
 	pickerUIState
 	kbPageState
+	refsPanelState
+	docHighlightState
 	symbolSource      func(context.Context, string) ([]lsp.Symbol, error)
 	codeActionSource  func(context.Context, string, int, int) ([]lsp.CodeAction, error)
 	rangeFormatSource func(context.Context, string, int, int, int, bool) ([]lsp.Edit, error)
@@ -316,23 +319,29 @@ func newApp(hub *runtimeHub) *App {
 		themeMode = strings.ToLower(strings.TrimSpace(os.Getenv("VSGO_THEME")))
 	}
 	a := &App{
-		settings:         st,
-		settingsFile:     settingsFile,
-		hub:              hub,
-		themeMode:        ui.NewSignal(themeMode),
-		uiDensity:        ui.NewSignal(normalizeUIDensity(st.UiDensity)),
-		hasProject:       ui.NewSignal(false),
-		treeSel:          ui.NewSignal(""),
-		treeMulti:        ui.NewSet[string](),
-		treeRenameRel:    ui.NewSignal(""),
-		treeRenameInput:  ui.NewSignal(""),
-		treeOpen:         ui.NewSet[string](),
-		projectName:      ui.NewSignal(""),
-		rootsVersion:     ui.NewSignal(0),
-		tabs:             ui.NewSignalFunc([]*buffers.Doc(nil), func(a, b []*buffers.Doc) bool { return slices.Equal(a, b) }),
-		activeRel:        ui.NewSignal(""),
-		diagCount:        ui.NewSignal(0),
-		showProblems:     ui.NewSignal(false),
+		settings:        st,
+		settingsFile:    settingsFile,
+		hub:             hub,
+		themeMode:       ui.NewSignal(themeMode),
+		uiDensity:       ui.NewSignal(normalizeUIDensity(st.UiDensity)),
+		hasProject:      ui.NewSignal(false),
+		treeSel:         ui.NewSignal(""),
+		treeMulti:       ui.NewSet[string](),
+		treeRenameRel:   ui.NewSignal(""),
+		treeRenameInput: ui.NewSignal(""),
+		treeOpen:        ui.NewSet[string](),
+		projectName:     ui.NewSignal(""),
+		rootsVersion:    ui.NewSignal(0),
+		tabs:            ui.NewSignalFunc([]*buffers.Doc(nil), func(a, b []*buffers.Doc) bool { return slices.Equal(a, b) }),
+		activeRel:       ui.NewSignal(""),
+		diagCount:       ui.NewSignal(0),
+		showProblems:    ui.NewSignal(false),
+		refsPanelState: refsPanelState{
+			showRefs:  ui.NewSignal(false),
+			refsTitle: ui.NewSignal("References"),
+			refsItems: ui.NewSignalFunc([]refItem(nil), func(a, b []refItem) bool { return false }),
+			refsSel:   ui.NewSignal(""),
+		},
 		bottomTab:        ui.NewSignal(""),
 		problemsVer:      ui.NewSignal(0),
 		problemSel:       ui.NewSignal(""),

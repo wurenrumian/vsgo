@@ -207,8 +207,14 @@ func (a *App) gitView() {
 							for _, h := range a.gitState.hunks.Get() {
 								h := h
 								ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-									ui.Text(fmt.Sprintf("%s  -%d,%d → +%d,%d", truncRunes(h.Header, 26), h.OldStart, h.OldLines, h.NewStart, h.NewLines)).
-										Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+									ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Padding(2, 4), s.Radius(radiusControl),
+										s.Cursor(s.CursorPointer), s.Hover(s.Background(colChromeHover))).
+										Tooltip("Jump to hunk in diff").
+										OnClick(func() { a.openDiffAtLine(a.gitState.sel.Peek(), h.NewStart) }).
+										Children(func() {
+											ui.Text(fmt.Sprintf("%s  -%d,%d → +%d,%d", truncRunes(h.Header, 26), h.OldStart, h.OldLines, h.NewStart, h.NewLines)).
+												Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+										})
 									a.scmAction("Stage Hunk", func() { a.gitStageHunk(h) })
 									a.scmAction("Revert Hunk", func() { a.gitRevertHunk(h) })
 								})
@@ -399,15 +405,27 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 	list := ui.List(items,
 		func(rel string) string { return rel },
 		func(rel string, r ui.ListRow) {
+			openRowDiff := func(rel string) {
+				if staged {
+					a.openStagedDiff(rel)
+				} else {
+					a.openDiff(rel)
+				}
+			}
 			a.armRowReclick(r.Element(), func() string { return rel }, func() bool { return a.gitState.sel.Peek() == rel }, func() {
 				a.loadFileHunks(rel)
-				a.openDiff(rel)
+				openRowDiff(rel)
 			})
 			// Height(22) matches RowHeight below: without it the
 			row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(22)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.ContextMenu(func(m *ui.Menu) {
 				m.Item("Open File").OnClick(func() { a.openRel(rel, nil, false) })
-				m.Item("Open Diff").OnClick(func() { a.openDiff(rel) })
+				if staged {
+					m.Item("Open Staged Diff").OnClick(func() { a.openStagedDiff(rel) })
+					m.Item("Open Working Diff").OnClick(func() { a.openDiff(rel) })
+				} else {
+					m.Item("Open Diff").OnClick(func() { a.openDiff(rel) })
+				}
 				if group == "conflicts" {
 					m.Item("Show 3-Way Conflict").OnClick(func() { a.openConflictDiff(rel) })
 				}
@@ -450,7 +468,13 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 		SelectionColor(colSelection).
 		RowHeight(a.listRowHeight(22)).
 		RowLabel(func(rel string) string { return rel }).
-		OnActivate(func(rel string) { a.openDiff(rel) })
+		OnActivate(func(rel string) {
+			if staged {
+				a.openStagedDiff(rel)
+			} else {
+				a.openDiff(rel)
+			}
+		})
 }
 
 // gitCommitList is the COMMITS section: lane graph, short hash, subject.

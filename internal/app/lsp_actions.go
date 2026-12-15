@@ -81,9 +81,10 @@ func (a *App) FormatActive() {
 	}
 	wantVer := d.Buffer.Version()
 	tabSize := stateTabSize(d, a.focusedEditorStateFor(d))
+	insertSpaces := insertSpacesForDoc(d)
 	bundle := a.activeBundle
 	bg.Go(func() {
-		edits, err := lspm.Format(ctx, uri, tabSize, true)
+		edits, err := lspm.Format(ctx, uri, tabSize, insertSpaces)
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
 				return
@@ -103,6 +104,18 @@ func (a *App) FormatActive() {
 			a.applyEdits(edits)
 		})
 	})
+}
+
+// insertSpacesForDoc reports whether LSP formatting should indent with spaces.
+func insertSpacesForDoc(d *buffers.Doc) bool {
+	if d == nil {
+		return true
+	}
+	switch d.LanguageID() {
+	case "go", "makefile":
+		return false
+	}
+	return true
 }
 
 // wholeDocRange is the LSP range covering all of d (start of the
@@ -424,6 +437,8 @@ func (a *App) QuickFixActive() {
 	}
 	ctx := a.gitCtx()
 	title := locales.CommandEditorActionQuickFix()
+	diags := d.Diagnostics()
+	codes := append([]string(nil), d.DiagnosticCodes...)
 	bg.Go(func() {
 		stepCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
@@ -438,7 +453,7 @@ func (a *App) QuickFixActive() {
 			if !mgr.WaitSynced(stepCtx, uri, ver) {
 				err = stepCtx.Err()
 			} else {
-				actions, err = mgr.CodeActionsAtOffsets(stepCtx, uri, startOff, endOff, nil)
+				actions, err = mgr.CodeActionsAtOffsetsWithDiagnostics(stepCtx, uri, startOff, endOff, nil, diags, codes...)
 			}
 		}
 		a.postRun(func() {
@@ -519,6 +534,7 @@ func (a *App) FormatSelectionActive() {
 	}
 	wantVer := d.Buffer.Version()
 	tabSize := stateTabSize(d, st)
+	insertSpaces := insertSpacesForDoc(d)
 	bundle := a.activeBundle
 	bg.Go(func() {
 		var (
@@ -526,9 +542,9 @@ func (a *App) FormatSelectionActive() {
 			err   error
 		)
 		if src != nil {
-			edits, err = src(ctx, uri, startOff, endOff, tabSize, true)
+			edits, err = src(ctx, uri, startOff, endOff, tabSize, insertSpaces)
 		} else {
-			edits, err = mgr.RangeFormat(ctx, uri, startOff, endOff, tabSize, true)
+			edits, err = mgr.RangeFormat(ctx, uri, startOff, endOff, tabSize, insertSpaces)
 		}
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {

@@ -7989,3 +7989,159 @@ func RemotePlaceholderAbsPath() string {
 func (msgs Messages) RemotePlaceholderAbsPath() string {
 	return Catalog.Format(msgs.locale, "remote_placeholder_abs_path", nil)
 }
+
+// PanelReferences says "REFERENCES"
+// in the language the app shows.
+func PanelReferences() string {
+	return i18n.Say(func(l string) string { return In(l).PanelReferences() })
+}
+
+// PanelReferences says "REFERENCES"
+// in the language of msgs.
+func (msgs Messages) PanelReferences() string {
+	return Catalog.Format(msgs.locale, "panel_references", nil)
+}
+
+// PanelNoReferences says "No references"
+// in the language the app shows.
+func PanelNoReferences() string {
+	return i18n.Say(func(l string) string { return In(l).PanelNoReferences() })
+}
+
+// PanelNoReferences says "No references"
+// in the language of msgs.
+func (msgs Messages) PanelNoReferences() string {
+	return Catalog.Format(msgs.locale, "panel_no_references", nil)
+}
+
+// ToastLspRestarting says "Restarting language servers…"
+// in the language the app shows.
+func ToastLspRestarting() string {
+	return i18n.Say(func(l string) string { return In(l).ToastLspRestarting() })
+}
+
+// ToastLspRestarting says "Restarting language servers…"
+// in the language of msgs.
+func (msgs Messages) ToastLspRestarting() string {
+	return Catalog.Format(msgs.locale, "toast_lsp_restarting", nil)
+}
+
+// CommandLspRestartServers says "LSP: Restart Language Server"
+// in the language the app shows.
+func CommandLspRestartServers() string {
+	return i18n.Say(func(l string) string { return In(l).CommandLspRestartServers() })
+}
+
+// CommandLspRestartServers says "LSP: Restart Language Server"
+// in the language of msgs.
+func (msgs Messages) CommandLspRestartServers() string {
+	return Catalog.Format(msgs.locale, "command_lsp_restartServers", nil)
+}
+
+// CommandWorkbenchActionsViewReferences says "View: Show References"
+// in the language the app shows.
+func CommandWorkbenchActionsViewReferences() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionsViewReferences() })
+}
+
+// CommandWorkbenchActionsViewReferences says "View: Show References"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionsViewReferences() string {
+	return Catalog.Format(msgs.locale, "command_workbench_actions_view_references", nil)
+}
+
+// CommandDiffToggleLayout says "Diff: Toggle Split / Unified View"
+// in the language the app shows.
+func CommandDiffToggleLayout() string {
+	return i18n.Say(func(l string) string { return In(l).CommandDiffToggleLayout() })
+}
+
+// CommandDiffToggleLayout says "Diff: Toggle Split / Unified View"
+// in the language of msgs.
+func (msgs Messages) CommandDiffToggleLayout() string {
+	return Catalog.Format(msgs.locale, "command_diff_toggleLayout", nil)
+}
+
+// CommandEditorFold says "Fold"
+// in the language the app shows.
+func CommandEditorFold() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorFold() })
+}
+
+// CommandEditorFold says "Fold"
+// in the language of msgs.
+func (msgs Messages) CommandEditorFold() string {
+	return Catalog.Format(msgs.locale, "command_editor_fold", nil)
+}
+
+// CommandEditorUnfold says "Unfold"
+// in the language the app shows.
+func CommandEditorUnfold() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorUnfold() })
+}
+
+// CommandEditorUnfold says "Unfold"
+// in the language of msgs.
+func (msgs Messages) CommandEditorUnfold() string {
+	return Catalog.Format(msgs.locale, "command_editor_unfold", nil)
+}
+
+// CommandEditorFoldAll says "Fold All"
+// in the language the app shows.
+func CommandEditorFoldAll() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorFoldAll() })
+}
+
+// CommandEditorFoldAll says "Fold All"
+// in the language of msgs.
+func (msgs Messages) CommandEditorFoldAll() string {
+	return Catalog.Format(msgs.locale, "command_editor_foldAll", nil)
+}
+
+// CommandEditorUnfoldAll says "Unfold All"
+// in the language the app shows.
+func CommandEditorUnfoldAll() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorUnfoldAll() })
+}
+
+// CommandEditorUnfoldAll says "Unfold All"
+// in the language of msgs.
+func (msgs Messages) CommandEditorUnfoldAll() string {
+	return Catalog.Format(msgs.locale, "command_editor_unfoldAll", nil)
+}
+
+// CommandEditorActionJumpToBracket says "Go to Bracket"
+// in the language the app shows.
+func CommandEditorActionJumpToBracket() string {
+	return i18n.Say(func(l string) string { return In(l).CommandEditorActionJumpToBracket() })
+}
+
+// CommandEditorActionJumpToBracket says "Go to Bracket"
+// in the language of msgs.
+func (msgs Messages) CommandEditorActionJumpToBracket() string {
+	return Catalog.Format(msgs.locale, "command_editor_action_jumpToBracket", nil)
+}
+
+// CommandWorkbenchActionEditorNextChange says "Go to Next Change (Hunk)"
+// in the language the app shows.
+func CommandWorkbenchActionEditorNextChange() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionEditorNextChange() })
+}
+
+// CommandWorkbenchActionEditorNextChange says "Go to Next Change (Hunk)"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionEditorNextChange() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_editor_nextChange", nil)
+}
+
+// CommandWorkbenchActionEditorPreviousChange says "Go to Previous Change (Hunk)"
+// in the language the app shows.
+func CommandWorkbenchActionEditorPreviousChange() string {
+	return i18n.Say(func(l string) string { return In(l).CommandWorkbenchActionEditorPreviousChange() })
+}
+
+// CommandWorkbenchActionEditorPreviousChange says "Go to Previous Change (Hunk)"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionEditorPreviousChange() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_editor_previousChange", nil)
+}

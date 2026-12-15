@@ -39,6 +39,117 @@ func (a *App) openDiff(rel string) {
 	a.ensureGroupDiff(g, t)
 }
 
+// openStagedDiff opens a read-only HEAD-vs-Index diff of rel in the focused group.
+func (a *App) openStagedDiff(rel string) {
+	if rel == "" {
+		return
+	}
+	g := a.focusedGroupPeek()
+	if g == nil {
+		return
+	}
+	t := stagedDiffGroupTab(rel)
+	a.openTabInGroup(g, t)
+	a.activateTabInGroup(g, t.ID)
+	a.ensureGroupDiff(g, t)
+}
+
+// openDiffAtLine opens the working diff of rel and jumps to the hunk covering 1-based line.
+func (a *App) openDiffAtLine(rel string, newLine1 int) {
+	if rel == "" {
+		return
+	}
+	a.openDiff(rel)
+	g := a.focusedGroupPeek()
+	if g == nil {
+		return
+	}
+	t := diffGroupTab(rel)
+	if ds := g.Diffs[t.ID]; ds != nil {
+		a.jumpDiffToLine(g, t.ID, ds, newLine1)
+		return
+	}
+	if g.PendingHunkLine == nil {
+		g.PendingHunkLine = map[string]int{}
+	}
+	g.PendingHunkLine[t.ID] = newLine1
+}
+
+func (a *App) jumpDiffToLine(g *editorGroup, tabID string, ds *editor.DiffState, newLine1 int) {
+	hunks := ds.Hunks()
+	if len(hunks) == 0 {
+		return
+	}
+	target := max(newLine1-1, 0)
+	best := 0
+	for i, h := range hunks {
+		if target >= h.NewStart && (target < h.NewEnd || target == h.NewStart) {
+			best = i
+			break
+		}
+		if h.NewStart <= target {
+			best = i
+		}
+	}
+	if g.DiffHunkIdx == nil {
+		g.DiffHunkIdx = map[string]int{}
+	}
+	g.DiffHunkIdx[tabID] = best
+	ds.GoToHunk(best)
+	ds.Focus()
+	g.bump()
+}
+
+func (a *App) stepDiffHunk(g *editorGroup, tabID string, ds *editor.DiffState, delta int) {
+	hunks := ds.Hunks()
+	if len(hunks) == 0 {
+		return
+	}
+	if g.DiffHunkIdx == nil {
+		g.DiffHunkIdx = map[string]int{}
+	}
+	cur, has := g.DiffHunkIdx[tabID]
+	var next int
+	if !has {
+		if delta >= 0 {
+			next = 0
+		} else {
+			next = len(hunks) - 1
+		}
+	} else {
+		next = (cur + delta) % len(hunks)
+		if next < 0 {
+			next += len(hunks)
+		}
+	}
+	g.DiffHunkIdx[tabID] = next
+	ds.GoToHunk(next)
+	ds.Focus()
+	g.bump()
+}
+
+// toggleActiveDiffLayout switches the focused diff tab between Split and Unified layout.
+func (a *App) toggleActiveDiffLayout() {
+	g := a.focusedGroupPeek()
+	if g == nil {
+		return
+	}
+	t, ok := g.activeTab()
+	if !ok {
+		return
+	}
+	ds := g.Diffs[t.ID]
+	if ds == nil {
+		return
+	}
+	if ds.Layout == editor.DiffUnified {
+		ds.Layout = editor.DiffSplit
+	} else {
+		ds.Layout = editor.DiffUnified
+	}
+	g.bump()
+}
+
 // ensureGroupDiff fetches a diff tab's DiffState once and stores it on
 // the owning group (D-12: no App-level singleton).
 func (a *App) ensureGroupDiff(g *editorGroup, t groupTab) {
@@ -52,7 +163,8 @@ func (a *App) ensureGroupDiff(g *editorGroup, t groupTab) {
 		return
 	}
 	var newBuf *editor.Buffer
-	if t.Kind == tabDiff {
+	isStaged := t.Kind == tabDiff && t.Commit == "staged"
+	if t.Kind == tabDiff && !isStaged {
 		d, ok := a.bufs.Get(t.Rel)
 		if !ok {
 			return
@@ -68,10 +180,13 @@ func (a *App) ensureGroupDiff(g *editorGroup, t groupTab) {
 	bg.Go(func() {
 		var before, after string
 		var err error
-		switch t.Kind {
-		case tabDiff:
+		switch {
+		case isStaged:
+			before, _ = git.BaseText(ctx, t.Rel)
+			after, _ = git.IndexText(ctx, t.Rel)
+		case t.Kind == tabDiff:
 			before, _ = git.BaseText(ctx, t.Rel) // untracked: empty base
-		case tabCommitDiff:
+		case t.Kind == tabCommitDiff:
 			before, after, err = git.CommitTextPair(ctx, t.Commit, t.Rel)
 		}
 		a.postRun(func() {
@@ -96,19 +211,25 @@ func (a *App) ensureGroupDiff(g *editorGroup, t groupTab) {
 				return
 			}
 			oldBuf := editor.NewBuffer(before)
-			oldBuf.SetLanguage(buffers.SyntaxLanguageFor(t.Rel))
+			oldBuf.SetLanguage(buffers.SyntaxLanguageForText(t.Rel, before))
 			if newBuf == nil {
 				newBuf = editor.NewBuffer(after)
-				newBuf.SetLanguage(buffers.SyntaxLanguageFor(t.Rel))
+				newBuf.SetLanguage(buffers.SyntaxLanguageForText(t.Rel, after))
 			}
-			ds := &editor.DiffState{Old: oldBuf, New: newBuf, Bindings: a.editorBindings()}
-			if t.Kind == tabDiff {
+			ds := &editor.DiffState{Old: oldBuf, New: newBuf, Bindings: a.editorBindings(), ScrollPastEnd: true}
+			if t.Kind == tabDiff && !isStaged {
 				ds.Editable = true
 				ds.HunkActions = true
 				ds.RenderHunkActions = renderDiffHunkActions
 			}
 			a.applyEditorFontToDiffState(ds)
 			g.Diffs[t.ID] = ds
+			if line := g.PendingHunkLine[t.ID]; line > 0 {
+				delete(g.PendingHunkLine, t.ID)
+				a.jumpDiffToLine(g, t.ID, ds, line)
+				a.syncFocusedTabState()
+				return
+			}
 			g.bump()
 			a.syncFocusedTabState()
 		})

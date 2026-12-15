@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"vsgo/internal/locales"
 	"vsgo/internal/settings"
@@ -244,12 +245,15 @@ func (a *App) clearRemoteProject() {
 	a.closeActiveBundle(b, clearLastAndToast)
 }
 
-// remoteDocSnapshot preserves an open document across the reconnect
+// remoteDocSnapshot preserves an open document across a reconnect.
 type remoteDocSnapshot struct {
 	Rel       string
 	Text      string
 	Modified  bool
 	Transient bool
+	Untitled  bool
+	DiskSize  int64
+	DiskMod   time.Time
 }
 
 func (a *App) captureRemoteDocs() []remoteDocSnapshot {
@@ -259,25 +263,41 @@ func (a *App) captureRemoteDocs() []remoteDocSnapshot {
 	docs := a.bufs.Docs()
 	out := make([]remoteDocSnapshot, 0, len(docs))
 	for _, d := range docs {
-		if d.External() || d.Untitled() {
-			continue // non-project docs are not snapshot/restored (T-0032③)
+		if d.External() {
+			continue
 		}
 		out = append(out, remoteDocSnapshot{
 			Rel:       d.Rel,
 			Text:      d.Buffer.String(),
 			Modified:  d.Buffer.Modified(),
 			Transient: d.Transient,
+			Untitled:  d.Untitled(),
+			DiskSize:  d.DiskSize,
+			DiskMod:   d.DiskMod,
 		})
 	}
 	return out
 }
 
-// restoreRemoteDocs reopens the captured tabs on the reconnected
+// restoreRemoteDocs reopens the captured tabs on the reconnected transport.
 func (a *App) restoreRemoteDocs(docs []remoteDocSnapshot, active string) {
 	if a.bufs == nil {
 		return
 	}
+	activeKey := active
 	for _, s := range docs {
+		if s.Untitled {
+			d := a.bufs.NewUntitled()
+			if s.Text != "" {
+				d.Buffer.Set(s.Text)
+			}
+			a.wireEditor(d)
+			if s.Rel == active {
+				activeKey = d.Rel
+			}
+			continue
+		}
+		recreated := false
 		if _, ok := a.bufs.Get(s.Rel); !ok {
 			if _, err := a.bufs.Open(s.Rel); err != nil {
 				if !s.Modified {
@@ -292,6 +312,7 @@ func (a *App) restoreRemoteDocs(docs []remoteDocSnapshot, active string) {
 					a.toastError(locales.ToastRemoteDocDeletedReopenFailed(s.Rel, err.Error()))
 					continue
 				}
+				recreated = true
 				a.toastMsg(locales.ToastRemoteDocDeletedRecreated(s.Rel))
 			}
 		}
@@ -303,7 +324,11 @@ func (a *App) restoreRemoteDocs(docs []remoteDocSnapshot, active string) {
 		a.wireEditor(d)
 		a.lspm.Track(d)
 		if s.Modified {
+			remoteChanged := !recreated && (d.DiskSize != s.DiskSize || (!s.DiskMod.IsZero() && !d.DiskMod.Equal(s.DiskMod)))
 			d.Buffer.Set(s.Text)
+			if remoteChanged {
+				d.Conflict = true
+			}
 		}
 		d.Transient = s.Transient
 		if s.Transient {
@@ -311,8 +336,8 @@ func (a *App) restoreRemoteDocs(docs []remoteDocSnapshot, active string) {
 		}
 	}
 	a.tabs.Set(a.bufs.Docs())
-	if _, ok := a.bufs.Get(active); ok {
-		a.activeRel.Set(active)
+	if _, ok := a.bufs.Get(activeKey); ok {
+		a.activeRel.Set(activeKey)
 	}
 }
 

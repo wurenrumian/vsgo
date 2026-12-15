@@ -268,7 +268,9 @@ func main() {
 	// Second launches: argv[1:] verbatim + sender cwd; env is ours (not
 	// forwarded). Same parse+classify pipeline; empty launch just focuses.
 	mygo.App.OnSecondInstance(func(args []string, workingDir string) {
-		lf, err := launch.ParseFlags(args, os.Getenv)
+		// Second-instance argv comes from another invocation; never inherit
+		// this process's startup VSGO_PROJECT/VSGO_THEME environment.
+		lf, err := launch.ParseFlags(args, func(string) string { return "" })
 		if err == nil && !lf.Version {
 			deepLinks, plainPaths := launch.PartitionDeepLinkPaths(lf.Paths)
 			lf.Paths = plainPaths

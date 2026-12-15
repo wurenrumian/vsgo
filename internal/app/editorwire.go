@@ -309,6 +309,12 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 			// hook runs; repaint the minimap strip so its viewport
 			// box follows in the same frame.
 			a.repaintMinimapForState(st)
+			if ev.Kind == editor.InputText || ev.Kind == editor.InputCommand {
+				if len(st.TextBackgrounds) > 0 {
+					st.TextBackgrounds = nil
+				}
+			}
+			a.scheduleDocHighlights(d, st)
 		}
 		switch ev.Kind {
 		case editor.InputKeyDown, editor.InputText, editor.InputCommand:
@@ -536,11 +542,21 @@ func (a *App) openPreviewRel(rel string, pos *editor.Pos) *buffers.Doc {
 }
 
 func (a *App) pushCurrent() {
+	if a.inJumpHistory {
+		return
+	}
 	cur := a.activeDoc()
 	if cur == nil {
 		return
 	}
-	a.backStack = append(a.backStack, jumpEntry{rel: cur.Rel, pos: a.activeEditorCursor(cur)})
+	entry := jumpEntry{rel: cur.Rel, pos: a.activeEditorCursor(cur)}
+	if n := len(a.backStack); n > 0 {
+		prev := a.backStack[n-1]
+		if prev.rel == entry.rel && prev.pos.Line == entry.pos.Line {
+			return
+		}
+	}
+	a.backStack = append(a.backStack, entry)
 	if len(a.backStack) > 50 {
 		a.backStack = a.backStack[1:]
 	}
@@ -850,7 +866,7 @@ func (a *App) findReferences(d *buffers.Doc, offset int) {
 				a.jumpToLocation(locs[0])
 				return
 			}
-			a.openReferencesPicker(locs)
+			a.openReferencesPanel(locs, "References")
 		})
 	})
 }
@@ -871,5 +887,7 @@ func (a *App) jumpBy(delta int) {
 	if cur := a.activeDoc(); cur != nil {
 		*to = append(*to, jumpEntry{rel: cur.Rel, pos: a.activeEditorCursor(cur)})
 	}
+	a.inJumpHistory = true
+	defer func() { a.inJumpHistory = false }()
 	a.openRel(next.rel, &next.pos, false)
 }

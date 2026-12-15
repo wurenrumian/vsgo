@@ -180,6 +180,9 @@ func (a *App) activateTabInGroup(g *editorGroup, id string) {
 		return
 	}
 	if prev := a.groupActiveDoc(a.focusedGroupPeek()); prev != nil && prev.Rel != t.Rel {
+		if t.Kind == tabFile {
+			a.pushCurrent()
+		}
 		a.saveOnFocusChange(prev)
 	}
 	g.Active.Set(id)

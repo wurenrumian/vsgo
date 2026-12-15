@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/buffers"
+	"vsgo/internal/lsp"
 )
 
 var colStickyBG = colEditorBG
@@ -163,6 +164,47 @@ func stickyPinsForLines(lines []string, firstVisible int, depth int, isGo bool, 
 	return buildStickyIndex(lines, isGo, tabSize).pinsFor(firstVisible, depth)
 }
 
+// stickyPinsFromSymbols derives enclosing scope pins from cached LSP document
+// symbols when multi-line container symbols cover firstVisible.
+func stickyPinsFromSymbols(syms []lsp.Symbol, snap editor.Snapshot, firstVisible int, depth int) []stickyPin {
+	if len(syms) == 0 || firstVisible <= 0 || depth <= 0 {
+		return nil
+	}
+	count := snap.LineCount()
+	var enclosing []lsp.Symbol
+	for _, sy := range syms {
+		if sy.Line < firstVisible && sy.EndLine >= firstVisible && sy.EndLine > sy.Line && sy.Line >= 0 && sy.Line < count {
+			enclosing = append(enclosing, sy)
+		}
+	}
+	if len(enclosing) == 0 {
+		return nil
+	}
+	sort.SliceStable(enclosing, func(i, j int) bool {
+		if enclosing[i].Line != enclosing[j].Line {
+			return enclosing[i].Line < enclosing[j].Line
+		}
+		return enclosing[i].EndLine > enclosing[j].EndLine
+	})
+	var pins []stickyPin
+	lastLine := -1
+	for _, sy := range enclosing {
+		if sy.Line == lastLine {
+			continue
+		}
+		text := strings.TrimSpace(strings.TrimRight(snap.Line(sy.Line), "\r\n"))
+		if text == "" {
+			continue
+		}
+		pins = append(pins, stickyPin{line: sy.Line, text: text})
+		lastLine = sy.Line
+	}
+	if len(pins) > depth {
+		pins = pins[len(pins)-depth:]
+	}
+	return pins
+}
+
 func stickyFirstVisible(st *editor.State, count int) int {
 	if count <= 0 {
 		return 0
@@ -199,19 +241,20 @@ func stickyPinsKey(pins []stickyPin) string {
 }
 
 type stickyController struct {
-	sig       *ui.Signal[string]
-	pins      []stickyPin
-	st        *editor.State
-	doc       *buffers.Doc
-	buf       *editor.Buffer
-	index     stickyIndex
-	indexVer  uint64
-	indexOK   bool
-	memoFirst int
-	memoVer   uint64
-	memoOK    bool
-	memoCount int
-	memoDepth int
+	sig          *ui.Signal[string]
+	pins         []stickyPin
+	st           *editor.State
+	doc          *buffers.Doc
+	buf          *editor.Buffer
+	index        stickyIndex
+	indexVer     uint64
+	indexOK      bool
+	memoFirst    int
+	memoVer      uint64
+	memoOK       bool
+	memoCount    int
+	memoDepth    int
+	memoSymCount int
 }
 
 func newStickyController() *stickyController {
@@ -326,12 +369,16 @@ func (c *stickyController) compute(a *App) ([]stickyPin, string) {
 	}
 	fv := stickyFirstVisible(st, count)
 	depth := a.effectiveEditorStickyScrollDepth()
-	if c.memoOK && c.memoFirst == fv && c.memoVer == ver && c.memoCount == count && c.memoDepth == depth {
+	symCount := len(a.docSyms[doc.Rel])
+	if c.memoOK && c.memoFirst == fv && c.memoVer == ver && c.memoCount == count && c.memoDepth == depth && c.memoSymCount == symCount {
 		return c.pins, stickyPinsKey(c.pins)
 	}
-	pins := c.index.pinsFor(fv, depth)
+	pins := stickyPinsFromSymbols(a.docSyms[doc.Rel], snap, fv, depth)
+	if len(pins) == 0 {
+		pins = c.index.pinsFor(fv, depth)
+	}
 	c.pins = pins
-	c.memoFirst, c.memoVer, c.memoCount, c.memoDepth, c.memoOK = fv, ver, count, depth, true
+	c.memoFirst, c.memoVer, c.memoCount, c.memoDepth, c.memoSymCount, c.memoOK = fv, ver, count, depth, symCount, true
 	return pins, stickyPinsKey(pins)
 }
 
@@ -344,15 +391,15 @@ func (a *App) stickyOverlay(ctrl *stickyController, st *editor.State, doc *buffe
 		if len(pins) == 0 {
 			return
 		}
-		lineH := float32(20)
-		if doc.Buffer != nil && doc.Buffer.LineCount() > 1 {
-			if h := st.LineTop(1) - st.LineTop(0); h > 0 {
-				lineH = float32(h)
-			}
-		}
 		fontSize := float32(13)
 		if st.Font.Size > 0 {
 			fontSize = st.Font.Size
+		}
+		lineH := max(fontSize*1.45, 20)
+		if doc.Buffer != nil && doc.Buffer.LineCount() > 1 {
+			if h := float32(st.LineTop(1) - st.LineTop(0)); h > 0 && h <= fontSize*2.2 {
+				lineH = h
+			}
 		}
 		left := st.TextX()
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.ZIndex(30)).Label("sticky-overlay").Children(func() {
@@ -362,6 +409,7 @@ func (a *App) stickyOverlay(ctrl *stickyController, st *editor.State, doc *buffe
 					s.Background(colStickyBG), s.Cursor(s.CursorPointer)).
 					Label(fmt.Sprintf("sticky:%d", pin.line)).
 					OnClick(func() {
+						a.pushCurrent()
 						st.ScrollTo(pin.line)
 						ctrl.publish(a)
 					}).Children(func() {

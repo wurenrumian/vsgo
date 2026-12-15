@@ -208,6 +208,26 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.QuickFixActive() }},
 		{ID: "editor.action.showHover", Title: locales.CommandEditorActionShowHover(), Category: "Editor",
 			Run: func() { a.ShowHoverActive() }},
+		{ID: "lsp.restartServers", Title: locales.CommandLspRestartServers(), Category: "Editor",
+			Run: func() { a.restartLanguageServers() }},
+		{ID: "editor.fold", Title: locales.CommandEditorFold(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.Fold) }},
+		{ID: "editor.unfold", Title: locales.CommandEditorUnfold(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.Unfold) }},
+		{ID: "editor.foldAll", Title: locales.CommandEditorFoldAll(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.FoldAll) }},
+		{ID: "editor.unfoldAll", Title: locales.CommandEditorUnfoldAll(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.UnfoldAll) }},
+		{ID: "editor.action.jumpToBracket", Title: locales.CommandEditorActionJumpToBracket(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.MoveToBracket) }},
+		{ID: "workbench.action.editor.nextChange", Title: locales.CommandWorkbenchActionEditorNextChange(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.NextHunk) }},
+		{ID: "workbench.action.editor.previousChange", Title: locales.CommandWorkbenchActionEditorPreviousChange(), Category: "Editor",
+			Run: func() { a.runActiveEditorCommand(editor.PreviousHunk) }},
+		{ID: "diff.toggleLayout", Title: locales.CommandDiffToggleLayout(), Category: "View",
+			Run: func() { a.toggleActiveDiffLayout() }},
+		{ID: "workbench.actions.view.references", Title: locales.CommandWorkbenchActionsViewReferences(), Category: "View",
+			Run: func() { a.toggleReferencesPanel() }},
 		{ID: "editor.action.sortLinesAscending", Title: locales.CommandEditorActionSortLinesAscending(), Category: "Editor",
 			Run: func() { a.runActiveEditorCommand(editor.SortLines) }},
 		{ID: "editor.action.sortLinesCaseInsensitive", Title: locales.CommandEditorActionSortLinesCaseInsensitive(), Category: "Editor",
@@ -404,6 +424,31 @@ func (a *App) buildCommandList() []Command {
 		{ID: "workbench.action.toggleProblemsPanel", Title: locales.CommandWorkbenchActionToggleProblemsPanel(), Category: "View", DefaultMods: ui.Cmd | ui.Shift, DefaultKey: ui.KeyM,
 			Run: func() { a.toggleProblems() }},
 	}
+}
+
+// restartLanguageServers stops all active LSP servers off the UI thread,
+// clears circuit-breaker state, and re-tracks open docs so servers come back cleanly.
+func (a *App) restartLanguageServers() {
+	if a.lspBlocked() || a.lspm == nil {
+		return
+	}
+	lspm := a.lspm
+	bundle := a.activeBundle
+	a.toastMsg(locales.ToastLspRestarting())
+	bg.Go(func() {
+		lspm.StopServers()
+		a.postRun(func() {
+			if !a.bundleIsActive(bundle) || a.bufs == nil || a.lspm != lspm {
+				return
+			}
+			for _, d := range a.bufs.Docs() {
+				if d.External() || d.Untitled() || d.IsImage || d.Truncated {
+					continue
+				}
+				lspm.Track(d)
+			}
+		})
+	})
 }
 
 // runActiveEditorCommand dispatches a framework editor command to the

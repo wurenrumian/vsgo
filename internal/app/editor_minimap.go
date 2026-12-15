@@ -478,6 +478,7 @@ func drawMinimap(p *ui.Painter, r ui.Rect, c *minimapCache, doc *buffers.Doc, st
 	// strip shows, so this is the only bar, at the window's edge).
 	sbX := r.X + mainW
 	p.Fill(ui.Rect{X: sbX, Y: r.Y, W: minimapScrollbarW, H: r.H}, t.TextMuted.Alpha(0.12), 0)
+	drawMinimapOverviewMarks(p, ui.Rect{X: sbX, Y: r.Y, W: minimapScrollbarW, H: r.H}, doc, st, count, t)
 	vpTop, vpBottom := minimapViewportRange(float32(st.ScrollY()), float32(st.ViewportHeight()), minimapContentH(st, count), r.H)
 	ty, th := minimapSlider(vpTop, vpBottom, r.H)
 	c.sbY, c.sbH = ty, th
@@ -489,6 +490,40 @@ func drawMinimap(p *ui.Painter, r ui.Rect, c *minimapCache, doc *buffers.Doc, st
 			alpha = 0.6
 		}
 		p.Fill(ui.Rect{X: sbX, Y: r.Y + ty, W: minimapScrollbarW, H: th}, t.TextMuted.Alpha(alpha), minimapScrollbarW/2)
+	}
+}
+
+// drawMinimapOverviewMarks paints diagnostic and caret position ticks onto
+// the minimap scrollbar track so enabling minimap retains overview cues.
+func drawMinimapOverviewMarks(p *ui.Painter, sb ui.Rect, doc *buffers.Doc, st *editor.State, count int, t *ui.Theme) {
+	if count <= 0 || sb.H <= 0 || doc == nil || doc.Buffer == nil {
+		return
+	}
+	buf := doc.Buffer
+	denom := float32(max(count, 1))
+	for _, dg := range doc.Diagnostics() {
+		pos := buf.Pos(dg.Start)
+		y := sb.Y + float32(pos.Line)/denom*sb.H
+		if y > sb.Y+sb.H-3 {
+			y = sb.Y + sb.H - 3
+		}
+		var col s.Color
+		switch dg.Severity {
+		case editor.SeverityError:
+			col = s.Hex("#e51400").Alpha(0.85)
+		case editor.SeverityWarning:
+			col = s.Hex("#e9a700").Alpha(0.85)
+		default:
+			col = t.Accent.Alpha(0.75)
+		}
+		p.Fill(ui.Rect{X: sb.X + 1, Y: y, W: max(sb.W-2, 2), H: 3}, col, 1)
+	}
+	if st != nil {
+		cur := buf.Pos(st.Cursor())
+		if cur.Line >= 0 && cur.Line < count {
+			y := sb.Y + float32(cur.Line)/denom*sb.H
+			p.Fill(ui.Rect{X: sb.X, Y: y, W: sb.W, H: 2}, t.Accent.Alpha(0.85), 0)
+		}
 	}
 }
 

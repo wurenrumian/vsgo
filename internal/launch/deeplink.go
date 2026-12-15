@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 // DeepLink is a parsed vsgo:// URL. Kind is "path" (a file or directory)
@@ -100,28 +101,44 @@ func PartitionDeepLinkPaths(paths []string) (urls []string, plain []string) {
 	return urls, plain
 }
 
-// DeepLinkClaimSet deduplicates identical raw URLs arriving across launch channels.
+// DeepLinkClaimSet deduplicates identical raw URLs arriving across launch
+// channels within OpenClaimTTL.
 type DeepLinkClaimSet struct {
 	mu   sync.Mutex
-	seen map[string]struct{}
+	seen map[string]time.Time
+	now  func() time.Time
 }
 
-// NewDeepLinkClaimSet returns an empty DeepLinkClaimSet.
+// NewDeepLinkClaimSet returns an empty DeepLinkClaimSet using time.Now.
 func NewDeepLinkClaimSet() *DeepLinkClaimSet {
-	return &DeepLinkClaimSet{seen: map[string]struct{}{}}
+	return &DeepLinkClaimSet{seen: map[string]time.Time{}, now: time.Now}
 }
 
 // Claim records raw (trimmed) and reports whether this caller claimed it first.
+// Expired entries are pruned; rejected duplicates never extend expiry.
 func (c *DeepLinkClaimSet) Claim(raw string) bool {
 	key := strings.TrimSpace(raw)
 	if key == "" {
 		return false
 	}
+	nowFn := c.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	now := nowFn()
+	if c.seen == nil {
+		c.seen = map[string]time.Time{}
+	}
+	for k, expiry := range c.seen {
+		if !now.Before(expiry) {
+			delete(c.seen, k)
+		}
+	}
 	if _, dup := c.seen[key]; dup {
 		return false
 	}
-	c.seen[key] = struct{}{}
+	c.seen[key] = now.Add(OpenClaimTTL)
 	return true
 }

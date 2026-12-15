@@ -266,6 +266,10 @@ func (a *App) runSearch(gen int) {
 	}
 	q := strings.TrimSpace(a.search.query.Peek())
 	if q == "" || a.proj == nil {
+		if a.search.cancel != nil {
+			a.search.cancel()
+			a.search.cancel = nil
+		}
 		if q == "" {
 			a.search.results.Set(nil)
 			a.search.capped.Set(false)
@@ -337,8 +341,25 @@ func (a *App) runSearch(gen int) {
 		if cappedStream {
 			procCancel()
 		}
-		_ = wait()
+		waitErr := wait()
 		cancelled := ctx.Err() != nil
+		if !cancelled && !cappedStream && len(rgHits) == 0 && waitErr != nil {
+			if code, ok := processExitCode(waitErr); ok {
+				switch code {
+				case 1:
+					// rg exits 1 when no matches are found.
+					waitErr = nil
+				case 127:
+					waitErr = errors.New("rg: command not found")
+				}
+			}
+			if waitErr != nil {
+				a.postRun(func() {
+					a.finishStreamingSearchError(gen, bundle, cancelled, start, waitErr, dirtyHits, dirtyRels, m)
+				})
+				return
+			}
+		}
 		fd := firstDur()
 		a.postRun(func() {
 			a.publishStreamingSearch(gen, bundle, cancelled, start, fd, rgHits, dirtyHits, dirtyRels, m, true)
@@ -801,8 +822,9 @@ func (a *App) ReplaceInFile(rel string) {
 		return
 	}
 	t, bundle := a.proj.T, a.activeBundle
+	ctx := a.gitCtx()
 	bg.Go(func() {
-		n, rerr := replaceInClosedFile(t, rel, q, with, re, expand)
+		n, rerr := replaceInClosedFile(ctx, t, rel, q, with, re, expand)
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
 				return
@@ -818,12 +840,15 @@ func (a *App) ReplaceInFile(rel string) {
 	})
 }
 
-// replaceInClosedFile applies the scoped replace to one closed
-func replaceInClosedFile(t interface {
+// replaceInClosedFile applies the scoped replace to one closed file.
+func replaceInClosedFile(ctx context.Context, t interface {
 	Read(context.Context, string) ([]byte, error)
 	Write(context.Context, string, []byte) error
 }, rel, q, with string, re *regexp.Regexp, expand bool) (int, error) {
-	data, err := t.Read(context.Background(), rel)
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	data, err := t.Read(ctx, rel)
 	if err != nil {
 		return 0, fmt.Errorf("replace: %s: %w", rel, err)
 	}
@@ -838,10 +863,23 @@ func replaceInClosedFile(t interface {
 	if n == 0 {
 		return 0, nil
 	}
-	if err := t.Write(context.Background(), rel, buffers.EncodeText(newText, meta)); err != nil {
+	if err := t.Write(ctx, rel, buffers.EncodeText(newText, meta)); err != nil {
 		return 0, fmt.Errorf("replace: %s: %w", rel, err)
 	}
 	return n, nil
+}
+
+// processExitCode extracts the numeric exit status from exec.ExitError or ssh.ExitError.
+func processExitCode(err error) (int, bool) {
+	var ec interface{ ExitCode() int }
+	if errors.As(err, &ec) {
+		return ec.ExitCode(), true
+	}
+	var es interface{ ExitStatus() int }
+	if errors.As(err, &es) {
+		return es.ExitStatus(), true
+	}
+	return 0, false
 }
 
 func countClosed(a *App, rels []string) int {

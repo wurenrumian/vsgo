@@ -337,6 +337,16 @@ func (s *Service) BaseText(ctx context.Context, rel string) (string, bool) {
 	return string(out), true
 }
 
+// IndexText returns the staged (index stage 0) version of rel; ok=false if absent.
+func (s *Service) IndexText(ctx context.Context, rel string) (string, bool) {
+	_ = s.projectPrefix(ctx)
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("show", "--no-ext-diff", "--no-textconv", ":0:"+s.toRepo(rel))...)
+	if err != nil {
+		return "", false
+	}
+	return string(out), true
+}
+
 // HeadRev returns HEAD hash; ok=false if none/unanswerable.
 func (s *Service) HeadRev(ctx context.Context) (string, bool) {
 	_ = s.projectPrefix(ctx)

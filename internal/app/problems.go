@@ -175,6 +175,9 @@ func (a *App) openBottomPanelCount() int {
 	if a.gitState != nil && a.gitState.blameOpen != nil && a.gitState.blameOpen.Get() {
 		n++
 	}
+	if a.showRefs != nil && a.showRefs.Get() {
+		n++
+	}
 	return n
 }
 
@@ -182,6 +185,7 @@ func (a *App) activeBottomTab() string {
 	probs := a.showProblems != nil && a.showProblems.Get()
 	errs := a.showErrors != nil && a.showErrors.Get()
 	blame := a.gitState != nil && a.gitState.blameOpen != nil && a.gitState.blameOpen.Get()
+	refs := a.showRefs != nil && a.showRefs.Get()
 	cur := ""
 	if a.bottomTab != nil {
 		cur = a.bottomTab.Get()
@@ -199,6 +203,10 @@ func (a *App) activeBottomTab() string {
 		if blame {
 			return "blame"
 		}
+	case "references":
+		if refs {
+			return "references"
+		}
 	}
 	switch {
 	case probs:
@@ -207,6 +215,8 @@ func (a *App) activeBottomTab() string {
 		return "errors"
 	case blame:
 		return "blame"
+	case refs:
+		return "references"
 	default:
 		return ""
 	}
@@ -216,6 +226,7 @@ func (a *App) activeBottomTabPeek() string {
 	probs := a.showProblems != nil && a.showProblems.Peek()
 	errs := a.showErrors != nil && a.showErrors.Peek()
 	blame := a.gitState != nil && a.gitState.blameOpen != nil && a.gitState.blameOpen.Peek()
+	refs := a.showRefs != nil && a.showRefs.Peek()
 	cur := ""
 	if a.bottomTab != nil {
 		cur = a.bottomTab.Peek()
@@ -233,6 +244,10 @@ func (a *App) activeBottomTabPeek() string {
 		if blame {
 			return "blame"
 		}
+	case "references":
+		if refs {
+			return "references"
+		}
 	}
 	switch {
 	case probs:
@@ -241,6 +256,8 @@ func (a *App) activeBottomTabPeek() string {
 		return "errors"
 	case blame:
 		return "blame"
+	case refs:
+		return "references"
 	default:
 		return ""
 	}
@@ -274,6 +291,7 @@ func (a *App) bottomPanelTabsBar() {
 		tab("problems", "Problems", func() bool { return a.showProblems.Get() })
 		tab("errors", "Errors", func() bool { return a.showErrors.Get() })
 		tab("blame", "Blame", func() bool { return a.gitState.blameOpen.Get() })
+		tab("references", "References", func() bool { return a.showRefs != nil && a.showRefs.Get() })
 	})
 }
 
@@ -360,6 +378,7 @@ func (a *App) problemFilterButton(st *problemFilterState, label, value string) {
 // jumpToProblem permanently opens the diagnostic's file and lands the
 // caret on it — the same landing jumpToLocation uses (openRel plus
 func (a *App) jumpToProblem(it problemItem) {
+	a.pushCurrent()
 	d := a.openRel(it.Rel, nil, true)
 	if d == nil {
 		return
@@ -385,6 +404,15 @@ func (a *App) gotoDiagnostic(delta int) {
 	idx := -1
 	if d := a.activeDoc(); d != nil {
 		off := a.activeEditorOffset(d)
+		firstInFile, lastInFile := -1, -1
+		for i, it := range flat {
+			if it.Rel == d.Rel {
+				if firstInFile < 0 {
+					firstInFile = i
+				}
+				lastInFile = i
+			}
+		}
 		if delta > 0 {
 			for i, it := range flat {
 				if it.Rel == d.Rel && it.Diag.Start > off {
@@ -393,7 +421,17 @@ func (a *App) gotoDiagnostic(delta int) {
 				}
 			}
 			if idx < 0 {
-				idx = 0
+				if lastInFile >= 0 {
+					idx = (lastInFile + 1) % len(flat)
+				} else {
+					idx = 0
+					for i, it := range flat {
+						if it.Rel > d.Rel {
+							idx = i
+							break
+						}
+					}
+				}
 			}
 		} else {
 			for i := len(flat) - 1; i >= 0; i-- {
@@ -403,7 +441,17 @@ func (a *App) gotoDiagnostic(delta int) {
 				}
 			}
 			if idx < 0 {
-				idx = len(flat) - 1
+				if firstInFile >= 0 {
+					idx = (firstInFile - 1 + len(flat)) % len(flat)
+				} else {
+					idx = len(flat) - 1
+					for i := len(flat) - 1; i >= 0; i-- {
+						if flat[i].Rel < d.Rel {
+							idx = i
+							break
+						}
+					}
+				}
 			}
 		}
 	} else if delta > 0 {

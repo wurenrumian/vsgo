@@ -18,7 +18,7 @@ func (m *Manager) prepareClangdDoc(srv *server, td *trackedDoc) error {
 	if srv == nil || srv.spec.Name != "clangd" || td == nil || m.t == nil {
 		return nil
 	}
-	uri := td.src.URI()
+	uri := td.docURI()
 	rel, ok := m.t.URIToRel(uri)
 	if !ok {
 		return nil

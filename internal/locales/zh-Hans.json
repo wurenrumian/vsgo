@@ -662,5 +662,18 @@
   "ssh_placeholder_identity": "可选（使用 Agent / 默认密钥）",
   "ssh_placeholder_password": "可选",
   "ssh_browser_close": "关闭文件夹浏览",
-  "remote_placeholder_abs_path": "输入绝对路径…"
+  "remote_placeholder_abs_path": "输入绝对路径…",
+  "panel_references": "引用",
+  "panel_no_references": "无引用结果",
+  "toast_lsp_restarting": "正在重启语言服务器…",
+  "command_lsp_restartServers": "LSP：重启语言服务器",
+  "command_workbench_actions_view_references": "查看：显示引用面板",
+  "command_diff_toggleLayout": "差异：切换并排 / 内联视图",
+  "command_editor_fold": "折叠代码块",
+  "command_editor_unfold": "展开代码块",
+  "command_editor_foldAll": "全部折叠",
+  "command_editor_unfoldAll": "全部展开",
+  "command_editor_action_jumpToBracket": "跳转到匹配括号",
+  "command_workbench_action_editor_nextChange": "转到下一处更改",
+  "command_workbench_action_editor_previousChange": "转到上一处更改"
 }

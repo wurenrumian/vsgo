@@ -176,16 +176,17 @@ func isBlameEntryHeader(line string) bool {
 }
 
 type CommitFile struct {
-	Path   string // project-relative
-	Status byte   // A/M/D/R/C/T from --name-status
+	Path    string // project-relative
+	OldPath string // project-relative source path for R/C entries
+	Status  byte   // A/M/D/R/C/T from --name-status
 }
 
-// CommitFiles lists files changed by rev including root commit.
+// CommitFiles lists files changed by rev including root and merge commits.
 func (s *Service) CommitFiles(ctx context.Context, rev string) ([]CommitFile, error) {
 	if rev == "" || strings.HasPrefix(rev, "-") {
 		return nil, errors.New("invalid revision")
 	}
-	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("diff-tree", "--no-commit-id", "--name-status", "-r", "-z", "--root", rev)...)
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("diff-tree", "--no-commit-id", "--name-status", "-r", "-z", "-m", "--first-parent", "--root", rev)...)
 	if err != nil {
 		return nil, err
 	}
@@ -205,11 +206,12 @@ func parseCommitFiles(out []byte, toProject func(string) (string, bool)) []Commi
 		if len(st) > 0 {
 			code = st[0]
 		}
-		var p string
+		var p, oldP string
 		if code == 'R' || code == 'C' {
 			if i+2 >= len(fields) {
 				break
 			}
+			oldP = fields[i+1]
 			p = fields[i+2]
 			i += 2
 		} else {
@@ -220,7 +222,13 @@ func parseCommitFiles(out []byte, toProject func(string) (string, bool)) []Commi
 			i++
 		}
 		if proj, ok := toProject(p); ok {
-			files = append(files, CommitFile{Path: proj, Status: code})
+			cf := CommitFile{Path: proj, Status: code}
+			if oldP != "" {
+				if projOld, okOld := toProject(oldP); okOld {
+					cf.OldPath = projOld
+				}
+			}
+			files = append(files, cf)
 		}
 	}
 	return files
@@ -233,11 +241,13 @@ type DiffStat struct {
 }
 
 // ParseNumstat parses `git show --numstat -z` output: "add<tab>del<tab>path<NUL>"
-// entries. Binary files ("-<tab>-<tab>path") are recorded as 0/0. Malformed
-// entries (empty path, extra fields, non-numeric counts) are skipped.
+// and rename entries "add<tab>del<tab><NUL>old<NUL>new<NUL>". Binary files
+// ("-<tab>-<tab>path") are recorded as 0/0. Malformed entries are skipped.
 func ParseNumstat(out []byte) map[string]DiffStat {
 	stats := make(map[string]DiffStat)
-	for _, entry := range strings.Split(string(out), "\x00") {
+	parts := strings.Split(string(out), "\x00")
+	for i := 0; i < len(parts); i++ {
+		entry := parts[i]
 		if entry == "" {
 			continue
 		}
@@ -245,13 +255,20 @@ func ParseNumstat(out []byte) map[string]DiffStat {
 		if len(fields) != 3 {
 			continue
 		}
-		path := strings.TrimRight(fields[2], "\r\n")
-		if path == "" {
-			continue
-		}
 		st, ok := parseNumstatCounts(fields[0], fields[1])
 		if !ok {
 			continue
+		}
+		path := strings.TrimRight(fields[2], "\r\n")
+		if path == "" {
+			// Rename/copy entry in -z format: empty path followed by NUL-separated old and new paths.
+			if i+2 < len(parts) && parts[i+1] != "" && parts[i+2] != "" &&
+				!strings.Contains(parts[i+1], "\t") && !strings.Contains(parts[i+2], "\t") {
+				path = strings.TrimRight(parts[i+2], "\r\n")
+				i += 2
+			} else {
+				continue
+			}
 		}
 		stats[path] = st
 	}
@@ -308,7 +325,7 @@ func (s *Service) CommitNumstat(ctx context.Context, rev string) (map[string]Dif
 	if rev == "" || strings.HasPrefix(rev, "-") {
 		return nil, errors.New("invalid revision")
 	}
-	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("show", "--format=", "--numstat", "-z", rev)...)
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("show", "--format=", "--numstat", "-m", "--first-parent", "-z", rev)...)
 	if err != nil {
 		return nil, err
 	}
@@ -331,6 +348,13 @@ func (s *Service) CommitTextPair(ctx context.Context, rev, rel string) (string, 
 	par, parOK, perr := s.blobText(ctx, parentRev, repoRel)
 	if perr != nil {
 		par, parOK = "", false
+	}
+	if !parOK && curOK {
+		if oldRepoRel := s.renamedParentPath(ctx, rev, repoRel); oldRepoRel != "" {
+			if p, ok, err := s.blobText(ctx, parentRev, oldRepoRel); err == nil && ok {
+				par, parOK = p, true
+			}
+		}
 	}
 	if !parOK {
 		par = ""
@@ -356,4 +380,33 @@ func (s *Service) blobText(ctx context.Context, rev, repoRel string) (string, bo
 		return "", false, nil
 	}
 	return string(out), true, nil
+}
+
+// renamedParentPath returns the pre-rename repo-relative path when repoRel was
+// renamed or copied in rev, or "" otherwise.
+func (s *Service) renamedParentPath(ctx context.Context, rev, repoRel string) string {
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("diff-tree", "--no-commit-id", "--name-status", "-r", "-z", "-m", "--first-parent", "-M", "-C", rev)...)
+	if err != nil {
+		return ""
+	}
+	fields := strings.Split(string(out), "\x00")
+	for i := 0; i < len(fields); i++ {
+		st := fields[i]
+		if st == "" {
+			continue
+		}
+		code := st[0]
+		if code == 'R' || code == 'C' {
+			if i+2 >= len(fields) {
+				break
+			}
+			if fields[i+2] == repoRel {
+				return fields[i+1]
+			}
+			i += 2
+		} else {
+			i++
+		}
+	}
+	return ""
 }

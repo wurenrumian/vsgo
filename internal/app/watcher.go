@@ -539,23 +539,23 @@ func (a *App) pollExternal(ctx context.Context, bufs *buffers.Manager, bundle *p
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			a.pollExternalRound(ctx, bufs, bundle)
+			a.pollExternalRound(ctx, bufs, bundle, false)
 		}
 	}
 }
 
-// pollExternalOnce is one background round: for each open doc
+// pollExternalOnce is one synchronous round (used directly by tests).
 func (a *App) pollExternalOnce(bufs *buffers.Manager, bundle *projectBundle) {
-	a.pollExternalRound(context.Background(), bufs, bundle)
+	a.pollExternalRound(context.Background(), bufs, bundle, true)
 }
 
 // Parked bundles return before any Stat/Read, so a paused SSH connection is not touched every 2s.
-func (a *App) pollExternalRound(ctx context.Context, bufs *buffers.Manager, bundle *projectBundle) {
-	if bufs == nil {
+func (a *App) pollExternalRound(ctx context.Context, bufs *buffers.Manager, bundle *projectBundle, onUI bool) {
+	if bufs == nil || ctx.Err() != nil {
 		return
 	}
 	active := false
-	if a.post != nil {
+	if post := a.uiPost(); post != nil {
 		activeCh := make(chan bool, 1)
 		a.postRun(func() {
 			isActive := a.bundleIsActive(bundle)
@@ -571,20 +571,27 @@ func (a *App) pollExternalRound(ctx context.Context, bufs *buffers.Manager, bund
 		case <-time.After(2 * time.Second):
 			return // UI thread not draining: skip this round, next tick retries
 		}
-	} else {
+	} else if onUI {
 		active = a.bundleIsActive(bundle)
 		if active {
 			a.syncWatches()
 		}
+	} else {
+		// Background poller before a window posts its UI callback: skip
+		// mutating signals off the UI thread and retry next tick.
+		return
 	}
 	if !active {
 		return // parked bundle: zero SFTP/disk traffic this round
 	}
 	for _, d := range bufs.Docs() {
+		if ctx.Err() != nil {
+			return
+		}
 		if d.External() {
 			continue // read-only outside-project docs are never polled
 		}
-		snap, changed := bufs.FetchExternal(d)
+		snap, changed := bufs.FetchExternalCtx(ctx, d)
 		if !changed {
 			continue
 		}
