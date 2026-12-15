@@ -60,7 +60,7 @@ Windows is the platform VSGO is developed and used on daily. macOS and Linux pac
 Each release publishes `SHA256SUMS-windows.txt`, `SHA256SUMS-macos.txt` and `SHA256SUMS-linux.txt`. On Windows:
 
 ```powershell
-Get-FileHash .\vsgo-setup-1.5.1-amd64.exe -Algorithm SHA256
+Get-FileHash .\vsgo-setup-1.6.0-amd64.exe -Algorithm SHA256
 ```
 
 On macOS or Linux:

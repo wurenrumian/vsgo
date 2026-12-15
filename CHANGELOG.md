@@ -3,6 +3,35 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 格式，版本号见
 `mygo.json` 的 `version`。
 
+## [1.6.0] - 2026-12-15
+
+### 新增
+
+- **JSX / TSX 专属语法高亮**：`.jsx` / `.tsx` 新增 JSX 感知词法高亮（标签、属性与文本子节点正确区分，TSX 泛型与比较运算不误判）。
+- **Diff 阅读器升级**：工具栏新增 `+add/-del` 统计、Hunk 步进、Split/Unified 切换、上下文展开/折叠与自动换行；SCM 拆分 Staged Diff 与 Working Diff，Hunk 行支持点击直跳。
+- **非模态 References 面板**：`Shift+F12` 多结果打开底部 `References` 标签页，带源码行片段，点击跳转不关闭面板。
+- **LSP 阅读增强**：接入 `textDocument/documentHighlight`（读/写语义着色）、诊断 Quick Fix 透传、保留符号种类并用于 Sticky Scroll、Minimap 补画诊断与光标概览标记、`Format` 遵守 Go/Makefile 制表符缩进。
+- **阅读连贯性与命令**：补齐 `Alt+←/→` 跳转历史、shebang 高亮、非 LSP 语言模式选择器，并新增 10 条命令（重启 LSP、折叠/展开、跳括号、上下 Hunk、Diff 布局、References 等）。
+- **跨平台与 SSH 能力**：macOS/Linux 本地删除走系统回收站；SSH 补齐 `ProxyJump`、`IdentityAgent`、多 `IdentityFile`/`IdentitiesOnly` 与 `~/.ssh/config` 块级 `Include`。
+- **全量中文化**：补齐右键菜单、主标题栏与 125 条框架编辑命令的中英文案（locale 844 条）。
+
+### 稳定性修复
+
+- **修复 LSP 开/关标签卡死 UI**：`Track`/`Untrack` 脱离 `syncMu`，主动停服不再误报失败；崩溃退出自动清空陈旧诊断，补全触发字符读取服务端声明并支持 `AdditionalTextEdits`，`workspace/configuration` 保留未知配置段并支持点分下钻。
+- **修复并发与定时器问题**：外部变更轮询竞态与取消透传、搜索/预览/工作区符号定时器与 `rg` 进程收口；搜索词清空立即取消在途搜索，远程缺 `rg` 明确提示。
+- **修复核心交互 Bug**：`F8` 多文件诊断跳转死循环；Git Merge Commit 文件列表与重命名历史；深链去重 TTL 与第二实例环境隔离；SSH 重连保留 Untitled 草稿并标记远端冲突。
+- **修复已有阅读面细节**：Markdown 预览 150ms 输入防抖、跨 Mermaid 块 `#anchor` 跳转、大文件持久截断提示条、提交卡片完整正文 `%b` 与「加载更多」、本地 watcher 补 `WatchedCreated` 与未展开父目录监听。
+- **更新器闭环**：原生更新窗开关回写 `settings.json`，网络失败或 dev 构建即时复位 `Checking…` 并记入 Errors 面板，区分「可更新」与「已下载待重启」。
+
+### 性能与工程
+
+- **大仓库与远程流畅度**：剩余 UI 线程同步 `Transport` IO 全部移至后台；`gitsvc` 去掉强制 `core.fsmonitor=false`、读写锁与网络锁解耦、跳过无子模块的 `submodule status`；缓存 `git ls-files` 与 LSP `findRoot`；`WalkAllCtx` 防符号链接环并剪枝常见目录；SSH 保活 3 次超时容错、取消先发 `SIGTERM`、细化 `resolveContext` 锁与路径。
+- **架构与发布工程**：抽离纯标准库 `internal/keybindings`、移除 `FolderPrefs` 手工镜像、`main.go` 嵌入 `mygo.json` 单一版本源；纯搬迁拆分全部超 900 行手写文件；加固 `release.yml`/`ci.yml`（消除并行 Release 竞态、CI 补 `i18n check -generated` 与 Windows 4 分片 `testshard`）；慢测试补 `testing.Short()` 分层。
+
+### 修复
+
+- 本地项目首开文件的 `DiffBase` 保持同步安装，避免并行负载下 gutter 状态抖动；录制快捷键测试在二次点击后等待焦点稳定。
+
 ## [1.5.1] - 2026-12-14
 
 ### 优化
