@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -171,5 +172,102 @@ func TestBgPanicHandlerWritesCrashLog(t *testing.T) {
 func TestAppVersionMatchesManifest(t *testing.T) {
 	if appVersion == "" || appVersion == "dev" {
 		t.Fatalf("appVersion = %q, want concrete version from embedded mygo.json", appVersion)
+	}
+}
+
+func TestWindowsInstallerSetiIconsCoverAssociations(t *testing.T) {
+	raw, err := os.ReadFile("mygo.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		FileAssociations []struct {
+			Ext []string `json:"ext"`
+		} `json:"fileAssociations"`
+		Windows struct {
+			InstallerInclude string `json:"installerInclude"`
+		} `json:"windows"`
+	}
+	if err := json.Unmarshal(raw, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Windows.InstallerInclude == "" {
+		t.Fatal("mygo.json has no windows.installerInclude")
+	}
+	hook, err := os.ReadFile(filepath.FromSlash(cfg.Windows.InstallerInclude))
+	if err != nil {
+		t.Fatalf("read installer hook: %v", err)
+	}
+	const prefix = `WriteRegStr HKCU "Software\Classes\io.github.wurenrumian.vsgo.`
+	const sep = `\DefaultIcon" "" '"$INSTDIR\file-icons-seti\`
+	icons := map[string]string{}
+	for _, line := range strings.Split(string(hook), "\n") {
+		line = strings.TrimSpace(line)
+		rest, ok := strings.CutPrefix(line, prefix)
+		if !ok {
+			continue
+		}
+		ext, tail, ok := strings.Cut(rest, sep)
+		if !ok {
+			t.Fatalf("malformed installer icon line: %q", line)
+		}
+		icon, ok := strings.CutSuffix(tail, `",0'`)
+		if !ok || ext == "" || icon == "" || strings.ContainsAny(ext+icon, `\/ "`) {
+			t.Fatalf("malformed installer icon line: %q", line)
+		}
+		if prev, dup := icons[ext]; dup {
+			t.Fatalf("duplicate installer icon for .%s: %s and %s", ext, prev, icon)
+		}
+		icons[ext] = icon
+	}
+	associated := map[string]bool{}
+	for _, fa := range cfg.FileAssociations {
+		for _, ext := range fa.Ext {
+			if associated[ext] {
+				continue
+			}
+			associated[ext] = true
+			icon, ok := icons[ext]
+			if !ok {
+				t.Errorf("association .%s has no installer icon", ext)
+				continue
+			}
+			path := filepath.Join("resources", "windows", "file-icons-seti", icon)
+			if info, err := os.Stat(path); err != nil || info.Size() == 0 {
+				t.Errorf("association .%s references missing icon %s", ext, path)
+			}
+		}
+	}
+	for ext := range icons {
+		if !associated[ext] {
+			t.Errorf("installer icon hook for .%s is not in fileAssociations", ext)
+		}
+	}
+	for ext, want := range map[string]string{
+		"go": "go2.ico", "jsx": "react.ico", "ts": "typescript.ico",
+		"ps1": "powershell.ico", "md": "markdown.ico",
+	} {
+		if icons[ext] != want {
+			t.Errorf("installer icon for .%s = %q, want %q", ext, icons[ext], want)
+		}
+	}
+	for _, want := range []string{
+		`!macro customUnInstallBefore`,
+		`-File "$INSTDIR\set-user-path.ps1" add "$INSTDIR"`,
+		`-File "$INSTDIR\set-user-path.ps1" remove "$INSTDIR"`,
+	} {
+		if !strings.Contains(string(hook), want) {
+			t.Errorf("installer hook missing %q", want)
+		}
+	}
+	helper := filepath.Join("resources", "windows", "set-user-path.ps1")
+	if raw, err := os.ReadFile(helper); err != nil {
+		t.Errorf("read PATH helper %s: %v", helper, err)
+	} else {
+		for _, want := range []string{"DoNotExpandEnvironmentNames", "ExpandString", "SendMessageTimeout"} {
+			if !strings.Contains(string(raw), want) {
+				t.Errorf("%s missing %q", helper, want)
+			}
+		}
 	}
 }

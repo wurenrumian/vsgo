@@ -45,6 +45,13 @@
 版本号单一真相源：`mygo.json` 的 `version` 由 `main.go` 通过 `//go:embed mygo.json` 嵌入读取；
 identifier 为 `io.github.wurenrumian.vsgo`。
 
+Windows 安装器通过 `packaging/windows/installer.nsh`（`mygo.json` 的
+`windows.installerInclude`）把各关联 ProgID 的 `DefaultIcon` 指向随应用安装的
+`resources/windows/file-icons-seti/` 分类型图标；安装时调用随应用安装的
+`resources/windows/set-user-path.ps1` 把 `$INSTDIR` 加入当前用户 PATH（保留
+`REG_EXPAND_SZ`，可重复安装、不重复追加，卸载时仅移除该项）。扩展名与
+`fileAssociations` 的同步由 `TestWindowsInstallerSetiIconsCoverAssociations` 锁定。
+
 ### 2.1 `internal/transport`：本地与 SSH 同一接口
 
 上层（workspace/buffers/gitsvc/lsp 的文件访问）只调用 `Transport` 接口，

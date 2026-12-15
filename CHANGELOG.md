@@ -3,6 +3,13 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 格式，版本号见
 `mygo.json` 的 `version`。
 
+## [1.6.1] - 2026-12-15
+
+### 新增
+
+- **Windows 安装器内置 Seti 分类型文件图标**：53 个 `fileAssociations` 对应的 ProgID `DefaultIcon` 安装后指向随应用分发的 `file-icons-seti\*.ico`，不再使用通用 `vsgo.exe` 图标。
+- **Windows 安装器自动注册用户 PATH**：安装时把安装目录加入 `HKCU\Environment\Path`，保留 `REG_EXPAND_SZ` 与已有超长 PATH，重复安装不重复追加；卸载时只移除 VSGO 添加的项，并广播 `WM_SETTINGCHANGE`。
+
 ## [1.6.0] - 2026-12-15
 
 ### 新增

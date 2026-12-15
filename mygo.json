@@ -1,7 +1,7 @@
 {
   "name": "vsgo",
   "identifier": "io.github.wurenrumian.vsgo",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "out": "build",
   "urlSchemes": ["vsgo"],
   "i18n": { "dir": "internal/locales", "source": "en" },
@@ -33,6 +33,9 @@
     { "ext": ["zig"], "name": "Zig Source File", "mimeType": "text/x-zig" },
     { "ext": ["ini", "cfg", "conf"], "name": "Configuration File", "mimeType": "text/plain" }
   ],
+  "windows": {
+    "installerInclude": "packaging/windows/installer.nsh"
+  },
   "updates": {
     "publicKey": "5uVhsn9V0teDEdrVmIKPc+ORCob/bz5gBkYKHH1iwcQ=",
     "github": "wurenrumian/vsgo"
