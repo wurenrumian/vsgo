@@ -37,6 +37,16 @@ var (
 	updaterSetDownloadsFn = func(on bool) {
 		safeUpdaterCall(func() { updater.SetAutomaticDownloads(on) })
 	}
+	updaterAutoChecksFn = func() (bool, bool) {
+		v := false
+		ok := safeUpdaterCall(func() { v = updater.AutomaticChecks() })
+		return v, ok
+	}
+	updaterAutoDownloadsFn = func() (bool, bool) {
+		v := false
+		ok := safeUpdaterCall(func() { v = updater.AutomaticDownloads() })
+		return v, ok
+	}
 	updaterOnChangeFn = func(fn func()) func() {
 		var off func()
 		if safeUpdaterCall(func() { off = updater.OnChange(fn) }) && off != nil {
@@ -89,6 +99,13 @@ func (a *App) updateCheckingSig() *ui.Signal[bool] {
 	return a.updateChecking
 }
 
+func (a *App) updateInstalledSig() *ui.Signal[bool] {
+	if a.updateInstalled == nil {
+		a.updateInstalled = ui.NewSignal(false)
+	}
+	return a.updateInstalled
+}
+
 // InitUpdater wires the updater plugin to this App: subscriptions plus
 // the persisted opt-ins. Idempotent; safe without the plugin.
 func (a *App) InitUpdater() { a.initUpdater() }
@@ -104,8 +121,11 @@ func (a *App) initUpdater() {
 	a.updaterOffs = append(a.updaterOffs, offChange)
 	offInstalled := updaterOnInstalledFn(func() {
 		// The notice itself shows on first launch of the new build
-		// (consumeUpdateNotice); here only the badge state refreshes.
-		a.postRun(func() { a.refreshUpdaterUI() })
+		// (consumeUpdateNotice); here we flag the downloaded/ready-to-restart badge.
+		a.postRun(func() {
+			a.updateInstalledSig().Set(true)
+			a.refreshUpdaterUI()
+		})
 	})
 	a.updaterOffs = append(a.updaterOffs, offInstalled)
 	updaterSetAutomaticChecks(a.settings.UpdatesAutoCheck)
@@ -131,11 +151,54 @@ func (a *App) refreshUpdaterUI() {
 		a.updateCheckTimer.Stop()
 		a.updateCheckTimer = nil
 	}
-	a.updateAvailableSig().Set(updaterAvailableFn())
+	avail := updaterAvailableFn()
+	a.updateAvailableSig().Set(avail)
+	if avail == "" {
+		a.updateInstalledSig().Set(false)
+	}
 	a.updateCheckingSig().Set(false)
+	// Sync preference toggles mutated inside the native updater window back to settings.json.
+	changed := false
+	if ac, ok := updaterAutoChecksFn(); ok && ac != a.settings.UpdatesAutoCheck {
+		a.settings.UpdatesAutoCheck = ac
+		changed = true
+	}
+	if ad, ok := updaterAutoDownloadsFn(); ok && ad != a.settings.UpdatesAutoDownload {
+		a.settings.UpdatesAutoDownload = ad
+		changed = true
+	}
+	if changed {
+		a.saveSettingsSoon()
+		if a.settingsOpen != nil && a.settingsOpen.Peek() {
+			a.panelSyncSignals()
+		}
+	}
 	if a.settingsOpen != nil && a.settingsOpen.Peek() {
 		a.panelBump()
 	}
+}
+
+// RecordUpdaterError is wired to updater.Options.ErrorDetail (called from the
+// updater's check goroutine). It unlocks the Checking state immediately and
+// records the error in the Errors panel.
+func (a *App) RecordUpdaterError(err error) string {
+	if err == nil {
+		return ""
+	}
+	msg := strings.TrimSpace(err.Error())
+	a.postRun(func() {
+		if a.updateCheckTimer != nil {
+			a.updateCheckTimer.Stop()
+			a.updateCheckTimer = nil
+		}
+		a.updateCheckGen.Bump()
+		a.updateCheckingSig().Set(false)
+		a.recordOpError("updater", "check", time.Now(), err)
+		if a.settingsOpen != nil && a.settingsOpen.Peek() {
+			a.panelBump()
+		}
+	})
+	return msg
 }
 
 // checkForUpdatesNow starts a manual check; the button stays in its

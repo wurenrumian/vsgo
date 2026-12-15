@@ -141,7 +141,7 @@ func TestParseFolderPrefsColumnGuides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !fp.hasColumnGuides || !slices.Equal(fp.ColumnGuides, []int{80, 100}) {
+	if !fp.HasColumnGuides || !slices.Equal(fp.ColumnGuides, []int{80, 100}) {
 		t.Errorf("folder guides = %+v, want has [80 100]", fp)
 	}
 
@@ -149,7 +149,7 @@ func TestParseFolderPrefsColumnGuides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !fp.hasColumnGuides || len(fp.ColumnGuides) != 0 {
+	if !fp.HasColumnGuides || len(fp.ColumnGuides) != 0 {
 		t.Errorf("folder [] guides = %+v, want has=true empty", fp)
 	}
 	// Effective: folder [] hides the user value.
@@ -163,7 +163,7 @@ func TestParseFolderPrefsColumnGuides(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fp.hasColumnGuides || !fp.hasTheme || fp.ThemeMode != "dark" {
+	if fp.HasColumnGuides || !fp.HasTheme || fp.ThemeMode != "dark" {
 		t.Errorf("bad guides poisoned parse: %+v, want theme kept, guides dropped", fp)
 	}
 }

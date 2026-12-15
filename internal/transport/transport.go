@@ -5,6 +5,7 @@ package transport
 import (
 	"context"
 	"io"
+	"runtime"
 	"time"
 )
 
@@ -60,6 +61,27 @@ type Transport interface {
 	LookPath(name string) bool
 
 	Close() error
+}
+
+// CaseInsensitiveOS reports whether goos defaults to a case-insensitive
+// local filesystem (Windows NTFS and macOS default APFS).
+func CaseInsensitiveOS(goos string) bool {
+	return goos == "windows" || goos == "darwin"
+}
+
+// CaseInsensitiveLocalFS reports whether the local host OS defaults to a
+// case-insensitive filesystem.
+func CaseInsensitiveLocalFS() bool {
+	return CaseInsensitiveOS(runtime.GOOS)
+}
+
+// CaseInsensitiveTransport reports whether paths on t should be case-folded.
+// Remote SSH targets are assumed POSIX case-sensitive regardless of client OS.
+func CaseInsensitiveTransport(t Transport) bool {
+	if _, isSSH := t.(*SSH); isSSH {
+		return false
+	}
+	return CaseInsensitiveLocalFS()
 }
 
 // CleanRel normalizes a slash rel path; "." is the root itself.

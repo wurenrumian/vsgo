@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,18 +27,22 @@ func stubUpdater(t *testing.T, avail string, last time.Time) *updaterStub {
 	st := &updaterStub{avail: avail, last: last}
 	oldCheck, oldAvail, oldLast := updaterCheckNowFn, updaterAvailableFn, updaterLastCheckFn
 	oldSetC, oldSetD := updaterSetChecksFn, updaterSetDownloadsFn
+	oldGetC, oldGetD := updaterAutoChecksFn, updaterAutoDownloadsFn
 	oldOnCh, oldOnInst, oldOpen := updaterOnChangeFn, updaterOnInstalledFn, updaterOpenURLFn
 	updaterCheckNowFn = func() bool { st.checks++; return true }
 	updaterAvailableFn = func() string { return st.avail }
 	updaterLastCheckFn = func() time.Time { return st.last }
 	updaterSetChecksFn = func(on bool) { st.autoCheck = on }
 	updaterSetDownloadsFn = func(on bool) { st.autoDl = on }
+	updaterAutoChecksFn = func() (bool, bool) { return st.autoCheck, true }
+	updaterAutoDownloadsFn = func() (bool, bool) { return st.autoDl, true }
 	updaterOnChangeFn = func(fn func()) func() { st.changeFn = fn; return func() {} }
 	updaterOnInstalledFn = func(fn func()) func() { st.installedFn = fn; return func() {} }
 	updaterOpenURLFn = func(url string) { st.openedURL = url }
 	t.Cleanup(func() {
 		updaterCheckNowFn, updaterAvailableFn, updaterLastCheckFn = oldCheck, oldAvail, oldLast
 		updaterSetChecksFn, updaterSetDownloadsFn = oldSetC, oldSetD
+		updaterAutoChecksFn, updaterAutoDownloadsFn = oldGetC, oldGetD
 		updaterOnChangeFn, updaterOnInstalledFn, updaterOpenURLFn = oldOnCh, oldOnInst, oldOpen
 	})
 	return st
@@ -232,5 +237,47 @@ func TestUpdaterConsumeNoticeOnce(t *testing.T) {
 	}
 	if b.settings.LastRunVersion != "1.2.0" {
 		t.Fatalf("lastRunVersion not recorded: %q", b.settings.LastRunVersion)
+	}
+}
+
+func TestUpdaterSyncsBackUnlocksOnErrorAndInstalledBadge(t *testing.T) {
+	st := stubUpdater(t, "1.6.0", time.Time{})
+	a, tt := openViewsApp(t, writeViewsFixture(t))
+	a.InitUpdater()
+	tt.Advance(100 * time.Millisecond)
+
+	// Native updater window toggles AutomaticChecks/AutomaticDownloads -> OnChange syncs back.
+	st.autoCheck = true
+	st.autoDl = true
+	st.changeFn()
+	tt.Advance(100 * time.Millisecond)
+	if !a.settings.UpdatesAutoCheck || !a.settings.UpdatesAutoDownload {
+		t.Fatalf("OnChange did not sync back updater prefs: %+v", a.settings)
+	}
+
+	// ErrorDetail immediately clears Checking state and records into Errors panel.
+	a.checkForUpdatesNow()
+	if !a.updateCheckingSig().Peek() {
+		t.Fatal("checking state not set")
+	}
+	if detail := a.RecordUpdaterError(errors.New("manifest 503")); detail != "manifest 503" {
+		t.Fatalf("RecordUpdaterError detail = %q, want manifest 503", detail)
+	}
+	tt.Advance(100 * time.Millisecond)
+	if a.updateCheckingSig().Peek() {
+		t.Fatal("RecordUpdaterError did not clear Checking state immediately")
+	}
+	if len(a.errorEntries.Peek()) == 0 {
+		t.Fatal("RecordUpdaterError did not record error in Errors panel")
+	}
+
+	// Available badge starts as "↑ v1.6.0" and flips to "↻ v1.6.0" on OnInstalled.
+	if !tt.HasText("↑ v1.6.0") {
+		t.Fatalf("available badge missing; texts=%q", tt.Texts())
+	}
+	st.installedFn()
+	tt.Advance(100 * time.Millisecond)
+	if !tt.HasText("↻ v1.6.0") {
+		t.Fatalf("installed badge missing; texts=%q", tt.Texts())
 	}
 }

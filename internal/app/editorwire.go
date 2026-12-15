@@ -283,20 +283,20 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 		a.gotoDefinition(d, offset)
 	}
 	st.ContextMenu = func(m *ui.Menu) {
-		m.Item("Find").Shortcut(ui.Cmd, ui.KeyF).OnClick(func() { st.Run(editor.Find) })
-		m.Item("Replace").Shortcut(ui.Cmd, ui.KeyH).OnClick(func() { st.Run(editor.FindReplace) })
+		m.Item(locales.MenuFind()).Shortcut(ui.Cmd, ui.KeyF).OnClick(func() { st.Run(editor.Find) })
+		m.Item(locales.MenuReplace()).Shortcut(ui.Cmd, ui.KeyH).OnClick(func() { st.Run(editor.FindReplace) })
 		m.Separator()
 		defCmd, _ := a.commandByID("editor.action.revealDefinition")
-		m.Item("Go to Definition").Shortcut(defCmd.DefaultMods, defCmd.DefaultKey).OnClick(func() { a.gotoDefinition(d, st.Cursor()) })
+		m.Item(locales.MenuGoToDefinition()).Shortcut(defCmd.DefaultMods, defCmd.DefaultKey).OnClick(func() { a.gotoDefinition(d, st.Cursor()) })
 		refCmd, _ := a.commandByID("editor.action.referenceSearch")
-		m.Item("Find All References").Shortcut(refCmd.DefaultMods, refCmd.DefaultKey).OnClick(func() { a.findReferences(d, st.Cursor()) })
+		m.Item(locales.MenuFindAllReferences()).Shortcut(refCmd.DefaultMods, refCmd.DefaultKey).OnClick(func() { a.findReferences(d, st.Cursor()) })
 		m.Separator()
 		fmtCmd, _ := a.commandByID("editor.action.formatDocument")
-		m.Item("Format Document").Shortcut(fmtCmd.DefaultMods, fmtCmd.DefaultKey).OnClick(func() { a.FormatActive() })
+		m.Item(locales.MenuFormatDocument()).Shortcut(fmtCmd.DefaultMods, fmtCmd.DefaultKey).OnClick(func() { a.FormatActive() })
 		wrapCmd, _ := a.commandByID("editor.action.toggleWordWrap")
-		m.Item("Toggle Word Wrap").Shortcut(wrapCmd.DefaultMods, wrapCmd.DefaultKey).OnClick(func() { a.toggleSoftWrap(d) })
+		m.Item(locales.MenuToggleWordWrap()).Shortcut(wrapCmd.DefaultMods, wrapCmd.DefaultKey).OnClick(func() { a.toggleSoftWrap(d) })
 		saveCmd, _ := a.commandByID("workbench.action.files.save")
-		m.Item("Save").Shortcut(saveCmd.DefaultMods, saveCmd.DefaultKey).OnClick(func() { a.saveDoc(d) })
+		m.Item(locales.MenuSave()).Shortcut(saveCmd.DefaultMods, saveCmd.DefaultKey).OnClick(func() { a.saveDoc(d) })
 	}
 	st.Bindings = a.editorBindings()
 	blameBundle := a.activeBundle

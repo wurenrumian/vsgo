@@ -56,17 +56,17 @@ func titleBarButton(icon *ui.SVG, label func() string, tip string, onClick func(
 func (a *App) projectCapsuleMenu(m *ui.Menu, v projectCapsuleView) {
 	key := sessionKeyForDesc(v.desc)
 	if v.bundle != nil && v.bundle != a.activeBundle {
-		m.Item("Activate").OnClick(func() { a.activateBundleByKey(v.bundle.key) })
+		m.Item(locales.MenuActivate()).OnClick(func() { a.activateBundleByKey(v.bundle.key) })
 	}
 	if v.bundle != nil {
-		m.Item("Close Project").OnClick(func() { a.closeBundle(v.bundle) })
+		m.Item(locales.MenuCloseProject()).OnClick(func() { a.closeBundle(v.bundle) })
 	}
 	if !v.openNow() {
-		m.Item("Open").OnClick(func() { a.openShortcutProject(v.desc) })
+		m.Item(locales.MenuOpen()).OnClick(func() { a.openShortcutProject(v.desc) })
 	}
 	m.Separator()
-	m.Item("Remove from Shortcuts").OnClick(func() { a.removeProjectShortcut(key) })
-	m.Item("Copy Path").OnClick(func() {
+	m.Item(locales.MenuRemoveFromShortcuts()).OnClick(func() { a.removeProjectShortcut(key) })
+	m.Item(locales.MenuCopyPath()).OnClick(func() {
 		if v.bundle != nil {
 			a.copyText(a.bundlePathLabel(v.bundle))
 			return
@@ -253,9 +253,9 @@ func (a *App) projectsPanel() {
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
 			s.Background(s.Transparent)).AccessHidden(true).OnClick(func() { a.closeProjectsPanel() })
 		ui.Column().Style(s.Width(420), s.Padding(10), s.Gap(6), s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).
-			Role(ui.RoleDialog).Label("Open Projects").
+			Role(ui.RoleDialog).Label(locales.TitlebarOpenProjects()).
 			OverlayShortcut(0, ui.KeyEscape, func() { a.closeProjectsPanel() }).Children(func() {
-			ui.Text("Open Projects").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Padding(0, 4))
+			ui.Text(locales.TitlebarOpenProjects()).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Padding(0, 4))
 			for _, v := range a.sharedProjectCapsules() {
 				v := v
 				own := v.bundle
@@ -280,11 +280,11 @@ func (a *App) projectsPanel() {
 						return
 					}
 					if own == a.activeBundle {
-						ui.Text("Active").Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
+						ui.Text(locales.TitlebarActive()).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
 						return
 					}
 					x := ui.Button("×").Style(styleFlatButton, s.Padding(0, 8))
-					x.Label("Close " + v.name()).Tooltip("Close Project").
+					x.Label("Close " + v.name()).Tooltip(locales.MenuCloseProject()).
 						OnClick(func() {
 							a.closeBundle(own)
 							if len(a.bundles) < 2 {
@@ -294,13 +294,13 @@ func (a *App) projectsPanel() {
 				})
 			}
 			ui.Row().Style(s.Gap(2), s.Align(s.Center), s.Padding(4, 0, 0)).Children(func() {
-				local := ui.Button("Open Local Folder…").Style(styleFlatButton, s.Padding(0, 8))
-				local.Label("Open Local Folder…").OnClick(func() {
+				local := ui.Button(locales.TitlebarOpenLocalFolder()).Style(styleFlatButton, s.Padding(0, 8))
+				local.Label(locales.TitlebarOpenLocalFolder()).OnClick(func() {
 					a.closeProjectsPanel()
 					a.openLocalFolder()
 				})
-				ssh := ui.Button("Connect SSH…").Style(styleFlatButton, s.Padding(0, 8))
-				ssh.Label("Connect SSH…").OnClick(func() {
+				ssh := ui.Button(locales.TitlebarConnectSSH()).Style(styleFlatButton, s.Padding(0, 8))
+				ssh.Label(locales.TitlebarConnectSSH()).OnClick(func() {
 					a.closeProjectsPanel()
 					a.sshOpen.Set(true)
 				})
@@ -325,10 +325,10 @@ func (a *App) openLocalIconButton() {
 	el.Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Icon(iconFolder).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
-			ui.Text("Local").Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
+			ui.Text(locales.TitlebarLocal()).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
 		})
 	})
-	el.Label("Open Local Folder…").Tooltip("Open Local Folder (leaves this remote session)").OnClick(func() {
+	el.Label(locales.TitlebarOpenLocalFolder()).Tooltip(locales.TitlebarOpenLocalFolderTip()).OnClick(func() {
 		a.closeRemoteFolderBrowser()
 		a.openLocalFolder()
 	})
@@ -360,14 +360,14 @@ func (a *App) titleBar(c *ui.Context) {
 			_ = a.bundlesVer.Get()
 			return len(a.sharedProjectCapsules()) == 0 && a.remoteHost.Get() == ""
 		}, func() {
-			titleBarButton(iconFolder, func() string { return "Open Folder…" },
-				"Open a folder on this machine", func() { a.openFolder() })
+			titleBarButton(iconFolder, func() string { return locales.TitlebarOpenFolder() },
+				locales.TitlebarOpenFolderTip(), func() { a.openFolder() })
 		})
 		ui.Show(func() bool {
 			_ = a.bundlesVer.Get()
 			return len(a.sharedProjectCapsules()) == 0
 		}, func() {
-			titleBarButton(iconGlobe, func() string { return "Connect SSH…" }, "Connect via SSH", func() { a.sshOpen.Set(!a.sshOpen.Peek()) })
+			titleBarButton(iconGlobe, func() string { return locales.TitlebarConnectSSH() }, locales.TitlebarConnectSSHTip(), func() { a.sshOpen.Set(!a.sshOpen.Peek()) })
 		})
 		// DynamicOn, not Show(bool): Show misses count changes that keep len>=1 true.
 		type capsuleKey struct {
@@ -411,8 +411,8 @@ func (a *App) titleBar(c *ui.Context) {
 			// session controls on the right so it never crowds the
 			// project capsules on the left.
 			ui.Show(func() bool { return a.remoteHost.Get() != "" }, func() {
-				titleBarButton(iconGlobe, func() string { return "Open Remote" },
-					"Browse folders on the connected remote", func() { a.openFolder() })
+				titleBarButton(iconGlobe, func() string { return locales.TitlebarOpenRemote() },
+					locales.TitlebarOpenRemoteTip(), func() { a.openFolder() })
 			})
 			ui.Show(func() bool { return a.remoteHost.Get() != "" }, func() {
 				a.openLocalIconButton()
@@ -425,8 +425,8 @@ func (a *App) titleBar(c *ui.Context) {
 			})
 			ui.Show(func() bool { return titleActionsVisible(int(size.Get().Width)) }, func() {
 				ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
-					titleBarButton(iconWindow, func() string { return "New Window" }, "New Window ("+a.commandKeyText("workbench.action.newWindow")+")", func() { a.openNewWindow() })
-					titleBarButton(iconTerminal, func() string { return "Commands" }, fmt.Sprintf("Command Palette (%s)", a.commandKeyText("workbench.action.showCommands")), func() { a.openCommandsPicker() })
+					titleBarButton(iconWindow, func() string { return locales.TitlebarNewWindow() }, locales.TitlebarNewWindow()+" ("+a.commandKeyText("workbench.action.newWindow")+")", func() { a.openNewWindow() })
+					titleBarButton(iconTerminal, func() string { return locales.TitlebarCommands() }, fmt.Sprintf("Command Palette (%s)", a.commandKeyText("workbench.action.showCommands")), func() { a.openCommandsPicker() })
 				})
 			})
 		})
@@ -439,10 +439,10 @@ func (a *App) titleTrustButton() {
 	el.Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Icon(iconLock).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
-			ui.Text("Trust").Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
+			ui.Text(locales.TitlebarTrust()).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true))
 		})
 	})
-	el.Label("Trust").Tooltip("Project not trusted: language servers are off, folder settings are not applied, and git write commands are blocked. Click to trust this project.").OnClick(func() { a.trustActiveProject() })
+	el.Label(locales.TitlebarTrust()).Tooltip(locales.TitlebarTrustTip()).OnClick(func() { a.trustActiveProject() })
 }
 
 // openLocalFolder is the pre-existing local folder dialog (the

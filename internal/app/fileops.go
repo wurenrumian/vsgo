@@ -21,19 +21,19 @@ import (
 // fileContextMenu is the explorer tree's right-click menu for a node
 func (a *App) fileContextMenu(m *ui.Menu, n workspace.Node) {
 	if !n.IsDir {
-		m.Item("Open").OnClick(func() { a.openRel(n.Rel, nil, false) })
-		m.Item("Open to the Side").OnClick(func() { a.openFileToSide(n.Rel) })
+		m.Item(locales.MenuOpen()).OnClick(func() { a.openRel(n.Rel, nil, false) })
+		m.Item(locales.MenuOpenToSide()).OnClick(func() { a.openFileToSide(n.Rel) })
 		if a.gitState != nil && a.gitState.status != nil {
 			if st := a.gitState.status.Peek(); st != nil && st.Files[n.Rel].Conflict {
-				m.Item("Show 3-Way Conflict").OnClick(func() { a.openConflictDiff(n.Rel) })
+				m.Item(locales.MenuShowConflict()).OnClick(func() { a.openConflictDiff(n.Rel) })
 			}
 		}
-		m.Item("Reveal in Explorer").OnClick(func() { a.revealRel(n.Rel) })
+		m.Item(locales.MenuRevealInExplorer()).OnClick(func() { a.revealRel(n.Rel) })
 		m.Item(a.languageMenuLabel(n.Rel)).OnClick(func() { a.openLanguagePicker(n.Rel) })
 		m.Separator()
 	}
-	m.Item("Copy Path").OnClick(func() { a.copyText(a.proj.T.RelToAbs(n.Rel)) })
-	m.Item("Copy Relative Path").OnClick(func() { a.copyText(n.Rel) })
+	m.Item(locales.MenuCopyPath()).OnClick(func() { a.copyText(a.proj.T.RelToAbs(n.Rel)) })
+	m.Item(locales.MenuCopyRelativePath()).OnClick(func() { a.copyText(n.Rel) })
 	if _, isLocal := a.proj.T.(*transport.Local); isLocal {
 		m.Item(osRevealMenuLabel(runtime.GOOS)).OnClick(func() { a.revealInOSFileManager(n.Rel) })
 	}
@@ -42,18 +42,18 @@ func (a *App) fileContextMenu(m *ui.Menu, n workspace.Node) {
 	if !n.IsDir {
 		dir = path.Dir(n.Rel)
 	}
-	m.Item("New File…").OnClick(func() { a.promptNewFile(dir) })
-	m.Item("New Folder…").OnClick(func() { a.promptNewFolder(dir) })
+	m.Item(locales.MenuNewFile()).OnClick(func() { a.promptNewFile(dir) })
+	m.Item(locales.MenuNewFolder()).OnClick(func() { a.promptNewFolder(dir) })
 	if n.Rel != "." {
 		m.Separator()
-		m.Item("Copy").OnClick(func() { a.copyTreeNode(n) })
+		m.Item(locales.MenuCopy()).OnClick(func() { a.copyTreeNode(n) })
 		if len(a.treeClipRels) > 0 {
-			m.Item("Paste").OnClick(func() { a.pasteTreeIntoDir(dir) })
+			m.Item(locales.MenuPaste()).OnClick(func() { a.pasteTreeIntoDir(dir) })
 		}
 		if a.treeMulti == nil || a.treeMulti.PeekLen() <= 1 || n.Rel == a.effectiveTreeAnchor() {
-			m.Item("Rename…").OnClick(func() { a.startTreeRename(n) })
+			m.Item(locales.MenuRename()).OnClick(func() { a.startTreeRename(n) })
 		}
-		delLabel := "Delete"
+		delLabel := locales.DialogDelete()
 		if a.treeMulti != nil && a.treeMulti.PeekLen() > 1 && a.treeMulti.PeekHas(n.Rel) {
 			delLabel = fmt.Sprintf("Delete %d Items", a.treeMulti.PeekLen())
 		}

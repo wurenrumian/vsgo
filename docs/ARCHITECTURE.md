@@ -38,10 +38,11 @@
 | `internal/launch` | 启动与路由纯逻辑：CLI 旗标、`:line[:col]` 路径分类、`vsgo://` 深链与跨通道去重 |
 | `internal/procutil` | 子进程启动（主要是 Windows 无窗口） |
 | `internal/settings` | 独立设置存储/合并层：数据模型、规范化、原子分区读写（settings.json / state.json）、3-way 合并与自写哈希抑制 |
+| `internal/keybindings` | 独立键位纯逻辑层：`keybindings.json` 条目模型、保留原格式的数组读写、按键 token 解析与冲突分类 |
 | `internal/locales` | 多语言消息目录（`en.json` / `zh-Hans.json` 及 `mygo generate` 产出的强类型访问器 `catalog_gen.go`） |
 | `internal/app` | 编辑器外壳：窗口、视图、命令、设置/键位 UI、Git/SSH 面板 |
 
-版本双写：`mygo.json` 的 `version` 与 `main.go` 的 `appVersion` 常量必须同步；
+版本号单一真相源：`mygo.json` 的 `version` 由 `main.go` 通过 `//go:embed mygo.json` 嵌入读取；
 identifier 为 `io.github.wurenrumian.vsgo`。
 
 ### 2.1 `internal/transport`：本地与 SSH 同一接口

@@ -2,7 +2,6 @@ package app
 
 import (
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -107,8 +106,7 @@ func normalizeLaunchFiles(files []string) []string {
 		}
 		f = filepath.Clean(f)
 		key := f
-		if runtime.GOOS == "windows" {
-			// One Windows file, however its case is spelled.
+		if caseInsensitiveLocalFS() {
 			key = strings.ToLower(f)
 		}
 		if seen[key] {

@@ -164,6 +164,7 @@ type updaterState struct {
 	appVersion       string
 	updateAvailable  *ui.Signal[string]
 	updateChecking   *ui.Signal[bool]
+	updateInstalled  *ui.Signal[bool]
 	updateCheckTimer *bg.Timer
 	updateCheckGen   bg.Gen
 	updaterInit      bool

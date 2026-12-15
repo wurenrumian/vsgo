@@ -75,10 +75,10 @@ func (s *server) filterWatchedChanges(changes []WatchedFile) []WatchedFile {
 	if len(regs) == 0 {
 		return nil
 	}
-	rootPath := normalizeURIPath(s.rootURI)
+	rootPath := normalizeURIPathFold(s.rootURI, s.foldCase)
 	var out []WatchedFile
 	for _, ch := range changes {
-		uriPath := normalizeURIPath(ch.URI)
+		uriPath := normalizeURIPathFold(ch.URI, s.foldCase)
 		for _, r := range regs {
 			if kindMatches(r.kind, ch.Type) && r.matches(uriPath, rootPath) {
 				out = append(out, ch)
@@ -145,11 +145,15 @@ func relToBase(base, target string) (string, bool) {
 	return "", false
 }
 
-// normalizeURIPath folds a URI or absolute path into a plain
-// slash-separated path for glob comparison: scheme/authority
-// stripped, percent-decoded, backslashes folded, Windows drive
-// unrooted (lowercased whole path on Windows only).
+// normalizeURIPath folds a URI or absolute path into a plain slash-separated
+// path for glob comparison, folding case on case-insensitive local OSes.
 func normalizeURIPath(s string) string {
+	return normalizeURIPathFold(s, runtime.GOOS == "windows" || runtime.GOOS == "darwin")
+}
+
+// normalizeURIPathFold is normalizeURIPath with explicit transport-side case folding
+// so a Windows client over SSH to Linux keeps remote paths case-sensitive.
+func normalizeURIPathFold(s string, foldCase bool) string {
 	s = strings.TrimSpace(s)
 	if i := strings.Index(s, "://"); i >= 0 {
 		rest := s[i+3:]
@@ -168,7 +172,7 @@ func normalizeURIPath(s string) string {
 	if len(s) >= 3 && s[0] == '/' && isASCIILetter(s[1]) && s[2] == ':' {
 		s = s[1:]
 	}
-	if runtime.GOOS == "windows" {
+	if foldCase {
 		s = strings.ToLower(s)
 	}
 	return s
@@ -281,9 +285,9 @@ type watchedFileWatcher struct {
 	Kind        *int            `json:"kind"`
 }
 
-// parseGlobPattern accepts a string or a {baseUri, pattern}
+// parseGlobPatternFold accepts a string or a {baseUri, pattern}
 // RelativePattern (documentUri tolerated as the older field name).
-func parseGlobPattern(raw json.RawMessage) (pattern, baseURI string, err error) {
+func parseGlobPatternFold(raw json.RawMessage, foldCase bool) (pattern, baseURI string, err error) {
 	if len(raw) == 0 {
 		return "", "", fmt.Errorf("missing globPattern")
 	}
@@ -292,7 +296,7 @@ func parseGlobPattern(raw json.RawMessage) (pattern, baseURI string, err error) 
 		if s == "" {
 			return "", "", fmt.Errorf("empty globPattern")
 		}
-		return normalizeURIPath(s), "", nil
+		return normalizeURIPathFold(s, foldCase), "", nil
 	}
 	var rel struct {
 		BaseURI     string `json:"baseUri"`
@@ -310,14 +314,14 @@ func parseGlobPattern(raw json.RawMessage) (pattern, baseURI string, err error) 
 		base = rel.DocumentURI
 	}
 	if base != "" {
-		base = normalizeURIPath(base)
+		base = normalizeURIPathFold(base, foldCase)
 	}
-	return normalizeURIPath(rel.Pattern), base, nil
+	return normalizeURIPathFold(rel.Pattern, foldCase), base, nil
 }
 
-// parseRegisterWatchedFiles extracts didChangeWatchedFiles watchers
+// parseRegisterWatchedFilesFor extracts didChangeWatchedFiles watchers
 // grouped by registration id; other methods are ignored.
-func parseRegisterWatchedFiles(params json.RawMessage) (map[string][]watchedRegistration, error) {
+func parseRegisterWatchedFilesFor(params json.RawMessage, foldCase bool) (map[string][]watchedRegistration, error) {
 	var p struct {
 		Registrations []capabilityRegistration `json:"registrations"`
 	}
@@ -343,7 +347,7 @@ func parseRegisterWatchedFiles(params json.RawMessage) (map[string][]watchedRegi
 			id = fmt.Sprintf("\x00anon-%d", i)
 		}
 		for _, w := range opts.Watchers {
-			pattern, baseURI, err := parseGlobPattern(w.GlobPattern)
+			pattern, baseURI, err := parseGlobPatternFold(w.GlobPattern, foldCase)
 			if err != nil {
 				return out, fmt.Errorf("registration %q: %w", reg.ID, err)
 			}

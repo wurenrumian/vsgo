@@ -127,7 +127,7 @@ func TestFolderSettingsOverrideLocal(t *testing.T) {
 	if got := a.effectiveThemeMode(); got != "dark" {
 		t.Fatalf("effective theme = %q, want dark from folder", got)
 	}
-	if !a.folder.hasSoftWrap || !a.folder.hasTabSize {
+	if !a.folder.HasSoftWrap || !a.folder.HasTabSize {
 		t.Fatalf("folder presence = %+v, want softWrap and tabSize set", a.folder)
 	}
 	if rec.readCount(folderSettingsRel) == 0 {
@@ -152,7 +152,7 @@ func TestFolderSettingsOverrideLocal(t *testing.T) {
 	if got := a.effectiveThemeMode(); got != "light" {
 		t.Fatalf("effective theme after switch = %q, want user light", got)
 	}
-	if a.folder.hasTheme || a.folder.hasSoftWrap || a.folder.hasTabSize {
+	if a.folder.HasTheme || a.folder.HasSoftWrap || a.folder.HasTabSize {
 		t.Fatalf("folder prefs leaked across projects: %+v", a.folder)
 	}
 	if got := a.effectiveTabSize(); got != 6 {
@@ -187,7 +187,7 @@ func TestFolderSettingsPresenceKeepsUserValues(t *testing.T) {
 	if got := a.effectiveThemeMode(); got != "dark" {
 		t.Fatalf("theme = %q, want folder dark", got)
 	}
-	if a.folder.hasSoftWrap || a.folder.hasTabSize {
+	if a.folder.HasSoftWrap || a.folder.HasTabSize {
 		t.Fatalf("presence = %+v, want only theme present", a.folder)
 	}
 	if got := a.effectiveTabSize(); got != 6 {
@@ -220,7 +220,7 @@ func TestFolderSettingsMalformedIgnored(t *testing.T) {
 	if got := a.effectiveThemeMode(); got != "light" {
 		t.Fatalf("theme = %q, want user light", got)
 	}
-	if a.folder.hasTheme {
+	if a.folder.HasTheme {
 		t.Fatalf("malformed folder file applied: %+v", a.folder)
 	}
 }

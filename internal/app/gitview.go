@@ -419,18 +419,18 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 			// Height(22) matches RowHeight below: without it the
 			row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(22)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.ContextMenu(func(m *ui.Menu) {
-				m.Item("Open File").OnClick(func() { a.openRel(rel, nil, false) })
+				m.Item(locales.MenuOpenFile()).OnClick(func() { a.openRel(rel, nil, false) })
 				if staged {
-					m.Item("Open Staged Diff").OnClick(func() { a.openStagedDiff(rel) })
-					m.Item("Open Working Diff").OnClick(func() { a.openDiff(rel) })
+					m.Item(locales.MenuOpenStagedDiff()).OnClick(func() { a.openStagedDiff(rel) })
+					m.Item(locales.MenuOpenWorkingDiff()).OnClick(func() { a.openDiff(rel) })
 				} else {
-					m.Item("Open Diff").OnClick(func() { a.openDiff(rel) })
+					m.Item(locales.MenuOpenDiff()).OnClick(func() { a.openDiff(rel) })
 				}
 				if group == "conflicts" {
-					m.Item("Show 3-Way Conflict").OnClick(func() { a.openConflictDiff(rel) })
+					m.Item(locales.MenuShowConflict()).OnClick(func() { a.openConflictDiff(rel) })
 				}
 				m.Separator()
-				m.Item("Copy Relative Path").OnClick(func() { a.copyText(rel) })
+				m.Item(locales.MenuCopyRelativePath()).OnClick(func() { a.copyText(rel) })
 			})
 			row.Children(func() {
 				ui.Text(func() string {
@@ -501,7 +501,7 @@ func (a *App) gitCommitList() {
 				row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(24)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 				if r.Index() == 0 {
 					row.ContextMenu(func(m *ui.Menu) {
-						m.Item("Undo Last Commit (Soft)…").OnClick(func() { a.gitUndoLastCommit() })
+						m.Item(locales.MenuUndoLastCommit()).OnClick(func() { a.gitUndoLastCommit() })
 					})
 				}
 				row.Children(func() {
@@ -565,7 +565,7 @@ func (a *App) gitSubmoduleList() {
 			}, func() { a.revealRel(sm.Path) })
 			row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(22)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.ContextMenu(func(m *ui.Menu) {
-				m.Item("Update Submodule").OnClick(func() { a.gitUpdateSubmodule(sm.Path) })
+				m.Item(locales.MenuUpdateSubmodule()).OnClick(func() { a.gitUpdateSubmodule(sm.Path) })
 			})
 			row.Children(func() {
 				ui.Text(submoduleStateText(sm.State)).Style(s.Width(20), s.FontSize(11), s.FontWeight(s.Bold),
@@ -628,9 +628,9 @@ func (a *App) gitWorktreeList() {
 			}, func() { a.copyText(wt.Path) })
 			row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(22)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.ContextMenu(func(m *ui.Menu) {
-				m.Item("Copy Path").OnClick(func() { a.copyText(wt.Path) })
+				m.Item(locales.MenuCopyPath()).OnClick(func() { a.copyText(wt.Path) })
 				if !wt.Main {
-					m.Item("Remove Worktree…").OnClick(func() { a.gitRemoveWorktree(wt) })
+					m.Item(locales.MenuRemoveWorktree()).OnClick(func() { a.gitRemoveWorktree(wt) })
 				}
 			})
 			row.OnClick(func() { a.copyText(wt.Path) })

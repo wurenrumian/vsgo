@@ -148,7 +148,7 @@ func (a *App) effectiveServerOverrides(b *projectBundle) map[string]string {
 	if len(a.settings.ServerOverrides) > 0 {
 		out = maps.Clone(a.settings.ServerOverrides)
 	}
-	if b != nil && bundleTrustedOf(b) && b.folder.hasServerOverrides && len(b.folder.ServerOverrides) > 0 {
+	if b != nil && bundleTrustedOf(b) && b.folder.HasServerOverrides && len(b.folder.ServerOverrides) > 0 {
 		if out == nil {
 			out = make(map[string]string, len(b.folder.ServerOverrides))
 		}

@@ -90,7 +90,7 @@ func TestAppIconFolderScopeExcluded(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !fp.hasTheme {
+	if !fp.HasTheme {
 		t.Fatalf("folder prefs = %+v, want theme honored (control)", fp)
 	}
 	a := &App{}

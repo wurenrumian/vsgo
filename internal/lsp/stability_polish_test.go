@@ -137,3 +137,12 @@ func TestFindRootCachesStatLookups(t *testing.T) {
 		t.Fatalf("cache size changed from %d to %d on same-dir lookup", cachedAfterFirst, cachedAfterSecond)
 	}
 }
+
+func TestNormalizeURIPathFoldRespectsTransportOS(t *testing.T) {
+	if got := normalizeURIPathFold("file:///home/User/Proj/Main.go", false); got != "/home/User/Proj/Main.go" {
+		t.Fatalf("fold=false lowered remote POSIX path: %q", got)
+	}
+	if got := normalizeURIPathFold("file:///C:/Users/Alice/Main.go", true); got != "c:/users/alice/main.go" {
+		t.Fatalf("fold=true did not fold case: %q", got)
+	}
+}

@@ -1,6 +1,8 @@
 package main
 
 import (
+	_ "embed"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -22,9 +24,23 @@ import (
 	"vsgo/internal/launch"
 )
 
-// appVersion is `-version`'s output; keep in sync with mygo.json "version"
-// (no build-time injection exists).
-const appVersion = "1.5.1"
+//go:embed mygo.json
+var mygoManifest []byte
+
+// appVersion is read from the embedded mygo.json manifest (single source of truth).
+var appVersion = parseManifestVersion(mygoManifest)
+
+func parseManifestVersion(data []byte) string {
+	var m struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(data, &m); err == nil {
+		if v := strings.TrimSpace(m.Version); v != "" {
+			return v
+		}
+	}
+	return "dev"
+}
 
 var (
 	openClaims     = launch.NewOpenClaimSet()
@@ -323,7 +339,10 @@ func main() {
 		log.Printf("vsgo: registering vsgo:// scheme: %v", err)
 	}
 	// Auto-update window (manual by default; dev/keyless builds no-op).
-	mygo.Use(updater.New(updater.Options{DisableAutomaticChecks: true}))
+	mygo.Use(updater.New(updater.Options{
+		DisableAutomaticChecks: true,
+		ErrorDetail:            a.RecordUpdaterError,
+	}))
 	a.SetAppVersion(appVersion)
 	a.InitUpdater()
 	if err := mygo.App.Run(); err != nil {

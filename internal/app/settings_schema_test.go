@@ -156,7 +156,7 @@ func TestParseFolderPrefsUsesSchemaFolderKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !fp.hasTheme || fp.ThemeMode != "dark" || !fp.hasSoftWrap || !fp.SoftWrap || !fp.hasTabSize || fp.TabSize != 3 {
+	if !fp.HasTheme || fp.ThemeMode != "dark" || !fp.HasSoftWrap || !fp.SoftWrap || !fp.HasTabSize || fp.TabSize != 3 {
 		t.Errorf("folder prefs = %+v, want dark/wrap/3", fp)
 	}
 
@@ -164,7 +164,7 @@ func TestParseFolderPrefsUsesSchemaFolderKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if fp.hasTheme || fp.hasTabSize {
+	if fp.HasTheme || fp.HasTabSize {
 		t.Errorf("invalid folder values kept: %+v, want both dropped", fp)
 	}
 }

@@ -58,14 +58,13 @@ jobs:
             exit 1
           fi
 
-      - name: Verify version consistency
+      - name: Verify manifest version
         shell: bash
         run: |
           JSON_VER="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' mygo.json | head -n 1)"
-          GO_VER="$(sed -n 's/.*const appVersion = "\([^"]*\)".*/\1/p' main.go | head -n 1)"
-          echo "mygo.json=$JSON_VER main.go appVersion=$GO_VER"
-          if [ -z "$JSON_VER" ] || [ -z "$GO_VER" ] || [ "$JSON_VER" != "$GO_VER" ]; then
-            echo "::error::version mismatch: mygo.json=$JSON_VER main.go appVersion=$GO_VER"
+          echo "mygo.json=$JSON_VER"
+          if [ -z "$JSON_VER" ]; then
+            echo "::error::could not read version from mygo.json"
             exit 1
           fi
 
@@ -111,6 +110,8 @@ jobs:
         if: runner.os == 'Linux'
         run: go test -race . ./internal/... ./tools/...
 
-      - name: go test (Windows)
+      - name: go test (Windows, sharded app)
         if: runner.os == 'Windows'
-        run: go test . ./internal/... ./tools/...
+        run: |
+          go test . ./internal/bg ./internal/buffers ./internal/gitsvc ./internal/keybindings ./internal/launch ./internal/locales ./internal/lsp ./internal/procutil ./internal/settings ./internal/transport ./internal/workspace ./tools/...
+          go run ./tools/testshard -n 4 ./internal/app

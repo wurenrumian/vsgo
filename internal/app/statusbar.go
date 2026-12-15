@@ -205,12 +205,20 @@ func (a *App) statusBar() {
 		ui.Row().Style(s.Gap(16)).Children(func() {
 			ui.Show(func() bool { return a.updateAvailableSig().Get() != "" }, func() {
 				ui.Button(func() string {
-					return "↑ " + formatUpdateVersion(a.updateAvailableSig().Get())
+					prefix := "↑ "
+					if a.updateInstalledSig().Get() {
+						prefix = "↻ "
+					}
+					return prefix + formatUpdateVersion(a.updateAvailableSig().Get())
 				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 					s.FontSize(12), s.TextColor(colChromeText)).
 					Tooltip(func() string {
-						return locales.StatusUpdateAvailable(formatUpdateVersion(a.updateAvailableSig().Get()))
+						ver := formatUpdateVersion(a.updateAvailableSig().Get())
+						if a.updateInstalledSig().Get() {
+							return locales.StatusUpdateReadyToRestart(ver)
+						}
+						return locales.StatusUpdateAvailable(ver)
 					}).
 					OnClick(func() { a.checkForUpdatesNow() })
 			})

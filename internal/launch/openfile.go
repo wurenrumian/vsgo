@@ -25,14 +25,18 @@ func NewOpenClaimSet() *OpenClaimSet {
 	return &OpenClaimSet{seen: map[string]time.Time{}, now: time.Now}
 }
 
-// NormalizeOpenPath cleans abs for claiming; Windows paths fold case.
+func caseInsensitiveLocalOS(goos string) bool {
+	return goos == "windows" || goos == "darwin"
+}
+
+// NormalizeOpenPath cleans abs for claiming; Windows and macOS paths fold case.
 func NormalizeOpenPath(abs string) string {
 	abs = strings.TrimSpace(abs)
 	if abs == "" {
 		return ""
 	}
 	abs = filepath.Clean(abs)
-	if runtime.GOOS == "windows" {
+	if caseInsensitiveLocalOS(runtime.GOOS) {
 		abs = strings.ToLower(abs)
 	}
 	return abs

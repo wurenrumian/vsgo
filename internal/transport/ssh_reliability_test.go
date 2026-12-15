@@ -352,3 +352,19 @@ func TestProxyJumpEndToEnd(t *testing.T) {
 		t.Fatalf("List over ProxyJump: %v", err)
 	}
 }
+
+func TestCaseInsensitiveOSAndTransport(t *testing.T) {
+	for goos, want := range map[string]bool{
+		"windows": true,
+		"darwin":  true,
+		"linux":   false,
+		"freebsd": false,
+	} {
+		if got := CaseInsensitiveOS(goos); got != want {
+			t.Errorf("CaseInsensitiveOS(%q) = %v, want %v", goos, got, want)
+		}
+	}
+	if CaseInsensitiveTransport(&SSH{}) {
+		t.Fatal("SSH transport must never report case-insensitive")
+	}
+}

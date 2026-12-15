@@ -2,7 +2,6 @@ package app
 
 import (
 	"path/filepath"
-	"runtime"
 	"strings"
 
 	"github.com/egoist/mygo/ui/editor"
@@ -155,10 +154,14 @@ func (a *App) bundleKeyForAbsFileIn(abs string) string {
 	return ""
 }
 
+func caseInsensitiveLocalFS() bool {
+	return transport.CaseInsensitiveLocalFS()
+}
+
 func pathContainsAbs(root, abs string) bool {
 	r := filepath.Clean(root)
 	f := filepath.Clean(abs)
-	if runtime.GOOS == "windows" {
+	if caseInsensitiveLocalFS() {
 		r, f = strings.ToLower(r), strings.ToLower(f)
 	}
 	return f == r || strings.HasPrefix(f, r+string(filepath.Separator))
@@ -191,17 +194,17 @@ func (a *App) openLaunchPathsLocal(projectDir string, files []string) {
 // sameLocalRootPath reports whether a and b name the same local
 func sameLocalRootPath(a, b string) bool {
 	ca, cb := filepath.Clean(a), filepath.Clean(b)
-	if runtime.GOOS == "windows" {
+	if caseInsensitiveLocalFS() {
 		return strings.EqualFold(ca, cb)
 	}
 	return ca == cb
 }
 
 // normalizeLocalRootKey is sameLocalRootPath's key form: Clean, and
-// lowercased on Windows (EqualFold's twin for map keys).
+// lowercased on Windows/macOS (EqualFold's twin for map keys).
 func normalizeLocalRootKey(p string) string {
 	c := filepath.Clean(p)
-	if runtime.GOOS == "windows" {
+	if caseInsensitiveLocalFS() {
 		return strings.ToLower(c)
 	}
 	return c
@@ -236,7 +239,7 @@ func (a *App) openLaunchFiles(files []string) {
 // launch that spells a name differently must land on the open doc
 // instead of opening a twin with its own undo history and saves.
 func existingFoldRel(bufs *buffers.Manager, rel string) string {
-	if runtime.GOOS != "windows" || bufs == nil {
+	if !caseInsensitiveLocalFS() || bufs == nil {
 		return rel
 	}
 	for _, d := range bufs.Docs() {

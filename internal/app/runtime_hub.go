@@ -7,7 +7,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -505,7 +504,7 @@ func (h *runtimeHub) startWatch() {
 			return !required
 		}
 		key := filepath.Clean(dir)
-		if runtime.GOOS == "windows" {
+		if caseInsensitiveLocalFS() {
 			key = strings.ToLower(key)
 		}
 		if seen[key] {
@@ -561,7 +560,7 @@ func (h *runtimeHub) watchLoop(w *fsnotify.Watcher, kbPath string) {
 			return false
 		}
 		cleaned := filepath.Clean(name)
-		if runtime.GOOS == "windows" {
+		if caseInsensitiveLocalFS() {
 			return strings.EqualFold(cleaned, target)
 		}
 		return cleaned == target

@@ -90,7 +90,7 @@ func TestSaveChainFolderPrefsOverride(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !fp.hasOrganizeImportsOnSave || !fp.hasFormatOnSave {
+	if !fp.HasOrganizeImportsOnSave || !fp.HasFormatOnSave {
 		t.Fatalf("folder save prefs not recorded: %+v", fp)
 	}
 	tru, fls := true, false

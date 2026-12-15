@@ -273,25 +273,25 @@ func (a *App) effectiveConfigMap(b *projectBundle) map[string]any {
 	if !trusted {
 		fp = folderPrefs{}
 	}
-	if fp.hasTheme {
+	if fp.HasTheme {
 		out["themeMode"] = fp.ThemeMode
 	}
-	if fp.hasSoftWrap {
+	if fp.HasSoftWrap {
 		out["editorSoftWrap"] = fp.SoftWrap
 	}
-	if fp.hasTabSize {
+	if fp.HasTabSize {
 		out["editorTabSize"] = fp.TabSize
 	}
-	if fp.hasColumnGuides {
+	if fp.HasColumnGuides {
 		out["columnGuides"] = slices.Clone(fp.ColumnGuides)
 	}
-	if fp.hasFormatOnSave {
+	if fp.HasFormatOnSave {
 		out["formatOnSave"] = fp.FormatOnSave
 	}
-	if fp.hasOrganizeImportsOnSave {
+	if fp.HasOrganizeImportsOnSave {
 		out["organizeImportsOnSave"] = fp.OrganizeImportsOnSave
 	}
-	if fp.hasFixAllOnSave {
+	if fp.HasFixAllOnSave {
 		out["fixAllOnSave"] = fp.FixAllOnSave
 	}
 	return out

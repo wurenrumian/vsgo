@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"vsgo/internal/transport"
 )
 
 type server struct {
@@ -37,6 +39,7 @@ type server struct {
 	hasWorkspaceSymbol   bool
 	hasDocumentHighlight bool
 	completionTriggers   []string
+	foldCase             bool
 	// watchMu guards watchers: registration id -> dynamic
 	// didChangeWatchedFiles watchers (cleared on exit/shutdown).
 	watchMu  sync.RWMutex
@@ -350,7 +353,7 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 		return nil
 	}
 	client := newRPCClient(stdout, stdin)
-	s := &server{spec: spec, rootRel: rootRel, rootURI: rootURI, client: client, stdin: stdin, done: make(chan struct{}), encoding: "utf-16", ctx: sctx, cancel: scancel, syncKind: 1, startedAt: time.Now()}
+	s := &server{spec: spec, rootRel: rootRel, rootURI: rootURI, client: client, stdin: stdin, done: make(chan struct{}), encoding: "utf-16", ctx: sctx, cancel: scancel, syncKind: 1, startedAt: time.Now(), foldCase: transport.CaseInsensitiveTransport(m.t)}
 	client.OnNotify = func(method string, params json.RawMessage) {
 		m.handleNotify(s, method, params)
 	}

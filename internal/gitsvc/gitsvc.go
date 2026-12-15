@@ -7,7 +7,6 @@ import (
 	"errors"
 	"path"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -113,13 +112,9 @@ func isNotRepoError(err error) bool {
 	return err != nil && strings.Contains(strings.ToLower(err.Error()), "not a git repository")
 }
 
-// caseFoldPaths: case-insensitive only on local Windows transports.
+// caseFoldPaths: case-insensitive on local Windows and macOS transports.
 func (s *Service) caseFoldPaths() bool {
-	if runtime.GOOS != "windows" {
-		return false
-	}
-	_, isSSH := s.t.(*transport.SSH)
-	return !isSSH
+	return transport.CaseInsensitiveTransport(s.t)
 }
 
 // projectPrefix: project root relative to repo root ("" at root).

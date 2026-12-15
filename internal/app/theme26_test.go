@@ -53,11 +53,11 @@ func TestEffectiveDarkFollowsFolderOverride(t *testing.T) {
 	if a.effectiveDark() {
 		t.Fatal("user light (no folder): effectiveDark = true, want false")
 	}
-	a.folder = folderPrefs{hasTheme: true, ThemeMode: "dark"}
+	a.folder = folderPrefs{HasTheme: true, ThemeMode: "dark"}
 	if !a.effectiveDark() {
 		t.Error("folder dark + user light: effectiveDark = false, want true (window shows dark)")
 	}
-	a.folder = folderPrefs{hasTheme: true, ThemeMode: "light"}
+	a.folder = folderPrefs{HasTheme: true, ThemeMode: "light"}
 	a.themeMode.Set("dark")
 	if a.effectiveDark() {
 		t.Error("folder light + user dark: effectiveDark = true, want false (window shows light)")

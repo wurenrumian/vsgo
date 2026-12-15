@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"sync"
-	"time"
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
 	"vsgo/internal/gitsvc"
@@ -801,23 +800,11 @@ func (a *App) attachBase(d *buffers.Doc) {
 		if bundle != nil {
 			rev, revKnown = bundle.baseRev()
 		}
-		if bundle == nil || !bundle.baseSyncSlow.Load() {
-			cctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
-			text, ok := git.BaseText(cctx, d.Rel)
-			timedOut := cctx.Err() != nil
-			cancel()
-			if !timedOut {
-				if bundle != nil {
-					bundle.storeBaseAt(d.Rel, text, ok, rev, revKnown)
-				}
-				install(text, ok)
-				return
-			}
-			if bundle != nil {
-				bundle.baseSyncSlow.Store(true)
-			}
+		text, ok := git.BaseText(ctx, d.Rel)
+		if bundle != nil {
+			bundle.storeBaseAt(d.Rel, text, ok, rev, revKnown)
 		}
-		a.attachBaseAsync(d)
+		install(text, ok)
 		return
 	}
 	if budget := a.remoteBaseSyncBudget(); budget > 0 && bundle != nil && !bundle.baseSyncSlow.Load() {

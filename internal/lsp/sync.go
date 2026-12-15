@@ -343,7 +343,7 @@ func (m *Manager) handleServerRequest(method string, params json.RawMessage) (an
 func (m *Manager) handleServerRequestFor(s *server, method string, params json.RawMessage) (any, error) {
 	switch method {
 	case "client/registerCapability":
-		regs, err := parseRegisterWatchedFiles(params)
+		regs, err := parseRegisterWatchedFilesFor(params, s != nil && s.foldCase)
 		if err != nil && m != nil {
 			m.logf("lsp: registerCapability: %v", err)
 		}

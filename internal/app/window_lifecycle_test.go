@@ -237,14 +237,16 @@ func TestPerformDeleteCapturedTransportAndPostRunGuard(t *testing.T) {
 // canRecycle=false the recycle seam is never attempted and the
 // delete is permanent.
 func TestSupportsRecycleBinMatrixAndPermanentDelete(t *testing.T) {
-	if !supportsRecycleBinOn(true, "windows") {
-		t.Error("supportsRecycleBinOn(local, windows) = false, want true")
+	for _, goos := range []string{"windows", "darwin", "linux"} {
+		if !supportsRecycleBinOn(true, goos) {
+			t.Errorf("supportsRecycleBinOn(local, %s) = false, want true", goos)
+		}
+		if supportsRecycleBinOn(false, goos) {
+			t.Errorf("supportsRecycleBinOn(remote, %s) = true, want false", goos)
+		}
 	}
-	if supportsRecycleBinOn(true, "linux") || supportsRecycleBinOn(true, "darwin") {
-		t.Error("supportsRecycleBinOn(local, non-windows) = true, want false")
-	}
-	if supportsRecycleBinOn(false, "windows") {
-		t.Error("supportsRecycleBinOn(remote, windows) = true, want false")
+	if supportsRecycleBinOn(true, "plan9") {
+		t.Error("supportsRecycleBinOn(local, plan9) = true, want false")
 	}
 
 	a, tt := newBundleTesterApp(t, 1200)

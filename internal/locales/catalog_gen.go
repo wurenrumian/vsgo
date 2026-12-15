@@ -8013,3 +8013,2151 @@ func CommandWorkbenchActionEditorPreviousChange() string {
 func (msgs Messages) CommandWorkbenchActionEditorPreviousChange() string {
 	return Catalog.Format(msgs.locale, "command_workbench_action_editor_previousChange", nil)
 }
+
+// StatusUpdateReadyToRestart says "Update {version} downloaded — click to restart"
+// in the language the app shows.
+func StatusUpdateReadyToRestart(version string) string {
+	return i18n.Say(func(l string) string { return In(l).StatusUpdateReadyToRestart(version) })
+}
+
+// StatusUpdateReadyToRestart says "Update {version} downloaded — click to restart"
+// in the language of msgs.
+func (msgs Messages) StatusUpdateReadyToRestart(version string) string {
+	return Catalog.Format(msgs.locale, "status_updateReadyToRestart", map[string]any{"version": version})
+}
+
+// MenuOpen says "Open"
+// in the language the app shows.
+func MenuOpen() string {
+	return i18n.Say(func(l string) string { return In(l).MenuOpen() })
+}
+
+// MenuOpen says "Open"
+// in the language of msgs.
+func (msgs Messages) MenuOpen() string {
+	return Catalog.Format(msgs.locale, "menu_open", nil)
+}
+
+// MenuOpenToSide says "Open to the Side"
+// in the language the app shows.
+func MenuOpenToSide() string {
+	return i18n.Say(func(l string) string { return In(l).MenuOpenToSide() })
+}
+
+// MenuOpenToSide says "Open to the Side"
+// in the language of msgs.
+func (msgs Messages) MenuOpenToSide() string {
+	return Catalog.Format(msgs.locale, "menu_openToSide", nil)
+}
+
+// MenuShowConflict says "Show 3-Way Conflict"
+// in the language the app shows.
+func MenuShowConflict() string {
+	return i18n.Say(func(l string) string { return In(l).MenuShowConflict() })
+}
+
+// MenuShowConflict says "Show 3-Way Conflict"
+// in the language of msgs.
+func (msgs Messages) MenuShowConflict() string {
+	return Catalog.Format(msgs.locale, "menu_showConflict", nil)
+}
+
+// MenuRevealInExplorer says "Reveal in Explorer"
+// in the language the app shows.
+func MenuRevealInExplorer() string {
+	return i18n.Say(func(l string) string { return In(l).MenuRevealInExplorer() })
+}
+
+// MenuRevealInExplorer says "Reveal in Explorer"
+// in the language of msgs.
+func (msgs Messages) MenuRevealInExplorer() string {
+	return Catalog.Format(msgs.locale, "menu_revealInExplorer", nil)
+}
+
+// MenuCopyPath says "Copy Path"
+// in the language the app shows.
+func MenuCopyPath() string {
+	return i18n.Say(func(l string) string { return In(l).MenuCopyPath() })
+}
+
+// MenuCopyPath says "Copy Path"
+// in the language of msgs.
+func (msgs Messages) MenuCopyPath() string {
+	return Catalog.Format(msgs.locale, "menu_copyPath", nil)
+}
+
+// MenuCopyRelativePath says "Copy Relative Path"
+// in the language the app shows.
+func MenuCopyRelativePath() string {
+	return i18n.Say(func(l string) string { return In(l).MenuCopyRelativePath() })
+}
+
+// MenuCopyRelativePath says "Copy Relative Path"
+// in the language of msgs.
+func (msgs Messages) MenuCopyRelativePath() string {
+	return Catalog.Format(msgs.locale, "menu_copyRelativePath", nil)
+}
+
+// MenuNewFile says "New File…"
+// in the language the app shows.
+func MenuNewFile() string {
+	return i18n.Say(func(l string) string { return In(l).MenuNewFile() })
+}
+
+// MenuNewFile says "New File…"
+// in the language of msgs.
+func (msgs Messages) MenuNewFile() string {
+	return Catalog.Format(msgs.locale, "menu_newFile", nil)
+}
+
+// MenuNewFolder says "New Folder…"
+// in the language the app shows.
+func MenuNewFolder() string {
+	return i18n.Say(func(l string) string { return In(l).MenuNewFolder() })
+}
+
+// MenuNewFolder says "New Folder…"
+// in the language of msgs.
+func (msgs Messages) MenuNewFolder() string {
+	return Catalog.Format(msgs.locale, "menu_newFolder", nil)
+}
+
+// MenuCopy says "Copy"
+// in the language the app shows.
+func MenuCopy() string {
+	return i18n.Say(func(l string) string { return In(l).MenuCopy() })
+}
+
+// MenuCopy says "Copy"
+// in the language of msgs.
+func (msgs Messages) MenuCopy() string {
+	return Catalog.Format(msgs.locale, "menu_copy", nil)
+}
+
+// MenuPaste says "Paste"
+// in the language the app shows.
+func MenuPaste() string {
+	return i18n.Say(func(l string) string { return In(l).MenuPaste() })
+}
+
+// MenuPaste says "Paste"
+// in the language of msgs.
+func (msgs Messages) MenuPaste() string {
+	return Catalog.Format(msgs.locale, "menu_paste", nil)
+}
+
+// MenuRename says "Rename…"
+// in the language the app shows.
+func MenuRename() string {
+	return i18n.Say(func(l string) string { return In(l).MenuRename() })
+}
+
+// MenuRename says "Rename…"
+// in the language of msgs.
+func (msgs Messages) MenuRename() string {
+	return Catalog.Format(msgs.locale, "menu_rename", nil)
+}
+
+// MenuFind says "Find"
+// in the language the app shows.
+func MenuFind() string {
+	return i18n.Say(func(l string) string { return In(l).MenuFind() })
+}
+
+// MenuFind says "Find"
+// in the language of msgs.
+func (msgs Messages) MenuFind() string {
+	return Catalog.Format(msgs.locale, "menu_find", nil)
+}
+
+// MenuReplace says "Replace"
+// in the language the app shows.
+func MenuReplace() string {
+	return i18n.Say(func(l string) string { return In(l).MenuReplace() })
+}
+
+// MenuReplace says "Replace"
+// in the language of msgs.
+func (msgs Messages) MenuReplace() string {
+	return Catalog.Format(msgs.locale, "menu_replace", nil)
+}
+
+// MenuGoToDefinition says "Go to Definition"
+// in the language the app shows.
+func MenuGoToDefinition() string {
+	return i18n.Say(func(l string) string { return In(l).MenuGoToDefinition() })
+}
+
+// MenuGoToDefinition says "Go to Definition"
+// in the language of msgs.
+func (msgs Messages) MenuGoToDefinition() string {
+	return Catalog.Format(msgs.locale, "menu_goToDefinition", nil)
+}
+
+// MenuFindAllReferences says "Find All References"
+// in the language the app shows.
+func MenuFindAllReferences() string {
+	return i18n.Say(func(l string) string { return In(l).MenuFindAllReferences() })
+}
+
+// MenuFindAllReferences says "Find All References"
+// in the language of msgs.
+func (msgs Messages) MenuFindAllReferences() string {
+	return Catalog.Format(msgs.locale, "menu_findAllReferences", nil)
+}
+
+// MenuFormatDocument says "Format Document"
+// in the language the app shows.
+func MenuFormatDocument() string {
+	return i18n.Say(func(l string) string { return In(l).MenuFormatDocument() })
+}
+
+// MenuFormatDocument says "Format Document"
+// in the language of msgs.
+func (msgs Messages) MenuFormatDocument() string {
+	return Catalog.Format(msgs.locale, "menu_formatDocument", nil)
+}
+
+// MenuToggleWordWrap says "Toggle Word Wrap"
+// in the language the app shows.
+func MenuToggleWordWrap() string {
+	return i18n.Say(func(l string) string { return In(l).MenuToggleWordWrap() })
+}
+
+// MenuToggleWordWrap says "Toggle Word Wrap"
+// in the language of msgs.
+func (msgs Messages) MenuToggleWordWrap() string {
+	return Catalog.Format(msgs.locale, "menu_toggleWordWrap", nil)
+}
+
+// MenuSave says "Save"
+// in the language the app shows.
+func MenuSave() string {
+	return i18n.Say(func(l string) string { return In(l).MenuSave() })
+}
+
+// MenuSave says "Save"
+// in the language of msgs.
+func (msgs Messages) MenuSave() string {
+	return Catalog.Format(msgs.locale, "menu_save", nil)
+}
+
+// MenuFindInFolder says "Find in Folder…"
+// in the language the app shows.
+func MenuFindInFolder() string {
+	return i18n.Say(func(l string) string { return In(l).MenuFindInFolder() })
+}
+
+// MenuFindInFolder says "Find in Folder…"
+// in the language of msgs.
+func (msgs Messages) MenuFindInFolder() string {
+	return Catalog.Format(msgs.locale, "menu_findInFolder", nil)
+}
+
+// MenuOpenFile says "Open File"
+// in the language the app shows.
+func MenuOpenFile() string {
+	return i18n.Say(func(l string) string { return In(l).MenuOpenFile() })
+}
+
+// MenuOpenFile says "Open File"
+// in the language of msgs.
+func (msgs Messages) MenuOpenFile() string {
+	return Catalog.Format(msgs.locale, "menu_openFile", nil)
+}
+
+// MenuOpenStagedDiff says "Open Staged Diff"
+// in the language the app shows.
+func MenuOpenStagedDiff() string {
+	return i18n.Say(func(l string) string { return In(l).MenuOpenStagedDiff() })
+}
+
+// MenuOpenStagedDiff says "Open Staged Diff"
+// in the language of msgs.
+func (msgs Messages) MenuOpenStagedDiff() string {
+	return Catalog.Format(msgs.locale, "menu_openStagedDiff", nil)
+}
+
+// MenuOpenWorkingDiff says "Open Working Diff"
+// in the language the app shows.
+func MenuOpenWorkingDiff() string {
+	return i18n.Say(func(l string) string { return In(l).MenuOpenWorkingDiff() })
+}
+
+// MenuOpenWorkingDiff says "Open Working Diff"
+// in the language of msgs.
+func (msgs Messages) MenuOpenWorkingDiff() string {
+	return Catalog.Format(msgs.locale, "menu_openWorkingDiff", nil)
+}
+
+// MenuOpenDiff says "Open Diff"
+// in the language the app shows.
+func MenuOpenDiff() string {
+	return i18n.Say(func(l string) string { return In(l).MenuOpenDiff() })
+}
+
+// MenuOpenDiff says "Open Diff"
+// in the language of msgs.
+func (msgs Messages) MenuOpenDiff() string {
+	return Catalog.Format(msgs.locale, "menu_openDiff", nil)
+}
+
+// MenuUndoLastCommit says "Undo Last Commit (Soft)…"
+// in the language the app shows.
+func MenuUndoLastCommit() string {
+	return i18n.Say(func(l string) string { return In(l).MenuUndoLastCommit() })
+}
+
+// MenuUndoLastCommit says "Undo Last Commit (Soft)…"
+// in the language of msgs.
+func (msgs Messages) MenuUndoLastCommit() string {
+	return Catalog.Format(msgs.locale, "menu_undoLastCommit", nil)
+}
+
+// MenuUpdateSubmodule says "Update Submodule"
+// in the language the app shows.
+func MenuUpdateSubmodule() string {
+	return i18n.Say(func(l string) string { return In(l).MenuUpdateSubmodule() })
+}
+
+// MenuUpdateSubmodule says "Update Submodule"
+// in the language of msgs.
+func (msgs Messages) MenuUpdateSubmodule() string {
+	return Catalog.Format(msgs.locale, "menu_updateSubmodule", nil)
+}
+
+// MenuRemoveWorktree says "Remove Worktree…"
+// in the language the app shows.
+func MenuRemoveWorktree() string {
+	return i18n.Say(func(l string) string { return In(l).MenuRemoveWorktree() })
+}
+
+// MenuRemoveWorktree says "Remove Worktree…"
+// in the language of msgs.
+func (msgs Messages) MenuRemoveWorktree() string {
+	return Catalog.Format(msgs.locale, "menu_removeWorktree", nil)
+}
+
+// MenuFocusGroup says "Focus Group"
+// in the language the app shows.
+func MenuFocusGroup() string {
+	return i18n.Say(func(l string) string { return In(l).MenuFocusGroup() })
+}
+
+// MenuFocusGroup says "Focus Group"
+// in the language of msgs.
+func (msgs Messages) MenuFocusGroup() string {
+	return Catalog.Format(msgs.locale, "menu_focusGroup", nil)
+}
+
+// MenuSplitRight says "Split Right"
+// in the language the app shows.
+func MenuSplitRight() string {
+	return i18n.Say(func(l string) string { return In(l).MenuSplitRight() })
+}
+
+// MenuSplitRight says "Split Right"
+// in the language of msgs.
+func (msgs Messages) MenuSplitRight() string {
+	return Catalog.Format(msgs.locale, "menu_splitRight", nil)
+}
+
+// MenuSplitDown says "Split Down"
+// in the language the app shows.
+func MenuSplitDown() string {
+	return i18n.Say(func(l string) string { return In(l).MenuSplitDown() })
+}
+
+// MenuSplitDown says "Split Down"
+// in the language of msgs.
+func (msgs Messages) MenuSplitDown() string {
+	return Catalog.Format(msgs.locale, "menu_splitDown", nil)
+}
+
+// MenuCloseGroup says "Close Group"
+// in the language the app shows.
+func MenuCloseGroup() string {
+	return i18n.Say(func(l string) string { return In(l).MenuCloseGroup() })
+}
+
+// MenuCloseGroup says "Close Group"
+// in the language of msgs.
+func (msgs Messages) MenuCloseGroup() string {
+	return Catalog.Format(msgs.locale, "menu_closeGroup", nil)
+}
+
+// MenuMoveToNextGroup says "Move to Next Group"
+// in the language the app shows.
+func MenuMoveToNextGroup() string {
+	return i18n.Say(func(l string) string { return In(l).MenuMoveToNextGroup() })
+}
+
+// MenuMoveToNextGroup says "Move to Next Group"
+// in the language of msgs.
+func (msgs Messages) MenuMoveToNextGroup() string {
+	return Catalog.Format(msgs.locale, "menu_moveToNextGroup", nil)
+}
+
+// MenuMoveToLeftGroup says "Move to Left Group"
+// in the language the app shows.
+func MenuMoveToLeftGroup() string {
+	return i18n.Say(func(l string) string { return In(l).MenuMoveToLeftGroup() })
+}
+
+// MenuMoveToLeftGroup says "Move to Left Group"
+// in the language of msgs.
+func (msgs Messages) MenuMoveToLeftGroup() string {
+	return Catalog.Format(msgs.locale, "menu_moveToLeftGroup", nil)
+}
+
+// MenuMoveToRightGroup says "Move to Right Group"
+// in the language the app shows.
+func MenuMoveToRightGroup() string {
+	return i18n.Say(func(l string) string { return In(l).MenuMoveToRightGroup() })
+}
+
+// MenuMoveToRightGroup says "Move to Right Group"
+// in the language of msgs.
+func (msgs Messages) MenuMoveToRightGroup() string {
+	return Catalog.Format(msgs.locale, "menu_moveToRightGroup", nil)
+}
+
+// MenuMoveEditorToNewWindow says "Move Editor to New Window"
+// in the language the app shows.
+func MenuMoveEditorToNewWindow() string {
+	return i18n.Say(func(l string) string { return In(l).MenuMoveEditorToNewWindow() })
+}
+
+// MenuMoveEditorToNewWindow says "Move Editor to New Window"
+// in the language of msgs.
+func (msgs Messages) MenuMoveEditorToNewWindow() string {
+	return Catalog.Format(msgs.locale, "menu_moveEditorToNewWindow", nil)
+}
+
+// MenuReopenTabInWindow says "Reopen Tab in Window…"
+// in the language the app shows.
+func MenuReopenTabInWindow() string {
+	return i18n.Say(func(l string) string { return In(l).MenuReopenTabInWindow() })
+}
+
+// MenuReopenTabInWindow says "Reopen Tab in Window…"
+// in the language of msgs.
+func (msgs Messages) MenuReopenTabInWindow() string {
+	return Catalog.Format(msgs.locale, "menu_reopenTabInWindow", nil)
+}
+
+// MenuKeepOpen says "Keep Open"
+// in the language the app shows.
+func MenuKeepOpen() string {
+	return i18n.Say(func(l string) string { return In(l).MenuKeepOpen() })
+}
+
+// MenuKeepOpen says "Keep Open"
+// in the language of msgs.
+func (msgs Messages) MenuKeepOpen() string {
+	return Catalog.Format(msgs.locale, "menu_keepOpen", nil)
+}
+
+// MenuMakePreview says "Make Preview"
+// in the language the app shows.
+func MenuMakePreview() string {
+	return i18n.Say(func(l string) string { return In(l).MenuMakePreview() })
+}
+
+// MenuMakePreview says "Make Preview"
+// in the language of msgs.
+func (msgs Messages) MenuMakePreview() string {
+	return Catalog.Format(msgs.locale, "menu_makePreview", nil)
+}
+
+// MenuClose says "Close"
+// in the language the app shows.
+func MenuClose() string {
+	return i18n.Say(func(l string) string { return In(l).MenuClose() })
+}
+
+// MenuClose says "Close"
+// in the language of msgs.
+func (msgs Messages) MenuClose() string {
+	return Catalog.Format(msgs.locale, "menu_close", nil)
+}
+
+// MenuCloseOthers says "Close Others"
+// in the language the app shows.
+func MenuCloseOthers() string {
+	return i18n.Say(func(l string) string { return In(l).MenuCloseOthers() })
+}
+
+// MenuCloseOthers says "Close Others"
+// in the language of msgs.
+func (msgs Messages) MenuCloseOthers() string {
+	return Catalog.Format(msgs.locale, "menu_closeOthers", nil)
+}
+
+// MenuCloseToRight says "Close to the Right"
+// in the language the app shows.
+func MenuCloseToRight() string {
+	return i18n.Say(func(l string) string { return In(l).MenuCloseToRight() })
+}
+
+// MenuCloseToRight says "Close to the Right"
+// in the language of msgs.
+func (msgs Messages) MenuCloseToRight() string {
+	return Catalog.Format(msgs.locale, "menu_closeToRight", nil)
+}
+
+// MenuCloseSaved says "Close Saved"
+// in the language the app shows.
+func MenuCloseSaved() string {
+	return i18n.Say(func(l string) string { return In(l).MenuCloseSaved() })
+}
+
+// MenuCloseSaved says "Close Saved"
+// in the language of msgs.
+func (msgs Messages) MenuCloseSaved() string {
+	return Catalog.Format(msgs.locale, "menu_closeSaved", nil)
+}
+
+// MenuCloseAllInGroup says "Close All in Group"
+// in the language the app shows.
+func MenuCloseAllInGroup() string {
+	return i18n.Say(func(l string) string { return In(l).MenuCloseAllInGroup() })
+}
+
+// MenuCloseAllInGroup says "Close All in Group"
+// in the language of msgs.
+func (msgs Messages) MenuCloseAllInGroup() string {
+	return Catalog.Format(msgs.locale, "menu_closeAllInGroup", nil)
+}
+
+// MenuCloseAllEditors says "Close All Editors"
+// in the language the app shows.
+func MenuCloseAllEditors() string {
+	return i18n.Say(func(l string) string { return In(l).MenuCloseAllEditors() })
+}
+
+// MenuCloseAllEditors says "Close All Editors"
+// in the language of msgs.
+func (msgs Messages) MenuCloseAllEditors() string {
+	return Catalog.Format(msgs.locale, "menu_closeAllEditors", nil)
+}
+
+// MenuActivate says "Activate"
+// in the language the app shows.
+func MenuActivate() string {
+	return i18n.Say(func(l string) string { return In(l).MenuActivate() })
+}
+
+// MenuActivate says "Activate"
+// in the language of msgs.
+func (msgs Messages) MenuActivate() string {
+	return Catalog.Format(msgs.locale, "menu_activate", nil)
+}
+
+// MenuCloseProject says "Close Project"
+// in the language the app shows.
+func MenuCloseProject() string {
+	return i18n.Say(func(l string) string { return In(l).MenuCloseProject() })
+}
+
+// MenuCloseProject says "Close Project"
+// in the language of msgs.
+func (msgs Messages) MenuCloseProject() string {
+	return Catalog.Format(msgs.locale, "menu_closeProject", nil)
+}
+
+// MenuRemoveFromShortcuts says "Remove from Shortcuts"
+// in the language the app shows.
+func MenuRemoveFromShortcuts() string {
+	return i18n.Say(func(l string) string { return In(l).MenuRemoveFromShortcuts() })
+}
+
+// MenuRemoveFromShortcuts says "Remove from Shortcuts"
+// in the language of msgs.
+func (msgs Messages) MenuRemoveFromShortcuts() string {
+	return Catalog.Format(msgs.locale, "menu_removeFromShortcuts", nil)
+}
+
+// TitlebarOpenFolder says "Open Folder…"
+// in the language the app shows.
+func TitlebarOpenFolder() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarOpenFolder() })
+}
+
+// TitlebarOpenFolder says "Open Folder…"
+// in the language of msgs.
+func (msgs Messages) TitlebarOpenFolder() string {
+	return Catalog.Format(msgs.locale, "titlebar_openFolder", nil)
+}
+
+// TitlebarOpenFolderTip says "Open a folder on this machine"
+// in the language the app shows.
+func TitlebarOpenFolderTip() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarOpenFolderTip() })
+}
+
+// TitlebarOpenFolderTip says "Open a folder on this machine"
+// in the language of msgs.
+func (msgs Messages) TitlebarOpenFolderTip() string {
+	return Catalog.Format(msgs.locale, "titlebar_openFolderTip", nil)
+}
+
+// TitlebarConnectSSH says "Connect SSH…"
+// in the language the app shows.
+func TitlebarConnectSSH() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarConnectSSH() })
+}
+
+// TitlebarConnectSSH says "Connect SSH…"
+// in the language of msgs.
+func (msgs Messages) TitlebarConnectSSH() string {
+	return Catalog.Format(msgs.locale, "titlebar_connectSSH", nil)
+}
+
+// TitlebarConnectSSHTip says "Connect via SSH"
+// in the language the app shows.
+func TitlebarConnectSSHTip() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarConnectSSHTip() })
+}
+
+// TitlebarConnectSSHTip says "Connect via SSH"
+// in the language of msgs.
+func (msgs Messages) TitlebarConnectSSHTip() string {
+	return Catalog.Format(msgs.locale, "titlebar_connectSSHTip", nil)
+}
+
+// TitlebarOpenRemote says "Open Remote"
+// in the language the app shows.
+func TitlebarOpenRemote() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarOpenRemote() })
+}
+
+// TitlebarOpenRemote says "Open Remote"
+// in the language of msgs.
+func (msgs Messages) TitlebarOpenRemote() string {
+	return Catalog.Format(msgs.locale, "titlebar_openRemote", nil)
+}
+
+// TitlebarOpenRemoteTip says "Browse folders on the connected remote"
+// in the language the app shows.
+func TitlebarOpenRemoteTip() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarOpenRemoteTip() })
+}
+
+// TitlebarOpenRemoteTip says "Browse folders on the connected remote"
+// in the language of msgs.
+func (msgs Messages) TitlebarOpenRemoteTip() string {
+	return Catalog.Format(msgs.locale, "titlebar_openRemoteTip", nil)
+}
+
+// TitlebarLocal says "Local"
+// in the language the app shows.
+func TitlebarLocal() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarLocal() })
+}
+
+// TitlebarLocal says "Local"
+// in the language of msgs.
+func (msgs Messages) TitlebarLocal() string {
+	return Catalog.Format(msgs.locale, "titlebar_local", nil)
+}
+
+// TitlebarOpenLocalFolder says "Open Local Folder…"
+// in the language the app shows.
+func TitlebarOpenLocalFolder() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarOpenLocalFolder() })
+}
+
+// TitlebarOpenLocalFolder says "Open Local Folder…"
+// in the language of msgs.
+func (msgs Messages) TitlebarOpenLocalFolder() string {
+	return Catalog.Format(msgs.locale, "titlebar_openLocalFolder", nil)
+}
+
+// TitlebarOpenLocalFolderTip says "Open Local Folder (leaves this remote session)"
+// in the language the app shows.
+func TitlebarOpenLocalFolderTip() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarOpenLocalFolderTip() })
+}
+
+// TitlebarOpenLocalFolderTip says "Open Local Folder (leaves this remote session)"
+// in the language of msgs.
+func (msgs Messages) TitlebarOpenLocalFolderTip() string {
+	return Catalog.Format(msgs.locale, "titlebar_openLocalFolderTip", nil)
+}
+
+// TitlebarNewWindow says "New Window"
+// in the language the app shows.
+func TitlebarNewWindow() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarNewWindow() })
+}
+
+// TitlebarNewWindow says "New Window"
+// in the language of msgs.
+func (msgs Messages) TitlebarNewWindow() string {
+	return Catalog.Format(msgs.locale, "titlebar_newWindow", nil)
+}
+
+// TitlebarCommands says "Commands"
+// in the language the app shows.
+func TitlebarCommands() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarCommands() })
+}
+
+// TitlebarCommands says "Commands"
+// in the language of msgs.
+func (msgs Messages) TitlebarCommands() string {
+	return Catalog.Format(msgs.locale, "titlebar_commands", nil)
+}
+
+// TitlebarTrust says "Trust"
+// in the language the app shows.
+func TitlebarTrust() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarTrust() })
+}
+
+// TitlebarTrust says "Trust"
+// in the language of msgs.
+func (msgs Messages) TitlebarTrust() string {
+	return Catalog.Format(msgs.locale, "titlebar_trust", nil)
+}
+
+// TitlebarTrustTip says "Project not trusted: language servers are off, folder settings are not applied, and git write commands are blocked. C…"
+// in the language the app shows.
+func TitlebarTrustTip() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarTrustTip() })
+}
+
+// TitlebarTrustTip says "Project not trusted: language servers are off, folder settings are not applied, and git write commands are blocked. C…"
+// in the language of msgs.
+func (msgs Messages) TitlebarTrustTip() string {
+	return Catalog.Format(msgs.locale, "titlebar_trustTip", nil)
+}
+
+// TitlebarOpenProjects says "Open Projects"
+// in the language the app shows.
+func TitlebarOpenProjects() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarOpenProjects() })
+}
+
+// TitlebarOpenProjects says "Open Projects"
+// in the language of msgs.
+func (msgs Messages) TitlebarOpenProjects() string {
+	return Catalog.Format(msgs.locale, "titlebar_openProjects", nil)
+}
+
+// TitlebarActive says "Active"
+// in the language the app shows.
+func TitlebarActive() string {
+	return i18n.Say(func(l string) string { return In(l).TitlebarActive() })
+}
+
+// TitlebarActive says "Active"
+// in the language of msgs.
+func (msgs Messages) TitlebarActive() string {
+	return Catalog.Format(msgs.locale, "titlebar_active", nil)
+}
+
+// EditorCmdMoveLeft says "Cursor Left"
+// in the language the app shows.
+func EditorCmdMoveLeft() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMoveLeft() })
+}
+
+// EditorCmdMoveLeft says "Cursor Left"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMoveLeft() string {
+	return Catalog.Format(msgs.locale, "editorCmd_moveLeft", nil)
+}
+
+// EditorCmdMoveRight says "Cursor Right"
+// in the language the app shows.
+func EditorCmdMoveRight() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMoveRight() })
+}
+
+// EditorCmdMoveRight says "Cursor Right"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMoveRight() string {
+	return Catalog.Format(msgs.locale, "editorCmd_moveRight", nil)
+}
+
+// EditorCmdMoveUp says "Cursor Up"
+// in the language the app shows.
+func EditorCmdMoveUp() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMoveUp() })
+}
+
+// EditorCmdMoveUp says "Cursor Up"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMoveUp() string {
+	return Catalog.Format(msgs.locale, "editorCmd_moveUp", nil)
+}
+
+// EditorCmdMoveDown says "Cursor Down"
+// in the language the app shows.
+func EditorCmdMoveDown() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMoveDown() })
+}
+
+// EditorCmdMoveDown says "Cursor Down"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMoveDown() string {
+	return Catalog.Format(msgs.locale, "editorCmd_moveDown", nil)
+}
+
+// EditorCmdMoveWordLeft says "Cursor Word Left"
+// in the language the app shows.
+func EditorCmdMoveWordLeft() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMoveWordLeft() })
+}
+
+// EditorCmdMoveWordLeft says "Cursor Word Left"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMoveWordLeft() string {
+	return Catalog.Format(msgs.locale, "editorCmd_moveWordLeft", nil)
+}
+
+// EditorCmdMoveWordRight says "Cursor Word Right"
+// in the language the app shows.
+func EditorCmdMoveWordRight() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMoveWordRight() })
+}
+
+// EditorCmdMoveWordRight says "Cursor Word Right"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMoveWordRight() string {
+	return Catalog.Format(msgs.locale, "editorCmd_moveWordRight", nil)
+}
+
+// EditorCmdMoveSubwordLeft says "Cursor Subword Left"
+// in the language the app shows.
+func EditorCmdMoveSubwordLeft() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMoveSubwordLeft() })
+}
+
+// EditorCmdMoveSubwordLeft says "Cursor Subword Left"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMoveSubwordLeft() string {
+	return Catalog.Format(msgs.locale, "editorCmd_moveSubwordLeft", nil)
+}
+
+// EditorCmdMoveSubwordRight says "Cursor Subword Right"
+// in the language the app shows.
+func EditorCmdMoveSubwordRight() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMoveSubwordRight() })
+}
+
+// EditorCmdMoveSubwordRight says "Cursor Subword Right"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMoveSubwordRight() string {
+	return Catalog.Format(msgs.locale, "editorCmd_moveSubwordRight", nil)
+}
+
+// EditorCmdMoveLineStart says "Cursor Line Start"
+// in the language the app shows.
+func EditorCmdMoveLineStart() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMoveLineStart() })
+}
+
+// EditorCmdMoveLineStart says "Cursor Line Start"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMoveLineStart() string {
+	return Catalog.Format(msgs.locale, "editorCmd_moveLineStart", nil)
+}
+
+// EditorCmdMoveLineEnd says "Cursor Line End"
+// in the language the app shows.
+func EditorCmdMoveLineEnd() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMoveLineEnd() })
+}
+
+// EditorCmdMoveLineEnd says "Cursor Line End"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMoveLineEnd() string {
+	return Catalog.Format(msgs.locale, "editorCmd_moveLineEnd", nil)
+}
+
+// EditorCmdMoveDocStart says "Cursor Top"
+// in the language the app shows.
+func EditorCmdMoveDocStart() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMoveDocStart() })
+}
+
+// EditorCmdMoveDocStart says "Cursor Top"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMoveDocStart() string {
+	return Catalog.Format(msgs.locale, "editorCmd_moveDocStart", nil)
+}
+
+// EditorCmdMoveDocEnd says "Cursor Bottom"
+// in the language the app shows.
+func EditorCmdMoveDocEnd() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMoveDocEnd() })
+}
+
+// EditorCmdMoveDocEnd says "Cursor Bottom"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMoveDocEnd() string {
+	return Catalog.Format(msgs.locale, "editorCmd_moveDocEnd", nil)
+}
+
+// EditorCmdMoveParagraphUp says "Cursor Paragraph Up"
+// in the language the app shows.
+func EditorCmdMoveParagraphUp() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMoveParagraphUp() })
+}
+
+// EditorCmdMoveParagraphUp says "Cursor Paragraph Up"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMoveParagraphUp() string {
+	return Catalog.Format(msgs.locale, "editorCmd_moveParagraphUp", nil)
+}
+
+// EditorCmdMoveParagraphDown says "Cursor Paragraph Down"
+// in the language the app shows.
+func EditorCmdMoveParagraphDown() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMoveParagraphDown() })
+}
+
+// EditorCmdMoveParagraphDown says "Cursor Paragraph Down"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMoveParagraphDown() string {
+	return Catalog.Format(msgs.locale, "editorCmd_moveParagraphDown", nil)
+}
+
+// EditorCmdMovePageUp says "Cursor Page Up"
+// in the language the app shows.
+func EditorCmdMovePageUp() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMovePageUp() })
+}
+
+// EditorCmdMovePageUp says "Cursor Page Up"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMovePageUp() string {
+	return Catalog.Format(msgs.locale, "editorCmd_movePageUp", nil)
+}
+
+// EditorCmdMovePageDown says "Cursor Page Down"
+// in the language the app shows.
+func EditorCmdMovePageDown() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMovePageDown() })
+}
+
+// EditorCmdMovePageDown says "Cursor Page Down"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMovePageDown() string {
+	return Catalog.Format(msgs.locale, "editorCmd_movePageDown", nil)
+}
+
+// EditorCmdMoveToBracket says "Go to Bracket"
+// in the language the app shows.
+func EditorCmdMoveToBracket() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMoveToBracket() })
+}
+
+// EditorCmdMoveToBracket says "Go to Bracket"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMoveToBracket() string {
+	return Catalog.Format(msgs.locale, "editorCmd_moveToBracket", nil)
+}
+
+// EditorCmdSelectLeft says "Select Left"
+// in the language the app shows.
+func EditorCmdSelectLeft() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectLeft() })
+}
+
+// EditorCmdSelectLeft says "Select Left"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectLeft() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectLeft", nil)
+}
+
+// EditorCmdSelectRight says "Select Right"
+// in the language the app shows.
+func EditorCmdSelectRight() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectRight() })
+}
+
+// EditorCmdSelectRight says "Select Right"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectRight() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectRight", nil)
+}
+
+// EditorCmdSelectUp says "Select Up"
+// in the language the app shows.
+func EditorCmdSelectUp() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectUp() })
+}
+
+// EditorCmdSelectUp says "Select Up"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectUp() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectUp", nil)
+}
+
+// EditorCmdSelectDown says "Select Down"
+// in the language the app shows.
+func EditorCmdSelectDown() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectDown() })
+}
+
+// EditorCmdSelectDown says "Select Down"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectDown() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectDown", nil)
+}
+
+// EditorCmdSelectWordLeft says "Select Word Left"
+// in the language the app shows.
+func EditorCmdSelectWordLeft() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectWordLeft() })
+}
+
+// EditorCmdSelectWordLeft says "Select Word Left"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectWordLeft() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectWordLeft", nil)
+}
+
+// EditorCmdSelectWordRight says "Select Word Right"
+// in the language the app shows.
+func EditorCmdSelectWordRight() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectWordRight() })
+}
+
+// EditorCmdSelectWordRight says "Select Word Right"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectWordRight() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectWordRight", nil)
+}
+
+// EditorCmdSelectSubwordLeft says "Select Subword Left"
+// in the language the app shows.
+func EditorCmdSelectSubwordLeft() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectSubwordLeft() })
+}
+
+// EditorCmdSelectSubwordLeft says "Select Subword Left"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectSubwordLeft() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectSubwordLeft", nil)
+}
+
+// EditorCmdSelectSubwordRight says "Select Subword Right"
+// in the language the app shows.
+func EditorCmdSelectSubwordRight() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectSubwordRight() })
+}
+
+// EditorCmdSelectSubwordRight says "Select Subword Right"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectSubwordRight() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectSubwordRight", nil)
+}
+
+// EditorCmdSelectLineStart says "Select Line Start"
+// in the language the app shows.
+func EditorCmdSelectLineStart() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectLineStart() })
+}
+
+// EditorCmdSelectLineStart says "Select Line Start"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectLineStart() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectLineStart", nil)
+}
+
+// EditorCmdSelectLineEnd says "Select Line End"
+// in the language the app shows.
+func EditorCmdSelectLineEnd() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectLineEnd() })
+}
+
+// EditorCmdSelectLineEnd says "Select Line End"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectLineEnd() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectLineEnd", nil)
+}
+
+// EditorCmdSelectDocStart says "Select Top"
+// in the language the app shows.
+func EditorCmdSelectDocStart() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectDocStart() })
+}
+
+// EditorCmdSelectDocStart says "Select Top"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectDocStart() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectDocStart", nil)
+}
+
+// EditorCmdSelectDocEnd says "Select Bottom"
+// in the language the app shows.
+func EditorCmdSelectDocEnd() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectDocEnd() })
+}
+
+// EditorCmdSelectDocEnd says "Select Bottom"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectDocEnd() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectDocEnd", nil)
+}
+
+// EditorCmdSelectParagraphUp says "Select Paragraph Up"
+// in the language the app shows.
+func EditorCmdSelectParagraphUp() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectParagraphUp() })
+}
+
+// EditorCmdSelectParagraphUp says "Select Paragraph Up"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectParagraphUp() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectParagraphUp", nil)
+}
+
+// EditorCmdSelectParagraphDown says "Select Paragraph Down"
+// in the language the app shows.
+func EditorCmdSelectParagraphDown() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectParagraphDown() })
+}
+
+// EditorCmdSelectParagraphDown says "Select Paragraph Down"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectParagraphDown() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectParagraphDown", nil)
+}
+
+// EditorCmdSelectPageUp says "Select Page Up"
+// in the language the app shows.
+func EditorCmdSelectPageUp() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectPageUp() })
+}
+
+// EditorCmdSelectPageUp says "Select Page Up"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectPageUp() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectPageUp", nil)
+}
+
+// EditorCmdSelectPageDown says "Select Page Down"
+// in the language the app shows.
+func EditorCmdSelectPageDown() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectPageDown() })
+}
+
+// EditorCmdSelectPageDown says "Select Page Down"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectPageDown() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectPageDown", nil)
+}
+
+// EditorCmdSelectToBracket says "Select to Bracket"
+// in the language the app shows.
+func EditorCmdSelectToBracket() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectToBracket() })
+}
+
+// EditorCmdSelectToBracket says "Select to Bracket"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectToBracket() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectToBracket", nil)
+}
+
+// EditorCmdSelectAll says "Select All"
+// in the language the app shows.
+func EditorCmdSelectAll() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectAll() })
+}
+
+// EditorCmdSelectAll says "Select All"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectAll() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectAll", nil)
+}
+
+// EditorCmdSelectLine says "Select Line"
+// in the language the app shows.
+func EditorCmdSelectLine() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectLine() })
+}
+
+// EditorCmdSelectLine says "Select Line"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectLine() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectLine", nil)
+}
+
+// EditorCmdSelectNext says "Add Selection To Next Find Match"
+// in the language the app shows.
+func EditorCmdSelectNext() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectNext() })
+}
+
+// EditorCmdSelectNext says "Add Selection To Next Find Match"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectNext() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectNext", nil)
+}
+
+// EditorCmdSelectPrevious says "Add Selection To Previous Find Match"
+// in the language the app shows.
+func EditorCmdSelectPrevious() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectPrevious() })
+}
+
+// EditorCmdSelectPrevious says "Add Selection To Previous Find Match"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectPrevious() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectPrevious", nil)
+}
+
+// EditorCmdSelectAllMatches says "Select All Find Matches"
+// in the language the app shows.
+func EditorCmdSelectAllMatches() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectAllMatches() })
+}
+
+// EditorCmdSelectAllMatches says "Select All Find Matches"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectAllMatches() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectAllMatches", nil)
+}
+
+// EditorCmdAddCursorAbove says "Add Cursor Above"
+// in the language the app shows.
+func EditorCmdAddCursorAbove() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdAddCursorAbove() })
+}
+
+// EditorCmdAddCursorAbove says "Add Cursor Above"
+// in the language of msgs.
+func (msgs Messages) EditorCmdAddCursorAbove() string {
+	return Catalog.Format(msgs.locale, "editorCmd_addCursorAbove", nil)
+}
+
+// EditorCmdAddCursorBelow says "Add Cursor Below"
+// in the language the app shows.
+func EditorCmdAddCursorBelow() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdAddCursorBelow() })
+}
+
+// EditorCmdAddCursorBelow says "Add Cursor Below"
+// in the language of msgs.
+func (msgs Messages) EditorCmdAddCursorBelow() string {
+	return Catalog.Format(msgs.locale, "editorCmd_addCursorBelow", nil)
+}
+
+// EditorCmdSelectLarger says "Expand Selection"
+// in the language the app shows.
+func EditorCmdSelectLarger() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectLarger() })
+}
+
+// EditorCmdSelectLarger says "Expand Selection"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectLarger() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectLarger", nil)
+}
+
+// EditorCmdSelectSmaller says "Shrink Selection"
+// in the language the app shows.
+func EditorCmdSelectSmaller() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSelectSmaller() })
+}
+
+// EditorCmdSelectSmaller says "Shrink Selection"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSelectSmaller() string {
+	return Catalog.Format(msgs.locale, "editorCmd_selectSmaller", nil)
+}
+
+// EditorCmdUndoSelection says "Undo Selection"
+// in the language the app shows.
+func EditorCmdUndoSelection() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdUndoSelection() })
+}
+
+// EditorCmdUndoSelection says "Undo Selection"
+// in the language of msgs.
+func (msgs Messages) EditorCmdUndoSelection() string {
+	return Catalog.Format(msgs.locale, "editorCmd_undoSelection", nil)
+}
+
+// EditorCmdRedoSelection says "Redo Selection"
+// in the language the app shows.
+func EditorCmdRedoSelection() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdRedoSelection() })
+}
+
+// EditorCmdRedoSelection says "Redo Selection"
+// in the language of msgs.
+func (msgs Messages) EditorCmdRedoSelection() string {
+	return Catalog.Format(msgs.locale, "editorCmd_redoSelection", nil)
+}
+
+// EditorCmdSplitSelectionIntoLines says "Split Selection into Lines"
+// in the language the app shows.
+func EditorCmdSplitSelectionIntoLines() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSplitSelectionIntoLines() })
+}
+
+// EditorCmdSplitSelectionIntoLines says "Split Selection into Lines"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSplitSelectionIntoLines() string {
+	return Catalog.Format(msgs.locale, "editorCmd_splitSelectionIntoLines", nil)
+}
+
+// EditorCmdCancel says "Cancel"
+// in the language the app shows.
+func EditorCmdCancel() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdCancel() })
+}
+
+// EditorCmdCancel says "Cancel"
+// in the language of msgs.
+func (msgs Messages) EditorCmdCancel() string {
+	return Catalog.Format(msgs.locale, "editorCmd_cancel", nil)
+}
+
+// EditorCmdUndo says "Undo"
+// in the language the app shows.
+func EditorCmdUndo() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdUndo() })
+}
+
+// EditorCmdUndo says "Undo"
+// in the language of msgs.
+func (msgs Messages) EditorCmdUndo() string {
+	return Catalog.Format(msgs.locale, "editorCmd_undo", nil)
+}
+
+// EditorCmdRedo says "Redo"
+// in the language the app shows.
+func EditorCmdRedo() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdRedo() })
+}
+
+// EditorCmdRedo says "Redo"
+// in the language of msgs.
+func (msgs Messages) EditorCmdRedo() string {
+	return Catalog.Format(msgs.locale, "editorCmd_redo", nil)
+}
+
+// EditorCmdCut says "Cut"
+// in the language the app shows.
+func EditorCmdCut() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdCut() })
+}
+
+// EditorCmdCut says "Cut"
+// in the language of msgs.
+func (msgs Messages) EditorCmdCut() string {
+	return Catalog.Format(msgs.locale, "editorCmd_cut", nil)
+}
+
+// EditorCmdCopy says "Copy"
+// in the language the app shows.
+func EditorCmdCopy() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdCopy() })
+}
+
+// EditorCmdCopy says "Copy"
+// in the language of msgs.
+func (msgs Messages) EditorCmdCopy() string {
+	return Catalog.Format(msgs.locale, "editorCmd_copy", nil)
+}
+
+// EditorCmdPaste says "Paste"
+// in the language the app shows.
+func EditorCmdPaste() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdPaste() })
+}
+
+// EditorCmdPaste says "Paste"
+// in the language of msgs.
+func (msgs Messages) EditorCmdPaste() string {
+	return Catalog.Format(msgs.locale, "editorCmd_paste", nil)
+}
+
+// EditorCmdBackspace says "Backspace"
+// in the language the app shows.
+func EditorCmdBackspace() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdBackspace() })
+}
+
+// EditorCmdBackspace says "Backspace"
+// in the language of msgs.
+func (msgs Messages) EditorCmdBackspace() string {
+	return Catalog.Format(msgs.locale, "editorCmd_backspace", nil)
+}
+
+// EditorCmdDelete says "Delete"
+// in the language the app shows.
+func EditorCmdDelete() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdDelete() })
+}
+
+// EditorCmdDelete says "Delete"
+// in the language of msgs.
+func (msgs Messages) EditorCmdDelete() string {
+	return Catalog.Format(msgs.locale, "editorCmd_delete", nil)
+}
+
+// EditorCmdDeleteWordLeft says "Delete Word Left"
+// in the language the app shows.
+func EditorCmdDeleteWordLeft() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdDeleteWordLeft() })
+}
+
+// EditorCmdDeleteWordLeft says "Delete Word Left"
+// in the language of msgs.
+func (msgs Messages) EditorCmdDeleteWordLeft() string {
+	return Catalog.Format(msgs.locale, "editorCmd_deleteWordLeft", nil)
+}
+
+// EditorCmdDeleteWordRight says "Delete Word Right"
+// in the language the app shows.
+func EditorCmdDeleteWordRight() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdDeleteWordRight() })
+}
+
+// EditorCmdDeleteWordRight says "Delete Word Right"
+// in the language of msgs.
+func (msgs Messages) EditorCmdDeleteWordRight() string {
+	return Catalog.Format(msgs.locale, "editorCmd_deleteWordRight", nil)
+}
+
+// EditorCmdDeleteSubwordLeft says "Delete Subword Left"
+// in the language the app shows.
+func EditorCmdDeleteSubwordLeft() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdDeleteSubwordLeft() })
+}
+
+// EditorCmdDeleteSubwordLeft says "Delete Subword Left"
+// in the language of msgs.
+func (msgs Messages) EditorCmdDeleteSubwordLeft() string {
+	return Catalog.Format(msgs.locale, "editorCmd_deleteSubwordLeft", nil)
+}
+
+// EditorCmdDeleteSubwordRight says "Delete Subword Right"
+// in the language the app shows.
+func EditorCmdDeleteSubwordRight() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdDeleteSubwordRight() })
+}
+
+// EditorCmdDeleteSubwordRight says "Delete Subword Right"
+// in the language of msgs.
+func (msgs Messages) EditorCmdDeleteSubwordRight() string {
+	return Catalog.Format(msgs.locale, "editorCmd_deleteSubwordRight", nil)
+}
+
+// EditorCmdDeleteToLineStart says "Delete to Line Start"
+// in the language the app shows.
+func EditorCmdDeleteToLineStart() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdDeleteToLineStart() })
+}
+
+// EditorCmdDeleteToLineStart says "Delete to Line Start"
+// in the language of msgs.
+func (msgs Messages) EditorCmdDeleteToLineStart() string {
+	return Catalog.Format(msgs.locale, "editorCmd_deleteToLineStart", nil)
+}
+
+// EditorCmdDeleteToLineEnd says "Delete to Line End"
+// in the language the app shows.
+func EditorCmdDeleteToLineEnd() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdDeleteToLineEnd() })
+}
+
+// EditorCmdDeleteToLineEnd says "Delete to Line End"
+// in the language of msgs.
+func (msgs Messages) EditorCmdDeleteToLineEnd() string {
+	return Catalog.Format(msgs.locale, "editorCmd_deleteToLineEnd", nil)
+}
+
+// EditorCmdCutToLineEnd says "Cut to Line End"
+// in the language the app shows.
+func EditorCmdCutToLineEnd() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdCutToLineEnd() })
+}
+
+// EditorCmdCutToLineEnd says "Cut to Line End"
+// in the language of msgs.
+func (msgs Messages) EditorCmdCutToLineEnd() string {
+	return Catalog.Format(msgs.locale, "editorCmd_cutToLineEnd", nil)
+}
+
+// EditorCmdDeleteLine says "Delete Line"
+// in the language the app shows.
+func EditorCmdDeleteLine() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdDeleteLine() })
+}
+
+// EditorCmdDeleteLine says "Delete Line"
+// in the language of msgs.
+func (msgs Messages) EditorCmdDeleteLine() string {
+	return Catalog.Format(msgs.locale, "editorCmd_deleteLine", nil)
+}
+
+// EditorCmdNewline says "Insert Newline"
+// in the language the app shows.
+func EditorCmdNewline() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdNewline() })
+}
+
+// EditorCmdNewline says "Insert Newline"
+// in the language of msgs.
+func (msgs Messages) EditorCmdNewline() string {
+	return Catalog.Format(msgs.locale, "editorCmd_newline", nil)
+}
+
+// EditorCmdNewlineAbove says "Insert Line Above"
+// in the language the app shows.
+func EditorCmdNewlineAbove() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdNewlineAbove() })
+}
+
+// EditorCmdNewlineAbove says "Insert Line Above"
+// in the language of msgs.
+func (msgs Messages) EditorCmdNewlineAbove() string {
+	return Catalog.Format(msgs.locale, "editorCmd_newlineAbove", nil)
+}
+
+// EditorCmdNewlineBelow says "Insert Line Below"
+// in the language the app shows.
+func EditorCmdNewlineBelow() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdNewlineBelow() })
+}
+
+// EditorCmdNewlineBelow says "Insert Line Below"
+// in the language of msgs.
+func (msgs Messages) EditorCmdNewlineBelow() string {
+	return Catalog.Format(msgs.locale, "editorCmd_newlineBelow", nil)
+}
+
+// EditorCmdMoveLinesUp says "Move Line Up"
+// in the language the app shows.
+func EditorCmdMoveLinesUp() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMoveLinesUp() })
+}
+
+// EditorCmdMoveLinesUp says "Move Line Up"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMoveLinesUp() string {
+	return Catalog.Format(msgs.locale, "editorCmd_moveLinesUp", nil)
+}
+
+// EditorCmdMoveLinesDown says "Move Line Down"
+// in the language the app shows.
+func EditorCmdMoveLinesDown() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdMoveLinesDown() })
+}
+
+// EditorCmdMoveLinesDown says "Move Line Down"
+// in the language of msgs.
+func (msgs Messages) EditorCmdMoveLinesDown() string {
+	return Catalog.Format(msgs.locale, "editorCmd_moveLinesDown", nil)
+}
+
+// EditorCmdDuplicateLinesUp says "Copy Line Up"
+// in the language the app shows.
+func EditorCmdDuplicateLinesUp() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdDuplicateLinesUp() })
+}
+
+// EditorCmdDuplicateLinesUp says "Copy Line Up"
+// in the language of msgs.
+func (msgs Messages) EditorCmdDuplicateLinesUp() string {
+	return Catalog.Format(msgs.locale, "editorCmd_duplicateLinesUp", nil)
+}
+
+// EditorCmdDuplicateLinesDown says "Copy Line Down"
+// in the language the app shows.
+func EditorCmdDuplicateLinesDown() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdDuplicateLinesDown() })
+}
+
+// EditorCmdDuplicateLinesDown says "Copy Line Down"
+// in the language of msgs.
+func (msgs Messages) EditorCmdDuplicateLinesDown() string {
+	return Catalog.Format(msgs.locale, "editorCmd_duplicateLinesDown", nil)
+}
+
+// EditorCmdDuplicateSelection says "Duplicate Selection"
+// in the language the app shows.
+func EditorCmdDuplicateSelection() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdDuplicateSelection() })
+}
+
+// EditorCmdDuplicateSelection says "Duplicate Selection"
+// in the language of msgs.
+func (msgs Messages) EditorCmdDuplicateSelection() string {
+	return Catalog.Format(msgs.locale, "editorCmd_duplicateSelection", nil)
+}
+
+// EditorCmdJoinLines says "Join Lines"
+// in the language the app shows.
+func EditorCmdJoinLines() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdJoinLines() })
+}
+
+// EditorCmdJoinLines says "Join Lines"
+// in the language of msgs.
+func (msgs Messages) EditorCmdJoinLines() string {
+	return Catalog.Format(msgs.locale, "editorCmd_joinLines", nil)
+}
+
+// EditorCmdTranspose says "Transpose"
+// in the language the app shows.
+func EditorCmdTranspose() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdTranspose() })
+}
+
+// EditorCmdTranspose says "Transpose"
+// in the language of msgs.
+func (msgs Messages) EditorCmdTranspose() string {
+	return Catalog.Format(msgs.locale, "editorCmd_transpose", nil)
+}
+
+// EditorCmdIndent says "Indent Line"
+// in the language the app shows.
+func EditorCmdIndent() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdIndent() })
+}
+
+// EditorCmdIndent says "Indent Line"
+// in the language of msgs.
+func (msgs Messages) EditorCmdIndent() string {
+	return Catalog.Format(msgs.locale, "editorCmd_indent", nil)
+}
+
+// EditorCmdOutdent says "Outdent Line"
+// in the language the app shows.
+func EditorCmdOutdent() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdOutdent() })
+}
+
+// EditorCmdOutdent says "Outdent Line"
+// in the language of msgs.
+func (msgs Messages) EditorCmdOutdent() string {
+	return Catalog.Format(msgs.locale, "editorCmd_outdent", nil)
+}
+
+// EditorCmdTab says "Tab"
+// in the language the app shows.
+func EditorCmdTab() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdTab() })
+}
+
+// EditorCmdTab says "Tab"
+// in the language of msgs.
+func (msgs Messages) EditorCmdTab() string {
+	return Catalog.Format(msgs.locale, "editorCmd_tab", nil)
+}
+
+// EditorCmdBacktab says "Backtab"
+// in the language the app shows.
+func EditorCmdBacktab() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdBacktab() })
+}
+
+// EditorCmdBacktab says "Backtab"
+// in the language of msgs.
+func (msgs Messages) EditorCmdBacktab() string {
+	return Catalog.Format(msgs.locale, "editorCmd_backtab", nil)
+}
+
+// EditorCmdToggleComment says "Toggle Line Comment"
+// in the language the app shows.
+func EditorCmdToggleComment() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdToggleComment() })
+}
+
+// EditorCmdToggleComment says "Toggle Line Comment"
+// in the language of msgs.
+func (msgs Messages) EditorCmdToggleComment() string {
+	return Catalog.Format(msgs.locale, "editorCmd_toggleComment", nil)
+}
+
+// EditorCmdToggleBlockComment says "Toggle Block Comment"
+// in the language the app shows.
+func EditorCmdToggleBlockComment() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdToggleBlockComment() })
+}
+
+// EditorCmdToggleBlockComment says "Toggle Block Comment"
+// in the language of msgs.
+func (msgs Messages) EditorCmdToggleBlockComment() string {
+	return Catalog.Format(msgs.locale, "editorCmd_toggleBlockComment", nil)
+}
+
+// EditorCmdSortLines says "Sort Lines"
+// in the language the app shows.
+func EditorCmdSortLines() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSortLines() })
+}
+
+// EditorCmdSortLines says "Sort Lines"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSortLines() string {
+	return Catalog.Format(msgs.locale, "editorCmd_sortLines", nil)
+}
+
+// EditorCmdSortLinesCaseInsensitive says "Sort Lines Case Insensitive"
+// in the language the app shows.
+func EditorCmdSortLinesCaseInsensitive() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSortLinesCaseInsensitive() })
+}
+
+// EditorCmdSortLinesCaseInsensitive says "Sort Lines Case Insensitive"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSortLinesCaseInsensitive() string {
+	return Catalog.Format(msgs.locale, "editorCmd_sortLinesCaseInsensitive", nil)
+}
+
+// EditorCmdReverseLines says "Reverse Lines"
+// in the language the app shows.
+func EditorCmdReverseLines() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdReverseLines() })
+}
+
+// EditorCmdReverseLines says "Reverse Lines"
+// in the language of msgs.
+func (msgs Messages) EditorCmdReverseLines() string {
+	return Catalog.Format(msgs.locale, "editorCmd_reverseLines", nil)
+}
+
+// EditorCmdUniqueLines says "Unique Lines"
+// in the language the app shows.
+func EditorCmdUniqueLines() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdUniqueLines() })
+}
+
+// EditorCmdUniqueLines says "Unique Lines"
+// in the language of msgs.
+func (msgs Messages) EditorCmdUniqueLines() string {
+	return Catalog.Format(msgs.locale, "editorCmd_uniqueLines", nil)
+}
+
+// EditorCmdUppercase says "Transform to Uppercase"
+// in the language the app shows.
+func EditorCmdUppercase() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdUppercase() })
+}
+
+// EditorCmdUppercase says "Transform to Uppercase"
+// in the language of msgs.
+func (msgs Messages) EditorCmdUppercase() string {
+	return Catalog.Format(msgs.locale, "editorCmd_uppercase", nil)
+}
+
+// EditorCmdLowercase says "Transform to Lowercase"
+// in the language the app shows.
+func EditorCmdLowercase() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdLowercase() })
+}
+
+// EditorCmdLowercase says "Transform to Lowercase"
+// in the language of msgs.
+func (msgs Messages) EditorCmdLowercase() string {
+	return Catalog.Format(msgs.locale, "editorCmd_lowercase", nil)
+}
+
+// EditorCmdTitleCase says "Transform to Title Case"
+// in the language the app shows.
+func EditorCmdTitleCase() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdTitleCase() })
+}
+
+// EditorCmdTitleCase says "Transform to Title Case"
+// in the language of msgs.
+func (msgs Messages) EditorCmdTitleCase() string {
+	return Catalog.Format(msgs.locale, "editorCmd_titleCase", nil)
+}
+
+// EditorCmdSnakeCase says "Transform to Snake Case"
+// in the language the app shows.
+func EditorCmdSnakeCase() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdSnakeCase() })
+}
+
+// EditorCmdSnakeCase says "Transform to Snake Case"
+// in the language of msgs.
+func (msgs Messages) EditorCmdSnakeCase() string {
+	return Catalog.Format(msgs.locale, "editorCmd_snakeCase", nil)
+}
+
+// EditorCmdKebabCase says "Transform to Kebab Case"
+// in the language the app shows.
+func EditorCmdKebabCase() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdKebabCase() })
+}
+
+// EditorCmdKebabCase says "Transform to Kebab Case"
+// in the language of msgs.
+func (msgs Messages) EditorCmdKebabCase() string {
+	return Catalog.Format(msgs.locale, "editorCmd_kebabCase", nil)
+}
+
+// EditorCmdCamelCase says "Transform to Camel Case"
+// in the language the app shows.
+func EditorCmdCamelCase() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdCamelCase() })
+}
+
+// EditorCmdCamelCase says "Transform to Camel Case"
+// in the language of msgs.
+func (msgs Messages) EditorCmdCamelCase() string {
+	return Catalog.Format(msgs.locale, "editorCmd_camelCase", nil)
+}
+
+// EditorCmdPascalCase says "Transform to Pascal Case"
+// in the language the app shows.
+func EditorCmdPascalCase() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdPascalCase() })
+}
+
+// EditorCmdPascalCase says "Transform to Pascal Case"
+// in the language of msgs.
+func (msgs Messages) EditorCmdPascalCase() string {
+	return Catalog.Format(msgs.locale, "editorCmd_pascalCase", nil)
+}
+
+// EditorCmdTrimTrailingWhitespace says "Trim Trailing Whitespace"
+// in the language the app shows.
+func EditorCmdTrimTrailingWhitespace() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdTrimTrailingWhitespace() })
+}
+
+// EditorCmdTrimTrailingWhitespace says "Trim Trailing Whitespace"
+// in the language of msgs.
+func (msgs Messages) EditorCmdTrimTrailingWhitespace() string {
+	return Catalog.Format(msgs.locale, "editorCmd_trimTrailingWhitespace", nil)
+}
+
+// EditorCmdFold says "Fold"
+// in the language the app shows.
+func EditorCmdFold() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdFold() })
+}
+
+// EditorCmdFold says "Fold"
+// in the language of msgs.
+func (msgs Messages) EditorCmdFold() string {
+	return Catalog.Format(msgs.locale, "editorCmd_fold", nil)
+}
+
+// EditorCmdUnfold says "Unfold"
+// in the language the app shows.
+func EditorCmdUnfold() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdUnfold() })
+}
+
+// EditorCmdUnfold says "Unfold"
+// in the language of msgs.
+func (msgs Messages) EditorCmdUnfold() string {
+	return Catalog.Format(msgs.locale, "editorCmd_unfold", nil)
+}
+
+// EditorCmdToggleFold says "Toggle Folding"
+// in the language the app shows.
+func EditorCmdToggleFold() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdToggleFold() })
+}
+
+// EditorCmdToggleFold says "Toggle Folding"
+// in the language of msgs.
+func (msgs Messages) EditorCmdToggleFold() string {
+	return Catalog.Format(msgs.locale, "editorCmd_toggleFold", nil)
+}
+
+// EditorCmdFoldAll says "Fold All"
+// in the language the app shows.
+func EditorCmdFoldAll() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdFoldAll() })
+}
+
+// EditorCmdFoldAll says "Fold All"
+// in the language of msgs.
+func (msgs Messages) EditorCmdFoldAll() string {
+	return Catalog.Format(msgs.locale, "editorCmd_foldAll", nil)
+}
+
+// EditorCmdUnfoldAll says "Unfold All"
+// in the language the app shows.
+func EditorCmdUnfoldAll() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdUnfoldAll() })
+}
+
+// EditorCmdUnfoldAll says "Unfold All"
+// in the language of msgs.
+func (msgs Messages) EditorCmdUnfoldAll() string {
+	return Catalog.Format(msgs.locale, "editorCmd_unfoldAll", nil)
+}
+
+// EditorCmdFoldRecursive says "Fold Recursively"
+// in the language the app shows.
+func EditorCmdFoldRecursive() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdFoldRecursive() })
+}
+
+// EditorCmdFoldRecursive says "Fold Recursively"
+// in the language of msgs.
+func (msgs Messages) EditorCmdFoldRecursive() string {
+	return Catalog.Format(msgs.locale, "editorCmd_foldRecursive", nil)
+}
+
+// EditorCmdUnfoldRecursive says "Unfold Recursively"
+// in the language the app shows.
+func EditorCmdUnfoldRecursive() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdUnfoldRecursive() })
+}
+
+// EditorCmdUnfoldRecursive says "Unfold Recursively"
+// in the language of msgs.
+func (msgs Messages) EditorCmdUnfoldRecursive() string {
+	return Catalog.Format(msgs.locale, "editorCmd_unfoldRecursive", nil)
+}
+
+// EditorCmdFoldSelection says "Fold Selection"
+// in the language the app shows.
+func EditorCmdFoldSelection() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdFoldSelection() })
+}
+
+// EditorCmdFoldSelection says "Fold Selection"
+// in the language of msgs.
+func (msgs Messages) EditorCmdFoldSelection() string {
+	return Catalog.Format(msgs.locale, "editorCmd_foldSelection", nil)
+}
+
+// EditorCmdFoldLevel says "Fold at Level {level}"
+// in the language the app shows.
+func EditorCmdFoldLevel(level string) string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdFoldLevel(level) })
+}
+
+// EditorCmdFoldLevel says "Fold at Level {level}"
+// in the language of msgs.
+func (msgs Messages) EditorCmdFoldLevel(level string) string {
+	return Catalog.Format(msgs.locale, "editorCmd_foldLevel", map[string]any{"level": level})
+}
+
+// EditorCmdFind says "Find"
+// in the language the app shows.
+func EditorCmdFind() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdFind() })
+}
+
+// EditorCmdFind says "Find"
+// in the language of msgs.
+func (msgs Messages) EditorCmdFind() string {
+	return Catalog.Format(msgs.locale, "editorCmd_find", nil)
+}
+
+// EditorCmdFindReplace says "Replace"
+// in the language the app shows.
+func EditorCmdFindReplace() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdFindReplace() })
+}
+
+// EditorCmdFindReplace says "Replace"
+// in the language of msgs.
+func (msgs Messages) EditorCmdFindReplace() string {
+	return Catalog.Format(msgs.locale, "editorCmd_findReplace", nil)
+}
+
+// EditorCmdFindNext says "Find Next"
+// in the language the app shows.
+func EditorCmdFindNext() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdFindNext() })
+}
+
+// EditorCmdFindNext says "Find Next"
+// in the language of msgs.
+func (msgs Messages) EditorCmdFindNext() string {
+	return Catalog.Format(msgs.locale, "editorCmd_findNext", nil)
+}
+
+// EditorCmdFindPrevious says "Find Previous"
+// in the language the app shows.
+func EditorCmdFindPrevious() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdFindPrevious() })
+}
+
+// EditorCmdFindPrevious says "Find Previous"
+// in the language of msgs.
+func (msgs Messages) EditorCmdFindPrevious() string {
+	return Catalog.Format(msgs.locale, "editorCmd_findPrevious", nil)
+}
+
+// EditorCmdUseSelectionForFind says "Use Selection for Find"
+// in the language the app shows.
+func EditorCmdUseSelectionForFind() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdUseSelectionForFind() })
+}
+
+// EditorCmdUseSelectionForFind says "Use Selection for Find"
+// in the language of msgs.
+func (msgs Messages) EditorCmdUseSelectionForFind() string {
+	return Catalog.Format(msgs.locale, "editorCmd_useSelectionForFind", nil)
+}
+
+// EditorCmdFindInSelection says "Find in Selection"
+// in the language the app shows.
+func EditorCmdFindInSelection() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdFindInSelection() })
+}
+
+// EditorCmdFindInSelection says "Find in Selection"
+// in the language of msgs.
+func (msgs Messages) EditorCmdFindInSelection() string {
+	return Catalog.Format(msgs.locale, "editorCmd_findInSelection", nil)
+}
+
+// EditorCmdGoToLine says "Go to Line/Column…"
+// in the language the app shows.
+func EditorCmdGoToLine() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdGoToLine() })
+}
+
+// EditorCmdGoToLine says "Go to Line/Column…"
+// in the language of msgs.
+func (msgs Messages) EditorCmdGoToLine() string {
+	return Catalog.Format(msgs.locale, "editorCmd_goToLine", nil)
+}
+
+// EditorCmdScrollCursorCenter says "Scroll Cursor to Center"
+// in the language the app shows.
+func EditorCmdScrollCursorCenter() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdScrollCursorCenter() })
+}
+
+// EditorCmdScrollCursorCenter says "Scroll Cursor to Center"
+// in the language of msgs.
+func (msgs Messages) EditorCmdScrollCursorCenter() string {
+	return Catalog.Format(msgs.locale, "editorCmd_scrollCursorCenter", nil)
+}
+
+// EditorCmdScrollLineUp says "Scroll Line Up"
+// in the language the app shows.
+func EditorCmdScrollLineUp() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdScrollLineUp() })
+}
+
+// EditorCmdScrollLineUp says "Scroll Line Up"
+// in the language of msgs.
+func (msgs Messages) EditorCmdScrollLineUp() string {
+	return Catalog.Format(msgs.locale, "editorCmd_scrollLineUp", nil)
+}
+
+// EditorCmdScrollLineDown says "Scroll Line Down"
+// in the language the app shows.
+func EditorCmdScrollLineDown() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdScrollLineDown() })
+}
+
+// EditorCmdScrollLineDown says "Scroll Line Down"
+// in the language of msgs.
+func (msgs Messages) EditorCmdScrollLineDown() string {
+	return Catalog.Format(msgs.locale, "editorCmd_scrollLineDown", nil)
+}
+
+// EditorCmdGoToDefinition says "Go to Definition"
+// in the language the app shows.
+func EditorCmdGoToDefinition() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdGoToDefinition() })
+}
+
+// EditorCmdGoToDefinition says "Go to Definition"
+// in the language of msgs.
+func (msgs Messages) EditorCmdGoToDefinition() string {
+	return Catalog.Format(msgs.locale, "editorCmd_goToDefinition", nil)
+}
+
+// EditorCmdShowCompletions says "Show Completions"
+// in the language the app shows.
+func EditorCmdShowCompletions() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdShowCompletions() })
+}
+
+// EditorCmdShowCompletions says "Show Completions"
+// in the language of msgs.
+func (msgs Messages) EditorCmdShowCompletions() string {
+	return Catalog.Format(msgs.locale, "editorCmd_showCompletions", nil)
+}
+
+// EditorCmdShowHover says "Show Hover"
+// in the language the app shows.
+func EditorCmdShowHover() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdShowHover() })
+}
+
+// EditorCmdShowHover says "Show Hover"
+// in the language of msgs.
+func (msgs Messages) EditorCmdShowHover() string {
+	return Catalog.Format(msgs.locale, "editorCmd_showHover", nil)
+}
+
+// EditorCmdNextHunk says "Go to Next Hunk"
+// in the language the app shows.
+func EditorCmdNextHunk() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdNextHunk() })
+}
+
+// EditorCmdNextHunk says "Go to Next Hunk"
+// in the language of msgs.
+func (msgs Messages) EditorCmdNextHunk() string {
+	return Catalog.Format(msgs.locale, "editorCmd_nextHunk", nil)
+}
+
+// EditorCmdPreviousHunk says "Go to Previous Hunk"
+// in the language the app shows.
+func EditorCmdPreviousHunk() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdPreviousHunk() })
+}
+
+// EditorCmdPreviousHunk says "Go to Previous Hunk"
+// in the language of msgs.
+func (msgs Messages) EditorCmdPreviousHunk() string {
+	return Catalog.Format(msgs.locale, "editorCmd_previousHunk", nil)
+}
+
+// EditorCmdRevertHunk says "Revert Hunk"
+// in the language the app shows.
+func EditorCmdRevertHunk() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdRevertHunk() })
+}
+
+// EditorCmdRevertHunk says "Revert Hunk"
+// in the language of msgs.
+func (msgs Messages) EditorCmdRevertHunk() string {
+	return Catalog.Format(msgs.locale, "editorCmd_revertHunk", nil)
+}
+
+// EditorCmdToggleSoftWrap says "Toggle Word Wrap"
+// in the language the app shows.
+func EditorCmdToggleSoftWrap() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdToggleSoftWrap() })
+}
+
+// EditorCmdToggleSoftWrap says "Toggle Word Wrap"
+// in the language of msgs.
+func (msgs Messages) EditorCmdToggleSoftWrap() string {
+	return Catalog.Format(msgs.locale, "editorCmd_toggleSoftWrap", nil)
+}
+
+// EditorCmdToggleLineNumbers says "Toggle Line Numbers"
+// in the language the app shows.
+func EditorCmdToggleLineNumbers() string {
+	return i18n.Say(func(l string) string { return In(l).EditorCmdToggleLineNumbers() })
+}
+
+// EditorCmdToggleLineNumbers says "Toggle Line Numbers"
+// in the language of msgs.
+func (msgs Messages) EditorCmdToggleLineNumbers() string {
+	return Catalog.Format(msgs.locale, "editorCmd_toggleLineNumbers", nil)
+}

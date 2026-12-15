@@ -17,6 +17,9 @@ import (
 // lsp package's integration test uses the same LookPath skip).
 func skipIfNoGopls(t *testing.T) {
 	t.Helper()
+	if testing.Short() {
+		t.Skip("skipping real-gopls integration test in -short mode")
+	}
 	if _, err := exec.LookPath("gopls"); err != nil {
 		t.Skip("gopls not on PATH")
 	}

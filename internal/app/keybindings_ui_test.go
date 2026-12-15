@@ -253,6 +253,10 @@ func TestKeybindingsPageRecording(t *testing.T) {
 	if err := tt.Click("Save All shortcut"); err != nil {
 		t.Fatalf("re-click recorder: %v", err)
 	}
+	tt.Advance(50 * time.Millisecond)
+	if a.kbRecordingID.Peek() != "workbench.action.files.saveAll" {
+		t.Fatalf("re-recording id = %q", a.kbRecordingID.Peek())
+	}
 	tt.Key(ui.Ctrl|ui.Alt, ui.KeyE)
 	tt.Advance(100 * time.Millisecond)
 	for _, r := range readKBRows(t, path) {

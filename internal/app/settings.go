@@ -140,29 +140,8 @@ func (a *App) saveSettingsSoon() {
 
 func settingsFileModTime(path string) time.Time { return isettings.FileModTime(path) }
 
-// folderPrefs is the subset of a project folder's .vsgo/settings.json
-type folderPrefs struct {
-	hasTheme                 bool
-	ThemeMode                string
-	hasSoftWrap              bool
-	SoftWrap                 bool
-	hasTabSize               bool
-	TabSize                  int
-	hasColumnGuides          bool
-	ColumnGuides             []int
-	hasFormatOnSave          bool
-	FormatOnSave             bool
-	hasOrganizeImportsOnSave bool
-	OrganizeImportsOnSave    bool
-	hasFixAllOnSave          bool
-	FixAllOnSave             bool
-	hasStickyScroll          bool
-	StickyScroll             bool
-	hasStickyScrollDepth     bool
-	StickyScrollDepth        int
-	hasServerOverrides       bool
-	ServerOverrides          map[string]string
-}
+// folderPrefs aliases isettings.FolderPrefs directly (no manual mirror).
+type folderPrefs = isettings.FolderPrefs
 
 // loadFolderPrefs reads .vsgo/settings.json through the project's own transport.
 func loadFolderPrefs(t transport.Transport) folderPrefs {
@@ -184,31 +163,15 @@ func loadFolderPrefsCtx(ctx context.Context, t transport.Transport) folderPrefs 
 	return fp
 }
 
-// parseFolderPrefs delegates to isettings.ParseFolderPrefs and
-// converts the exported Has* flags to the app-local has* fields.
+// parseFolderPrefs delegates directly to isettings.ParseFolderPrefs.
 func parseFolderPrefs(data []byte) (folderPrefs, error) {
-	p, err := isettings.ParseFolderPrefs(data)
-	if err != nil {
-		return folderPrefs{}, err
-	}
-	return folderPrefs{
-		hasTheme: p.HasTheme, ThemeMode: p.ThemeMode,
-		hasSoftWrap: p.HasSoftWrap, SoftWrap: p.SoftWrap,
-		hasTabSize: p.HasTabSize, TabSize: p.TabSize,
-		hasColumnGuides: p.HasColumnGuides, ColumnGuides: p.ColumnGuides,
-		hasFormatOnSave: p.HasFormatOnSave, FormatOnSave: p.FormatOnSave,
-		hasOrganizeImportsOnSave: p.HasOrganizeImportsOnSave, OrganizeImportsOnSave: p.OrganizeImportsOnSave,
-		hasFixAllOnSave: p.HasFixAllOnSave, FixAllOnSave: p.FixAllOnSave,
-		hasStickyScroll: p.HasStickyScroll, StickyScroll: p.StickyScroll,
-		hasStickyScrollDepth: p.HasStickyScrollDepth, StickyScrollDepth: p.StickyScrollDepth,
-		hasServerOverrides: p.HasServerOverrides, ServerOverrides: p.ServerOverrides,
-	}, nil
+	return isettings.ParseFolderPrefs(data)
 }
 
 // effectiveThemeMode is the theme in force: the folder's override when
 // it set one, else the user's choice.
 func (a *App) effectiveThemeMode() string {
-	if f := a.folderEffective(); f.hasTheme {
+	if f := a.folderEffective(); f.HasTheme {
 		return f.ThemeMode
 	}
 	return a.themeMode.Peek()
@@ -221,7 +184,7 @@ func (a *App) effectiveThemeModeBound() string {
 	if a.viewCtx != nil {
 		_ = a.viewCtx.Theme()
 	}
-	if f := a.folderEffective(); f.hasTheme {
+	if f := a.folderEffective(); f.HasTheme {
 		return f.ThemeMode
 	}
 	return a.themeMode.Peek()
@@ -230,7 +193,7 @@ func (a *App) effectiveThemeModeBound() string {
 // effectiveSoftWrapPtr is the persisted wrap preference in force, or
 // nil when neither the folder nor the user set one (framework default).
 func (a *App) effectiveSoftWrapPtr() *bool {
-	if f := a.folderEffective(); f.hasSoftWrap {
+	if f := a.folderEffective(); f.HasSoftWrap {
 		v := f.SoftWrap
 		return &v
 	}
@@ -245,7 +208,7 @@ func (a *App) effectiveSoftWrapOn() bool {
 
 // effectiveTabSize is the tab width in force: folder, else user, else
 func (a *App) effectiveTabSize() int {
-	if f := a.folderEffective(); f.hasTabSize {
+	if f := a.folderEffective(); f.HasTabSize {
 		return f.TabSize
 	}
 	return a.settings.EditorTabSize
@@ -272,7 +235,7 @@ func (a *App) effectiveUIFontFamily() string {
 
 // effectiveColumnGuides is the ruler in force: the folder's value
 func (a *App) effectiveColumnGuides() []int {
-	if f := a.folderEffective(); f.hasColumnGuides {
+	if f := a.folderEffective(); f.HasColumnGuides {
 		return slices.Clone(f.ColumnGuides)
 	}
 	return slices.Clone(a.settings.ColumnGuides)
@@ -297,7 +260,7 @@ func (a *App) effectivePreviewMermaid() bool {
 // effectiveEditorStickyScroll reports whether pinned scope rows show:
 // the folder override when set, else the user value (nil = on).
 func (a *App) effectiveEditorStickyScroll() bool {
-	if f := a.folderEffective(); f.hasStickyScroll {
+	if f := a.folderEffective(); f.HasStickyScroll {
 		return f.StickyScroll
 	}
 	return a.settings.EditorStickyScroll == nil || *a.settings.EditorStickyScroll
@@ -306,7 +269,7 @@ func (a *App) effectiveEditorStickyScroll() bool {
 // effectiveEditorStickyScrollDepth is the pinned levels in force:
 // folder, else user, else 2; always clamped to 1-3.
 func (a *App) effectiveEditorStickyScrollDepth() int {
-	if f := a.folderEffective(); f.hasStickyScrollDepth {
+	if f := a.folderEffective(); f.HasStickyScrollDepth {
 		return clampStickyScrollDepth(f.StickyScrollDepth)
 	}
 	if a.settings.EditorStickyScrollDepth != nil {
@@ -332,20 +295,20 @@ func folderOrUserBool(has bool, folderVal bool, user *bool) bool {
 // effectiveFormatOnSave reports whether saving runs the format step.
 func (a *App) effectiveFormatOnSave() bool {
 	f := a.folderEffective()
-	return folderOrUserBool(f.hasFormatOnSave, f.FormatOnSave, a.settings.FormatOnSave)
+	return folderOrUserBool(f.HasFormatOnSave, f.FormatOnSave, a.settings.FormatOnSave)
 }
 
 // effectiveOrganizeImportsOnSave reports whether saving runs the
 // organize-imports step.
 func (a *App) effectiveOrganizeImportsOnSave() bool {
 	f := a.folderEffective()
-	return folderOrUserBool(f.hasOrganizeImportsOnSave, f.OrganizeImportsOnSave, a.settings.OrganizeImportsOnSave)
+	return folderOrUserBool(f.HasOrganizeImportsOnSave, f.OrganizeImportsOnSave, a.settings.OrganizeImportsOnSave)
 }
 
 // effectiveFixAllOnSave reports whether saving runs the fix-all step.
 func (a *App) effectiveFixAllOnSave() bool {
 	f := a.folderEffective()
-	return folderOrUserBool(f.hasFixAllOnSave, f.FixAllOnSave, a.settings.FixAllOnSave)
+	return folderOrUserBool(f.HasFixAllOnSave, f.FixAllOnSave, a.settings.FixAllOnSave)
 }
 
 // restoreLastEnabled reports whether startup reopens the last
@@ -752,23 +715,23 @@ func (a *App) folderHas(key string) bool {
 	f := a.folderEffective()
 	switch key {
 	case "themeMode":
-		return f.hasTheme
+		return f.HasTheme
 	case "editorSoftWrap":
-		return f.hasSoftWrap
+		return f.HasSoftWrap
 	case "editorTabSize":
-		return f.hasTabSize
+		return f.HasTabSize
 	case "columnGuides":
-		return f.hasColumnGuides
+		return f.HasColumnGuides
 	case "formatOnSave":
-		return f.hasFormatOnSave
+		return f.HasFormatOnSave
 	case "organizeImportsOnSave":
-		return f.hasOrganizeImportsOnSave
+		return f.HasOrganizeImportsOnSave
 	case "fixAllOnSave":
-		return f.hasFixAllOnSave
+		return f.HasFixAllOnSave
 	case "editorStickyScroll":
-		return f.hasStickyScroll
+		return f.HasStickyScroll
 	case "editorStickyScrollDepth":
-		return f.hasStickyScrollDepth
+		return f.HasStickyScrollDepth
 	}
 	return false
 }

@@ -167,3 +167,9 @@ func TestBgPanicHandlerWritesCrashLog(t *testing.T) {
 		t.Fatal("written bg crash log not picked up by the startup scan")
 	}
 }
+
+func TestAppVersionMatchesManifest(t *testing.T) {
+	if appVersion == "" || appVersion == "dev" {
+		t.Fatalf("appVersion = %q, want concrete version from embedded mygo.json", appVersion)
+	}
+}

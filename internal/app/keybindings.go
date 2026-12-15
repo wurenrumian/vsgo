@@ -12,17 +12,12 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	ikeybindings "vsgo/internal/keybindings"
 	"vsgo/internal/locales"
 )
 
-// keybindingFileEntry is one VS Code keybindings.json row. Args is
-// parsed but deferred: registry commands take no arguments yet.
-type keybindingFileEntry struct {
-	Key     string          `json:"key"`
-	Command string          `json:"command"`
-	When    string          `json:"when,omitempty"`
-	Args    json.RawMessage `json:"args,omitempty"`
-}
+// keybindingFileEntry aliases the pure keybindings.json row model.
+type keybindingFileEntry = ikeybindings.FileEntry
 
 // resolvedKeybinding is a validated binding ready to register as a
 // ui.Shortcut. Remove marks a "-command" unbind row.
@@ -124,12 +119,10 @@ func canonicalEditorID(name string) string { return "editor." + name }
 
 // classifyKeybindingRow: when/args -> unrecognized; bad/>2-part
 func classifyKeybindingRow(e keybindingFileEntry, valid map[string]bool) (kbRowClass, []chordPart, string, bool, editor.Command, string) {
-	if strings.TrimSpace(e.When) != "" || (len(e.Args) > 0 && string(e.Args) != "null") {
+	if ikeybindings.HasUnsupportedConstraints(e) {
 		return kbClassUnrecognized, nil, "", false, editor.NoCommand, ""
 	}
-	id := strings.TrimSpace(e.Command)
-	remove := strings.HasPrefix(id, "-")
-	id = strings.TrimSpace(strings.TrimPrefix(id, "-"))
+	id, remove := ikeybindings.ParseEntryCommand(e.Command)
 	if id == "" {
 		return kbClassUnrecognized, nil, "", false, editor.NoCommand, ""
 	}
@@ -198,13 +191,12 @@ func loadKeybindingModel(path string, valid map[string]bool) (keybindingModel, e
 // parseKeybindingKey parses one VS Code chord ("ctrl+shift+p",
 // "f12", "shift+alt+f") into framework modifiers and key. "ctrl"
 func parseKeybindingKey(s string) (ui.Modifiers, ui.Key, bool) {
-	s = strings.TrimSpace(s)
-	if s == "" || strings.Contains(s, " ") {
+	modTokens, keyToken, ok := ikeybindings.SplitKeyTokens(s)
+	if !ok {
 		return 0, 0, false
 	}
-	parts := strings.Split(strings.ToLower(s), "+")
 	var mods ui.Modifiers
-	for _, p := range parts[:len(parts)-1] {
+	for _, p := range modTokens {
 		switch p {
 		case "ctrl", "control":
 			mods |= ui.Ctrl
@@ -218,7 +210,7 @@ func parseKeybindingKey(s string) (ui.Modifiers, ui.Key, bool) {
 			return 0, 0, false
 		}
 	}
-	key, ok := keybindingKeyName(parts[len(parts)-1])
+	key, ok := keybindingKeyName(keyToken)
 	return mods, key, ok
 }
 
@@ -463,44 +455,12 @@ func (a *App) refreshEditorBindings() {
 	})
 }
 
-// readKeybindingRaws reads path as raw rows. A missing file yields
 func readKeybindingRaws(path string) ([]json.RawMessage, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	var raws []json.RawMessage
-	if err := json.Unmarshal(data, &raws); err != nil {
-		return nil, err
-	}
-	return raws, nil
+	return ikeybindings.ReadRaws(path)
 }
 
-// writeKeybindingRaws writes rows as a JSON array, splicing each
 func writeKeybindingRaws(path string, rows []json.RawMessage) error {
-	var sb strings.Builder
-	if len(rows) == 0 {
-		sb.WriteString("[]\n")
-	} else {
-		sb.WriteString("[\n")
-		for i, raw := range rows {
-			if i > 0 {
-				sb.WriteString(",\n")
-			}
-			sb.WriteString("\t")
-			sb.WriteString(strings.TrimSpace(string(raw)))
-		}
-		sb.WriteString("\n]\n")
-	}
-	if dir := filepath.Dir(path); dir != "" && dir != "." {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-	}
-	return os.WriteFile(path, []byte(sb.String()), 0o644)
+	return ikeybindings.WriteRaws(path, rows)
 }
 
 // resolveKeybindingTarget canonicalizes a write-back target ID:
@@ -559,7 +519,7 @@ func (a *App) filterKeybindingRaws(raws []json.RawMessage, canonical string) ([]
 }
 
 func newKeybindingRowRaw(key, command string) (json.RawMessage, error) {
-	return json.Marshal(keybindingFileEntry{Key: key, Command: command})
+	return ikeybindings.NewRowRaw(key, command)
 }
 
 // setUserKeybinding replaces all of a command's user rows with one
@@ -672,39 +632,22 @@ func canonicalKeyName(k ui.Key) (string, bool) {
 	return "", false
 }
 
-// kbConflictKind is the conflict tier for one chord.
-type kbConflictKind int
-
 const (
-	conflictTrue kbConflictKind = iota
-	conflictEditorPriority
+	conflictTrue           = ikeybindings.ConflictTrue
+	conflictEditorPriority = ikeybindings.ConflictEditorPriority
 )
 
-// kbConflictSource marks where a party's chord comes from.
-type kbConflictSource string
+type kbConflictSource = ikeybindings.ConflictSource
 
 const (
-	kbSourceDefault       kbConflictSource = "default"       // registry default (loop-registered or EditorHandled)
-	kbSourceUser          kbConflictSource = "user"          // current keybindings.json model row
-	kbSourceEditorDefault kbConflictSource = "editorDefault" // editor.DefaultBindings()
-	kbSourceEsc           kbConflictSource = "esc"           // escShortcutOccupancy() component
+	kbSourceDefault       = ikeybindings.SourceDefault
+	kbSourceUser          = ikeybindings.SourceUser
+	kbSourceEditorDefault = ikeybindings.SourceEditorDefault
+	kbSourceEsc           = ikeybindings.SourceEsc
 )
 
-// keybindingConflictParty is one side of a chord conflict.
-type keybindingConflictParty struct {
-	ID         string
-	Source     kbConflictSource
-	EditorSide bool
-	Remove     bool // user "-cmd" unbind row
-}
-
-// keybindingConflict is one occupied chord with ≥2 parties the
-// rules below report. Chord is the display text (ShortcutText
-type keybindingConflict struct {
-	Chord   string
-	Kind    kbConflictKind
-	Parties []keybindingConflictParty
-}
+type keybindingConflictParty = ikeybindings.ConflictParty
+type keybindingConflict = ikeybindings.Conflict
 
 // keybindingConflicts builds the occupancy table from: registry
 func (a *App) keybindingConflicts() []keybindingConflict {
@@ -753,26 +696,8 @@ func (a *App) keybindingConflicts() []keybindingConflict {
 	var out []keybindingConflict
 	for _, k := range order {
 		g := groups[k]
-		appIDs := map[string]bool{}
-		allEsc := true
-		hasEditor := false
-		for _, p := range g.parties {
-			if p.EditorSide {
-				hasEditor = true
-				continue
-			}
-			appIDs[p.ID] = true
-			if p.Source != kbSourceEsc {
-				allEsc = false
-			}
-		}
-		var kind kbConflictKind
-		switch {
-		case len(appIDs) >= 2 && !allEsc:
-			kind = conflictTrue
-		case len(appIDs) == 1 && hasEditor:
-			kind = conflictEditorPriority
-		default:
+		kind, ok := ikeybindings.ClassifyConflict(g.parties)
+		if !ok {
 			continue
 		}
 		out = append(out, keybindingConflict{Chord: chordDisplay(g.parts), Kind: kind, Parties: g.parties})

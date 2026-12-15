@@ -477,7 +477,7 @@ func (a *App) fileTree() {
 			row.ContextMenu(func(m *ui.Menu) {
 				a.fileContextMenu(m, n)
 				if n.IsDir {
-					m.Item("Find in Folder…").OnClick(func() { a.openSearchInFolder(n.Rel) })
+					m.Item(locales.MenuFindInFolder()).OnClick(func() { a.openSearchInFolder(n.Rel) })
 				}
 			})
 			row.Tooltip(n.Rel)

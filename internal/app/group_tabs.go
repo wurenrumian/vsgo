@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vsgo/internal/buffers"
+	"vsgo/internal/locales"
 )
 
 // groupTabBar is one group's own tab strip (D-09/D-11).
@@ -281,25 +282,25 @@ func (a *App) groupBarMenu(m *ui.Menu, g *editorGroup) {
 	if g == nil {
 		return
 	}
-	m.Item("Focus Group").OnClick(func() { a.focusGroup(g) })
-	m.Item("Split Right").OnClick(func() {
+	m.Item(locales.MenuFocusGroup()).OnClick(func() { a.focusGroup(g) })
+	m.Item(locales.MenuSplitRight()).OnClick(func() {
 		a.focusGroup(g)
 		a.splitEditorRight()
 	})
-	m.Item("Split Down").OnClick(func() {
+	m.Item(locales.MenuSplitDown()).OnClick(func() {
 		a.focusGroup(g)
 		a.splitEditorDown()
 	})
 	if a.groupCount() > 1 {
 		m.Separator()
-		m.Item("Close Group").OnClick(func() { a.closeGroup(g) })
+		m.Item(locales.MenuCloseGroup()).OnClick(func() { a.closeGroup(g) })
 	}
 }
 
 func (a *App) groupTabMenu(m *ui.Menu, g *editorGroup, t groupTab, doc *buffers.Doc) {
 	closeEntry := func() { a.closeTabInGroup(g, t.ID) }
 	if t.Kind == tabFile && doc != nil {
-		m.Item("Open to the Side").OnClick(func() { a.openFileToSide(t.Rel) })
+		m.Item(locales.MenuOpenToSide()).OnClick(func() { a.openFileToSide(t.Rel) })
 		if a.groupCount() > 1 {
 			move := func(delta int, wrap bool) {
 				a.activateTabInGroup(g, t.ID)
@@ -309,33 +310,33 @@ func (a *App) groupTabMenu(m *ui.Menu, g *editorGroup, t groupTab, doc *buffers.
 				}
 				a.moveActiveTabDirection(delta)
 			}
-			m.Item("Move to Next Group").OnClick(func() { move(1, true) })
-			m.Item("Move to Left Group").OnClick(func() { move(-1, false) })
-			m.Item("Move to Right Group").OnClick(func() { move(1, false) })
+			m.Item(locales.MenuMoveToNextGroup()).OnClick(func() { move(1, true) })
+			m.Item(locales.MenuMoveToLeftGroup()).OnClick(func() { move(-1, false) })
+			m.Item(locales.MenuMoveToRightGroup()).OnClick(func() { move(1, false) })
 		}
-		m.Item("Move Editor to New Window").OnClick(func() { a.detachTabToEditorWindow(g, t) })
-		m.Item("Reopen Tab in Window…").OnClick(func() { a.openMoveTabWindowPickerFor(g, t) })
+		m.Item(locales.MenuMoveEditorToNewWindow()).OnClick(func() { a.detachTabToEditorWindow(g, t) })
+		m.Item(locales.MenuReopenTabInWindow()).OnClick(func() { a.openMoveTabWindowPickerFor(g, t) })
 		m.Separator()
 	}
 	if t.Kind == tabFile && doc != nil {
 		if doc.Transient {
-			m.Item("Keep Open").OnClick(func() { a.toggleTabPreview(doc.Rel) })
+			m.Item(locales.MenuKeepOpen()).OnClick(func() { a.toggleTabPreview(doc.Rel) })
 			m.Separator()
 		} else if !doc.Buffer.Modified() {
-			m.Item("Make Preview").OnClick(func() { a.toggleTabPreview(doc.Rel) })
+			m.Item(locales.MenuMakePreview()).OnClick(func() { a.toggleTabPreview(doc.Rel) })
 			m.Separator()
 		}
 	}
-	m.Item("Close").OnClick(closeEntry)
-	m.Item("Close Others").OnClick(func() { a.closeOthersInGroup(g, t.ID) })
-	m.Item("Close to the Right").OnClick(func() { a.closeTabsToRightInGroup(g, t.ID) })
-	m.Item("Close Saved").OnClick(func() { a.closeSavedInGroup(g) })
-	m.Item("Close All in Group").OnClick(func() { a.closeAllInGroup(g) })
-	m.Item("Close All Editors").OnClick(func() { a.closeAllDocs() })
+	m.Item(locales.MenuClose()).OnClick(closeEntry)
+	m.Item(locales.MenuCloseOthers()).OnClick(func() { a.closeOthersInGroup(g, t.ID) })
+	m.Item(locales.MenuCloseToRight()).OnClick(func() { a.closeTabsToRightInGroup(g, t.ID) })
+	m.Item(locales.MenuCloseSaved()).OnClick(func() { a.closeSavedInGroup(g) })
+	m.Item(locales.MenuCloseAllInGroup()).OnClick(func() { a.closeAllInGroup(g) })
+	m.Item(locales.MenuCloseAllEditors()).OnClick(func() { a.closeAllDocs() })
 	if t.Kind == tabFile && doc != nil {
 		m.Separator()
 		saveCmd, _ := a.commandByID("workbench.action.files.save")
-		m.Item("Save").Shortcut(saveCmd.DefaultMods, saveCmd.DefaultKey).OnClick(func() { a.saveDoc(doc) })
+		m.Item(locales.MenuSave()).Shortcut(saveCmd.DefaultMods, saveCmd.DefaultKey).OnClick(func() { a.saveDoc(doc) })
 	}
 }
 

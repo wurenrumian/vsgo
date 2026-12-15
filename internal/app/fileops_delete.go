@@ -20,7 +20,7 @@ import (
 )
 
 func supportsRecycleBinOn(isLocal bool, goos string) bool {
-	return isLocal && goos == "windows"
+	return isLocal && (goos == "windows" || goos == "darwin" || goos == "linux")
 }
 
 func supportsRecycleBin(isLocal bool) bool {
@@ -443,7 +443,7 @@ func (a *App) performDeleteCaptured(ctx context.Context, t transport.Transport, 
 		locales.ToastCouldNotMoveToRecycleBin(rel, rerr.Error()))
 }
 
-// recycleBin moves abs (a local absolute path) to the Windows Recycle Bin.
+// recycleBin moves abs (a local absolute path) to the OS trash/Recycle Bin.
 var recycleBin = func(ctx context.Context, abs string, isDir bool) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -451,25 +451,61 @@ var recycleBin = func(ctx context.Context, abs string, isDir bool) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if runtime.GOOS != "windows" {
-		return fmt.Errorf("recycle bin is Windows-only")
+	switch runtime.GOOS {
+	case "windows":
+		const script = `Add-Type -AssemblyName Microsoft.VisualBasic; ` +
+			`if ($env:VSGO_DELETE_ISDIR -eq '1') { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($env:VSGO_DELETE_PATH, [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs, [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin) } ` +
+			`else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($env:VSGO_DELETE_PATH, [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs, [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin) }`
+		dirFlag := "0"
+		if isDir {
+			dirFlag = "1"
+		}
+		cmd := procutil.NoWindow(exec.CommandContext(ctx, "powershell",
+			"-NoProfile", "-NonInteractive", "-Command", script))
+		cmd.Env = append(os.Environ(),
+			"VSGO_DELETE_PATH="+abs,
+			"VSGO_DELETE_ISDIR="+dirFlag,
+		)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	case "darwin":
+		if _, err := exec.LookPath("trash"); err == nil {
+			out, err := exec.CommandContext(ctx, "trash", abs).CombinedOutput()
+			if err != nil {
+				return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+			}
+			return nil
+		}
+		cmd := exec.CommandContext(ctx, "osascript",
+			"-e", "on run argv",
+			"-e", `tell application "Finder" to delete POSIX file (item 1 of argv)`,
+			"-e", "end run",
+			"--", abs)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	case "linux":
+		if _, err := exec.LookPath("gio"); err == nil {
+			out, err := exec.CommandContext(ctx, "gio", "trash", "--", abs).CombinedOutput()
+			if err != nil {
+				return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+			}
+			return nil
+		}
+		if _, err := exec.LookPath("trash-put"); err == nil {
+			out, err := exec.CommandContext(ctx, "trash-put", "--", abs).CombinedOutput()
+			if err != nil {
+				return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
+			}
+			return nil
+		}
+		return fmt.Errorf("no local trash utility found (install gio or trash-cli)")
+	default:
+		return fmt.Errorf("local trash is not supported on %s", runtime.GOOS)
 	}
-	const script = `Add-Type -AssemblyName Microsoft.VisualBasic; ` +
-		`if ($env:VSGO_DELETE_ISDIR -eq '1') { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($env:VSGO_DELETE_PATH, [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs, [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin) } ` +
-		`else { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($env:VSGO_DELETE_PATH, [Microsoft.VisualBasic.FileIO.UIOption]::OnlyErrorDialogs, [Microsoft.VisualBasic.FileIO.RecycleOption]::SendToRecycleBin) }`
-	dirFlag := "0"
-	if isDir {
-		dirFlag = "1"
-	}
-	cmd := procutil.NoWindow(exec.CommandContext(ctx, "powershell",
-		"-NoProfile", "-NonInteractive", "-Command", script))
-	cmd.Env = append(os.Environ(),
-		"VSGO_DELETE_PATH="+abs,
-		"VSGO_DELETE_ISDIR="+dirFlag,
-	)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
-	}
-	return nil
 }

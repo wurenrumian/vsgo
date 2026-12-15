@@ -38,22 +38,20 @@ jobs:
           go-version-file: go.mod
 
       # Tag builds must not ship a version-skewed binary: the git tag
-      # (sans leading v), mygo.json "version", and main.go appVersion
-      # are double-written and must agree before anything builds.
+      # (sans leading v) and mygo.json "version" must agree (main.go embeds mygo.json).
       - name: Verify tag/version consistency
         if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
           TAG_VER="${GITHUB_REF_NAME#v}"
           JSON_VER="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' mygo.json | head -n 1)"
-          GO_VER="$(sed -n 's/.*const appVersion = "\([^"]*\)".*/\1/p' main.go | head -n 1)"
-          echo "tag=$TAG_VER mygo.json=$JSON_VER main.go appVersion=$GO_VER"
-          if [ -z "$JSON_VER" ] || [ -z "$GO_VER" ]; then
-            echo "::error::could not read version from mygo.json/main.go"
+          echo "tag=$TAG_VER mygo.json=$JSON_VER"
+          if [ -z "$JSON_VER" ]; then
+            echo "::error::could not read version from mygo.json"
             exit 1
           fi
-          if [ "$TAG_VER" != "$JSON_VER" ] || [ "$TAG_VER" != "$GO_VER" ]; then
-            echo "::error::version mismatch: tag=$TAG_VER mygo.json=$JSON_VER main.go appVersion=$GO_VER"
+          if [ "$TAG_VER" != "$JSON_VER" ]; then
+            echo "::error::version mismatch: tag=$TAG_VER mygo.json=$JSON_VER"
             exit 1
           fi
 
