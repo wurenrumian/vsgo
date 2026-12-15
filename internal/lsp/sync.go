@@ -26,19 +26,9 @@ type trackedDoc struct {
 	openMu sync.Mutex
 }
 
-func (td *trackedDoc) docURI() string {
-	if td.uri != "" {
-		return td.uri
-	}
-	return td.src.URI()
-}
+func (td *trackedDoc) docURI() string { return td.uri }
 
-func (td *trackedDoc) docLang() string {
-	if td.lang != "" {
-		return td.lang
-	}
-	return td.src.LanguageID()
-}
+func (td *trackedDoc) docLang() string { return td.lang }
 
 // Track registers a doc without blocking on in-flight server startup.
 func (m *Manager) Track(src DocSource) {

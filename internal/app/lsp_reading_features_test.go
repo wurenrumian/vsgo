@@ -78,12 +78,14 @@ func TestDocumentHighlightsPaintTextBackgrounds(t *testing.T) {
 		}, nil
 	}
 	tk := a.docHLGen.Next()
+	posted := make(chan func(), 1)
+	a.postMu.Lock()
+	a.post = func(fn func()) { posted <- fn }
+	a.postMu.Unlock()
 	a.fetchDocHighlights(d, d.State, tk)
 	<-done
-	applyDocHighlights(d.State, []lsp.DocumentHighlight{
-		{Start: 17, End: 18, Kind: 3},
-		{Start: 31, End: 32, Kind: 2},
-	})
+	apply := <-posted
+	apply()
 	if len(d.State.TextBackgrounds) != 2 {
 		t.Fatalf("TextBackgrounds = %d, want 2", len(d.State.TextBackgrounds))
 	}

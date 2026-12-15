@@ -44,7 +44,7 @@ func TestNavigateUnsupported(t *testing.T) {
 	buf := editor.NewBuffer("package x\n")
 	doc := &fakeDoc{uri: uri, buf: buf}
 	srv := &server{encoding: "utf-16"} // no providers, no client: gate must fire first
-	mgr.docs[uri] = &trackedDoc{src: doc, server: srv, opened: true}
+	mgr.docs[uri] = &trackedDoc{src: doc, uri: uri, lang: "go", server: srv, opened: true}
 	ctx := context.Background()
 	if _, err := mgr.TypeDefinition(ctx, uri, 0); !errors.Is(err, ErrUnsupportedNavigation) {
 		t.Fatalf("TypeDefinition err = %v, want ErrUnsupportedNavigation", err)
@@ -213,7 +213,7 @@ func TestRangeFormatAndWorkspaceSymbolsUnsupported(t *testing.T) {
 	buf := editor.NewBuffer("package x\n")
 	doc := &fakeDoc{uri: uri, buf: buf}
 	srv := &server{encoding: "utf-8", client: &rpcClient{}}
-	mgr.docs[uri] = &trackedDoc{src: doc, server: srv, opened: true}
+	mgr.docs[uri] = &trackedDoc{src: doc, uri: uri, lang: "go", server: srv, opened: true}
 	mgr.servers["gopls|file:///x"] = srv
 	ctx := context.Background()
 	if _, err := mgr.RangeFormat(ctx, uri, 0, 5, 4, true); !errors.Is(err, ErrUnsupportedRangeFormat) {
