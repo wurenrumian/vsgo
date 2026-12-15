@@ -436,6 +436,9 @@ func (lw *localWatcher) flushWithCreated(ctx context.Context, dirs, files, creat
 		for dir := range dirs {
 			proj.InvalidateDir(dir)
 		}
+		if len(dirs) > 0 && lw.bundle != nil {
+			lw.bundle.invalidateFileList()
+		}
 		if lw.bundle != nil && lw.bundle.lspm != nil {
 			lw.bundle.lspm.NotifyWatchedFiles(watched)
 		}

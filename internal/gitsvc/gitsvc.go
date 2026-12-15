@@ -72,8 +72,10 @@ type Service struct {
 	prefixMu    sync.Mutex
 	prefixKnown bool // prefix is settled (success or genuine non-repo)
 	// cmd serializes index-touching commands against .git/index.lock
-	// races; read-only queries (log/branches/show) do not take it.
+	// races; net serializes network-only commands (fetch/push) so long
+	// network ops do not block local status refreshes or staging.
 	cmd sync.Mutex
+	net sync.Mutex
 }
 
 func New(t transport.Transport) *Service { return &Service{t: t} }
@@ -226,9 +228,9 @@ func (s *Service) toRepo(projectRel string) string {
 
 // Refresh parses porcelain v2 with --untracked-files=all (per-file rows).
 // Genuine non-repo: NotRepo. Other failures: Err set, NotRepo false.
+// Uses --no-optional-locks so it never takes .git/index.lock and can run
+// concurrently with long-running fetch/push commands.
 func (s *Service) Refresh(ctx context.Context) *Status {
-	s.cmd.Lock()
-	defer s.cmd.Unlock()
 	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("status", "--porcelain=v2", "-z", "--branch",
 		"--untracked-files=all", "--ignored=matching")...)
 	if err != nil {

@@ -1,10 +1,11 @@
 package app
 
 import (
-	"context"
 	"slices"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
+	"vsgo/internal/transport"
 )
 
 func (a *App) bufsPathURI(rel string) string {
@@ -118,6 +119,34 @@ func (a *App) reopenClosedEditor() {
 	if a.bufs == nil || a.proj == nil || a.proj.T == nil {
 		return
 	}
+	ctx := a.gitCtx()
+	if _, isLocal := a.proj.T.(*transport.Local); !isLocal {
+		if len(a.closedStack) == 0 {
+			return
+		}
+		top := a.closedStack[len(a.closedStack)-1]
+		a.closedStack = a.closedStack[:len(a.closedStack)-1]
+		if _, ok := a.bufs.Get(top); ok {
+			a.openRel(top, nil, false)
+			return
+		}
+		t := a.proj.T
+		bundle := a.activeBundle
+		bg.Go(func() {
+			_, err := t.Stat(ctx, top)
+			a.postRun(func() {
+				if !a.bundleIsActive(bundle) || ctx.Err() != nil {
+					return
+				}
+				if err != nil {
+					a.reopenClosedEditor()
+					return
+				}
+				a.openRel(top, nil, false)
+			})
+		})
+		return
+	}
 	for len(a.closedStack) > 0 {
 		top := a.closedStack[len(a.closedStack)-1]
 		a.closedStack = a.closedStack[:len(a.closedStack)-1]
@@ -125,7 +154,7 @@ func (a *App) reopenClosedEditor() {
 			a.openRel(top, nil, false)
 			return
 		}
-		if _, err := a.proj.T.Stat(context.Background(), top); err != nil {
+		if _, err := a.proj.T.Stat(ctx, top); err != nil {
 			continue
 		}
 		if a.openRel(top, nil, false) != nil {

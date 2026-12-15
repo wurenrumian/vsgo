@@ -235,8 +235,8 @@ func (s *Service) DeleteRemoteBranch(ctx context.Context, remote, branch string)
 	if !validBranchName(remote) || !validBranchName(branch) {
 		return errors.New("invalid branch name")
 	}
-	s.cmd.Lock()
-	defer s.cmd.Unlock()
+	s.net.Lock()
+	defer s.net.Unlock()
 	if _, err := s.t.Run(ctx, ".", "git", safeReadArgs("check-ref-format", "refs/heads/"+branch)...); err != nil {
 		return err
 	}
@@ -259,8 +259,8 @@ func (s *Service) hasUpstream(ctx context.Context) bool {
 
 // Fetch fetches all remotes with pruning; ErrNoRemote if none configured.
 func (s *Service) Fetch(ctx context.Context) error {
-	s.cmd.Lock()
-	defer s.cmd.Unlock()
+	s.net.Lock()
+	defer s.net.Unlock()
 	remotes, err := s.remotes(ctx)
 	if err != nil {
 		return err
@@ -292,8 +292,8 @@ func (s *Service) Pull(ctx context.Context) error {
 
 // Push pushes to upstream; never guesses one (--set-upstream refused).
 func (s *Service) Push(ctx context.Context) error {
-	s.cmd.Lock()
-	defer s.cmd.Unlock()
+	s.net.Lock()
+	defer s.net.Unlock()
 	remotes, err := s.remotes(ctx)
 	if err != nil {
 		return err

@@ -12,3 +12,7 @@ import (
 func dialAgent() (io.ReadWriteCloser, error) {
 	return winio.DialPipe(`\\.\pipe\openssh-ssh-agent`, nil)
 }
+
+func dialAgentAt(addr string) (io.ReadWriteCloser, error) {
+	return winio.DialPipe(addr, nil)
+}

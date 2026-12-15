@@ -216,13 +216,24 @@ func (a *App) openFilesPicker() {
 	a.showPicker()
 	a.resetPickerSelection()
 	a.focusPickerInput()
-	proj, git := a.proj, a.git
+	proj, git, bundle := a.proj, a.git, a.activeBundle
+	if bundle != nil {
+		if cached, hit := bundle.getFileList(); hit {
+			a.fileCands = cached
+			a.endPickerLoad(gen)
+			a.fileCandsVer.Update(func(v int) int { return v + 1 })
+			return
+		}
+	}
 	ctx, cancel := context.WithCancel(a.gitCtx())
 	a.setPickerFilesCancel(cancel)
 	bg.Go(func() {
 		files, ok := git.FileList(ctx)
 		if !ok {
 			files = proj.WalkAllCtx(ctx, 16, 20000)
+		}
+		if ctx.Err() == nil && bundle != nil {
+			bundle.setFileList(files)
 		}
 		a.postRun(func() {
 			if !gen.Current() {

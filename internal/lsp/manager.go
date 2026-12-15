@@ -74,6 +74,11 @@ type Manager struct {
 	clangdProbed    bool
 	clangdProbedCmd string
 
+	// rootStatMu caches findRoot marker Stat lookups (30s TTL) to avoid
+	// repeated serial SFTP Stat RTTs over SSH when opening files.
+	rootStatMu sync.Mutex
+	rootStats  map[string]cachedRootStat
+
 	// OnDiagnostics: codes parallel to diags ("" = no code). Read goroutine.
 	OnDiagnostics func(uri string, diags []editor.Diagnostic, codes []string)
 	// ConfigurationFunc answers workspace/configuration (nil = null arrays).

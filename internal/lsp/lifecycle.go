@@ -152,6 +152,7 @@ func (m *Manager) clearRestartState() {
 	m.lookMissing = nil
 	m.stateMu.Unlock()
 	m.resetClangdProbe()
+	m.clearRootStatCache()
 }
 
 // SetCommandOverride replaces the server command overrides safely and
@@ -169,6 +170,7 @@ func (m *Manager) SetCommandOverride(overrides map[string]string) {
 	}
 	m.stateMu.Unlock()
 	m.resetClangdProbe()
+	m.clearRootStatCache()
 }
 
 // lookPathOK caches misses 60s by command string; hits are never cached.

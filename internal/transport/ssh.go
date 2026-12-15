@@ -17,11 +17,16 @@ import (
 // SSHConfig describes one SSH connection. Password is memory-only;
 // callers must never persist it.
 type SSHConfig struct {
-	Host         string // hostname, IP, or ssh_config alias if resolvable by caller
-	User         string
-	Port         int // 0 means 22
-	IdentityFile string
-	Password     string
+	Host           string // hostname, IP, or ssh_config alias if resolvable by caller
+	User           string
+	Port           int // 0 means 22
+	IdentityFile   string
+	IdentityFiles  []string // additional identity files from ssh_config
+	IdentitiesOnly bool     // only offer explicitly configured identity files
+	IdentityAgent  string   // custom agent socket/pipe path, "none", or ""/SSH_AUTH_SOCK
+	ProxyJump      string   // comma-separated jump hosts [user@]host[:port], or "none"
+	SSHConfigPath  string   // optional ssh_config path for resolving ProxyJump aliases
+	Password       string
 	// Root: absolute, "~"-relative, or "."/"" = SFTP login directory.
 	Root string
 	Logf func(format string, args ...any)
@@ -32,11 +37,14 @@ type SSHConfig struct {
 	// KnownHostsPath overrides ~/.ssh/known_hosts; empty = default.
 	KnownHostsPath string
 	// KeepAliveSeconds: keepalive probe interval (0 disables, no default
-	// invented). A failed probe closes the client.
+	// invented).
 	KeepAliveSeconds int
 	// KeepAliveInterval (>0) takes precedence over KeepAliveSeconds;
 	// allows sub-second intervals. <=0 falls back to KeepAliveSeconds.
 	KeepAliveInterval time.Duration
+	// KeepAliveCountMax is consecutive keepalive timeouts tolerated before
+	// disconnecting (<=0 defaults to 3). Hard transport errors close immediately.
+	KeepAliveCountMax int
 }
 
 // ConnState: ConnConnected -> ConnLost (keepalive death) or
@@ -70,7 +78,8 @@ type SSH struct {
 	root          string // absolute POSIX path on the remote
 	home          string // remote login directory (SFTP Getwd at connect)
 	lookMu        sync.Mutex
-	lookCache     map[string]string // command -> resolved path ("" = not found)
+	lookCache     map[string]string       // command -> resolved path ("" = not found)
+	lookInflight  map[string]*resolveCall // per-command singleflight
 	keepAliveStop chan struct{}
 	keepAliveOnce sync.Once
 	// keepAlivePaused: parked bundles do not probe or report disconnect.
@@ -82,6 +91,8 @@ type SSH struct {
 	intentionalClose atomic.Bool
 	connState        atomic.Int32
 	agentConn        io.Closer
+	jumpConns        []*ssh.Client
+	jumpAgentConns   []io.Closer
 	// onDisconnect: fired at most once, never on intentional Close.
 	disconnectMu   sync.Mutex
 	onDisconnect   func(error)
@@ -208,14 +219,22 @@ func (s *SSH) closeInternal() error {
 		first = true
 		s.closed.Store(true)
 		s.stopKeepAlive()
-		if s.sftp != nil {
-			_ = s.sftp.Close()
-		}
+		// Close the underlying SSH connection before SFTP so a dead/stalled
+		// peer cannot block sftp.Close waiting for a channel-close reply.
 		if s.conn != nil {
 			s.closeErr = s.conn.Close()
 		}
+		if s.sftp != nil {
+			_ = s.sftp.Close()
+		}
+		for i := len(s.jumpConns) - 1; i >= 0; i-- {
+			_ = s.jumpConns[i].Close()
+		}
 		if s.agentConn != nil {
 			_ = s.agentConn.Close()
+		}
+		for _, ac := range s.jumpAgentConns {
+			_ = ac.Close()
 		}
 	})
 	if !first {

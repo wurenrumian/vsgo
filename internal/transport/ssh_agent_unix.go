@@ -13,7 +13,11 @@ func dialAgent() (io.ReadWriteCloser, error) {
 	if sock == "" {
 		return nil, nil
 	}
-	conn, err := net.Dial("unix", sock)
+	return dialAgentAt(sock)
+}
+
+func dialAgentAt(addr string) (io.ReadWriteCloser, error) {
+	conn, err := net.Dial("unix", expandHome(addr))
 	if err != nil {
 		return nil, err
 	}

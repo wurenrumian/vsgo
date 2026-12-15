@@ -1,9 +1,14 @@
 package transport
 
 import (
+	"errors"
 	"fmt"
 	"time"
 )
+
+const defaultKeepAliveCountMax = 3
+
+var errKeepAliveTimeout = errors.New("keepalive timed out")
 
 // PauseKeepAlive stops probes without closing; ResumeKeepAlive re-arms.
 func (s *SSH) PauseKeepAlive()  { s.keepAlivePaused.Store(true) }
@@ -26,7 +31,10 @@ func (s *SSH) notifyDisconnect(err error) {
 	})
 }
 
-// startKeepAlive: a failed probe closes the client; never retries here.
+// startKeepAlive probes periodically; hard transport errors disconnect
+// immediately, while reply timeouts tolerate KeepAliveCountMax (default 3)
+// consecutive intervals before closing the client. Only one SendRequest is
+// kept in flight at a time because x/crypto/ssh serializes global requests.
 func (s *SSH) startKeepAlive() {
 	interval := s.cfg.KeepAliveInterval
 	if interval <= 0 && s.cfg.KeepAliveSeconds > 0 {
@@ -35,53 +43,68 @@ func (s *SSH) startKeepAlive() {
 	if interval <= 0 || s.conn == nil {
 		return
 	}
+	maxMisses := s.cfg.KeepAliveCountMax
+	if maxMisses <= 0 {
+		maxMisses = defaultKeepAliveCountMax
+	}
 	s.keepAliveStop = make(chan struct{})
 	go func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
+		var pending chan error
+		consecutiveTimeouts := 0
 		for {
 			select {
 			case <-s.keepAliveStop:
 				return
 			case <-ticker.C:
 				if s.keepAlivePaused.Load() || s.closed.Load() {
+					consecutiveTimeouts = 0
 					continue // parked (app-level pause) or closing
 				}
-				if err := s.probeKeepAlive(interval); err != nil {
-					if s.closed.Load() {
-						return // closing: Close owns teardown/logging
-					}
-					if s.keepAlivePaused.Load() {
-						// Parked mid-probe: do not close/report; re-detected after resume.
+				if pending == nil {
+					ch := make(chan error, 1)
+					pending = ch
+					go func() {
+						_, _, err := s.conn.SendRequest("keepalive@openssh.com", true, nil)
+						ch <- err
+					}()
+				}
+				var err error
+				select {
+				case err = <-pending:
+					pending = nil
+				case <-s.keepAliveStop:
+					return
+				case <-time.After(interval):
+					err = fmt.Errorf("ssh: %w after %s waiting for a reply", errKeepAliveTimeout, interval)
+				}
+				if err == nil {
+					consecutiveTimeouts = 0
+					continue
+				}
+				if s.closed.Load() {
+					return // closing: Close owns teardown/logging
+				}
+				if s.keepAlivePaused.Load() {
+					consecutiveTimeouts = 0
+					continue
+				}
+				if errors.Is(err, errKeepAliveTimeout) {
+					consecutiveTimeouts++
+					if consecutiveTimeouts < maxMisses {
+						s.cfg.logf("ssh: keepalive timeout (%d/%d): %v", consecutiveTimeouts, maxMisses, err)
 						continue
 					}
-					s.cfg.logf("ssh: keepalive failed: %v", err)
-					// Full close so later ops fail with errClosed; notify once.
-					s.closeInternal()
-					s.notifyDisconnect(err)
-					return
 				}
+				s.cfg.logf("ssh: keepalive failed: %v", err)
+				// Full close so later ops fail with errClosed; notify once.
+				s.closeInternal()
+				s.notifyDisconnect(err)
+				return
 			}
 		}
 	}()
-}
-
-// probeKeepAlive bounds SendRequest (which has no deadline) by timeout;
-// a nil error from the stop case means shutting down, not healthy.
-func (s *SSH) probeKeepAlive(timeout time.Duration) error {
-	done := make(chan error, 1)
-	go func() {
-		_, _, err := s.conn.SendRequest("keepalive@openssh.com", true, nil)
-		done <- err
-	}()
-	select {
-	case err := <-done:
-		return err
-	case <-s.keepAliveStop:
-		return nil
-	case <-time.After(timeout):
-		return fmt.Errorf("ssh: keepalive timed out after %s waiting for a reply", timeout)
-	}
 }
 
 func (s *SSH) stopKeepAlive() {

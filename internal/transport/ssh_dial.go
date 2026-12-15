@@ -20,8 +20,11 @@ import (
 	"golang.org/x/crypto/ssh/agent"
 )
 
-// agentDial opens the SSH agent connection (test seam: var).
+// agentDial opens the default SSH agent connection (test seam: var).
 var agentDial = dialAgent
+
+// agentDialAt opens a custom IdentityAgent socket/pipe (test seam: var).
+var agentDialAt = dialAgentAt
 
 func (c SSHConfig) logf(format string, args ...any) {
 	if c.Logf != nil {
@@ -99,6 +102,57 @@ func keyboardInteractiveAuth(password string) ssh.AuthMethod {
 	})
 }
 
+func collectIdentityFiles(cfg SSHConfig) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(p string) {
+		p = strings.TrimSpace(p)
+		if p != "" && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	add(cfg.IdentityFile)
+	for _, p := range cfg.IdentityFiles {
+		add(p)
+	}
+	return out
+}
+
+func identityAllowedPubKeys(files []string, password string) map[string]bool {
+	allowed := map[string]bool{}
+	for _, f := range files {
+		expanded := expandHome(f)
+		if pubBytes, err := os.ReadFile(expanded + ".pub"); err == nil {
+			if pub, _, _, _, perr := ssh.ParseAuthorizedKey(pubBytes); perr == nil {
+				allowed[string(pub.Marshal())] = true
+				continue
+			}
+		}
+		if keyBytes, err := os.ReadFile(expanded); err == nil {
+			signer, perr := ssh.ParsePrivateKey(keyBytes)
+			if perr != nil && password != "" {
+				signer, perr = ssh.ParsePrivateKeyWithPassphrase(keyBytes, []byte(password))
+			}
+			if perr == nil && signer != nil {
+				allowed[string(signer.PublicKey().Marshal())] = true
+			}
+		}
+	}
+	return allowed
+}
+
+func dialAgentForConfig(cfg SSHConfig) (io.ReadWriteCloser, error) {
+	ia := strings.TrimSpace(cfg.IdentityAgent)
+	if strings.EqualFold(ia, "none") {
+		return nil, nil
+	}
+	if ia == "" || ia == "SSH_AUTH_SOCK" || ia == "$SSH_AUTH_SOCK" {
+		return agentDial()
+	}
+	return agentDialAt(ia)
+}
+
 // sshAuthMethods builds the auth chain. The hint explains an unusable
 // security-key file (never aborts alone). Returned closer owns the
 // agent connection: caller stores it or closes it on any failure.
@@ -112,40 +166,69 @@ func sshAuthMethods(cfg SSHConfig) ([]ssh.AuthMethod, io.Closer, string, error) 
 		}
 		return nil, nil, "", err
 	}
-	if conn, err := agentDial(); err == nil && conn != nil {
-		agentConn = conn
-		ag := agent.NewClient(conn)
-		methods = append(methods, ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
-			signers, err := ag.Signers()
-			if err != nil {
-				cfg.logf("ssh: agent signer list failed (%v); trying other auth methods", err)
-				return nil, err
-			}
-			return wrapAgentSigners(signers, cfg.logf), nil
-		}))
-		cfg.logf("ssh: using agent")
+	idFiles := collectIdentityFiles(cfg)
+	var allowedAgentPubs map[string]bool
+	if cfg.IdentitiesOnly && len(idFiles) > 0 {
+		allowedAgentPubs = identityAllowedPubKeys(idFiles, cfg.Password)
 	}
-	if cfg.IdentityFile != "" {
-		keyBytes, err := os.ReadFile(expandHome(cfg.IdentityFile))
-		if err != nil {
-			return fail(fmt.Errorf("ssh: reading identity file: %w", err))
-		}
-		signer, err := ssh.ParsePrivateKey(keyBytes)
-		if err != nil && cfg.Password != "" {
-			signer, err = ssh.ParsePrivateKeyWithPassphrase(keyBytes, []byte(cfg.Password))
-		}
-		if err != nil {
-			if isSKIdentityFile(cfg.IdentityFile, keyBytes) {
-				skHint = fmt.Sprintf("identity file %s is a security-key (sk-*) key and cannot be used directly; load it into your SSH agent first (ssh-add -K %s)", cfg.IdentityFile, cfg.IdentityFile)
-				cfg.logf("ssh: %s; trying other auth methods", skHint)
-			} else {
-				// Unusable key must not abort: other methods may succeed.
-				cfg.logf("ssh: identity file unusable (%v); trying other auth methods", err)
-			}
+	if conn, err := dialAgentForConfig(cfg); err == nil && conn != nil {
+		if !cfg.IdentitiesOnly || len(allowedAgentPubs) > 0 {
+			agentConn = conn
+			ag := agent.NewClient(conn)
+			methods = append(methods, ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+				signers, err := ag.Signers()
+				if err != nil {
+					cfg.logf("ssh: agent signer list failed (%v); trying other auth methods", err)
+					return nil, err
+				}
+				if len(allowedAgentPubs) > 0 {
+					filtered := make([]ssh.Signer, 0, len(signers))
+					for _, sg := range signers {
+						if allowedAgentPubs[string(sg.PublicKey().Marshal())] {
+							filtered = append(filtered, sg)
+						}
+					}
+					signers = filtered
+				}
+				return wrapAgentSigners(signers, cfg.logf), nil
+			}))
+			cfg.logf("ssh: using agent")
 		} else {
-			methods = append(methods, ssh.PublicKeys(signer))
+			_ = conn.Close()
 		}
-	} else {
+	}
+	if len(idFiles) > 0 {
+		// Preserve strict error when caller explicitly passed a single cfg.IdentityFile
+		// (not a multi-file ssh_config list).
+		strictSingle := len(idFiles) == 1 && len(cfg.IdentityFiles) == 0
+		var fileSigners []ssh.Signer
+		for _, idPath := range idFiles {
+			keyBytes, err := os.ReadFile(expandHome(idPath))
+			if err != nil {
+				if strictSingle {
+					return fail(fmt.Errorf("ssh: reading identity file: %w", err))
+				}
+				continue
+			}
+			signer, err := ssh.ParsePrivateKey(keyBytes)
+			if err != nil && cfg.Password != "" {
+				signer, err = ssh.ParsePrivateKeyWithPassphrase(keyBytes, []byte(cfg.Password))
+			}
+			if err != nil {
+				if isSKIdentityFile(idPath, keyBytes) {
+					skHint = fmt.Sprintf("identity file %s is a security-key (sk-*) key and cannot be used directly; load it into your SSH agent first (ssh-add -K %s)", idPath, idPath)
+					cfg.logf("ssh: %s; trying other auth methods", skHint)
+				} else {
+					cfg.logf("ssh: identity file %s unusable (%v); trying other auth methods", idPath, err)
+				}
+				continue
+			}
+			fileSigners = append(fileSigners, signer)
+		}
+		if len(fileSigners) > 0 {
+			methods = append(methods, ssh.PublicKeys(fileSigners...))
+		}
+	} else if !cfg.IdentitiesOnly {
 		// Collect EVERY parseable default key (first may be for another host).
 		var signers []ssh.Signer
 		for _, candidate := range []string{"~/.ssh/id_ed25519", "~/.ssh/id_ecdsa", "~/.ssh/id_rsa"} {
@@ -247,8 +330,28 @@ func NewSSHContext(ctx context.Context, cfg SSHConfig) (*SSH, error) {
 		Timeout:         15 * time.Second,
 	}
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
-	dialer := net.Dialer{Timeout: clientCfg.Timeout}
-	rawConn, err := dialer.DialContext(ctx, "tcp", addr)
+	var (
+		rawConn        net.Conn
+		jumpConns      []*ssh.Client
+		jumpAgentConns []io.Closer
+	)
+	jumpsKept := false
+	defer func() {
+		if !jumpsKept {
+			for i := len(jumpConns) - 1; i >= 0; i-- {
+				_ = jumpConns[i].Close()
+			}
+			for _, ac := range jumpAgentConns {
+				_ = ac.Close()
+			}
+		}
+	}()
+	if pj := strings.TrimSpace(cfg.ProxyJump); pj != "" && !strings.EqualFold(pj, "none") {
+		rawConn, jumpConns, jumpAgentConns, err = dialViaProxyJump(ctx, cfg, addr, clientCfg.Timeout)
+	} else {
+		dialer := net.Dialer{Timeout: clientCfg.Timeout}
+		rawConn, err = dialer.DialContext(ctx, "tcp", addr)
+	}
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, fmt.Errorf("ssh: dial %s: %w", addr, ctxErr)
@@ -288,9 +391,18 @@ func NewSSHContext(ctx context.Context, cfg SSHConfig) (*SSH, error) {
 		}
 		return nil, withHint(fmt.Errorf("ssh: sftp: %w", err))
 	}
-	s := &SSH{cfg: cfg, conn: conn, sftp: sftpClient, lookCache: map[string]string{}, agentConn: agentConn}
+	s := &SSH{
+		cfg:            cfg,
+		conn:           conn,
+		sftp:           sftpClient,
+		lookCache:      map[string]string{},
+		agentConn:      agentConn,
+		jumpConns:      jumpConns,
+		jumpAgentConns: jumpAgentConns,
+	}
 	s.connState.Store(int32(ConnConnected))
 	agentKept = true // Close (incl. the resolveRoot failure below) owns it now
+	jumpsKept = true
 	_ = rawConn.SetDeadline(time.Now().Add(clientCfg.Timeout))
 	root, err := s.resolveRoot(cfg.Root)
 	_ = rawConn.SetDeadline(time.Time{})

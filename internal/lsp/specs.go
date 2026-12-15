@@ -5,6 +5,7 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Spec describes one language server. Servers for a language form a
@@ -176,6 +177,39 @@ func AllLanguages() []LanguageInfo {
 	}
 	return out
 }
+
+type cachedRootStat struct {
+	exists bool
+	at     time.Time
+}
+
+const rootStatTTL = 30 * time.Second
+
+func (m *Manager) clearRootStatCache() {
+	m.rootStatMu.Lock()
+	m.rootStats = nil
+	m.rootStatMu.Unlock()
+}
+
+func (m *Manager) rootMarkerExists(candidate string) bool {
+	now := time.Now()
+	m.rootStatMu.Lock()
+	if ent, ok := m.rootStats[candidate]; ok && now.Sub(ent.at) < rootStatTTL {
+		m.rootStatMu.Unlock()
+		return ent.exists
+	}
+	m.rootStatMu.Unlock()
+	_, err := m.t.Stat(context.Background(), candidate)
+	exists := err == nil
+	m.rootStatMu.Lock()
+	if m.rootStats == nil {
+		m.rootStats = map[string]cachedRootStat{}
+	}
+	m.rootStats[candidate] = cachedRootStat{exists: exists, at: time.Now()}
+	m.rootStatMu.Unlock()
+	return exists
+}
+
 func (m *Manager) findRoot(spec Spec, docURI string) (rootRel, rootURI string) {
 	rel, ok := m.t.URIToRel(docURI)
 	if !ok {
@@ -188,7 +222,7 @@ func (m *Manager) findRoot(spec Spec, docURI string) (rootRel, rootURI string) {
 			if dir != "." {
 				candidate = dir + "/" + marker
 			}
-			if _, err := m.t.Stat(context.Background(), candidate); err == nil {
+			if m.rootMarkerExists(candidate) {
 				return dir, m.t.RelURI(dir)
 			}
 		}

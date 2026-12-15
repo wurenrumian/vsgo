@@ -164,12 +164,16 @@ type folderPrefs struct {
 	ServerOverrides          map[string]string
 }
 
-// loadFolderPrefs reads .vsgo/settings.json through the project's own
+// loadFolderPrefs reads .vsgo/settings.json through the project's own transport.
 func loadFolderPrefs(t transport.Transport) folderPrefs {
+	return loadFolderPrefsCtx(context.Background(), t)
+}
+
+func loadFolderPrefsCtx(ctx context.Context, t transport.Transport) folderPrefs {
 	if t == nil {
 		return folderPrefs{}
 	}
-	data, err := t.Read(context.Background(), folderSettingsRel)
+	data, err := t.Read(ctx, folderSettingsRel)
 	if err != nil {
 		return folderPrefs{}
 	}
@@ -779,7 +783,11 @@ func isNotExistErr(err error) bool {
 
 // readFolderSettingsMap reads .vsgo/settings.json as raw key/value
 func readFolderSettingsMap(t transport.Transport) (map[string]json.RawMessage, error) {
-	data, err := t.Read(context.Background(), folderSettingsRel)
+	return readFolderSettingsMapCtx(context.Background(), t)
+}
+
+func readFolderSettingsMapCtx(ctx context.Context, t transport.Transport) (map[string]json.RawMessage, error) {
+	data, err := t.Read(ctx, folderSettingsRel)
 	if err != nil {
 		if isNotExistErr(err) {
 			return map[string]json.RawMessage{}, nil
@@ -811,7 +819,8 @@ func (a *App) mutateFolderPref(key string, raw json.RawMessage, clear bool) erro
 		return fmt.Errorf("invalid JSON for %q", key)
 	}
 	t := a.proj.T
-	m, err := readFolderSettingsMap(t)
+	ctx := a.gitCtx()
+	m, err := readFolderSettingsMapCtx(ctx, t)
 	if err != nil {
 		return err
 	}
@@ -827,10 +836,10 @@ func (a *App) mutateFolderPref(key string, raw json.RawMessage, clear bool) erro
 	if err := t.MkdirAll(path.Dir(folderSettingsRel)); err != nil {
 		return err
 	}
-	if err := t.Write(context.Background(), folderSettingsRel, data); err != nil {
+	if err := t.Write(ctx, folderSettingsRel, data); err != nil {
 		return err
 	}
-	a.folder = loadFolderPrefs(t)
+	a.folder = loadFolderPrefsCtx(ctx, t)
 	a.refreshLSPBundleSnapshot(a.activeBundle)
 	a.invalidateLSPFolderCache(a.activeBundle)
 	a.applySettingsKey(key)

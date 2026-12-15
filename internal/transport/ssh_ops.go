@@ -299,7 +299,12 @@ func (s *SSH) newSession(ctx context.Context, dirRel string) (*ssh.Session, func
 	}
 	stop := func() {}
 	if ctx != nil && ctx.Done() != nil {
-		af := context.AfterFunc(ctx, func() { sess.Close() })
+		af := context.AfterFunc(ctx, func() {
+			// Best-effort SIGTERM before closing the channel so remote
+			// rg/LSP/git children do not linger as orphans.
+			_ = sess.Signal(ssh.SIGTERM)
+			_ = sess.Close()
+		})
 		stop = func() { af() }
 	}
 	_ = dirRel // working directory is applied via `cd` in the command (see execCommand)
@@ -396,8 +401,15 @@ func (s *SSH) resolve(name string) string {
 	return s.resolveContext(context.Background(), name)
 }
 
+type resolveCall struct {
+	done     chan struct{}
+	resolved string
+	cached   bool
+}
+
 // resolveContext is resolve bounded by ctx (plus a 5s probe budget);
-// cancellation/timeout is transient and never cached.
+// cancellation/timeout is transient and never cached. Single-flight per
+// command name so concurrent resolves for different commands run in parallel.
 func (s *SSH) resolveContext(ctx context.Context, name string) string {
 	if ctx == nil {
 		ctx = context.Background()
@@ -411,57 +423,99 @@ func (s *SSH) resolveContext(ctx context.Context, name string) string {
 	if s.closed.Load() {
 		return ""
 	}
-	// lookMu held across the probe: single-flight per name (runRaw avoids re-entry).
 	s.lookMu.Lock()
-	defer s.lookMu.Unlock()
 	if cached, seen := s.lookCache[name]; seen {
+		s.lookMu.Unlock()
 		return cached
 	}
-	resolved := ""
+	if call, busy := s.lookInflight[name]; busy {
+		s.lookMu.Unlock()
+		select {
+		case <-call.done:
+			if call.cached {
+				return call.resolved
+			}
+			// Previous caller had a transient failure; fall through to retry if ctx still alive.
+			if ctx.Err() != nil {
+				return ""
+			}
+			return s.resolveContext(ctx, name)
+		case <-ctx.Done():
+			return ""
+		}
+	}
+	call := &resolveCall{done: make(chan struct{})}
+	if s.lookInflight == nil {
+		s.lookInflight = map[string]*resolveCall{}
+	}
+	s.lookInflight[name] = call
+	s.lookMu.Unlock()
+
+	resolved, cacheable := s.probeCommandPath(ctx, name)
+
+	s.lookMu.Lock()
+	delete(s.lookInflight, name)
+	if cacheable {
+		s.lookCache[name] = resolved
+	}
+	call.resolved = resolved
+	call.cached = cacheable
+	close(call.done)
+	s.lookMu.Unlock()
+	return resolved
+}
+
+func (s *SSH) probeCommandPath(ctx context.Context, name string) (string, bool) {
 	pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	// ranClean (exit nonzero) is cacheable absence; transport/timeout
-	// failures are transient and must never cache "".
 	ranClean := func(err error) bool {
 		var exitErr *ssh.ExitError
 		return errors.As(err, &exitErr)
 	}
 	out, err := s.runRaw(pctx, ".", "command", "-v", name)
-	found := false
 	if err == nil && len(bytes.TrimSpace(out)) > 0 {
-		resolved = name // on PATH; let the shell find it
-		found = true
-	} else if err == nil || ranClean(err) {
-		candidates := []string{
-			s.home + "/go/bin/" + name,
-			s.home + "/.local/bin/" + name,
-			"/usr/local/bin/" + name,
-			s.home + "/bin/" + name,
-		}
-		cacheable := err == nil || ranClean(err)
-		for _, cand := range candidates {
-			if pctx.Err() != nil {
-				return "" // cancelled/timed out: transient, do not cache
-			}
-			_, cerr := s.runRaw(pctx, ".", "test", "-x", cand)
-			if cerr == nil {
-				resolved = cand
-				found = true
-				break
-			}
-			if !ranClean(cerr) || pctx.Err() != nil {
-				cacheable = false
-				break
-			}
-		}
-		if !found && !cacheable {
-			return "" // transient failure: retry next call, do not cache
-		}
-	} else {
-		return "" // transient first-probe failure: do not cache
+		return name, true // on PATH; let the shell find it
 	}
-	s.lookCache[name] = resolved
-	return resolved
+	if err != nil && !ranClean(err) {
+		return "", false // transient failure: do not cache
+	}
+	candidates := []string{
+		s.home + "/go/bin/" + name,
+		s.home + "/.cargo/bin/" + name,
+		s.home + "/.local/bin/" + name,
+		"/opt/homebrew/bin/" + name,
+		"/usr/local/bin/" + name,
+		s.home + "/bin/" + name,
+		s.home + "/.pyenv/shims/" + name,
+		s.home + "/miniconda3/bin/" + name,
+		s.home + "/anaconda3/bin/" + name,
+		s.home + "/.local/share/mise/shims/" + name,
+	}
+	for _, cand := range candidates {
+		if pctx.Err() != nil {
+			return "", false
+		}
+		_, cerr := s.runRaw(pctx, ".", "test", "-x", cand)
+		if cerr == nil {
+			return cand, true
+		}
+		if !ranClean(cerr) || pctx.Err() != nil {
+			return "", false
+		}
+	}
+	// Check nvm node version bins (best-effort; exit 1 means absent).
+	if pctx.Err() == nil && !strings.ContainsAny(name, "'\"\\;$` \t\n") {
+		nvmCmd := fmt.Sprintf(`for f in %s/.nvm/versions/node/*/bin/%s; do [ -x "$f" ] && printf '%%s\n' "$f" && exit 0; done; exit 1`, shellQuote(s.home), name)
+		nout, nerr := s.runRaw(pctx, ".", "sh", "-c", nvmCmd)
+		if nerr == nil {
+			if p := strings.TrimSpace(string(nout)); p != "" {
+				return p, true
+			}
+		} else if !ranClean(nerr) || pctx.Err() != nil {
+			return "", false
+		}
+	}
+	return "", true
 }
 
 func (s *SSH) runRaw(ctx context.Context, dirRel, name string, args ...string) ([]byte, error) {

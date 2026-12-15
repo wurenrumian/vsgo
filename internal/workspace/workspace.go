@@ -4,6 +4,7 @@ package workspace
 
 import (
 	"context"
+	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
@@ -18,11 +19,18 @@ type Node struct {
 	IsDir bool
 }
 
+type listCall struct {
+	done chan struct{}
+	kids []Node
+	ok   bool
+}
+
 // Project is one opened folder (local or remote).
 type Project struct {
-	T     transport.Transport
-	mu    sync.Mutex
-	cache map[string][]Node
+	T        transport.Transport
+	mu       sync.Mutex
+	cache    map[string][]Node
+	inflight map[string]*listCall
 }
 
 func NewProject(t transport.Transport) *Project {
@@ -38,24 +46,51 @@ func (p *Project) Children(rel string) []Node {
 }
 
 // ChildrenCtx is Children with cancellation passed through to Transport.List.
+// Concurrent uncached calls for the same rel share a single List call.
 func (p *Project) ChildrenCtx(ctx context.Context, rel string) []Node {
 	p.mu.Lock()
 	if kids, ok := p.cache[rel]; ok {
 		p.mu.Unlock()
 		return kids
 	}
+	if call, busy := p.inflight[rel]; busy {
+		p.mu.Unlock()
+		select {
+		case <-call.done:
+			return call.kids
+		case <-ctx.Done():
+			return nil
+		}
+	}
+	call := &listCall{done: make(chan struct{})}
+	if p.inflight == nil {
+		p.inflight = map[string]*listCall{}
+	}
+	p.inflight[rel] = call
 	p.mu.Unlock()
+
 	ents, err := p.T.List(ctx, rel)
-	if err != nil {
+	var kids []Node
+	ok := err == nil
+	if ok {
+		kids = kidsOf(rel, ents)
+	}
+	p.mu.Lock()
+	delete(p.inflight, rel)
+	if ok {
+		if existing, exists := p.cache[rel]; exists {
+			kids = existing
+		} else {
+			p.cache[rel] = kids
+		}
+	}
+	call.kids = kids
+	call.ok = ok
+	close(call.done)
+	p.mu.Unlock()
+	if !ok {
 		return nil
 	}
-	kids := kidsOf(rel, ents)
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if existing, ok := p.cache[rel]; ok {
-		return existing
-	}
-	p.cache[rel] = kids
 	return kids
 }
 
@@ -155,7 +190,29 @@ func (p *Project) WalkAllCtx(ctx context.Context, maxDepth, maxFiles int) []stri
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	prune := map[string]bool{".git": true, "node_modules": true, "target": true, ".mygo": true, "build": true, "vendor": true}
+	prune := map[string]bool{
+		".git": true, "node_modules": true, "target": true, ".mygo": true,
+		"build": true, "vendor": true, ".venv": true, "venv": true,
+		"__pycache__": true, "dist": true, "out": true, ".next": true,
+		".nuxt": true, ".cache": true, ".gradle": true, "bin": true,
+		"obj": true, ".tox": true, ".pytest_cache": true,
+	}
+	_, isLocal := p.T.(*transport.Local)
+	visitedDirs := map[string]bool{}
+	markDir := func(rel string) bool {
+		if !isLocal || p.T == nil {
+			return true
+		}
+		abs := p.T.RelToAbs(rel)
+		if realPath, err := filepath.EvalSymlinks(abs); err == nil {
+			if visitedDirs[realPath] {
+				return false
+			}
+			visitedDirs[realPath] = true
+		}
+		return true
+	}
+	markDir(".")
 	var out []string
 	var walk func(rel string, depth int)
 	walk = func(rel string, depth int) {
@@ -177,6 +234,9 @@ func (p *Project) WalkAllCtx(ctx context.Context, maxDepth, maxFiles int) []stri
 					continue
 				}
 				if maxDepth > 0 && depth >= maxDepth {
+					continue
+				}
+				if !markDir(kid.Rel) {
 					continue
 				}
 				walk(kid.Rel, depth+1)

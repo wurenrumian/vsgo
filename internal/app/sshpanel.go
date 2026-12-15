@@ -222,6 +222,23 @@ func (a *App) applySSHConfigAlias(cfg transport.SSHConfig) transport.SSHConfig {
 	if cfg.IdentityFile == "" {
 		cfg.IdentityFile = res.IdentityFile
 	}
+	if len(cfg.IdentityFiles) == 0 {
+		if files := res.IdentityFileList(); len(files) > 0 {
+			cfg.IdentityFiles = files
+		}
+	}
+	if !cfg.IdentitiesOnly && res.IdentitiesOnly {
+		cfg.IdentitiesOnly = true
+	}
+	if cfg.IdentityAgent == "" && res.IdentityAgent != "" {
+		cfg.IdentityAgent = res.IdentityAgent
+	}
+	if cfg.ProxyJump == "" && res.ProxyJump != "" {
+		cfg.ProxyJump = res.ProxyJump
+	}
+	if cfg.SSHConfigPath == "" {
+		cfg.SSHConfigPath = a.sshConfigFile()
+	}
 	return cfg
 }
 

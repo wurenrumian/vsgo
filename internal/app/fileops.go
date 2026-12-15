@@ -293,6 +293,9 @@ func (a *App) pasteTreeIntoDir(dstDir string) {
 // invalidateTree drops cached listings and re-renders the tree.
 func (a *App) invalidateTree() {
 	a.dirPrefetching = nil
+	if a.activeBundle != nil {
+		a.activeBundle.invalidateFileList()
+	}
 	if a.proj != nil {
 		a.proj.Invalidate()
 		if a.remoteHost != nil && a.remoteHost.Peek() != "" {
@@ -566,11 +569,33 @@ func (a *App) saveAsToDoc(d *buffers.Doc, target string) {
 		a.saveDocMode(d, true)
 		return
 	}
-	if _, err := a.proj.T.Stat(context.Background(), target); err == nil {
+	ctx := a.gitCtx()
+	if _, isLocal := a.proj.T.(*transport.Local); !isLocal {
+		t := a.proj.T
+		bundle := a.activeBundle
+		bg.Go(func() {
+			_, statErr := t.Stat(ctx, target)
+			a.postRun(func() {
+				if !a.bundleIsActive(bundle) || ctx.Err() != nil {
+					return
+				}
+				if statErr == nil && !a.confirmCloseRemote(locales.DialogOverwriteConfirm(target), locales.DialogOverwrite()) {
+					return
+				}
+				a.finishSaveAsToDoc(d, target)
+			})
+		})
+		return
+	}
+	if _, err := a.proj.T.Stat(ctx, target); err == nil {
 		if !a.confirmCloseRemote(locales.DialogOverwriteConfirm(target), locales.DialogOverwrite()) {
 			return
 		}
 	}
+	a.finishSaveAsToDoc(d, target)
+}
+
+func (a *App) finishSaveAsToDoc(d *buffers.Doc, target string) {
 	if p := path.Dir(target); p != "." {
 		if err := a.proj.T.MkdirAll(p); err != nil {
 			a.toastMsg(err.Error())

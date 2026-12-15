@@ -70,6 +70,10 @@ type projectBundle struct {
 	baseSyncSlow atomic.Bool
 	baseGen      atomic.Int32
 
+	fileListMu    sync.Mutex
+	fileList      []string
+	fileListValid bool
+
 	snap *bundleSnapshot
 
 	wired            map[string]bool
@@ -434,10 +438,26 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 	go a.pollExternal(ctx, b.bufs, b, pollInterval)
 	if lt, isLocal := t.(*transport.Local); isLocal {
 		b.watcher = a.startLocalWatcher(ctx, lt, b.proj, b.bufs, b)
+		b.folder = loadFolderPrefsCtx(ctx, t)
 	} else {
 		b.watcher = nil
+		b.folder = folderPrefs{}
+		bg.Go(func() {
+			fp := loadFolderPrefsCtx(ctx, t)
+			a.postRun(func() {
+				if b.destroyed || ctx.Err() != nil {
+					return
+				}
+				b.folder = fp
+				if a.activeBundle == b {
+					a.folder = fp
+					a.refreshLSPBundleSnapshot(b)
+					a.applyEditorPrefs()
+					a.applyThemeNow()
+				}
+			})
+		})
 	}
-	b.folder = loadFolderPrefs(t)
 	b.name = t.RootAbs()
 	if b.desc.Kind == "ssh" {
 		if sshT, ok := t.(*transport.SSH); ok {
@@ -739,4 +759,40 @@ func (a *App) seedStubsFrom(descs []RecentProject) {
 	if len(a.bundles) > 0 {
 		a.bumpBundlesVer()
 	}
+}
+
+func (b *projectBundle) getFileList() ([]string, bool) {
+	if b == nil {
+		return nil, false
+	}
+	b.fileListMu.Lock()
+	defer b.fileListMu.Unlock()
+	if !b.fileListValid {
+		return nil, false
+	}
+	out := make([]string, len(b.fileList))
+	copy(out, b.fileList)
+	return out, true
+}
+
+func (b *projectBundle) setFileList(files []string) {
+	if b == nil {
+		return
+	}
+	cp := make([]string, len(files))
+	copy(cp, files)
+	b.fileListMu.Lock()
+	b.fileList = cp
+	b.fileListValid = true
+	b.fileListMu.Unlock()
+}
+
+func (b *projectBundle) invalidateFileList() {
+	if b == nil {
+		return
+	}
+	b.fileListMu.Lock()
+	b.fileList = nil
+	b.fileListValid = false
+	b.fileListMu.Unlock()
 }

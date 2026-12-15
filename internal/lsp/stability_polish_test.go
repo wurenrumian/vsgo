@@ -107,3 +107,33 @@ func TestUnexpectedServerCrashClearsStaleDiagnostics(t *testing.T) {
 		t.Fatalf("last diag event = %+v, want empty slice", diagEvents)
 	}
 }
+
+func TestFindRootCachesStatLookups(t *testing.T) {
+	tr := newS2Transport(s2Script{})
+	mgr := NewManager(tr)
+	defer mgr.Close()
+
+	spec := Spec{Name: "gopls", RootMarkers: []string{"go.mod", "go.work"}}
+	uri1 := tr.RelURI("a/b/c/one.go")
+	uri2 := tr.RelURI("a/b/c/two.go")
+
+	mgr.findRoot(spec, uri1)
+	mgr.rootStatMu.Lock()
+	cachedAfterFirst := len(mgr.rootStats)
+	mgr.rootStatMu.Unlock()
+	if cachedAfterFirst == 0 {
+		t.Fatal("rootStats cache remained empty after findRoot")
+	}
+
+	// Second call in same directory must hit cache without growing entries.
+	r1, u1 := mgr.findRoot(spec, uri2)
+	if r1 != "." || u1 == "" {
+		t.Fatalf("findRoot(uri2) = (%q, %q)", r1, u1)
+	}
+	mgr.rootStatMu.Lock()
+	cachedAfterSecond := len(mgr.rootStats)
+	mgr.rootStatMu.Unlock()
+	if cachedAfterSecond != cachedAfterFirst {
+		t.Fatalf("cache size changed from %d to %d on same-dir lookup", cachedAfterFirst, cachedAfterSecond)
+	}
+}

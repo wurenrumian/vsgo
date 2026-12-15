@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"fmt"
 	"path"
 	"path/filepath"
@@ -304,7 +303,7 @@ func (a *App) restoreRemoteDocs(docs []remoteDocSnapshot, active string) {
 					continue // clean doc, deleted on host: nothing to lose
 				}
 				// Dirty doc deleted on the host while offline:
-				if werr := a.bufs.Transport().Write(context.Background(), s.Rel, []byte(s.Text)); werr != nil {
+				if werr := a.bufs.Transport().Write(a.gitCtx(), s.Rel, []byte(s.Text)); werr != nil {
 					a.toastError(locales.ToastRemoteDocDeletedRecreateFailed(s.Rel, werr.Error()))
 					continue
 				}

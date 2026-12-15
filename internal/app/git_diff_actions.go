@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
 	"vsgo/internal/gitsvc"
@@ -395,9 +397,29 @@ func (a *App) showCommitStat(hash string) {
 	bundle := a.activeBundle
 	ctx := a.gitCtx()
 	bg.Go(func() {
-		text, err := git.ShowStat(ctx, hash)
-		files, ferr := git.CommitFiles(ctx, hash)
-		numstat, nerr := git.CommitNumstat(ctx, hash)
+		var (
+			text    string
+			err     error
+			files   []gitsvc.CommitFile
+			ferr    error
+			numstat map[string]gitsvc.DiffStat
+			nerr    error
+		)
+		var wg sync.WaitGroup
+		wg.Add(3)
+		go func() {
+			defer wg.Done()
+			text, err = git.ShowStat(ctx, hash)
+		}()
+		go func() {
+			defer wg.Done()
+			files, ferr = git.CommitFiles(ctx, hash)
+		}()
+		go func() {
+			defer wg.Done()
+			numstat, nerr = git.CommitNumstat(ctx, hash)
+		}()
+		wg.Wait()
 		if nerr != nil {
 			numstat = map[string]gitsvc.DiffStat{}
 		}
@@ -779,11 +801,23 @@ func (a *App) attachBase(d *buffers.Doc) {
 		if bundle != nil {
 			rev, revKnown = bundle.baseRev()
 		}
-		text, ok := git.BaseText(ctx, d.Rel)
-		if bundle != nil {
-			bundle.storeBaseAt(d.Rel, text, ok, rev, revKnown)
+		if bundle == nil || !bundle.baseSyncSlow.Load() {
+			cctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+			text, ok := git.BaseText(cctx, d.Rel)
+			timedOut := cctx.Err() != nil
+			cancel()
+			if !timedOut {
+				if bundle != nil {
+					bundle.storeBaseAt(d.Rel, text, ok, rev, revKnown)
+				}
+				install(text, ok)
+				return
+			}
+			if bundle != nil {
+				bundle.baseSyncSlow.Store(true)
+			}
 		}
-		install(text, ok)
+		a.attachBaseAsync(d)
 		return
 	}
 	if budget := a.remoteBaseSyncBudget(); budget > 0 && bundle != nil && !bundle.baseSyncSlow.Load() {

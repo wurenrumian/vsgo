@@ -53,6 +53,11 @@ func ParseSubmoduleStatus(out []byte) []Submodule {
 
 // Submodules lists submodules recursively; no .gitmodules yields (nil, nil).
 func (s *Service) Submodules(ctx context.Context) ([]Submodule, error) {
+	if s.projectPrefix(ctx) == "" {
+		if _, err := s.t.Stat(ctx, ".gitmodules"); err != nil {
+			return nil, nil
+		}
+	}
 	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("submodule", "status", "--recursive")...)
 	if err != nil {
 		return nil, err

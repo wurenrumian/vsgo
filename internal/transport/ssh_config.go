@@ -16,12 +16,32 @@ const maxSSHConfigListHosts = 100
 const maxSSHIncludeDepth = 5
 
 // SSHConfigHost is one alias resolution: first obtained value wins
-// per directive. Port 0 = unset (ssh defaults to 22).
+// per directive (extra IdentityFile entries are exposed via IdentityFileList).
+// Port 0 = unset (22). All fields are comparable.
 type SSHConfigHost struct {
-	HostName     string
-	User         string
-	Port         int
-	IdentityFile string
+	HostName           string
+	User               string
+	Port               int
+	IdentityFile       string
+	extraIdentityFiles string // NUL-separated 2nd..Nth IdentityFile values
+	IdentitiesOnly     bool
+	IdentityAgent      string
+	ProxyJump          string
+}
+
+// IdentityFileList returns all matching IdentityFile directives in order.
+func (h SSHConfigHost) IdentityFileList() []string {
+	if h.IdentityFile == "" {
+		return nil
+	}
+	if h.extraIdentityFiles == "" {
+		return []string{h.IdentityFile}
+	}
+	extras := strings.Split(h.extraIdentityFiles, "\x00")
+	out := make([]string, 0, 1+len(extras))
+	out = append(out, h.IdentityFile)
+	out = append(out, extras...)
+	return out
 }
 
 func DefaultSSHConfigPath() (string, error) {
@@ -33,12 +53,18 @@ func DefaultSSHConfigPath() (string, error) {
 }
 
 type sshConfigBlock struct {
-	patterns []string // nil = never matches (e.g. a Match block)
-	values   SSHConfigHost
-	setHN    bool
-	setUser  bool
-	setPort  bool
-	setIdent bool
+	// conds holds parent Host pattern lists (from enclosing Host blocks of Include)
+	// followed by this block's own patterns. A nil entry means Match (never matches).
+	conds         [][]string
+	ownPatterns   []string // this block's own Host patterns (for ListSSHConfigHosts)
+	values        SSHConfigHost
+	identFiles    []string
+	setHN         bool
+	setUser       bool
+	setPort       bool
+	setIdentOnly  bool
+	setIdentAgent bool
+	setProxyJump  bool
 }
 
 // SSHConfigHostEntry is one concrete alias with its resolution.
@@ -76,7 +102,7 @@ func ListSSHConfigHosts(path string) ([]SSHConfigHostEntry, error) {
 	seen := make(map[string]bool)
 	var out []SSHConfigHostEntry
 	for _, b := range blocks {
-		for _, p := range b.patterns {
+		for _, p := range b.ownPatterns {
 			if strings.HasPrefix(p, "!") || strings.ContainsAny(p, "*?") {
 				continue
 			}
@@ -95,13 +121,28 @@ func ListSSHConfigHosts(path string) ([]SSHConfigHostEntry, error) {
 	return out, nil
 }
 
-// resolveFromBlocks merges matching blocks in order, first value wins.
+func blockMatchesAlias(b *sshConfigBlock, alias string) bool {
+	if len(b.conds) == 0 {
+		return false
+	}
+	for _, pats := range b.conds {
+		if !matchHostPatterns(pats, alias) {
+			return false
+		}
+	}
+	return true
+}
+
+// resolveFromBlocks merges matching blocks in order, first value wins
+// (IdentityFiles accumulates all matching files in order, deduped).
 func resolveFromBlocks(blocks []*sshConfigBlock, alias string) (SSHConfigHost, bool) {
 	var out SSHConfigHost
-	var setHN, setUser, setPort, setIdent bool
+	var setHN, setUser, setPort, setIdentOnly, setIdentAgent, setProxyJump bool
+	seenIdent := map[string]bool{}
+	var extras []string
 	matched := false
 	for _, b := range blocks {
-		if !matchHostPatterns(b.patterns, alias) {
+		if !blockMatchesAlias(b, alias) {
 			continue
 		}
 		matched = true
@@ -114,15 +155,34 @@ func resolveFromBlocks(blocks []*sshConfigBlock, alias string) (SSHConfigHost, b
 		if !setPort && b.setPort {
 			out.Port, setPort = b.values.Port, true
 		}
-		if !setIdent && b.setIdent {
-			out.IdentityFile, setIdent = b.values.IdentityFile, true
+		for _, id := range b.identFiles {
+			if id != "" && !seenIdent[id] {
+				seenIdent[id] = true
+				if out.IdentityFile == "" {
+					out.IdentityFile = id
+				} else {
+					extras = append(extras, id)
+				}
+			}
 		}
+		if !setIdentOnly && b.setIdentOnly {
+			out.IdentitiesOnly, setIdentOnly = b.values.IdentitiesOnly, true
+		}
+		if !setIdentAgent && b.setIdentAgent {
+			out.IdentityAgent, setIdentAgent = b.values.IdentityAgent, true
+		}
+		if !setProxyJump && b.setProxyJump {
+			out.ProxyJump, setProxyJump = b.values.ProxyJump, true
+		}
+	}
+	if len(extras) > 0 {
+		out.extraIdentityFiles = strings.Join(extras, "\x00")
 	}
 	return out, matched
 }
 
-// loadSSHConfigBlocks splices Include targets at their Include line;
-// missing top-level file = (nil, nil); bad includes are skipped.
+// loadSSHConfigBlocks parses path and expands Include directives in-place
+// without leaking included Host blocks back into the parent file.
 func loadSSHConfigBlocks(path string) ([]*sshConfigBlock, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -132,8 +192,7 @@ func loadSSHConfigBlocks(path string) ([]*sshConfigBlock, error) {
 		return nil, fmt.Errorf("ssh: reading ssh_config %s: %w", path, err)
 	}
 	visited := map[string]bool{canonicalConfigPath(path): true}
-	content := expandSSHIncludes(string(data), filepath.Dir(path), 0, visited)
-	return parseSSHConfig(content), nil
+	return parseSSHConfigBlocks(string(data), filepath.Dir(path), 0, visited, nil), nil
 }
 
 func canonicalConfigPath(p string) string {
@@ -147,56 +206,43 @@ func canonicalConfigPath(p string) string {
 	return abs
 }
 
-// expandSSHIncludes inlines Include targets (globbed, ~ expanded,
-// relative to the including file); visited/depth-capped.
-func expandSSHIncludes(content, dir string, depth int, visited map[string]bool) string {
-	var out []string
-	for _, raw := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
-		trimmed := strings.TrimSpace(raw)
-		key, value, ok := splitSSHConfigDirective(trimmed)
-		if !ok || !strings.EqualFold(key, "include") {
-			out = append(out, raw)
-			continue
-		}
-		if depth >= maxSSHIncludeDepth {
-			continue
-		}
-		for _, pattern := range strings.Fields(value) {
-			// Normalize Windows-style ~\ to ~/ for expandHome.
-			if strings.HasPrefix(pattern, "~\\") {
-				pattern = "~/" + pattern[2:]
-			}
-			pat := filepath.FromSlash(expandHome(pattern))
-			if !filepath.IsAbs(pat) {
-				pat = filepath.Join(dir, pat)
-			}
-			matches, err := filepath.Glob(pat)
-			if err != nil {
-				continue // bad pattern: silently skip
-			}
-			sort.Strings(matches)
-			for _, m := range matches {
-				canon := canonicalConfigPath(m)
-				if visited[canon] {
-					continue
-				}
-				data, err := os.ReadFile(m)
-				if err != nil {
-					continue // missing/unreadable/directory: skip
-				}
-				visited[canon] = true
-				sub := expandSSHIncludes(string(data), filepath.Dir(m), depth+1, visited)
-				out = append(out, strings.Split(sub, "\n")...)
-			}
-		}
+func unquoteSSHValue(v string) string {
+	v = strings.TrimSpace(v)
+	if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
+		return v[1 : len(v)-1]
 	}
-	return strings.Join(out, "\n")
+	return v
 }
 
-func parseSSHConfig(content string) []*sshConfigBlock {
+func parseSSHBool(v string) (bool, bool) {
+	switch strings.ToLower(firstField(v)) {
+	case "yes", "true":
+		return true, true
+	case "no", "false":
+		return false, true
+	default:
+		return false, false
+	}
+}
+
+func cloneConds(parent [][]string, own []string) [][]string {
+	out := make([][]string, 0, len(parent)+1)
+	out = append(out, parent...)
+	out = append(out, own)
+	return out
+}
+
+func parseSSHConfigBlocks(content, dir string, depth int, visited map[string]bool, parentConds [][]string) []*sshConfigBlock {
 	var blocks []*sshConfigBlock
+	newBlock := func(own []string) *sshConfigBlock {
+		if own == nil {
+			return &sshConfigBlock{conds: nil, ownPatterns: nil}
+		}
+		return &sshConfigBlock{conds: cloneConds(parentConds, own), ownPatterns: own}
+	}
 	// Pre-Host section behaves as a leading Host * block.
-	cur := &sshConfigBlock{patterns: []string{"*"}}
+	curOwn := []string{"*"}
+	cur := newBlock(curOwn)
 	curIn := false
 	ensure := func() {
 		if !curIn {
@@ -215,16 +261,59 @@ func parseSSHConfig(content string) []*sshConfigBlock {
 		}
 		switch strings.ToLower(key) {
 		case "host":
-			cur = &sshConfigBlock{patterns: splitHostPatterns(value)}
+			curOwn = splitHostPatterns(value)
+			cur = newBlock(curOwn)
 			curIn = false
 		case "match":
 			// Match blocks never contribute alias values.
-			cur = &sshConfigBlock{patterns: nil}
+			curOwn = nil
+			cur = newBlock(nil)
 			curIn = false
 		case "include":
-			// Includes past the depth cap are ignored here.
-			continue
+			if depth >= maxSSHIncludeDepth || curOwn == nil {
+				continue
+			}
+			// Scope included blocks under the enclosing Host patterns when conditional.
+			incParent := parentConds
+			if !(len(curOwn) == 1 && curOwn[0] == "*") {
+				incParent = cloneConds(parentConds, curOwn)
+			}
+			for _, pattern := range strings.Fields(value) {
+				if strings.HasPrefix(pattern, "~\\") {
+					pattern = "~/" + pattern[2:]
+				}
+				pat := filepath.FromSlash(expandHome(pattern))
+				if !filepath.IsAbs(pat) {
+					pat = filepath.Join(dir, pat)
+				}
+				matches, err := filepath.Glob(pat)
+				if err != nil {
+					continue
+				}
+				sort.Strings(matches)
+				for _, m := range matches {
+					canon := canonicalConfigPath(m)
+					if visited[canon] {
+						continue
+					}
+					data, err := os.ReadFile(m)
+					if err != nil {
+						continue
+					}
+					visited[canon] = true
+					subBlocks := parseSSHConfigBlocks(string(data), filepath.Dir(m), depth+1, visited, incParent)
+					blocks = append(blocks, subBlocks...)
+					delete(visited, canon)
+				}
+			}
+			// Start a fresh continuation block with the parent's Host patterns so
+			// directives after Include stay scoped to the parent block and respect order.
+			cur = newBlock(curOwn)
+			curIn = false
 		default:
+			if curOwn == nil {
+				continue
+			}
 			ensure()
 			switch strings.ToLower(key) {
 			case "hostname":
@@ -242,12 +331,26 @@ func parseSSHConfig(content string) []*sshConfigBlock {
 					}
 				}
 			case "identityfile":
-				if !cur.setIdent {
-					v := strings.TrimSpace(value)
-					if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
-						v = v[1 : len(v)-1]
+				v := unquoteSSHValue(value)
+				if v != "" {
+					cur.identFiles = append(cur.identFiles, v)
+					if cur.values.IdentityFile == "" {
+						cur.values.IdentityFile = v
 					}
-					cur.values.IdentityFile, cur.setIdent = v, true
+				}
+			case "identitiesonly":
+				if !cur.setIdentOnly {
+					if b, ok := parseSSHBool(value); ok {
+						cur.values.IdentitiesOnly, cur.setIdentOnly = b, true
+					}
+				}
+			case "identityagent":
+				if !cur.setIdentAgent {
+					cur.values.IdentityAgent, cur.setIdentAgent = unquoteSSHValue(value), true
+				}
+			case "proxyjump":
+				if !cur.setProxyJump {
+					cur.values.ProxyJump, cur.setProxyJump = strings.TrimSpace(value), true
 				}
 			}
 		}
