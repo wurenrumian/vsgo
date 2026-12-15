@@ -93,6 +93,8 @@ func TestTreeFolderArrowSingleClickToggles(t *testing.T) {
 	if got := a.treeSel.Peek(); got == "src" {
 		t.Fatalf("arrow point hit the row, not the arrow (row selected src)")
 	}
+	tt.Advance(120 * time.Millisecond)
+	p = srcArrowPoint(t, a)
 	tt.PressButton(p, 0, 1)
 	tt.ReleaseButton(p, 0)
 	tt.Advance(80 * time.Millisecond)

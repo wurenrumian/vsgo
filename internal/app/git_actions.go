@@ -692,6 +692,9 @@ func (a *App) refreshGit() {
 			if !a.bundleIsActive(bundle) {
 				return
 			}
+			if ctx.Err() != nil {
+				return // transport was rebuilt/reconnected while this refresh ran
+			}
 			if a.gitState != nil && a.gitState.loading != nil {
 				a.gitState.loading.Set(false)
 			}

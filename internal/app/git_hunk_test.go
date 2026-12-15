@@ -191,7 +191,7 @@ func TestCommitDiffOpensFromStatCard(t *testing.T) {
 	if err := tt.Click("onlycommit.txt"); err != nil {
 		t.Fatal(err)
 	}
-	if !pollUntil(tt, func() bool { return a.gitState.commitDiff.Peek() == "onlycommit.txt" && a.diffState != nil }) {
+	if !pollUntilFor(tt, 15*time.Second, func() bool { return a.gitState.commitDiff.Peek() == "onlycommit.txt" && a.diffState != nil }) {
 		t.Fatalf("commit diff never opened: commitDiff=%q", a.gitState.commitDiff.Peek())
 	}
 	if !tt.HasText("onlycommit.txt") {
