@@ -286,6 +286,16 @@ func (a *App) reloadKeybindings() {
 		return
 	}
 	var entries []resolvedKeybinding
+	var adds []resolvedKeybinding
+	noops := map[string]bool{}
+	addNoop := func(mods ui.Modifiers, key ui.Key) {
+		k := fmt.Sprintf("%d:%d", int(mods), int(key))
+		if noops[k] {
+			return
+		}
+		noops[k] = true
+		ui.Shortcut(mods, key, func() {})
+	}
 	for _, row := range m.Rows {
 		if row.Class != kbClassAppSingle {
 			continue
@@ -293,9 +303,25 @@ func (a *App) reloadKeybindings() {
 		e := resolvedKeybinding{Mods: row.Parts[0].Mods, Key: row.Parts[0].Key, CommandID: row.CommandID, Remove: row.Remove}
 		entries = append(entries, e)
 		if e.Remove {
-			ui.Shortcut(e.Mods, e.Key, func() {})
+			if cmd, ok := a.commandByID(e.CommandID); ok && cmd.DefaultKey != 0 && !cmd.EditorHandled &&
+				e.Mods == cmd.DefaultMods && e.Key == cmd.DefaultKey {
+				addNoop(e.Mods, e.Key)
+			}
 			continue
 		}
+		adds = append(adds, e)
+	}
+	// Register every no-op before the command rows so a "-cmd" unbind
+	// or a rebound command's old default never shadows another user
+	// command sharing that chord.
+	for _, e := range adds {
+		if cmd, ok := a.commandByID(e.CommandID); ok && cmd.DefaultKey != 0 && !cmd.EditorHandled {
+			if e.Mods != cmd.DefaultMods || e.Key != cmd.DefaultKey {
+				addNoop(cmd.DefaultMods, cmd.DefaultKey)
+			}
+		}
+	}
+	for _, e := range adds {
 		ui.Shortcut(e.Mods, e.Key, func() { a.runCommandByID(e.CommandID) })
 	}
 	a.keybinds = entries
@@ -371,29 +397,68 @@ func reservedEditorBindings(goos string) []editor.Binding {
 // State.Bindings overlay (pure; goos only selects the Alt+Z
 func translateEditorModel(rows []keybindingRow, goos string) []editor.Binding {
 	defaults := editor.DefaultBindings()
-	var out []editor.Binding
+	hasDefault := func(cmd editor.Command, parts []chordPart) bool {
+		for _, def := range defaults {
+			if def.Command == cmd && partsEqual(partsOfBinding(def), parts) {
+				return true
+			}
+		}
+		return false
+	}
 	claimed := map[string]bool{}
 	for _, row := range rows {
 		if row.Class != kbClassEditor {
 			continue
 		}
+		if row.Remove && !hasDefault(row.EditorCommand, row.Parts) {
+			continue
+		}
 		claimed[chordMapKey(row.Parts)] = true
+	}
+	// The editor keymap takes the first binding for a chord, so each
+	// chord gets one slot: a command row supersedes an unbind row on
+	// the same chord regardless of file order, and the last command
+	// row wins for duplicate chords (matching the panel's display).
+	order := make([]string, 0)
+	slots := map[string]editor.Binding{}
+	placeholder := func(parts []chordPart) {
+		k := chordMapKey(parts)
+		if _, ok := slots[k]; ok {
+			return
+		}
+		order = append(order, k)
+		slots[k] = bindingFromParts(parts, editor.NoCommand)
+	}
+	bindUser := func(parts []chordPart, cmd editor.Command) {
+		k := chordMapKey(parts)
+		if _, ok := slots[k]; !ok {
+			order = append(order, k)
+		}
+		slots[k] = bindingFromParts(parts, cmd)
 	}
 	for _, rb := range reservedEditorBindings(goos) {
 		if !claimed[chordMapKey(partsOfBinding(rb))] {
-			out = append(out, rb)
+			placeholder(partsOfBinding(rb))
 		}
 	}
-	unbound := map[string]bool{}
+	var userRows []keybindingRow
 	for _, row := range rows {
 		if row.Class != kbClassEditor {
 			continue
 		}
 		if row.Remove {
-			out = append(out, bindingFromParts(row.Parts, editor.NoCommand))
+			// A "-cmd" row only removes that command's default at
+			// the listed chord; an unrelated chord must not turn
+			// into a blanket no-op that shadows other bindings.
+			if hasDefault(row.EditorCommand, row.Parts) {
+				placeholder(row.Parts)
+			}
 			continue
 		}
-		out = append(out, bindingFromParts(row.Parts, row.EditorCommand))
+		userRows = append(userRows, row)
+		bindUser(row.Parts, row.EditorCommand)
+	}
+	for _, row := range userRows {
 		for _, def := range defaults {
 			if def.Command != row.EditorCommand {
 				continue
@@ -403,12 +468,18 @@ func translateEditorModel(rows []keybindingRow, goos string) []editor.Binding {
 				continue
 			}
 			k := chordMapKey(dp)
-			if unbound[k] || claimed[k] {
+			if claimed[k] {
 				continue
 			}
-			unbound[k] = true
-			out = append(out, bindingFromParts(dp, editor.NoCommand))
+			if _, ok := slots[k]; ok {
+				continue
+			}
+			placeholder(dp)
 		}
+	}
+	out := make([]editor.Binding, 0, len(order))
+	for _, k := range order {
+		out = append(out, slots[k])
 	}
 	return out
 }
@@ -672,8 +743,32 @@ func (a *App) keybindingConflicts() []keybindingConflict {
 		}
 		g.parties = append(g.parties, p)
 	}
+	appRebound := map[string]bool{}
+	editorRebound := map[editor.Command]bool{}
+	editorRemoved := map[editor.Command]map[string]bool{}
+	for _, row := range a.kbModel.Rows {
+		switch row.Class {
+		case kbClassAppSingle:
+			if !row.Remove {
+				appRebound[row.CommandID] = true
+			}
+		case kbClassEditor:
+			if !row.Remove {
+				editorRebound[row.EditorCommand] = true
+				continue
+			}
+			for _, b := range editor.DefaultBindings() {
+				if b.Command == row.EditorCommand && partsEqual(partsOfBinding(b), row.Parts) {
+					if editorRemoved[row.EditorCommand] == nil {
+						editorRemoved[row.EditorCommand] = map[string]bool{}
+					}
+					editorRemoved[row.EditorCommand][chordMapKey(row.Parts)] = true
+				}
+			}
+		}
+	}
 	for _, c := range a.commandList() {
-		if c.DefaultKey == 0 {
+		if c.DefaultKey == 0 || appRebound[c.ID] {
 			continue
 		}
 		add([]chordPart{{Mods: c.DefaultMods, Key: c.DefaultKey}}, keybindingConflictParty{ID: c.ID, Source: kbSourceDefault})
@@ -682,6 +777,9 @@ func (a *App) keybindingConflicts() []keybindingConflict {
 		add([]chordPart{{Mods: e.Mods, Key: e.Key}}, keybindingConflictParty{ID: e.Owner, Source: kbSourceEsc})
 	}
 	for _, b := range editor.DefaultBindings() {
+		if editorRebound[b.Command] || editorRemoved[b.Command][chordMapKey(partsOfBinding(b))] {
+			continue
+		}
 		name := b.Command.String()
 		add(partsOfBinding(b), keybindingConflictParty{ID: canonicalEditorID(name), Source: kbSourceEditorDefault, EditorSide: true})
 	}

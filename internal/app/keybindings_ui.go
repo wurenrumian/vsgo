@@ -500,12 +500,32 @@ func (a *App) kbRemoveRow(cmdID string, src kbRowSource, defaultChord string) {
 		a.toastError(locales.ToastKeybindingsError(err.Error()))
 		return
 	}
-	raw, err := newKeybindingRowRaw(defaultChord, "-"+canonical)
-	if err != nil {
-		a.toastError(locales.ToastKeybindingsError(err.Error()))
-		return
+	chords := []string{defaultChord}
+	if cmd, _, ok := editorFrameworkName(canonical); ok {
+		chords = chords[:0]
+		seen := map[string]bool{}
+		for _, b := range editor.DefaultBindings() {
+			if b.Command != cmd {
+				continue
+			}
+			if c := renderChord(partsOfBinding(b)); c != "" && !seen[c] {
+				seen[c] = true
+				chords = append(chords, c)
+			}
+		}
+		if len(chords) == 0 {
+			chords = append(chords, defaultChord)
+		}
 	}
-	if err := writeKeybindingRaws(path, append(raws, raw)); err != nil {
+	for _, chord := range chords {
+		raw, err := newKeybindingRowRaw(chord, "-"+canonical)
+		if err != nil {
+			a.toastError(locales.ToastKeybindingsError(err.Error()))
+			return
+		}
+		raws = append(raws, raw)
+	}
+	if err := writeKeybindingRaws(path, raws); err != nil {
 		a.toastError(locales.ToastKeybindingsError(err.Error()))
 		return
 	}

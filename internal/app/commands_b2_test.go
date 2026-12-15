@@ -204,6 +204,62 @@ func TestTranslateEditorModel(t *testing.T) {
 	}
 }
 
+// A "-editor.selectNext" unbind row and a user rebind of another
+// editor command to the same chord must resolve to the rebind no
+// matter which row comes first, while the rebound command's default
+// chord stays off.
+func TestTranslateEditorModelUnbindDoesNotShadowCommand(t *testing.T) {
+	a := New()
+	cases := []struct {
+		name string
+		seed string
+	}{
+		{"unbind first", `[
+			{"key": "ctrl+d", "command": "-editor.selectNext"},
+			{"key": "ctrl+d", "command": "editor.deleteLine"}
+		]`},
+		{"bind first", `[
+			{"key": "ctrl+d", "command": "editor.deleteLine"},
+			{"key": "ctrl+d", "command": "-editor.selectNext"}
+		]`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m := mustParseModel(t, a, tc.seed)
+			out := translateEditorModel(m.Rows, "windows")
+			matches := 0
+			for _, b := range out {
+				if b.Mods == ui.Ctrl && b.Key == ui.KeyD {
+					matches++
+				}
+			}
+			if matches != 1 {
+				t.Fatalf("ctrl+d bindings = %d, want 1: %+v", matches, out)
+			}
+			if !findEditorBinding(out, ui.Ctrl, ui.KeyD, 0, 0, editor.DeleteLine) {
+				t.Errorf("ctrl+d not bound to deleteLine: %+v", out)
+			}
+			if !findEditorBinding(out, ui.Ctrl|ui.Shift, ui.KeyK, 0, 0, editor.NoCommand) {
+				t.Errorf("deleteLine default ctrl+shift+k not unbound: %+v", out)
+			}
+		})
+	}
+}
+
+// A "-cmd" row only removes that command's own default chord; an
+// unrelated chord must not turn into a blanket no-op that shadows
+// another command's default.
+func TestTranslateEditorModelUnbindIgnoresUnrelatedChord(t *testing.T) {
+	a := New()
+	m := mustParseModel(t, a, `[{"key": "ctrl+f", "command": "-editor.selectNext"}]`)
+	out := translateEditorModel(m.Rows, "windows")
+	for _, b := range out {
+		if b.Mods == ui.Ctrl && b.Key == ui.KeyF {
+			t.Fatalf("unrelated unbind emitted a binding for ctrl+f: %+v", out)
+		}
+	}
+}
+
 func thenModsOf(parts []chordPart) ui.Modifiers {
 	if len(parts) == 2 {
 		return parts[1].Mods
@@ -236,6 +292,85 @@ func conflictHasSource(c keybindingConflict, src kbConflictSource) bool {
 		}
 	}
 	return false
+}
+
+// A user rebind on a chord also named by a "-cmd" unbind row stays
+// active regardless of row order, and rebinding a command turns off
+// its own default chord.
+func TestKeybindingsRemapOverridesUnbindAndDefault(t *testing.T) {
+	cases := []struct {
+		name    string
+		content string
+	}{
+		{"bind then unbind", `[
+			{"key": "ctrl+shift+e", "command": "workbench.view.search"},
+			{"key": "ctrl+shift+e", "command": "-workbench.view.explorer"}
+		]`},
+		{"unbind then bind", `[
+			{"key": "ctrl+shift+e", "command": "-workbench.view.explorer"},
+			{"key": "ctrl+shift+e", "command": "workbench.view.search"}
+		]`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "keybindings.json")
+			if err := os.WriteFile(path, []byte(tc.content), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("VSGO_KEYBINDINGS", path)
+			dir := writeTreeFixture(t)
+			lt, err := transport.NewLocal(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			a := New()
+			closeAppOnCleanup(t, a)
+			a.OpenProjectSoon(lt)
+			tt := ui.NewTester(a.View, 1200, 800)
+			tt.Advance(200 * time.Millisecond)
+
+			a.activity.Set("explorer")
+			tt.Key(ui.Ctrl|ui.Shift, ui.KeyE)
+			tt.Advance(150 * time.Millisecond)
+			if got := a.activity.Peek(); got != "search" {
+				t.Fatalf("activity after remapped Ctrl+Shift+E = %q, want search", got)
+			}
+			cmd, ok := a.commandByID("workbench.view.search")
+			if !ok || cmd.DefaultKey == 0 {
+				t.Fatal("search command default missing")
+			}
+			a.activity.Set("explorer")
+			tt.Advance(100 * time.Millisecond)
+			tt.Key(cmd.DefaultMods, cmd.DefaultKey)
+			tt.Advance(150 * time.Millisecond)
+			if got := a.activity.Peek(); got != "explorer" {
+				t.Fatalf("activity after old default chord = %q, want explorer (old default must be off)", got)
+			}
+		})
+	}
+}
+
+func TestAppUnbindIgnoresUnrelatedChord(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "keybindings.json")
+	if err := os.WriteFile(path, []byte(`[{"key": "ctrl+p", "command": "-workbench.view.explorer"}]`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("VSGO_KEYBINDINGS", path)
+	dir := writeTreeFixture(t)
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.OpenProjectSoon(lt)
+	tt := ui.NewTester(a.View, 1200, 800)
+	tt.Advance(200 * time.Millisecond)
+	tt.Key(ui.Cmd, ui.KeyP)
+	tt.Advance(150 * time.Millisecond)
+	if !a.pickerOpen.Peek() {
+		t.Fatal("unrelated unbind row shadowed Quick Open's default Ctrl+P")
+	}
 }
 
 func TestKeybindingConflicts(t *testing.T) {

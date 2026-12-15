@@ -179,6 +179,140 @@ func TestEditorKeybindingsPageRecording(t *testing.T) {
 	}
 }
 
+// Removing a default editor shortcut (which appends a "-cmd" unbind
+// row) and then recording another command on that chord must leave
+// the new command working: the unbind row may not shadow it, and the
+// command's old default chord is off.
+func TestEditorKeybindingsUnbindThenRecordSameChord(t *testing.T) {
+	seed := `[{"key": "ctrl+d", "command": "-editor.selectNext"}]`
+	a, tt, path := kbSeedApp(t, seed)
+	d := a.openRel("src/top.go", nil, false)
+	if d == nil {
+		t.Fatal("openRel returned nil")
+	}
+	tt.Advance(100 * time.Millisecond)
+	before := d.Snapshot().String()
+	kbOpenPage(t, a, tt)
+	kbRecordEditor(t, a, tt, "editor.deleteLine", "Delete Line shortcut", ui.Ctrl, ui.KeyD)
+	ok := pollUntil(tt, func() bool {
+		for _, r := range readKBRows(t, path) {
+			if r.Key == "ctrl+d" && r.Command == "editor.deleteLine" {
+				return true
+			}
+		}
+		return false
+	})
+	if !ok {
+		t.Fatalf("recorded editor chord not written; rows=%+v", readKBRows(t, path))
+	}
+	tt.Advance(150 * time.Millisecond)
+	bindings := a.editorBindings()
+	if !findEditorBinding(bindings, ui.Ctrl, ui.KeyD, 0, 0, editor.DeleteLine) {
+		t.Errorf("editorBindings missing ctrl+d DeleteLine: %+v", bindings)
+	}
+	a.closeKeybindingsPage()
+	tt.Advance(100 * time.Millisecond)
+	tt.Key(ui.Ctrl|ui.Shift, ui.KeyK)
+	tt.Advance(150 * time.Millisecond)
+	if got := d.Snapshot().String(); got != before {
+		t.Fatalf("unbound old default ctrl+shift+k changed text to %q", got)
+	}
+	tt.Key(ui.Ctrl, ui.KeyD)
+	tt.Advance(150 * time.Millisecond)
+	if got := d.Snapshot().String(); got == before {
+		t.Fatalf("recorded ctrl+d did not delete the line; text still %q", got)
+	}
+}
+
+// Remove on an editor command with several default chords must write
+// an unbind row for every default chord (not just the displayed first
+// one), so the Unbound state matches actual editor behavior; Reset
+// removes them all and restores the defaults.
+func TestEditorKeybindingsRemoveDefaultUnbindsAllDefaultChords(t *testing.T) {
+	byCmd := map[editor.Command][]editor.Binding{}
+	var multi editor.Command
+	for _, b := range editor.DefaultBindings() {
+		byCmd[b.Command] = append(byCmd[b.Command], b)
+		if len(byCmd[b.Command]) >= 2 && multi == editor.NoCommand {
+			multi = b.Command
+		}
+	}
+	if multi == editor.NoCommand {
+		t.Skip("no multi-default editor command on this platform")
+	}
+	name := multi.String()
+	id := canonicalEditorID(name)
+	title := editorCommandTitle(name)
+	var chords []string
+	seenChord := map[string]bool{}
+	for _, b := range byCmd[multi] {
+		if c := renderChord(partsOfBinding(b)); c != "" && !seenChord[c] {
+			seenChord[c] = true
+			chords = append(chords, c)
+		}
+	}
+
+	a, tt, path := kbSeedApp(t, `[]`)
+	d := a.openRel("src/top.go", nil, false)
+	if d == nil {
+		t.Fatal("openRel returned nil")
+	}
+	tt.Advance(100 * time.Millisecond)
+	kbOpenPage(t, a, tt)
+	a.kbPageQuery.Set(id)
+	tt.Advance(150 * time.Millisecond)
+	if err := tt.Click(title + " remove"); err != nil {
+		t.Fatalf("click remove: %v; texts=%q", err, tt.Texts())
+	}
+	ok := pollUntil(tt, func() bool {
+		n := 0
+		for _, r := range readKBRows(t, path) {
+			if r.Command == "-"+id {
+				n++
+			}
+		}
+		return n == len(chords)
+	})
+	if !ok {
+		t.Fatalf("remove wrote rows %+v, want %d unbind rows for %v", readKBRows(t, path), len(chords), chords)
+	}
+	tt.Advance(150 * time.Millisecond)
+	row := kbFindEditorRow(t, a.buildEditorKbRows(), id)
+	if row.Source != kbSrcUnbound || row.Parts != nil {
+		t.Errorf("row after remove = source %v parts %v, want Unbound/nil", row.Source, row.Parts)
+	}
+	bindings := a.editorBindings()
+	for _, b := range byCmd[multi] {
+		if !findEditorBinding(bindings, b.Mods, b.Key, b.ThenMods, b.ThenKey, editor.NoCommand) {
+			t.Errorf("default chord %+v not unbound in %+v", b, bindings)
+		}
+	}
+	if err := tt.Click(title + " reset"); err != nil {
+		t.Fatalf("click reset: %v; texts=%q", err, tt.Texts())
+	}
+	ok = pollUntil(tt, func() bool {
+		for _, r := range readKBRows(t, path) {
+			if r.Command == "-"+id {
+				return false
+			}
+		}
+		return true
+	})
+	if !ok {
+		t.Fatalf("reset left unbind rows: %+v", readKBRows(t, path))
+	}
+	tt.Advance(150 * time.Millisecond)
+	row = kbFindEditorRow(t, a.buildEditorKbRows(), id)
+	if row.Source != kbSrcDefault {
+		t.Errorf("row after reset = source %v, want Default", row.Source)
+	}
+	for _, b := range byCmd[multi] {
+		if findEditorBinding(a.editorBindings(), b.Mods, b.Key, b.ThenMods, b.ThenKey, editor.NoCommand) {
+			t.Errorf("reset left NoCommand overlay for %+v", b)
+		}
+	}
+}
+
 // Two-part recording keeps the second key: the existing user row's
 // second key wins over the default's.
 func TestEditorKeybindingsPageRecordingTwoPart(t *testing.T) {
