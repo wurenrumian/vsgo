@@ -163,3 +163,9 @@ type CodeAction struct {
 	Kind  string
 	Edits []Edit
 }
+
+// CompletionResult pairs a framework completion item with LSP additionalTextEdits.
+type CompletionResult struct {
+	Item            editor.Completion
+	AdditionalEdits []Edit
+}

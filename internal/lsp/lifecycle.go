@@ -36,6 +36,7 @@ type server struct {
 	hasRangeFormatting   bool
 	hasWorkspaceSymbol   bool
 	hasDocumentHighlight bool
+	completionTriggers   []string
 	// watchMu guards watchers: registration id -> dynamic
 	// didChangeWatchedFiles watchers (cleared on exit/shutdown).
 	watchMu  sync.RWMutex
@@ -414,6 +415,7 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 		s.hasRangeFormatting = hasRangeFmt
 		s.hasWorkspaceSymbol = hasWsSym
 		s.hasDocumentHighlight = hasDocHL
+		s.completionTriggers = parseCompletionTriggers(initResult)
 		m.recordServerStarted(key, s.startedAt)
 		m.logf("lsp: %s (%s) position encoding %s", spec.Name, command, s.encoding)
 	}
@@ -435,17 +437,26 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 		s.failed.Store(true)
 		s.clearWatchedRegistrations()
 		intentional := sctx.Err() != nil || s.shuttingDown.Load()
+		var clearedURIs []string
 		m.mu.Lock()
-		for _, td := range m.docs {
+		for uri, td := range m.docs {
 			if td.server == s {
 				td.server = nil
 				td.opened = false
 				td.sentVersion = 0
+				td.sentText = ""
+				td.pendingVer = 0
+				clearedURIs = append(clearedURIs, uri)
 			}
 		}
 		m.mu.Unlock()
 		if !intentional {
 			m.recordStartFailure(key)
+			if m.OnDiagnostics != nil {
+				for _, uri := range clearedURIs {
+					m.OnDiagnostics(uri, nil, nil)
+				}
+			}
 		}
 		m.logf("lsp: %s exited", spec.Name)
 		if m.OnServerState != nil {
@@ -498,6 +509,28 @@ func parseExtraCapabilities(result json.RawMessage) (hasRangeFormatting, hasWork
 	return providerPresent(parsed.Capabilities.RangeFormatting),
 		providerPresent(parsed.Capabilities.WorkspaceSymbol),
 		providerPresent(parsed.Capabilities.DocumentHighlight)
+}
+
+// parseCompletionTriggers reads completionProvider.triggerCharacters from an
+// initialize result. Pure.
+func parseCompletionTriggers(result json.RawMessage) []string {
+	var parsed struct {
+		Capabilities struct {
+			CompletionProvider struct {
+				TriggerCharacters []string `json:"triggerCharacters"`
+			} `json:"completionProvider"`
+		} `json:"capabilities"`
+	}
+	if json.Unmarshal(result, &parsed) != nil {
+		return nil
+	}
+	var out []string
+	for _, ch := range parsed.Capabilities.CompletionProvider.TriggerCharacters {
+		if ch != "" {
+			out = append(out, ch)
+		}
+	}
+	return out
 }
 
 // parseSyncKind accepts int 0|1|2 or object form. Default Full (1).

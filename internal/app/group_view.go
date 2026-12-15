@@ -173,6 +173,14 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 	}
 	ui.Column().Style(editorPane, a.editorPaneFocus(g)).Children(func() {
 		a.breadcrumbs(doc.Rel)
+		if doc.Truncated {
+			ui.Row().Style(s.Width(s.Fill), s.Height(24), s.Padding(0, 12), s.Gap(8),
+				s.Align(s.Center), s.Background(colChromeHover)).Children(func() {
+				ui.Text(fmt.Sprintf("Read-only preview · file truncated (%s on disk)", formatBytes(doc.DiskSize))).
+					Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true)).
+					Label("truncated-banner")
+			})
+		}
 		st := a.stateForTab(g, fileGroupTab(doc.Rel))
 		if st == nil {
 			st = doc.State

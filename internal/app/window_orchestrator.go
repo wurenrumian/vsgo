@@ -33,7 +33,13 @@ func newWindowOrchestrator() *windowOrchestrator {
 
 func newWindowOrchestratorWithHub(hub *runtimeHub) *windowOrchestrator {
 	o := &windowOrchestrator{hub: hub, wired: map[*mygo.Window]bool{}}
-	o.newApp = func() *App { return NewWithHub(o.hub) }
+	o.newApp = func() *App {
+		app := NewWithHub(o.hub)
+		if len(o.entries) > 0 && o.entries[0].app != nil && o.entries[0].app.appVersion != "" {
+			app.SetAppVersion(o.entries[0].app.appVersion)
+		}
+		return app
+	}
 	return o
 }
 

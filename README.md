@@ -111,13 +111,14 @@ Layout:
 
 | Path | |
 |---|---|
-| `main.go`, `openfile.go`, `deeplink.go` | the executable: windows, launch classification, single instance, deep links |
+| `main.go`, `internal/launch` | the executable, launch flag & `:line[:col]` classification, single instance, `vsgo://` deep links |
 | `internal/app` | the native UI: shell, editor wiring, SCM, search, SSH panel, settings, themes |
 | `internal/settings` | settings model, schema, atomic split files, three-way merge |
 | `internal/lsp` | language server processes, JSON-RPC, document sync, navigation |
 | `internal/gitsvc` | Git on the project's machine: status, hunks, branches, worktrees, blame |
 | `internal/transport` | the project's machine: local `os/exec` or SSH (SFTP + Exec) |
 | `internal/workspace`, `internal/buffers` | project tree and open documents |
+| `internal/bg`, `internal/procutil`, `internal/locales` | background goroutine guard, Windows no-window subprocesses, en/zh-Hans i18n catalog |
 | `docs/` | contracts, architecture and testing notes |
 
 ## Environment variables
@@ -128,6 +129,7 @@ Layout:
 | `VSGO_THEME` | Force `dark`, `light` or `system`, overriding the saved theme. |
 | `VSGO_NEW_INSTANCE` | `1` skips the single-instance lock; without it, a second launch forwards its paths to the running window. |
 | `VSGO_SETTINGS` | Redirect the settings file, for tests and portable profiles. |
+| `VSGO_KEYBINDINGS` | Redirect the keybindings file (`keybindings.json`). |
 | `VSGO_SHOT`, `VSGO_GALLERY` | Screenshot output, as above. |
 
 ## License

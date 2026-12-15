@@ -219,6 +219,10 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 		}
 		return wireMgr, wireCtx
 	}
+	compExtra := &completionExtraState{}
+	st.RenderCompletions = func(panel ui.Element, m *editor.CompletionMenu) {
+		a.renderCompletionsWithExtras(d, st, compExtra, panel, m)
+	}
 	st.OnCompletion = func(r editor.CompletionRequest) {
 		mgr, ctx := lspNow()
 		if mgr == nil || d.Untitled() {
@@ -229,7 +233,7 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 		req, reqCtx := a.beginLSPRequest(st, d, offset, ctx, lspCompletionTimeout, true)
 		diagStart := time.Now()
 		bg.Go(func() {
-			items, err := mgr.Completion(reqCtx, uri, offset, explicit)
+			results, err := mgr.CompletionWithExtras(reqCtx, uri, offset, explicit)
 			a.postRun(func() {
 				defer a.endLSPRequest(req)
 				if err != nil {
@@ -238,9 +242,10 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 					}
 					return
 				}
-				if len(items) == 0 || !a.lspRequestCurrent(req) {
+				if len(results) == 0 || !a.lspRequestCurrent(req) {
 					return
 				}
+				items := compExtra.setResults(results)
 				st.ShowCompletions(offset-prefixLen, items)
 			})
 		})
@@ -299,6 +304,7 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 		if ev.Kind == editor.InputKeyDown && a.handleOpenFindToggle(st, ev.Mods, ev.Key, ev.Repeat) {
 			return true
 		}
+		a.scheduleCompletionExtrasOnKey(d, st, compExtra, ev)
 		// Engagement focuses the group; pointer travel does not. Moving
 		// the mouse over another pane must not restyle it (or move the
 		// caret) before the user clicks or types there.
@@ -419,13 +425,12 @@ func (a *App) openRelMode(rel string, pos *editor.Pos, pushJump, quiet bool) *bu
 		a.pushCurrent()
 	}
 	if !d.IsImage {
-		// Track BEFORE wireEditor: wireEditor's tail fetches
-		// untracked doc fails "lsp: no server" — on first open that
 		if a.lspm != nil && !d.IsBinary && !d.External() && !d.Truncated {
-			a.lspm.Track(d) // external docs are never LSP-tracked (T-0032③)
+			a.lspm.Track(d)
 		}
 		a.wireEditor(d)
 	}
+	a.syncWatches()
 	a.noteRecentFile(rel)
 	a.tabs.Set(a.bufs.Docs())
 	if pos != nil && !d.IsImage {
@@ -524,7 +529,7 @@ func (a *App) openPreviewRel(rel string, pos *editor.Pos) *buffers.Doc {
 	if a.previewRel != "" && a.previewRel != rel {
 		if pd, ok := a.bufs.Get(a.previewRel); ok {
 			if pd.Buffer.Modified() {
-				// T-0071 rule 6: a dirty preview is pinned and
+				// A dirty preview is pinned and kept instead of replaced.
 				pd.Transient = false
 			} else {
 				a.closeDocNow(pd.Rel)
@@ -616,7 +621,7 @@ func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
 	})
 }
 
-// navigationKind selects one of the T-0036 navigation requests;
+// navigationKind selects one of the LSP symbol navigation requests;
 // dispatch, guards and result handling are shared with
 type navigationKind int
 

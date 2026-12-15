@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 
 	"vsgo/internal/transport"
@@ -13,15 +14,68 @@ import (
 func (a *App) lspConfigurationFunc(b *projectBundle) func(section string) any {
 	a.refreshLSPBundleSnapshot(b) // UI thread at materialize (project_bundle.go)
 	return func(section string) any {
-		merged := a.effectiveConfigMap(b)
-		if section == "" {
-			return merged
-		}
-		if obj, ok := merged[section].(map[string]any); ok {
-			return obj
-		}
-		return map[string]any{}
+		return lookupConfigSection(a.effectiveConfigMap(b), section)
 	}
+}
+
+// lookupConfigSection resolves an LSP configuration section from merged settings,
+// supporting dotted section drill-down, VS Code-style flat dotted keys, and scalar values.
+func lookupConfigSection(merged map[string]any, section string) any {
+	if section == "" {
+		return merged
+	}
+	if v, ok := merged[section]; ok {
+		return v
+	}
+	parts := strings.Split(section, ".")
+	var cur any = merged
+	for i := 0; i < len(parts); i++ {
+		m, ok := cur.(map[string]any)
+		if !ok {
+			return map[string]any{}
+		}
+		matched := false
+		for j := len(parts); j > i; j-- {
+			key := strings.Join(parts[i:j], ".")
+			if next, exists := m[key]; exists {
+				cur = next
+				i = j - 1
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return map[string]any{}
+		}
+	}
+	return cur
+}
+
+func isKnownVSGOSettingKey(k string) bool {
+	if k == "schemaVersion" {
+		return true
+	}
+	return slices.Contains(prefsKeys(), k) || slices.Contains(stateSettingKeys(), k)
+}
+
+func mergeConfigValue(base, overlay any) any {
+	bm, bok := base.(map[string]any)
+	om, ook := overlay.(map[string]any)
+	if !bok || !ook {
+		return overlay
+	}
+	merged := make(map[string]any, len(bm)+len(om))
+	for k, v := range bm {
+		merged[k] = v
+	}
+	for k, v := range om {
+		if prev, exists := merged[k]; exists {
+			merged[k] = mergeConfigValue(prev, v)
+		} else {
+			merged[k] = v
+		}
+	}
+	return merged
 }
 
 // lspFolderCacheTTL bounds how long a folder settings read is
@@ -165,7 +219,7 @@ func (a *App) folderSettingsCached(snap *lspBundleSnapshot, t transport.Transpor
 
 // effectiveConfigMap is the merged settings object behind
 func (a *App) effectiveConfigMap(b *projectBundle) map[string]any {
-	userRaw, userDecoded := a.lspUserSnapshot()
+	_, userDecoded := a.lspUserSnapshot()
 	out := make(map[string]any, len(userDecoded))
 	for k, v := range userDecoded {
 		out[k] = v
@@ -178,6 +232,21 @@ func (a *App) effectiveConfigMap(b *projectBundle) map[string]any {
 	a.settingsUserRawMu.RUnlock()
 	trusted := false
 	var fp folderPrefs
+	applyFolderRaw := func(rawMap map[string]json.RawMessage) {
+		for k, raw := range rawMap {
+			if isKnownVSGOSettingKey(k) {
+				continue
+			}
+			var v any
+			if json.Unmarshal(raw, &v) == nil {
+				if prev, exists := out[k]; exists {
+					out[k] = mergeConfigValue(prev, v)
+				} else {
+					out[k] = v
+				}
+			}
+		}
+	}
 	if snap != nil {
 		a.settingsUserRawMu.RLock()
 		trusted, fp = snap.trusted, snap.folder
@@ -185,15 +254,7 @@ func (a *App) effectiveConfigMap(b *projectBundle) map[string]any {
 		a.settingsUserRawMu.RUnlock()
 		if trusted && snapT != nil {
 			if rawMap := a.folderSettingsCached(snap, snapT); rawMap != nil {
-				for k, raw := range rawMap {
-					if _, known := userRaw[k]; known {
-						continue
-					}
-					var v any
-					if json.Unmarshal(raw, &v) == nil {
-						out[k] = v
-					}
-				}
+				applyFolderRaw(rawMap)
 			}
 		}
 	} else {
@@ -205,15 +266,7 @@ func (a *App) effectiveConfigMap(b *projectBundle) map[string]any {
 		}
 		if trusted && b.t != nil {
 			if rawMap, err := readFolderSettingsMap(b.t); err == nil {
-				for k, raw := range rawMap {
-					if _, known := userRaw[k]; known {
-						continue
-					}
-					var v any
-					if json.Unmarshal(raw, &v) == nil {
-						out[k] = v
-					}
-				}
+				applyFolderRaw(rawMap)
 			}
 		}
 	}

@@ -114,6 +114,11 @@ func (a *App) initUpdater() {
 }
 
 func (a *App) teardownUpdater() {
+	if a.updateCheckTimer != nil {
+		a.updateCheckTimer.Stop()
+		a.updateCheckTimer = nil
+	}
+	a.updateCheckGen.Bump()
 	for _, off := range a.updaterOffs {
 		off()
 	}
@@ -122,6 +127,10 @@ func (a *App) teardownUpdater() {
 }
 
 func (a *App) refreshUpdaterUI() {
+	if a.updateCheckTimer != nil {
+		a.updateCheckTimer.Stop()
+		a.updateCheckTimer = nil
+	}
 	a.updateAvailableSig().Set(updaterAvailableFn())
 	a.updateCheckingSig().Set(false)
 	if a.settingsOpen != nil && a.settingsOpen.Peek() {
@@ -142,8 +151,21 @@ func (a *App) checkForUpdatesNow() {
 		sig.Set(false)
 		return
 	}
-	bg.AfterFunc(updateCheckTimeout, func() {
-		a.postRun(func() { sig.Set(false) })
+	if a.updateCheckTimer != nil {
+		a.updateCheckTimer.Stop()
+	}
+	tk := a.updateCheckGen.Next()
+	a.updateCheckTimer = bg.AfterFunc(updateCheckTimeout, func() {
+		a.postRun(func() {
+			if !tk.Current() {
+				return
+			}
+			a.updateCheckTimer = nil
+			sig.Set(false)
+			if a.settingsOpen != nil && a.settingsOpen.Peek() {
+				a.panelBump()
+			}
+		})
 	})
 }
 

@@ -67,10 +67,8 @@ func (a *App) panelUpdateControl(row settingsRow) {
 			return locales.SettingsUpdateChecking()
 		}
 		return locales.SettingsUpdateCheckNow()
-	}).Style(styleBoxButton).Label(locales.SettingsUpdateCheckNow())
-	if a.updateCheckingSig().Peek() {
-		btn.Disabled(true)
-	}
+	}).Style(styleBoxButton).Label(locales.SettingsUpdateCheckNow()).
+		Disabled(func() bool { return a.updateCheckingSig().Get() })
 	btn.OnClick(func() { a.checkForUpdatesNow() })
 }
 func (a *App) panelSearchHistoryControl() {

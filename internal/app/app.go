@@ -477,13 +477,14 @@ func newApp(hub *runtimeHub) *App {
 	a.sshTrustUnknown = ui.NewSignal[*transport.UnknownHostKeyError](nil)
 	a.sshTrustMismatch = ui.NewSignal[*transport.HostKeyMismatchError](nil)
 	a.sshConnecting = ui.NewSignal(false)
-	a.sshPanelForm = ui.NewSignal(true) // T-0052: form until the open-time reset proves saved hosts exist
+	a.sshPanelForm = ui.NewSignal(true) // show form until open-time reset finds saved hosts
 	a.sshBrowse = newDirBrowserState()
 	a.remoteBrowse = newDirBrowserState()
 	a.remoteBrowseAbs = ui.NewSignal("")
 	a.sshImportedHosts = ui.NewSignalFunc([]transport.SSHConfigHostEntry(nil), func(a, b []transport.SSHConfigHostEntry) bool { return slices.Equal(a, b) })
 	a.gitState.branches = ui.NewSignalFunc([]gitsvc.Branch(nil), func(x, y []gitsvc.Branch) bool { return slices.Equal(x, y) })
 	a.gitState.commits = ui.NewSignalFunc([]gitsvc.LogCommit(nil), sameLogCommits)
+	a.gitState.commitsHasMore = ui.NewSignal(false)
 	a.gitState.commitFiles = ui.NewSignalFunc([]gitsvc.CommitFile(nil), func(x, y []gitsvc.CommitFile) bool { return slices.Equal(x, y) })
 	a.gitState.commitNumstat = ui.NewSignalFunc[map[string]gitsvc.DiffStat](nil, maps.Equal)
 	a.gitState.stagedNumstat = ui.NewSignalFunc[map[string]gitsvc.DiffStat](nil, maps.Equal)

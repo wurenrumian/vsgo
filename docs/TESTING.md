@@ -9,9 +9,9 @@
 | app 分片 | `go run ./tools/testshard -n 4 ./internal/app -short` | 本地需要 app 全量时用多核 |
 | 全量 | `go test ./...` | CI 权威门禁；本地只在生产行为/跨包变更或发版前跑 |
 
-`internal/app` 的 `-short` 套件约 435s（单进程）。`tools/testshard` 把 673 个顶层测试
-按名字分成 N 个独立 `go test` 进程；本机 4 片实测约 219s，全部通过。4 是当前测试过的
-稳定默认值；更高分片数会放大 Windows 句柄清理和墙钟断言，不建议日常使用。
+`internal/app` 现含 1,030+ 个顶层测试。`tools/testshard` 把顶层测试按名字分成 N 个独立
+`go test` 进程；4 是当前测试过的稳定默认值，更高分片数会放大 Windows 句柄清理和墙钟断言，
+不建议日常使用。
 
 ## 为什么不用 t.Parallel
 

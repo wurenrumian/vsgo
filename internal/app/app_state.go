@@ -149,13 +149,14 @@ type resizeDragState struct {
 
 // previewMediaState holds Markdown preview, image cache, and Mermaid cache state.
 type previewMediaState struct {
-	mdPreview      *ui.Signal[bool]
-	mdPreviewGroup int
-	imageVer       *ui.Signal[int]
-	imageCache     map[imageCacheKey]imageCacheEntry
-	mermaidCache   map[string]mermaidCacheEntry
-	mermaidPending map[string]bool
-	previewVer     *ui.Signal[int]
+	mdPreview         *ui.Signal[bool]
+	mdPreviewGroup    int
+	mdPreviewDebounce *bg.Timer
+	imageVer          *ui.Signal[int]
+	imageCache        map[imageCacheKey]imageCacheEntry
+	mermaidCache      map[string]mermaidCacheEntry
+	mermaidPending    map[string]bool
+	previewVer        *ui.Signal[int]
 }
 
 // updaterState holds app version and auto-updater UI state.
@@ -163,6 +164,8 @@ type updaterState struct {
 	appVersion       string
 	updateAvailable  *ui.Signal[string]
 	updateChecking   *ui.Signal[bool]
+	updateCheckTimer *bg.Timer
+	updateCheckGen   bg.Gen
 	updaterInit      bool
 	updaterOffs      []func()
 	updateNoticeDone bool

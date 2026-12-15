@@ -154,6 +154,9 @@ type Settings struct {
 	TrustedProjects map[string]bool `json:"trustedProjects,omitempty"`
 	Windows         []WindowState   `json:"windows,omitempty"`        // v4 multi-window snapshots; "main" mirrors top-level window fields
 	LastRunVersion  string          `json:"lastRunVersion,omitempty"` // version last launched on; drives the one-time updated notice
+	// Extra preserves unknown top-level keys from settings.json (e.g. LSP sections
+	// like "gopls", "python.analysis") across load/save and feeds workspace/configuration.
+	Extra map[string]json.RawMessage `json:"-"`
 }
 
 // Session is per-folder reopen state (open files, active, expanded, view).
@@ -401,10 +404,22 @@ func Load(path string, prefsKeys, stateKeys []string) Settings {
 	for _, k := range prefsKeys {
 		prefs[k] = true
 	}
+	stateSet := make(map[string]bool, len(stateKeys))
+	for _, k := range stateKeys {
+		stateSet[k] = true
+	}
 	merged := make(map[string]json.RawMessage)
+	var extra map[string]json.RawMessage
 	for k, v := range prefsObj {
 		if prefs[k] || k == "schemaVersion" {
 			merged[k] = v
+		} else if !stateSet[k] {
+			if extra == nil {
+				extra = make(map[string]json.RawMessage)
+			}
+			cp := make(json.RawMessage, len(v))
+			copy(cp, v)
+			extra[k] = cp
 		}
 	}
 	for _, k := range stateKeys {
@@ -465,6 +480,7 @@ func Load(path string, prefsKeys, stateKeys []string) Settings {
 		loaded.Windows = []WindowState{mainWindowStateFrom(loaded)}
 	}
 	loaded.SchemaVersion = SchemaVersion
+	loaded.Extra = extra
 	return loaded
 }
 
@@ -693,6 +709,13 @@ func JSONMap(s Settings) map[string]json.RawMessage {
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(data, &m); err != nil {
 		return map[string]json.RawMessage{}
+	}
+	for k, v := range s.Extra {
+		if _, exists := m[k]; !exists {
+			cp := make(json.RawMessage, len(v))
+			copy(cp, v)
+			m[k] = cp
+		}
 	}
 	return m
 }

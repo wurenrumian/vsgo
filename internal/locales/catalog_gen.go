@@ -1906,30 +1906,6 @@ func (msgs Messages) SettingsOpenJson() string {
 	return Catalog.Format(msgs.locale, "settings_open_json", nil)
 }
 
-// SettingsSaveUserShort says "User · settings.json"
-// in the language the app shows.
-func SettingsSaveUserShort() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSaveUserShort() })
-}
-
-// SettingsSaveUserShort says "User · settings.json"
-// in the language of msgs.
-func (msgs Messages) SettingsSaveUserShort() string {
-	return Catalog.Format(msgs.locale, "settings_save_user_short", nil)
-}
-
-// SettingsSaveFolderShort says "Folder · .vsgo/settings.json"
-// in the language the app shows.
-func SettingsSaveFolderShort() string {
-	return i18n.Say(func(l string) string { return In(l).SettingsSaveFolderShort() })
-}
-
-// SettingsSaveFolderShort says "Folder · .vsgo/settings.json"
-// in the language of msgs.
-func (msgs Messages) SettingsSaveFolderShort() string {
-	return Catalog.Format(msgs.locale, "settings_save_folder_short", nil)
-}
-
 // SettingsSaveUserTooltip says "Saved to your user settings.json."
 // in the language the app shows.
 func SettingsSaveUserTooltip() string {
@@ -4414,18 +4390,6 @@ func (msgs Messages) TitlebarProjectOpenInAnotherWindow() string {
 	return Catalog.Format(msgs.locale, "titlebar_project_open_in_another_window", nil)
 }
 
-// TitlebarFocusWindow says "Focus Window"
-// in the language the app shows.
-func TitlebarFocusWindow() string {
-	return i18n.Say(func(l string) string { return In(l).TitlebarFocusWindow() })
-}
-
-// TitlebarFocusWindow says "Focus Window"
-// in the language of msgs.
-func (msgs Messages) TitlebarFocusWindow() string {
-	return Catalog.Format(msgs.locale, "titlebar_focus_window", nil)
-}
-
 // TitlebarAddShortcut says "Add a project shortcut (local folder or SSH)"
 // in the language the app shows.
 func TitlebarAddShortcut() string {
@@ -4892,18 +4856,6 @@ func ToastSkippedOutsideFolder(names string) string {
 // in the language of msgs.
 func (msgs Messages) ToastSkippedOutsideFolder(names string) string {
 	return Catalog.Format(msgs.locale, "toast_skipped_outside_folder", map[string]any{"names": names})
-}
-
-// ToastFileOutsideEditorWindowFolder says "{path} is outside the editor window's folder; open it from a workspace window or close the editor window first."
-// in the language the app shows.
-func ToastFileOutsideEditorWindowFolder(path string) string {
-	return i18n.Say(func(l string) string { return In(l).ToastFileOutsideEditorWindowFolder(path) })
-}
-
-// ToastFileOutsideEditorWindowFolder says "{path} is outside the editor window's folder; open it from a workspace window or close the editor window first."
-// in the language of msgs.
-func (msgs Messages) ToastFileOutsideEditorWindowFolder(path string) string {
-	return Catalog.Format(msgs.locale, "toast_file_outside_editor_window_folder", map[string]any{"path": path})
 }
 
 // ToastNoLaunchFilesOpened says "No launch files could be opened."
@@ -5710,18 +5662,6 @@ func (msgs Messages) ScmRefreshGitStatus() string {
 	return Catalog.Format(msgs.locale, "scm_refresh_git_status", nil)
 }
 
-// ScmSwitchBranch says "Switch branch…"
-// in the language the app shows.
-func ScmSwitchBranch() string {
-	return i18n.Say(func(l string) string { return In(l).ScmSwitchBranch() })
-}
-
-// ScmSwitchBranch says "Switch branch…"
-// in the language of msgs.
-func (msgs Messages) ScmSwitchBranch() string {
-	return Catalog.Format(msgs.locale, "scm_switch_branch", nil)
-}
-
 // ScmNewBranch says "New Branch…"
 // in the language the app shows.
 func ScmNewBranch() string {
@@ -5782,18 +5722,6 @@ func (msgs Messages) ScmFetch() string {
 	return Catalog.Format(msgs.locale, "scm_fetch", nil)
 }
 
-// ScmFetchTip says "Fetch from all remotes"
-// in the language the app shows.
-func ScmFetchTip() string {
-	return i18n.Say(func(l string) string { return In(l).ScmFetchTip() })
-}
-
-// ScmFetchTip says "Fetch from all remotes"
-// in the language of msgs.
-func (msgs Messages) ScmFetchTip() string {
-	return Catalog.Format(msgs.locale, "scm_fetch_tip", nil)
-}
-
 // ScmPull says "Pull"
 // in the language the app shows.
 func ScmPull() string {
@@ -5806,18 +5734,6 @@ func (msgs Messages) ScmPull() string {
 	return Catalog.Format(msgs.locale, "scm_pull", nil)
 }
 
-// ScmPullTip says "Pull (fast-forward only) from the upstream"
-// in the language the app shows.
-func ScmPullTip() string {
-	return i18n.Say(func(l string) string { return In(l).ScmPullTip() })
-}
-
-// ScmPullTip says "Pull (fast-forward only) from the upstream"
-// in the language of msgs.
-func (msgs Messages) ScmPullTip() string {
-	return Catalog.Format(msgs.locale, "scm_pull_tip", nil)
-}
-
 // ScmPush says "Push"
 // in the language the app shows.
 func ScmPush() string {
@@ -5828,18 +5744,6 @@ func ScmPush() string {
 // in the language of msgs.
 func (msgs Messages) ScmPush() string {
 	return Catalog.Format(msgs.locale, "scm_push", nil)
-}
-
-// ScmPushTip says "Push the current branch to its upstream"
-// in the language the app shows.
-func ScmPushTip() string {
-	return i18n.Say(func(l string) string { return In(l).ScmPushTip() })
-}
-
-// ScmPushTip says "Push the current branch to its upstream"
-// in the language of msgs.
-func (msgs Messages) ScmPushTip() string {
-	return Catalog.Format(msgs.locale, "scm_push_tip", nil)
 }
 
 // ScmCommitMessagePlaceholder says "Message for staged changes"
@@ -5864,18 +5768,6 @@ func ScmAmend() string {
 // in the language of msgs.
 func (msgs Messages) ScmAmend() string {
 	return Catalog.Format(msgs.locale, "scm_amend", nil)
-}
-
-// ScmAmendTip says "Replace the last commit with the staged changes and this message"
-// in the language the app shows.
-func ScmAmendTip() string {
-	return i18n.Say(func(l string) string { return In(l).ScmAmendTip() })
-}
-
-// ScmAmendTip says "Replace the last commit with the staged changes and this message"
-// in the language of msgs.
-func (msgs Messages) ScmAmendTip() string {
-	return Catalog.Format(msgs.locale, "scm_amend_tip", nil)
 }
 
 // ScmCommit says "Commit"
@@ -6008,18 +5900,6 @@ func ScmBlame() string {
 // in the language of msgs.
 func (msgs Messages) ScmBlame() string {
 	return Catalog.Format(msgs.locale, "scm_blame", nil)
-}
-
-// ScmBlameTip says "Blame the selected file (committed version)"
-// in the language the app shows.
-func ScmBlameTip() string {
-	return i18n.Say(func(l string) string { return In(l).ScmBlameTip() })
-}
-
-// ScmBlameTip says "Blame the selected file (committed version)"
-// in the language of msgs.
-func (msgs Messages) ScmBlameTip() string {
-	return Catalog.Format(msgs.locale, "scm_blame_tip", nil)
 }
 
 // DialogDeleteUntrackedFile says "Delete untracked file {rel}?"
@@ -7472,18 +7352,6 @@ func ToastLspWsSymbolsError(error string) string {
 // in the language of msgs.
 func (msgs Messages) ToastLspWsSymbolsError(error string) string {
 	return Catalog.Format(msgs.locale, "toast_lsp_ws_symbols_error", map[string]any{"error": error})
-}
-
-// ToastLspNoWsSymbols says "No workspace symbols found."
-// in the language the app shows.
-func ToastLspNoWsSymbols() string {
-	return i18n.Say(func(l string) string { return In(l).ToastLspNoWsSymbols() })
-}
-
-// ToastLspNoWsSymbols says "No workspace symbols found."
-// in the language of msgs.
-func (msgs Messages) ToastLspNoWsSymbols() string {
-	return Catalog.Format(msgs.locale, "toast_lsp_no_ws_symbols", nil)
 }
 
 // SettingsScopeUser says "User"

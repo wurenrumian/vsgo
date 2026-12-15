@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
 	"vsgo/internal/locales"
 	"vsgo/internal/transport"
@@ -458,11 +460,33 @@ func (a *App) welcomeView() {
 	})
 }
 
+const mdPreviewDebounceDelay = 150 * time.Millisecond
+
+func (a *App) scheduleMarkdownPreviewRebuild(fn func()) {
+	if a.mdPreviewDebounce != nil {
+		a.mdPreviewDebounce.Stop()
+	}
+	a.mdPreviewDebounce = bg.AfterFunc(mdPreviewDebounceDelay, func() {
+		a.postRun(fn)
+	})
+}
+
 // markdownSurface renders doc's Markdown (whole-pane preview and
 // preview-tab share it): Mermaid fences as diagrams in place, every
 func (a *App) markdownSurface(g *editorGroup, doc *buffers.Doc, onBack func()) {
+	// Seed from untracked Buffer.Version so groupView's outer Dynamic does not
+	// subscribe to every keystroke; ui.Watch below drives the 150ms debounce.
+	renderedVer := ui.NewSignal(doc.Buffer.Version())
 	ui.Column().Style(editorPane, a.editorPaneFocus(g)).Children(func() {
 		a.breadcrumbs(doc.Rel)
+		ui.Watch(func() uint64 { return doc.State.Version() }, func(ver, prev uint64) {
+			if ver == prev {
+				return
+			}
+			a.scheduleMarkdownPreviewRebuild(func() {
+				renderedVer.Set(ver)
+			})
+		})
 		ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
 			if onBack != nil {
 				flatButton("← Editor", onBack)
@@ -472,7 +496,7 @@ func (a *App) markdownSurface(g *editorGroup, doc *buffers.Doc, onBack func()) {
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(16, 24, 24), s.Gap(14)).Children(func() {
 				ui.Dynamic(func() {
-					_ = doc.State.Version()
+					_ = renderedVer.Get()
 					_ = a.previewVersion().Get()
 					var views []*markdown.ViewElement
 					scrollAnyAnchor := func(name string) bool {
@@ -493,7 +517,6 @@ func (a *App) markdownSurface(g *editorGroup, doc *buffers.Doc, onBack func()) {
 						doc := doc
 						opts := a.markdownOptions(doc, scrollAnyAnchor)
 						view := markdown.View(func() string {
-							_ = doc.State.Version()
 							return text
 						}, opts)
 						views = append(views, view)

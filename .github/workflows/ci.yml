@@ -7,10 +7,15 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     name: test (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       # No macos-latest: GitHub macOS runners are capacity-starved
@@ -70,6 +75,9 @@ jobs:
       - name: go tool mygo vet .
         run: go tool mygo vet .
 
+      - name: go tool mygo i18n check -generated
+        run: go tool mygo i18n check -generated
+
       # staticcheck is pinned via the go.mod tool directive
       # (honnef.co/go/tools v0.8.2). The pre-existing findings were
       # cleaned up with the batch-1 integration, so this is a hard gate.
@@ -93,10 +101,6 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
 
-      - name: Install ripgrep (macOS)
-        if: runner.os == 'macOS'
-        run: brew install ripgrep
-
       - name: Install ripgrep (Windows)
         if: runner.os == 'Windows'
         run: choco install ripgrep -y --no-progress
@@ -105,8 +109,8 @@ jobs:
       # slow and the detector is unsupported there for this suite).
       - name: go test -race (Linux)
         if: runner.os == 'Linux'
-        run: go test -race . ./internal/...
+        run: go test -race . ./internal/... ./tools/...
 
       - name: go test (Windows)
         if: runner.os == 'Windows'
-        run: go test . ./internal/...
+        run: go test . ./internal/... ./tools/...

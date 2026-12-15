@@ -449,8 +449,7 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 			b.desc.Key = sshT.IdentityFile()
 			b.desc.Root = t.RootAbs()
 		}
-		if _, isSSH := t.(*transport.SSH); !isSSH {
-		} else {
+		if _, isSSH := t.(*transport.SSH); isSSH {
 			b.key = projectKeyFor(t)
 		}
 	} else {

@@ -193,12 +193,33 @@ func (lw *localWatcher) restoreSubtree(snap subtreeWatchSnapshot) {
 const syncWatchesSyncLimit = 8
 
 // syncWatches (UI thread) makes the watched set match the tree's
+// expanded directories plus parent directories of currently open docs.
 func (a *App) syncWatches() {
 	lw := a.watcher
 	if lw == nil || lw.proj == nil || lw.proj.T == nil {
 		return
 	}
-	want := a.treeOpen.PeekKeys()
+	treeWant := a.treeOpen.PeekKeys()
+	seen := make(map[string]bool, len(treeWant)+8)
+	want := make([]string, 0, len(treeWant)+8)
+	for _, rel := range treeWant {
+		if !seen[rel] {
+			seen[rel] = true
+			want = append(want, rel)
+		}
+	}
+	if a.bufs != nil {
+		for _, d := range a.bufs.Docs() {
+			if d.External() || d.Untitled() {
+				continue
+			}
+			dir := path.Dir(d.Rel)
+			if dir != "" && dir != "." && !seen[dir] {
+				seen[dir] = true
+				want = append(want, dir)
+			}
+		}
+	}
 	if len(want) > syncWatchesSyncLimit {
 		lw.mu.Lock()
 		if lw.syncing {
@@ -296,8 +317,9 @@ func (lw *localWatcher) loop(ctx context.Context) {
 			close(lw.done)
 		}
 	}()
-	dirs := map[string]bool{}  // dirty dirs: invalidate + tree version
-	files := map[string]bool{} // exact rels touched (open-doc check)
+	dirs := map[string]bool{}    // dirty dirs: invalidate + tree version
+	files := map[string]bool{}   // exact rels touched (open-doc check)
+	created := map[string]bool{} // exact rels observed with fsnotify.Create
 	var timer *time.Timer
 	var timerC <-chan time.Time
 	resetTimer := func() {
@@ -332,6 +354,9 @@ func (lw *localWatcher) loop(ctx context.Context) {
 			dirs[path.Dir(rel)] = true
 			dirs[rel] = true
 			files[rel] = true
+			if ev.Has(fsnotify.Create) {
+				created[rel] = true
+			}
 			resetTimer()
 		case err, ok := <-lw.w.Errors:
 			if !ok {
@@ -342,16 +367,21 @@ func (lw *localWatcher) loop(ctx context.Context) {
 				lw.app.postRun(func() { lw.app.toastRateLimited(locales.ToastWatchError(msg)) })
 			}
 		case <-timerC:
-			lw.flush(ctx, dirs, files)
+			lw.flushWithCreated(ctx, dirs, files, created)
 			dirs = map[string]bool{}
 			files = map[string]bool{}
+			created = map[string]bool{}
 			timerC = nil
 		}
 	}
 }
 
-// flush runs one debounced round. FetchExternal for affected open
+// flush runs one debounced round without Create event tracking.
 func (lw *localWatcher) flush(ctx context.Context, dirs, files map[string]bool) {
+	lw.flushWithCreated(ctx, dirs, files, nil)
+}
+
+func (lw *localWatcher) flushWithCreated(ctx context.Context, dirs, files, created map[string]bool) {
 	if ctx.Err() != nil {
 		return
 	}
@@ -382,7 +412,11 @@ func (lw *localWatcher) flush(ctx context.Context, dirs, files map[string]bool) 
 		for _, rel := range rels {
 			typ := lsp.WatchedDeleted
 			if _, err := lw.proj.T.Stat(ctx, rel); err == nil {
-				typ = lsp.WatchedChanged
+				if created[rel] {
+					typ = lsp.WatchedCreated
+				} else {
+					typ = lsp.WatchedChanged
+				}
 			}
 			watched = append(watched, lsp.WatchedFile{URI: lw.proj.T.RelURI(rel), Type: typ})
 		}
@@ -413,6 +447,9 @@ func (lw *localWatcher) flush(ctx context.Context, dirs, files map[string]bool) 
 				a.notifyTabs()
 				if p.doc.IsImage {
 					a.imageVer.Update(func(v int) int { return v + 1 })
+				}
+				if isMarkdownPath(p.doc.Rel) && a.previewVer != nil {
+					a.previewVer.Update(func(v int) int { return v + 1 })
 				}
 				a.refreshGitSoon()
 			}

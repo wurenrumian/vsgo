@@ -58,6 +58,10 @@ func (a *App) stopSearchAndWSTimers() {
 		a.wsSymTimer.Stop()
 		a.wsSymTimer = nil
 	}
+	if a.mdPreviewDebounce != nil {
+		a.mdPreviewDebounce.Stop()
+		a.mdPreviewDebounce = nil
+	}
 	a.stopDocHighlights()
 }
 
@@ -139,6 +143,10 @@ func (a *App) coldActivate(b *projectBundle) {
 	a.gitState.branchPanel.Set(false)
 	a.gitState.branchSel.Set("")
 	a.gitState.commits.Set(nil)
+	a.gitState.commitsLimit = 0
+	if a.gitState.commitsHasMore != nil {
+		a.gitState.commitsHasMore.Set(false)
+	}
 	a.gitState.hunks.Set(nil)
 	a.gitState.blameRel.Set("")
 	a.gitState.blameLines.Set(nil)
@@ -616,6 +624,10 @@ func (a *App) resetToWelcome() {
 	a.gitState.branchPanel.Set(false)
 	a.gitState.branchSel.Set("")
 	a.gitState.commits.Set(nil)
+	a.gitState.commitsLimit = 0
+	if a.gitState.commitsHasMore != nil {
+		a.gitState.commitsHasMore.Set(false)
+	}
 	a.gitState.hunks.Set(nil)
 	a.closeCommitStat()
 	if a.activeBundle != nil {

@@ -429,9 +429,9 @@ func TestReferencesPickerWhenCurrent(t *testing.T) {
 	off := strings.LastIndex(lspCancelSrc, "helper()") + 2
 	a.findReferences(d, off)
 	waitForSlowCall(t, fake, "textDocument/references")
-	pollCond(t, "references picker", func() bool {
+	pollCond(t, "references panel", func() bool {
 		tt.Advance(20 * time.Millisecond)
-		return a.pickerOpen.Peek()
+		return a.showRefs.Peek() && len(a.refsItems.Peek()) > 0
 	})
 }
 
@@ -443,8 +443,8 @@ func TestReferencesStaleAfterEditNoPicker(t *testing.T) {
 	d.Buffer.Edit(editor.Edit{Start: len(lspCancelSrc), End: len(lspCancelSrc), Text: "//typed\n"})
 	close(fake.gate)
 	waitLSPSettled(t, tt, a, st)
-	if a.pickerOpen.Peek() {
-		t.Fatal("stale references opened the picker")
+	if a.showRefs.Peek() || a.pickerOpen.Peek() {
+		t.Fatal("stale references opened the panel or picker")
 	}
 }
 

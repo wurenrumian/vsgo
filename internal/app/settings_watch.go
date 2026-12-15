@@ -82,6 +82,11 @@ func (a *App) applySharedPrefs(loaded Settings) {
 	a.settings.AppIcon = loaded.AppIcon
 	a.settings.Locale = loaded.Locale
 	a.settings.UiDensity = loaded.UiDensity
+	if len(loaded.Extra) > 0 {
+		a.settings.Extra = isettings.CloneRawMap(loaded.Extra)
+	} else {
+		a.settings.Extra = nil
+	}
 	if a.hub != nil {
 		prefs, _ := partitionSettingsMaps(a.settings)
 		a.hub.mu.Lock()
@@ -211,6 +216,16 @@ func (a *App) applyBroadcast(loaded Settings) {
 func settingsPrefsEqual(x, y Settings) bool {
 	xm, ym := settingsJSONMap(x), settingsJSONMap(y)
 	for _, k := range prefsKeys() {
+		if !mapKeyEqual(xm, ym, k) {
+			return false
+		}
+	}
+	for k := range x.Extra {
+		if !mapKeyEqual(xm, ym, k) {
+			return false
+		}
+	}
+	for k := range y.Extra {
 		if !mapKeyEqual(xm, ym, k) {
 			return false
 		}

@@ -1,11 +1,14 @@
 package app
 
 import (
+	"os"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
+	"vsgo/internal/lsp"
 	"vsgo/internal/transport"
 )
 
@@ -51,5 +54,80 @@ func TestConfigurationFromFolderSettings(t *testing.T) {
 	// set editorTabSize 3, so the merged object carries 3.
 	if fullObj["editorTabSize"] != 3 {
 		t.Fatalf("full[editorTabSize] = %#v, want 3 (folder override)", fullObj["editorTabSize"])
+	}
+}
+
+func TestConfigurationUserExtraAndDottedSections(t *testing.T) {
+	p := tempSettingsFile(t)
+	userJSON := `{"themeMode":"dark","gopls":{"staticcheck":true,"ui":{"completion":{"usePlaceholders":true}}},"python.analysis":{"typeCheckingMode":"basic"}}`
+	if err := os.WriteFile(p, []byte(userJSON), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	dir := writeTreeFixture(t)
+	writeFolderSettings(t, dir, `{"gopls":{"staticcheck":false,"analyses":{"unusedparams":true}}}`)
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.OpenProjectSoon(lt)
+	tt := ui.NewTester(a.View, 1200, 800)
+	tt.Advance(200 * time.Millisecond)
+
+	// User-level dotted section + nested drill-down + scalar return.
+	if got := a.lspm.ConfigurationFunc("python.analysis.typeCheckingMode"); got != "basic" {
+		t.Fatalf("python.analysis.typeCheckingMode = %#v, want basic", got)
+	}
+	if got := a.lspm.ConfigurationFunc("gopls.ui.completion.usePlaceholders"); got != true {
+		t.Fatalf("gopls.ui.completion.usePlaceholders = %#v, want true", got)
+	}
+	// Trusted folder overrides leaf key while preserving sibling user keys.
+	if got := a.lspm.ConfigurationFunc("gopls.staticcheck"); got != false {
+		t.Fatalf("gopls.staticcheck = %#v, want false (folder override)", got)
+	}
+	if got := a.lspm.ConfigurationFunc("gopls.analyses.unusedparams"); got != true {
+		t.Fatalf("gopls.analyses.unusedparams = %#v, want true (folder)", got)
+	}
+}
+
+func TestApplyCompletionAdditionalEdits(t *testing.T) {
+	_ = tempSettingsFile(t)
+	dir := writeTreeFixture(t)
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.OpenProjectSoon(lt)
+	tt := ui.NewTester(a.View, 1200, 800)
+	tt.Advance(200 * time.Millisecond)
+
+	d := a.openRel("src/top.go", nil, false)
+	if d == nil {
+		t.Fatal("openRel failed")
+	}
+	d.Buffer.Edit(editor.Edit{Start: 0, End: d.Buffer.Len(), Text: "package main\n\nfunc main() {\n\tfmt.Println()\n}\n"})
+	st := a.focusedEditorStateFor(d)
+	curBefore := len("package main\n\nfunc main() {\n\tfmt.Println")
+	st.Select(curBefore, curBefore)
+
+	imp := "import \"fmt\"\n"
+	a.applyCompletionAdditionalEdits(d, st, []lsp.Edit{{
+		URI:       d.URI(),
+		StartLine: 1, StartChar: 0,
+		EndLine: 1, EndChar: 0,
+		NewText:  imp,
+		Encoding: "utf-8",
+	}}, 3, 0)
+
+	got := d.Snapshot().String()
+	want := "package main\nimport \"fmt\"\n\nfunc main() {\n\tfmt.Println()\n}\n"
+	if got != want {
+		t.Fatalf("text = %q, want %q", got, want)
+	}
+	if st.Cursor() != curBefore+len(imp) {
+		t.Fatalf("cursor = %d, want %d", st.Cursor(), curBefore+len(imp))
 	}
 }

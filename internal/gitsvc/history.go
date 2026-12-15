@@ -68,7 +68,7 @@ func (s *Service) ShowStat(ctx context.Context, rev string) (string, error) {
 		return "", errors.New("invalid revision")
 	}
 	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("show", "--no-ext-diff", "--no-textconv", "--stat", "--no-color", "--date=short",
-		"--format=%h %s%nAuthor: %an%nDate:   %ad%n", rev)...)
+		"--format=%h %s%nAuthor: %an%nDate:   %ad%n%x1e%b%x1e%n", rev)...)
 	if err != nil {
 		return "", err
 	}

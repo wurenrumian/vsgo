@@ -648,3 +648,30 @@ func TestUIFontFamilyRoundTrip(t *testing.T) {
 		}
 	}
 }
+
+func TestExtraKeysRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "settings.json")
+	raw := `{"themeMode":"dark","gopls":{"staticcheck":true},"python.analysis":{"typeCheckingMode":"basic"}}`
+	if err := os.WriteFile(path, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	loaded := Load(path, testPrefsKeys, testStateKeys)
+	if len(loaded.Extra) != 2 {
+		t.Fatalf("Extra keys = %d, want 2: %v", len(loaded.Extra), loaded.Extra)
+	}
+	if err := SaveFile(path, loaded, testPrefsKeys, testStateKeys); err != nil {
+		t.Fatalf("SaveFile: %v", err)
+	}
+	reloaded := Load(path, testPrefsKeys, testStateKeys)
+	if CanonicalRaw(reloaded.Extra["gopls"]) != `{"staticcheck":true}` {
+		t.Fatalf("reloaded Extra[gopls] = %s", reloaded.Extra["gopls"])
+	}
+	if _, ok := readFileMap(t, StatePathFor(path))["gopls"]; ok {
+		t.Fatal("state partition unexpectedly contains Extra key gopls")
+	}
+	jm := JSONMap(reloaded)
+	if _, ok := jm["python.analysis"]; !ok {
+		t.Fatal("JSONMap missing Extra key python.analysis")
+	}
+}

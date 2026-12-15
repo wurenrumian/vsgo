@@ -248,26 +248,49 @@ func renderDiffHunkActions(bar ui.Element, act *editor.DiffHunkActions) {
 	).FocusRing(false).Tooltip("Restore the HEAD lines for this change in the editor (undoable, not saved)").OnClick(act.Revert)
 }
 
-// refreshCommits reloads the Source Control COMMITS list (Log 20).
+const defaultCommitsLimit = 20
+const commitsPageStep = 40
+
+// refreshCommits reloads the Source Control COMMITS list (incremental pagination).
 func (a *App) refreshCommits() {
 	if a.git == nil {
 		return
+	}
+	limit := a.gitState.commitsLimit
+	if limit <= 0 {
+		limit = defaultCommitsLimit
+		a.gitState.commitsLimit = limit
 	}
 	git := a.git
 	bundle := a.activeBundle
 	ctx := a.gitCtx()
 	allBranches := a.settings.ScmAllBranches
 	bg.Go(func() {
-		cs, err := git.Log(ctx, 20, allBranches)
+		cs, err := git.Log(ctx, limit+1, allBranches)
 		if err != nil {
 			return
+		}
+		hasMore := len(cs) > limit
+		if hasMore {
+			cs = cs[:limit]
 		}
 		a.postRun(func() {
 			if a.bundleIsActive(bundle) {
 				a.gitState.commits.Set(cs)
+				if a.gitState.commitsHasMore != nil {
+					a.gitState.commitsHasMore.Set(hasMore)
+				}
 			}
 		})
 	})
+}
+
+func (a *App) loadMoreCommits() {
+	if a.gitState.commitsLimit <= 0 {
+		a.gitState.commitsLimit = defaultCommitsLimit
+	}
+	a.gitState.commitsLimit += commitsPageStep
+	a.refreshCommits()
 }
 
 // commitInfo is the parsed head of `git show --stat` output for
@@ -277,11 +300,18 @@ type commitInfo struct {
 	Subject string
 	Author  string
 	Date    string
+	Body    string
 	Summary string // totals line verbatim ("N files changed, ..."), "" if absent
 }
 
 func parseCommitStat(text string) commitInfo {
 	var info commitInfo
+	if start := strings.IndexByte(text, 0x1e); start >= 0 {
+		if end := strings.IndexByte(text[start+1:], 0x1e); end >= 0 {
+			info.Body = strings.TrimSpace(text[start+1 : start+1+end])
+			text = text[:start] + text[start+1+end+1:]
+		}
+	}
 	var lines []string
 	for _, ln := range strings.Split(text, "\n") {
 		if strings.TrimSpace(ln) != "" {
@@ -320,7 +350,7 @@ func (a *App) currentProjectID() string {
 }
 
 // commitStatVisible gates the card itself (defense in depth behind
-// the clear-on-switch in setActivity/openProject, T-0042): only in
+// clear-on-switch in setActivity/openProject): only in
 func (a *App) commitStatVisible() bool {
 	return a.gitState.commitStat.Get() != "" && a.activity.Get() == "git" &&
 		a.gitState.commitStatProject == a.currentProjectID()
@@ -718,7 +748,7 @@ func (a *App) baseInstaller(bundle *projectBundle, gen int32, d *buffers.Doc) fu
 // Batch refreshes (refreshGit after every save, N open tabs) must NOT
 func (a *App) attachBase(d *buffers.Doc) {
 	if d == nil || d.State == nil || d.External() || d.Untitled() || d.Truncated {
-		return // no git base outside the project (T-0032③)
+		return // no git base outside the project
 	}
 	bundle := a.activeBundle
 	git := a.git

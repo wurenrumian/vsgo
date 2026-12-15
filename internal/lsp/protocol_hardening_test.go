@@ -37,9 +37,11 @@ type s2Recorded struct {
 }
 
 type s2Script struct {
-	syncKindRaw  string // raw JSON for capabilities.textDocumentSync; "" = omit
-	hangShutdown bool
-	symbolReply  string // raw JSON result for documentSymbol; "" = null
+	syncKindRaw       string // raw JSON for capabilities.textDocumentSync; "" = omit
+	hangShutdown      bool
+	symbolReply       string // raw JSON result for documentSymbol; "" = null
+	completionCapsRaw string // raw JSON for capabilities.completionProvider; "" = omit
+	completionReply   string // raw JSON result for textDocument/completion; "" = null
 }
 
 type s2Proc struct {
@@ -145,9 +147,18 @@ func (p *s2Proc) serve(r io.Reader) {
 			if p.script.syncKindRaw != "" {
 				caps += `,"textDocumentSync":` + p.script.syncKindRaw
 			}
+			if p.script.completionCapsRaw != "" {
+				caps += `,"completionProvider":` + p.script.completionCapsRaw
+			}
 			reply(json.RawMessage(fmt.Sprintf(`{"capabilities":{%s}}`, caps)))
 		case "shutdown":
 			if !p.script.hangShutdown {
+				reply(nil)
+			}
+		case "textDocument/completion":
+			if p.script.completionReply != "" {
+				reply(json.RawMessage(p.script.completionReply))
+			} else {
 				reply(nil)
 			}
 		case "textDocument/documentSymbol":

@@ -18,7 +18,7 @@ func (a *App) openProject(t transport.Transport) {
 	a.openProjectIntent(t, intentForTransport(t))
 }
 
-// openProjectIntent is openProject with the T-0065 open
+// openProjectIntent opens a transport with an explicit trust intent.
 func (a *App) openProjectIntent(t transport.Transport, intent trustIntent) {
 	key := projectKeyFor(t)
 	if a.focusProjectOwner(key) {

@@ -35,15 +35,26 @@ func PartitionMaps(s Settings, prefsKeys, stateKeys []string) (prefs, state map[
 	} // legacy split fields mirrored from Layout on save only
 	full := JSONMap(s)
 	prefs = map[string]json.RawMessage{"schemaVersion": full["schemaVersion"]}
+	known := make(map[string]bool, len(prefsKeys)+len(stateKeys)+1)
+	known["schemaVersion"] = true
 	for _, k := range prefsKeys {
+		known[k] = true
 		if v, ok := full[k]; ok {
 			prefs[k] = v
 		}
 	}
 	state = make(map[string]json.RawMessage)
 	for _, k := range stateKeys {
+		known[k] = true
 		if v, ok := full[k]; ok {
 			state[k] = v
+		}
+	}
+	for k, v := range s.Extra {
+		if !known[k] {
+			cp := make(json.RawMessage, len(v))
+			copy(cp, v)
+			prefs[k] = cp
 		}
 	}
 	return prefs, state

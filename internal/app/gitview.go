@@ -518,6 +518,13 @@ func (a *App) gitCommitList() {
 			RowHeight(a.listRowHeight(24)).
 			RowLabel(func(c gitsvc.LogCommit) string { return c.Short + " " + c.Subject }).
 			OnActivate(func(c gitsvc.LogCommit) { a.showCommitStat(c.Hash) })
+		ui.Show(func() bool { return a.gitState.commitsHasMore != nil && a.gitState.commitsHasMore.Get() }, func() {
+			ui.Button("Load More…").Style(
+				s.Width(s.Fill), s.Height(24), s.Padding(0, 8), s.Radius(radiusControl),
+				s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+				s.FontSize(12), s.TextColor(colChromeMuted), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+			).FocusRing(false).Label("commits-load-more").OnClick(func() { a.loadMoreCommits() })
+		})
 	})
 }
 
@@ -722,230 +729,112 @@ func (a *App) selectBranch(b gitsvc.Branch) {
 	a.toastMsg(locales.ToastGitRemoteBranchNoLocal(b.Name))
 }
 
-// listHeight sizes a list to its rows up to cap (22px rows, +2 breathing
-// room), so a short group does not leave a tall empty box behind.
-func listHeight(n, row, cap int) float32 {
-	if n <= 0 {
-		return 0
-	}
-	h := float32(n*row + 2)
-	if h > float32(cap) {
-		h = float32(cap)
-	}
-	return h
-}
-
-// truncRunes cuts s to n runes with an ellipsis tail.
-func truncRunes(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n]) + "…"
-}
-
-// fileStatus reads a path's SCM status (reactive when called inside a
-// binding).
-func (a *App) fileStatus(rel string) gitsvc.FileStatus {
-	st := a.gitState.status.Get()
-	if st == nil || st.NotRepo {
-		return gitsvc.FileStatus{}
-	}
-	return st.Files[rel]
-}
-
-// statusBadge maps a gitsvc status to the one-letter SCM/tree badge and
-// its semantic color. The mapping follows porcelain v2's XY codes
-func statusBadge(f gitsvc.FileStatus, staged bool) (string, s.Color) {
-	if f.Conflict {
-		a, b := f.Staged, f.Worktree
-		if a >= 'A' && a <= 'Z' && b >= 'A' && b <= 'Z' {
-			return string([]byte{a, b}), colorDeleted
-		}
-		return "!", colorDeleted
-	}
-	if f.Untracked {
-		return "U", colorUntrack
-	}
-	code := f.Worktree
-	if staged {
-		code = f.Staged
-	} else if code == ' ' || code == '.' || code == 0 {
-		code = f.Staged
-	}
-	switch code {
-	case 'M', 'T':
-		return "M", colorModified
-	case 'A':
-		return "A", colorAdded
-	case 'D':
-		return "D", colorDeleted
-	case 'R':
-		return "R", colorRenamed
-	case 'C':
-		return "C", colorRenamed
-	case '?':
-		return "U", colorUntrack
-	}
-	return "", s.Palette.Text
-}
-
-// gitFileBadge is the tree's single-letter badge for a file.
-func (a *App) gitFileBadge(rel string) string {
-	letter, _ := statusBadge(a.fileStatus(rel), false)
-	return letter
-}
-
-func (a *App) gitFileBadgeColor(rel string) s.Color {
-	_, ink := statusBadge(a.fileStatus(rel), false)
-	return ink
-}
-
-// Dirty-directory badge priorities for buildDirtyDirs: conflict
-// beats modified beats added/untracked. The byte is the tier, so a
-const (
-	dirtyAdded    byte = 1
-	dirtyModified byte = 2
-	dirtyConflict byte = 3
-)
-
-// dirtyRank tiers one dirty file for buildDirtyDirs.
-func dirtyRank(f gitsvc.FileStatus) byte {
-	switch {
-	case f.Conflict:
-		return dirtyConflict
-	case f.Untracked:
-		return dirtyAdded
-	case f.Worktree != ' ' && f.Worktree != '.' && f.Worktree != 0:
-		return dirtyModified
-	case f.Staged == 'M' || f.Staged == 'T' || f.Staged == 'D' || f.Staged == 'R' || f.Staged == 'C':
-		return dirtyModified
-	default:
-		return dirtyAdded
-	}
-}
-
-// buildDirtyDirs indexes every ancestor directory of every dirty
-func buildDirtyDirs(st *gitsvc.Status) map[string]byte {
-	dirs := map[string]byte{}
-	if st == nil {
-		return dirs
-	}
-	for p, f := range st.Files {
-		if !f.Dirty() {
-			continue
-		}
-		rank := dirtyRank(f)
-		for d := path.Dir(p); d != "." && d != "/" && d != ""; d = path.Dir(d) {
-			if dirs[d] < rank {
-				dirs[d] = rank
-			}
-		}
-	}
-	return dirs
-}
-
-// dirtyDirsFor returns the index for st, rebuilding it only when the
-// status snapshot pointer changes (cached on gitState).
-func (a *App) dirtyDirsFor(st *gitsvc.Status) map[string]byte {
-	if a.gitState.dirtySt == st && a.gitState.dirtyDirs != nil {
-		return a.gitState.dirtyDirs
-	}
-	dirs := buildDirtyDirs(st)
-	a.gitState.dirtySt = st
-	a.gitState.dirtyDirs = dirs
-	return dirs
-}
-
-// dirDirty reports whether any changed file lives beneath rel.
-func (a *App) dirDirty(rel string) bool {
-	st := a.gitState.status.Get()
-	if st == nil || st.NotRepo {
-		return false
-	}
-	_, ok := a.dirtyDirsFor(st)[rel]
-	return ok
-}
-
-// ignoredAt reports whether rel is ignored, or lives under an ignored
-func (a *App) ignoredAt(rel string) bool {
-	st := a.gitState.status.Get()
-	if st == nil || len(st.Ignored) == 0 {
-		return false
-	}
-	// Ancestor-chain lookup (exact path or an ignored directory above
-	// it), O(depth): a big ignored tree must not make every tree row
-	for p := rel; ; {
-		if st.Ignored[p] {
-			return true
-		}
-		i := strings.LastIndexByte(p, '/')
-		if i < 0 {
-			return false
-		}
-		p = p[:i]
-	}
-}
-
-// gitChangeCount is the SCM badge's source: every dirty file (the same
-// count the status bar shows).
-func gitChangeCount(st *gitsvc.Status) int {
-	if st == nil || st.NotRepo {
-		return 0
-	}
-	n := 0
-	for _, f := range st.Files {
-		if f.Dirty() {
-			n++
-		}
-	}
-	return n
-}
-
-func badgeCount(n int) string {
-	if n > 99 {
-		return "99+"
-	}
-	return fmt.Sprintf("%d", n)
-}
-
-// gitColor maps a rel path's git status to a label color.
-func (a *App) gitColor(rel string) s.Color {
-	st := a.gitState.status.Get()
-	if st == nil || st.NotRepo {
-		return s.Palette.Text
-	}
-	fs, ok := st.Files[rel]
-	if !ok {
-		if _, dirty := a.dirtyDirsFor(st)[rel]; dirty {
-			return colorModified
-		}
-		return s.Palette.Text
-	}
-	switch {
-	case fs.Untracked:
-		return colorUntrack
-	case fs.Conflict:
-		return s.RGB(0xc0, 0x39, 0x2b)
-	case fs.Worktree == 'M' || fs.Worktree == 'A' || fs.Worktree == 'D':
-		return colorModified
-	case fs.Staged != ' ' && fs.Staged != '.':
-		return colorAdded
-	}
-	return s.Palette.Text
-}
-
-// commitFileChip maps a commit file's name-status byte to its
-// badge letter and ink (the statusBadge palette).
-func commitFileChip(f gitsvc.CommitFile) (string, s.Color) {
-	switch f.Status {
-	case 'A':
-		return "A", colorAdded
-	case 'D':
-		return "D", colorDeleted
-	case 'R', 'C':
-		return "R", colorRenamed
-	default:
-		return "M", colorModified
-	}
+func (a *App) commitStatOverlay() {
+	ui.Show(func() bool { return a.commitStatVisible() }, func() {
+		ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(40),
+			s.Padding(72, 24, 0), s.Justify(s.Center)).Children(func() {
+			ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
+				s.Background(s.Transparent)).OnClick(func() { a.closeCommitStat() })
+			card := ui.Column().Style(
+				s.Dynamic(func() s.Attr {
+					return s.Of(s.Width(a.cardWidth(680, 48, 320)))
+				}), s.Padding(14, 16), s.Gap(8),
+				s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
+				s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}),
+				s.Height(func() float32 {
+					h := 168 + float32(len(a.gitState.commitFiles.Get()))*24
+					if h > 440 {
+						h = 440
+					}
+					if h < 190 {
+						h = 190
+					}
+					return min(h, a.cardHeight(440, 96, 190))
+				}))
+			card.OverlayShortcut(0, ui.KeyEscape, func() { a.closeCommitStat() }).Children(func() {
+				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+					ui.Text("Commit").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
+					ui.Box().Style(s.Grow(1))
+					ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl),
+						s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+						s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).Label("Close Commit").
+						Tooltip("Close").OnClick(func() { a.closeCommitStat() })
+				})
+				ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+					ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
+						ui.Text(func() string {
+							return parseCommitStat(a.gitState.commitStat.Get()).Subject
+						}).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+						ui.Text(func() string {
+							info := parseCommitStat(a.gitState.commitStat.Get())
+							var parts []string
+							for _, p := range []string{info.Short, info.Author, info.Date} {
+								if p != "" {
+									parts = append(parts, p)
+								}
+							}
+							return strings.Join(parts, " · ")
+						}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+						ui.Show(func() bool { return parseCommitStat(a.gitState.commitStat.Get()).Body != "" }, func() {
+							ui.Text(func() string {
+								return parseCommitStat(a.gitState.commitStat.Get()).Body
+							}).Style(s.FontSize(12), s.TextColor(colChromeText), s.Padding(4, 0))
+						})
+						ui.Text(func() string {
+							return parseCommitStat(a.gitState.commitStat.Get()).Summary
+						}).Style(s.FontSize(12), s.TextColor(colChromeMuted))
+						ui.Show(func() bool { return len(a.gitState.commitFiles.Get()) > 0 }, func() {
+							ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+								ui.Text(func() string {
+									return fmt.Sprintf("Files (%d)", len(a.gitState.commitFiles.Get()))
+								}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText))
+								ui.Box().Style(s.Grow(1))
+								ui.Text(func() string {
+									add, _ := commitNumstatTotals(a.getCommitNumstat())
+									if add == 0 {
+										return ""
+									}
+									return fmt.Sprintf("+%d", add)
+								}).Style(s.FontSize(11), s.TextColor(colorAdded), s.NoShrink(true))
+								ui.Text(func() string {
+									_, del := commitNumstatTotals(a.getCommitNumstat())
+									if del == 0 {
+										return ""
+									}
+									return fmt.Sprintf("-%d", del)
+								}).Style(s.FontSize(11), s.TextColor(colorDeleted), s.NoShrink(true))
+							})
+						})
+						ui.Dynamic(func() {
+							hash := a.gitState.commitSel.Get()
+							numstat := a.getCommitNumstat()
+							for _, f := range a.gitState.commitFiles.Get() {
+								f := f
+								letter, ink := commitFileChip(f)
+								btn := ui.Button("").Style(s.Width(s.Fill), s.Height(22), s.Padding(0, 6), s.Radius(radiusControl),
+									s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+									s.Justify(s.Start), s.Cursor(s.CursorPointer))
+								btn.FocusRing(false).Label(f.Path).Tooltip(f.Path).
+									OnClick(func() { a.openCommitDiff(hash, f.Path) })
+								btn.Children(func() {
+									ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+										ui.Text(letter).Style(s.Width(14), s.FontSize(11), s.FontWeight(s.Bold), s.TextAlign(s.Center), s.TextColor(ink), s.NoShrink(true))
+										ui.Text(f.Path).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+										if st, ok := numstat[f.Path]; ok {
+											if st.Additions > 0 {
+												ui.Text(fmt.Sprintf("+%d", st.Additions)).Style(s.FontSize(11), s.TextColor(colorAdded), s.NoShrink(true))
+											}
+											if st.Deletions > 0 {
+												ui.Text(fmt.Sprintf("-%d", st.Deletions)).Style(s.FontSize(11), s.TextColor(colorDeleted), s.NoShrink(true))
+											}
+										}
+									})
+								})
+							}
+						})
+					})
+				})
+			})
+		})
+	})
 }
