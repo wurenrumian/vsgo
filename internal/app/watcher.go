@@ -468,6 +468,25 @@ func (a *App) prefetchTree(ctx context.Context, proj *workspace.Project) {
 	if proj == nil {
 		return
 	}
+	if _, isLocal := proj.T.(*transport.Local); isLocal {
+		if ctx.Err() != nil {
+			return
+		}
+		dirs := append([]string{"."}, a.treeOpen.PeekKeys()...)
+		for _, rel := range dirs {
+			if ctx.Err() != nil {
+				return
+			}
+			if !proj.Cached(rel) {
+				proj.PrefetchCtx(ctx, rel)
+			}
+		}
+		if a.treeLoading != nil {
+			a.treeLoading.Set(false)
+		}
+		a.rootsVersion.Update(func(v int) int { return v + 1 })
+		return
+	}
 	bundle := a.activeBundle
 	if a.treeLoading != nil {
 		a.treeLoading.Set(true)
