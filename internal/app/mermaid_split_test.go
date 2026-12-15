@@ -73,14 +73,21 @@ func TestSubstitutePeleVarsAndRender(t *testing.T) {
 	a.mdPreview.Set(true)
 	tt.Advance(300 * time.Millisecond)
 	var rendered, failed int
-	for _, e := range a.mermaidCache {
-		if e.err != nil {
-			failed++
-		} else if e.src != nil && e.width > 0 && e.height > 0 {
-			rendered++
+	countCache := func() {
+		rendered, failed = 0, 0
+		for _, e := range a.mermaidCache {
+			if e.err != nil {
+				failed++
+			} else if e.src != nil && e.width > 0 && e.height > 0 {
+				rendered++
+			}
 		}
 	}
-	if rendered != 1 || failed != 1 {
+	if !pollWall(tt, 15*time.Second, func() bool {
+		countCache()
+		return rendered == 1 && failed == 1
+	}) {
+		countCache()
 		t.Fatalf("mermaid cache rendered=%d failed=%d, want 1/1 (cache=%+v)", rendered, failed, a.mermaidCache)
 	}
 	if !tt.HasText("Mermaid:") {
