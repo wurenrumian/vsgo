@@ -176,6 +176,32 @@ func TestSettingsPanelResetOnlyWhenModified(t *testing.T) {
 	}
 }
 
+// Reset sits to the left of the row control (not trailing after it)
+// while the control column keeps its right edge aligned.
+func TestSettingsPanelResetLeftOfControl(t *testing.T) {
+	_, tt, _, _ := openPanelProjectAppUser(t, "", &Settings{EditorTabSize: 5})
+	panelOpen(t, tt)
+	panelClick(t, tt, "Editor category")
+	reset, ok := tt.Find("Tab Size reset")
+	if !ok {
+		t.Fatalf("Tab Size reset missing; texts=%q", tt.Texts())
+	}
+	dec, ok := tt.Find("Tab Size decrease")
+	if !ok {
+		t.Fatalf("Tab Size decrease missing; texts=%q", tt.Texts())
+	}
+	inc, ok := tt.Find("Tab Size increase")
+	if !ok {
+		t.Fatalf("Tab Size increase missing; texts=%q", tt.Texts())
+	}
+	if reset.X+reset.W > dec.X {
+		t.Fatalf("reset at x=%v..%v is not left of control x=%v..%v", reset.X, reset.X+reset.W, dec.X, inc.X+inc.W)
+	}
+	if mid := func(r ui.Rect) float32 { return r.Y + r.H/2 }; absf(mid(reset)-mid(dec)) > 1.5 {
+		t.Fatalf("reset centerY=%v != control centerY=%v", mid(reset), mid(dec))
+	}
+}
+
 // Search matches hint words (multi-word AND), the json key, and the
 // category name; results group cross-category under headers.
 func TestSettingsPanelSearchMatchesHintKeyCategory(t *testing.T) {

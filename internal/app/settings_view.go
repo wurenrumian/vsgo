@@ -467,7 +467,8 @@ func (a *App) panelSearchResultsEl(filtered []settingsRow) {
 // settingsRowEl lays out one row: a flexible text column (title, key,
 // hint, modified dot) and a fixed 220-wide control column. Narrow
 // windows stack the control under the text. The Reset/Inherit action
-// (panelReset) is reserved beside the control and revealed on row hover.
+// (panelReset) is reserved to the left of the control and revealed on
+// row hover.
 func (a *App) settingsRowEl(row settingsRow, scope string) {
 	overridden := scope == panelScopeUser && !row.ManualZoom && !row.ManualKeybindings && !row.ManualUpdate && a.folderHas(row.Key())
 	hint := row.Hint()
@@ -506,20 +507,22 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 	controls := func(colWidth float32) {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 			ui.Column().Style(s.Width(colWidth), s.Align(s.End)).Children(func() {
-				a.panelControlEl(row, scope, overridden)
+				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
+					switch {
+					case row.ManualZoom && scope == panelScopeUser:
+						ui.Button(locales.SettingsReset()).Style(styleBoxButton, s.Height(28), s.Radius(radiusControl), reveal).Label(row.Title + " reset").
+							Tooltip(locales.SettingsResetZoomTooltip()).OnClick(func() { a.panelReset(row, scope) })
+					case scope == panelScopeFolder && a.folderHas(row.Key()):
+						ui.Button(locales.SettingsInherit()).Style(styleBoxButton, s.Height(28), s.Radius(radiusControl), reveal).Label(row.Title + " inherit").
+							Tooltip(locales.SettingsInheritTooltip()).
+							OnClick(func() { a.panelReset(row, scope) })
+					case scope == panelScopeUser && !row.ManualKeybindings && !row.ManualUpdate && !a.isPrefDefault(row.Key()):
+						ui.Button(locales.SettingsReset()).Style(styleBoxButton, s.Height(28), s.Radius(radiusControl), reveal).Label(row.Title + " reset").
+							Tooltip(locales.SettingsResetTooltip()).OnClick(func() { a.panelReset(row, scope) })
+					}
+					a.panelControlEl(row, scope, overridden)
+				})
 			})
-			switch {
-			case row.ManualZoom && scope == panelScopeUser:
-				ui.Button(locales.SettingsReset()).Style(styleBoxButton, s.Height(28), s.Radius(radiusControl), reveal).Label(row.Title + " reset").
-					Tooltip(locales.SettingsResetZoomTooltip()).OnClick(func() { a.panelReset(row, scope) })
-			case scope == panelScopeFolder && a.folderHas(row.Key()):
-				ui.Button(locales.SettingsInherit()).Style(styleBoxButton, s.Height(28), s.Radius(radiusControl), reveal).Label(row.Title + " inherit").
-					Tooltip(locales.SettingsInheritTooltip()).
-					OnClick(func() { a.panelReset(row, scope) })
-			case scope == panelScopeUser && !row.ManualKeybindings && !row.ManualUpdate && !a.isPrefDefault(row.Key()):
-				ui.Button(locales.SettingsReset()).Style(styleBoxButton, s.Height(28), s.Radius(radiusControl), reveal).Label(row.Title + " reset").
-					Tooltip(locales.SettingsResetTooltip()).OnClick(func() { a.panelReset(row, scope) })
-			}
 		})
 	}
 	if a.windowNarrow() {
