@@ -244,6 +244,17 @@ func TestKeybindingsPageRecording(t *testing.T) {
 	if !ok {
 		t.Fatalf("recorded chord not written; rows=%+v", readKBRows(t, path))
 	}
+	if !pollUntil(tt, func() bool {
+		for _, r := range a.buildKbRows() {
+			if r.Cmd.ID == "workbench.action.files.saveAll" && r.Source == kbSrcUser &&
+				len(r.Parts) == 1 && r.Parts[0].Mods == ui.Ctrl|ui.Alt && r.Parts[0].Key == ui.KeyJ {
+				return true
+			}
+		}
+		return false
+	}) {
+		t.Fatalf("keybinding model did not reload; rows=%+v", readKBRows(t, path))
+	}
 	tt.Advance(100 * time.Millisecond)
 	if a.kbRecordingID.Peek() != "" {
 		t.Fatalf("recording id after capture = %q", a.kbRecordingID.Peek())
@@ -263,6 +274,9 @@ func TestKeybindingsPageRecording(t *testing.T) {
 		if r.Key == "ctrl+alt+e" && r.Command == "workbench.action.files.saveAll" {
 			t.Fatal("Validate allowed a chord owned by another command")
 		}
+	}
+	if a.kbRecordingID.Peek() != "workbench.action.files.saveAll" {
+		t.Fatalf("recording did not continue after refused chord: %q", a.kbRecordingID.Peek())
 	}
 	tt.Key(0, ui.KeyEscape)
 	tt.Advance(100 * time.Millisecond)
