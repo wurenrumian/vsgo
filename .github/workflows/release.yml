@@ -207,7 +207,7 @@ jobs:
   package-macos:
     name: package macOS (.dmg/.pkg)
     needs: build-all
-    runs-on: macos-14
+    runs-on: macos-latest
     timeout-minutes: 60
     steps:
       - uses: actions/download-artifact@v4
@@ -349,6 +349,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           TAG="$RELEASE_TAG"
           assets="$(gh release view "$TAG" --json assets -q '.assets[].name')"
