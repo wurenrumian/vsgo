@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/pkg/sftp"
@@ -275,7 +276,24 @@ func expandHome(p string) string {
 	return p
 }
 
+// closeOnTimeout closes c when d elapses unless disarmed first. Its
+// stop returns whether the timeout fired. Jump-host connections are
+// channel-backed and ignore SetDeadline ("deadline not supported"), so
+// this timer is what actually bounds handshake/SFTP/root-probe phases.
+func closeOnTimeout(c io.Closer, d time.Duration) (stop func() bool) {
+	var hit atomic.Bool
+	t := time.AfterFunc(d, func() {
+		hit.Store(true)
+		_ = c.Close()
+	})
+	return func() bool {
+		t.Stop()
+		return hit.Load()
+	}
+}
+
 // NewSSH dials with a background context.
+
 func NewSSH(cfg SSHConfig) (*SSH, error) {
 	return NewSSHContext(context.Background(), cfg)
 }
@@ -362,13 +380,16 @@ func NewSSHContext(ctx context.Context, cfg SSHConfig) (*SSH, error) {
 	// root-probe phases (15s each) and close raw conn on ctx cancel.
 	stopCtx := context.AfterFunc(ctx, func() { _ = rawConn.Close() })
 	defer stopCtx()
-	_ = rawConn.SetDeadline(time.Now().Add(clientCfg.Timeout))
+	stopTimer := closeOnTimeout(rawConn, clientCfg.Timeout)
 	sshConn, chans, reqs, err := ssh.NewClientConn(rawConn, addr, clientCfg)
-	_ = rawConn.SetDeadline(time.Time{})
+	timedOut := stopTimer()
 	if err != nil {
 		_ = rawConn.Close()
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, fmt.Errorf("ssh: dial %s: %w", addr, ctxErr)
+		}
+		if timedOut {
+			return nil, fmt.Errorf("ssh: dial %s: %w", addr, context.DeadlineExceeded)
 		}
 		// Prefer the callback's typed error so errors.As finds it.
 		if typed := hkRec.recorded(); typed != nil {
@@ -381,13 +402,16 @@ func NewSSHContext(ctx context.Context, cfg SSHConfig) (*SSH, error) {
 		_ = conn.Close()
 		return nil, fmt.Errorf("ssh: dial %s: %w", addr, err)
 	}
-	_ = rawConn.SetDeadline(time.Now().Add(clientCfg.Timeout))
+	stopTimer = closeOnTimeout(rawConn, clientCfg.Timeout)
 	sftpClient, err := sftp.NewClient(conn)
-	_ = rawConn.SetDeadline(time.Time{})
+	timedOut = stopTimer()
 	if err != nil {
 		conn.Close()
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, fmt.Errorf("ssh: dial %s: %w", addr, ctxErr)
+		}
+		if timedOut {
+			return nil, fmt.Errorf("ssh: dial %s: %w", addr, context.DeadlineExceeded)
 		}
 		return nil, withHint(fmt.Errorf("ssh: sftp: %w", err))
 	}
@@ -403,13 +427,16 @@ func NewSSHContext(ctx context.Context, cfg SSHConfig) (*SSH, error) {
 	s.connState.Store(int32(ConnConnected))
 	agentKept = true // Close (incl. the resolveRoot failure below) owns it now
 	jumpsKept = true
-	_ = rawConn.SetDeadline(time.Now().Add(clientCfg.Timeout))
+	stopTimer = closeOnTimeout(rawConn, clientCfg.Timeout)
 	root, err := s.resolveRoot(cfg.Root)
-	_ = rawConn.SetDeadline(time.Time{})
+	timedOut = stopTimer()
 	if err != nil {
 		s.Close()
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, fmt.Errorf("ssh: dial %s: %w", addr, ctxErr)
+		}
+		if timedOut {
+			return nil, fmt.Errorf("ssh: dial %s: %w", addr, context.DeadlineExceeded)
 		}
 		return nil, withHint(err)
 	}

@@ -69,8 +69,8 @@ func TestGitEnv(t *testing.T) {
 func TestSSHExecCommandGitEnv(t *testing.T) {
 	s := &SSH{root: "/remote/proj"}
 	got := s.execCommand(".", "git", []string{"status", "--porcelain"})
-	if !strings.HasPrefix(got, "cd -- /remote/proj && env ") {
-		t.Errorf("execCommand git = %q, want cd/env prefix", got)
+	if !strings.HasPrefix(got, "cd -- /remote/proj && exec env ") {
+		t.Errorf("execCommand git = %q, want cd/exec/env prefix", got)
 	}
 	for _, want := range []string{
 		"'GIT_TERMINAL_PROMPT=0'",
@@ -92,7 +92,7 @@ func TestSSHExecCommandGitEnv(t *testing.T) {
 	}
 
 	gotPath := s.execCommand("sub dir", "/usr/bin/git.exe", []string{"log", "-1"})
-	for _, want := range []string{"cd -- '/remote/proj/sub dir' && env ", "'LC_ALL=C' /usr/bin/git.exe log -1"} {
+	for _, want := range []string{"cd -- '/remote/proj/sub dir' && exec env ", "'LC_ALL=C' /usr/bin/git.exe log -1"} {
 		if !strings.Contains(gotPath, want) {
 			t.Errorf("execCommand git.exe = %q, missing %q", gotPath, want)
 		}
@@ -102,7 +102,7 @@ func TestSSHExecCommandGitEnv(t *testing.T) {
 	if strings.Contains(gotGopls, "env ") || strings.Contains(gotGopls, "GIT_TERMINAL_PROMPT") {
 		t.Errorf("execCommand gopls = %q, want no env prefix", gotGopls)
 	}
-	if want := "cd -- /remote/proj && gopls serve"; gotGopls != want {
+	if want := "cd -- /remote/proj && exec gopls serve"; gotGopls != want {
 		t.Errorf("execCommand gopls = %q, want %q", gotGopls, want)
 	}
 }

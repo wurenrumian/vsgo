@@ -94,6 +94,8 @@ type pickerUIState struct {
 	wsSymItems        []pickItem
 	wsSymGen          bg.Gen
 	wsSymTimer        *bg.Timer
+	outlineGen        bg.Gen
+	quickFixGen       bg.Gen
 	pickerLoading     *ui.Signal[bool]
 	pickerLoadGen     bg.Gen
 	pickerFilesCancel context.CancelFunc

@@ -85,6 +85,7 @@ type Manager struct {
 	clangdProbeMu   sync.Mutex
 	clangdProbed    bool
 	clangdProbedCmd string
+	clangdProbeDone chan struct{} // non-nil while a probe is in flight
 
 	// rootStatMu caches findRoot marker Stat lookups (30s TTL) to avoid
 	// repeated serial SFTP Stat RTTs over SSH when opening files.

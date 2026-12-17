@@ -46,52 +46,61 @@ func (p *Project) Children(rel string) []Node {
 }
 
 // ChildrenCtx is Children with cancellation passed through to Transport.List.
-// Concurrent uncached calls for the same rel share a single List call.
+// Concurrent uncached calls for the same rel share a single List call; a
+// leader whose own ctx cancelled does not poison waiters: they retry.
 func (p *Project) ChildrenCtx(ctx context.Context, rel string) []Node {
-	p.mu.Lock()
-	if kids, ok := p.cache[rel]; ok {
+	for {
+		p.mu.Lock()
+		if kids, ok := p.cache[rel]; ok {
+			p.mu.Unlock()
+			return kids
+		}
+		if call, busy := p.inflight[rel]; busy {
+			p.mu.Unlock()
+			select {
+			case <-call.done:
+				if call.ok {
+					return call.kids
+				}
+				if ctx.Err() != nil {
+					return nil
+				}
+				continue // leader failed/cancelled: retry as a fresh caller
+			case <-ctx.Done():
+				return nil
+			}
+		}
+		call := &listCall{done: make(chan struct{})}
+		if p.inflight == nil {
+			p.inflight = map[string]*listCall{}
+		}
+		p.inflight[rel] = call
 		p.mu.Unlock()
-		return kids
-	}
-	if call, busy := p.inflight[rel]; busy {
+
+		ents, err := p.T.List(ctx, rel)
+		var kids []Node
+		ok := err == nil
+		if ok {
+			kids = kidsOf(rel, ents)
+		}
+		p.mu.Lock()
+		delete(p.inflight, rel)
+		if ok {
+			if existing, exists := p.cache[rel]; exists {
+				kids = existing
+			} else {
+				p.cache[rel] = kids
+			}
+		}
+		call.kids = kids
+		call.ok = ok
+		close(call.done)
 		p.mu.Unlock()
-		select {
-		case <-call.done:
-			return call.kids
-		case <-ctx.Done():
+		if !ok {
 			return nil
 		}
+		return kids
 	}
-	call := &listCall{done: make(chan struct{})}
-	if p.inflight == nil {
-		p.inflight = map[string]*listCall{}
-	}
-	p.inflight[rel] = call
-	p.mu.Unlock()
-
-	ents, err := p.T.List(ctx, rel)
-	var kids []Node
-	ok := err == nil
-	if ok {
-		kids = kidsOf(rel, ents)
-	}
-	p.mu.Lock()
-	delete(p.inflight, rel)
-	if ok {
-		if existing, exists := p.cache[rel]; exists {
-			kids = existing
-		} else {
-			p.cache[rel] = kids
-		}
-	}
-	call.kids = kids
-	call.ok = ok
-	close(call.done)
-	p.mu.Unlock()
-	if !ok {
-		return nil
-	}
-	return kids
 }
 
 // kidsOf builds a directory's sorted, .git-pruned child list.
@@ -165,18 +174,11 @@ func (p *Project) Prefetch(rel string) {
 	p.PrefetchCtx(context.Background(), rel)
 }
 
-// PrefetchCtx is Prefetch with cancellation passed through to Transport.List.
+// PrefetchCtx is Prefetch with cancellation passed through to
+// Transport.List; it reuses the cached listing and any in-flight
+// ChildrenCtx call instead of issuing a duplicate List.
 func (p *Project) PrefetchCtx(ctx context.Context, rel string) {
-	ents, err := p.T.List(ctx, rel)
-	if err != nil {
-		return
-	}
-	kids := kidsOf(rel, ents)
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if _, ok := p.cache[rel]; !ok {
-		p.cache[rel] = kids
-	}
+	_ = p.ChildrenCtx(ctx, rel)
 }
 
 // WalkAll returns every file under the root, bounded by WalkAllCtx(16, 20000).
@@ -199,7 +201,22 @@ func (p *Project) WalkAllCtx(ctx context.Context, maxDepth, maxFiles int) []stri
 	}
 	_, isLocal := p.T.(*transport.Local)
 	visitedDirs := map[string]bool{}
+	visitedRel := map[string]bool{}
+	// Remote transports cannot resolve symlinks, so bound total visited
+	// directories instead: a symlink cycle still terminates and cannot
+	// fan out into an unbounded walk.
+	maxDirs := 20000
+	if maxFiles > 0 && maxFiles*2 < maxDirs {
+		maxDirs = maxFiles * 2
+	}
 	markDir := func(rel string) bool {
+		if visitedRel[rel] {
+			return false
+		}
+		if len(visitedRel) >= maxDirs {
+			return false
+		}
+		visitedRel[rel] = true
 		if !isLocal || p.T == nil {
 			return true
 		}
@@ -212,6 +229,21 @@ func (p *Project) WalkAllCtx(ctx context.Context, maxDepth, maxFiles int) []stri
 		}
 		return true
 	}
+	// walkChildren reuses cached listings but never grows the tree
+	// cache: a huge walk would otherwise pin every directory's children.
+	walkChildren := func(rel string) []Node {
+		p.mu.Lock()
+		if kids, ok := p.cache[rel]; ok {
+			p.mu.Unlock()
+			return kids
+		}
+		p.mu.Unlock()
+		ents, err := p.T.List(ctx, rel)
+		if err != nil {
+			return nil
+		}
+		return kidsOf(rel, ents)
+	}
 	markDir(".")
 	var out []string
 	var walk func(rel string, depth int)
@@ -222,7 +254,7 @@ func (p *Project) WalkAllCtx(ctx context.Context, maxDepth, maxFiles int) []stri
 		if maxFiles > 0 && len(out) >= maxFiles {
 			return
 		}
-		for _, kid := range p.ChildrenCtx(ctx, rel) {
+		for _, kid := range walkChildren(rel) {
 			if ctx.Err() != nil {
 				return
 			}
@@ -238,6 +270,9 @@ func (p *Project) WalkAllCtx(ctx context.Context, maxDepth, maxFiles int) []stri
 				}
 				if !markDir(kid.Rel) {
 					continue
+				}
+				if len(visitedRel) > maxDirs {
+					return
 				}
 				walk(kid.Rel, depth+1)
 			} else {

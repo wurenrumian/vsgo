@@ -129,6 +129,7 @@ func splitExec(cmd string) (dir string, tokens []string) {
 			rest = strings.TrimSpace(rest[idx+4:])
 		}
 	}
+	rest = strings.TrimPrefix(rest, "exec ")
 	var toks []string
 	var cur strings.Builder
 	inQuote := false
@@ -164,7 +165,25 @@ func runExec(ch ssh.Channel, cmdline string) {
 		return
 	}
 	switch tokens[0] {
-	case "command": // command -v X
+	case "sh":
+		// Path-probe round-trip: `sh -c <probeCommandScript>`.
+		if len(tokens) == 3 && tokens[1] == "-c" && strings.Contains(tokens[2], "command -v") {
+			script := tokens[2]
+			name := ""
+			if i := strings.Index(script, "command -v "); i >= 0 {
+				rest := script[i+len("command -v "):]
+				if sp := strings.IndexAny(rest, " >"); sp > 0 {
+					name = strings.Trim(rest[:sp], "'")
+				}
+			}
+			switch name {
+			case "gopls", "git", "rg":
+				fmt.Fprintf(ch, "%s\n", name)
+			}
+			sendExit(ch, 0)
+			return
+		}
+	case "command": // legacy emulation (unused by the client now)
 		name := tokens[len(tokens)-1]
 		switch name {
 		case "gopls", "git", "rg":

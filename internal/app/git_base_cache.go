@@ -83,7 +83,17 @@ func (b *projectBundle) baseRev() (string, bool) {
 	return b.baseHeadRev, b.baseRevKnown
 }
 
+// maxBaseCacheEntries/maxBaseCacheBytes bound the per-bundle HEAD-text
+// cache: big repos opening many files must not pin every old file body.
+const (
+	maxBaseCacheEntries = 64
+	maxBaseCacheBytes   = 16 << 20
+)
+
 func (b *projectBundle) storeBaseAt(rel, text string, ok bool, rev string, known bool) {
+	if len(text) > maxBaseCacheBytes {
+		return // one entry over budget: never cache it
+	}
 	b.baseMu.Lock()
 	defer b.baseMu.Unlock()
 	if !known || !b.baseRevKnown || b.baseHeadRev != rev {
@@ -93,6 +103,25 @@ func (b *projectBundle) storeBaseAt(rel, text string, ok bool, rev string, known
 		b.baseCache = map[string]remoteBaseEntry{}
 	}
 	b.baseCache[rel] = remoteBaseEntry{rev: rev, text: text, ok: ok}
+	if len(b.baseCache) > maxBaseCacheEntries || baseCacheBytes(b.baseCache) > maxBaseCacheBytes {
+		for k := range b.baseCache {
+			if k == rel {
+				continue
+			}
+			delete(b.baseCache, k)
+			if len(b.baseCache) <= maxBaseCacheEntries && baseCacheBytes(b.baseCache) <= maxBaseCacheBytes {
+				break
+			}
+		}
+	}
+}
+
+func baseCacheBytes(cache map[string]remoteBaseEntry) int {
+	n := 0
+	for _, e := range cache {
+		n += len(e.text)
+	}
+	return n
 }
 
 type gitState struct {
@@ -110,6 +139,10 @@ type gitState struct {
 	commitStat        *ui.Signal[string]
 	commitStatProject string
 	commitStatGen     bg.Gen
+	refreshGen        bg.Gen
+	branchesGen       bg.Gen
+	commitsGen        bg.Gen
+	hunksGen          bg.Gen
 	commitFiles       *ui.Signal[[]gitsvc.CommitFile]
 	commitNumstat     *ui.Signal[map[string]gitsvc.DiffStat]
 	stagedNumstat     *ui.Signal[map[string]gitsvc.DiffStat]

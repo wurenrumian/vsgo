@@ -786,7 +786,7 @@ func (a *App) openFolderSettings() {
 			if created {
 				a.invalidateTree()
 			}
-			a.openRel(folderSettingsRel, nil, false)
+			a.openRelAsync(folderSettingsRel, nil, false, false)
 		})
 	})
 }

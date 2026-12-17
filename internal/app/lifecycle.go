@@ -162,6 +162,7 @@ func (a *App) coldActivate(b *projectBundle) {
 	a.lspStates.Set(nil)
 	a.mru = nil
 	a.warnedLarge = nil
+	a.treeRowEls = nil
 	a.treeOpen.Clear()
 	a.mruVer.Update(func(v int) int { return v + 1 })
 	a.backStack, a.fwdStack = nil, nil
@@ -368,6 +369,11 @@ func (a *App) destroyBundleMode(b *projectBundle, persist bool) bool {
 		}
 	}
 	a.bumpBundlesVer()
+	// Drop per-bundle LSP snapshots: they hold the bundle pointer and
+	// would keep every closed project alive for the app's lifetime.
+	a.settingsUserRawMu.Lock()
+	delete(a.lspBundleSnaps, b)
+	a.settingsUserRawMu.Unlock()
 	if h := a.ensureHub(); h != nil {
 		h.releaseProject(a.slotID(), b.key)
 	}
@@ -581,6 +587,7 @@ func (a *App) resetToWelcome() {
 	a.sessionKey = ""
 	a.treeSel.Set("")
 	a.clearTreeMulti()
+	a.treeRowEls = nil
 	a.treeOpen.Clear()
 	a.rootsVersion.Update(func(v int) int { return v + 1 })
 	a.tabs.Set(nil)

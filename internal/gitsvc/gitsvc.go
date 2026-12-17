@@ -69,7 +69,8 @@ type Service struct {
 	t           transport.Transport
 	prefix      string // project root inside the repo, "" at repo root
 	prefixMu    sync.Mutex
-	prefixKnown bool // prefix is settled (success or genuine non-repo)
+	prefixKnown bool          // prefix is settled (success or genuine non-repo)
+	prefixDone  chan struct{} // non-nil while a probe is in flight
 	// cmd serializes index-touching commands against .git/index.lock
 	// races; net serializes network-only commands (fetch/push) so long
 	// network ops do not block local status refreshes or staging.
@@ -118,19 +119,50 @@ func (s *Service) caseFoldPaths() bool {
 }
 
 // projectPrefix: project root relative to repo root ("" at root).
-// Cached only when settled; transient failures retry next call.
+// Cached only when settled; transient failures retry next call. The
+// probe runs outside prefixMu with a singleflight so one slow
+// rev-parse never blocks every other git operation behind the lock.
 func (s *Service) projectPrefix(ctx context.Context) string {
-	s.prefixMu.Lock()
-	defer s.prefixMu.Unlock()
-	if s.prefixKnown {
-		return s.prefix
+	for {
+		s.prefixMu.Lock()
+		if s.prefixKnown {
+			prefix := s.prefix
+			s.prefixMu.Unlock()
+			return prefix
+		}
+		if done := s.prefixDone; done != nil {
+			s.prefixMu.Unlock()
+			select {
+			case <-done:
+				continue // re-read the settled cache
+			case <-ctx.Done():
+				return ""
+			}
+		}
+		done := make(chan struct{})
+		s.prefixDone = done
+		s.prefixMu.Unlock()
+
+		prefix, known := s.probeProjectPrefix(ctx)
+
+		s.prefixMu.Lock()
+		if known && !s.prefixKnown {
+			s.prefix, s.prefixKnown = prefix, true
+		}
+		s.prefixDone = nil
+		close(done)
+		res := s.prefix
+		s.prefixMu.Unlock()
+		return res
 	}
+}
+
+// probeProjectPrefix resolves the project prefix off-lock; known is
+// false on transient failures so the next call retries.
+func (s *Service) probeProjectPrefix(ctx context.Context) (string, bool) {
 	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("rev-parse", "--show-toplevel")...)
 	if err != nil {
-		if isNotRepoError(err) {
-			s.prefix, s.prefixKnown = "", true
-		}
-		return s.prefix
+		return "", isNotRepoError(err)
 	}
 	topRaw := strings.TrimSpace(string(out))
 	rootRaw := s.t.RootAbs()
@@ -153,8 +185,7 @@ func (s *Service) projectPrefix(ctx context.Context) string {
 	if rel == ".." || strings.HasPrefix(rel, "../") {
 		rel = ""
 	}
-	s.prefix, s.prefixKnown = rel, true
-	return s.prefix
+	return rel, true
 }
 
 // currentPrefix reads the cache under prefixMu (direct s.prefix reads race).

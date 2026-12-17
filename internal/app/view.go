@@ -342,7 +342,7 @@ func (a *App) View() {
 			return
 		}
 		if n, ok := a.proj.Find(rel); ok && !n.IsDir {
-			a.openPreviewRel(rel, nil)
+			a.openRelAsync(rel, nil, true, false)
 		}
 	})
 

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -12,6 +14,35 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+// closeOnTimeout is the guard that bounds jump-host connections whose
+// SetDeadline is unsupported: it must close a blocked conn on expiry
+// and leave a disarmed conn usable.
+func TestCloseOnTimeoutClosesBlockedConn(t *testing.T) {
+	c1, c2 := net.Pipe()
+	defer c2.Close()
+	stop := closeOnTimeout(c1, 30*time.Millisecond)
+	if _, err := c1.Read(make([]byte, 1)); err == nil {
+		t.Fatal("blocked read returned nil error, want conn closed by timeout")
+	}
+	if !stop() {
+		t.Fatal("stop() = false, want the timeout reported as fired")
+	}
+
+	c3, c4 := net.Pipe()
+	defer c4.Close()
+	stop = closeOnTimeout(c3, 20*time.Millisecond)
+	if stop() {
+		t.Fatal("stop() = true right after arming, want disarmed before expiry")
+	}
+	time.Sleep(50 * time.Millisecond)
+	go func() { _, _ = c4.Write([]byte("x")) }()
+	_ = c3.SetReadDeadline(time.Now().Add(time.Second))
+	buf := make([]byte, 1)
+	if _, err := io.ReadFull(c3, buf); err != nil || buf[0] != 'x' {
+		t.Fatalf("disarmed conn unusable: buf=%q err=%v", buf, err)
+	}
+}
+
 func cachedResolve(st *SSH, name string) (string, bool) {
 	st.lookMu.Lock()
 	defer st.lookMu.Unlock()
@@ -19,25 +50,22 @@ func cachedResolve(st *SSH, name string) (string, bool) {
 	return v, ok
 }
 
-// Cancelling during the candidate probes must abort Run promptly:
-// no further probes, no exec of the real command, no negative cache.
+// Cancelling during the single path probe must abort Run promptly:
+// no exec of the real command and no negative cache.
 func TestRunCancelStopsResolveProbes(t *testing.T) {
 	srv := s2PasswordServer(t)
 	release := make(chan struct{})
 	t.Cleanup(func() { close(release) })
-	var testX atomic.Int32
+	var probes atomic.Int32
 	srv.execHook = func(ch ssh.Channel, cmd string) bool {
-		switch {
-		case strings.Contains(cmd, "command -v"):
-			sendS2Exit(ch, 1)
-		case strings.Contains(cmd, "test") && strings.Contains(cmd, "-x"):
-			testX.Add(1)
+		if strings.Contains(cmd, "command -v") {
+			probes.Add(1)
 			<-release
 			sendS2Exit(ch, 1)
-		default:
-			fmt.Fprint(ch, "unexpected-exec\n")
-			sendS2Exit(ch, 0)
+			return true
 		}
+		fmt.Fprint(ch, "unexpected-exec\n")
+		sendS2Exit(ch, 0)
 		return true
 	}
 	port, _ := srv.listen(t, "tcp")
@@ -51,10 +79,10 @@ func TestRunCancelStopsResolveProbes(t *testing.T) {
 	}()
 
 	deadline := time.Now().Add(3 * time.Second)
-	for testX.Load() == 0 {
+	for probes.Load() == 0 {
 		if time.Now().After(deadline) {
 			cancel()
-			t.Fatal("first test -x probe never arrived")
+			t.Fatal("path probe never arrived")
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
@@ -68,17 +96,12 @@ func TestRunCancelStopsResolveProbes(t *testing.T) {
 		}
 		if elapsed := time.Since(start); elapsed > 2*time.Second {
 			t.Fatalf("Run returned %v after cancel, want prompt abort", elapsed)
-		} else {
-			t.Logf("Run returned %v after cancel", elapsed)
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Run did not return within 2s of cancel")
 	}
-
-	n := testX.Load()
-	time.Sleep(200 * time.Millisecond)
-	if got := testX.Load(); got != n {
-		t.Fatalf("test -x probes continued after cancel: %d -> %d", n, got)
+	if got := probes.Load(); got != 1 {
+		t.Fatalf("path probes = %d, want exactly 1 round-trip", got)
 	}
 	if _, ok := cachedResolve(st, "rg"); ok {
 		t.Fatal("cancelled resolve was cached (transient must not cache)")
@@ -108,7 +131,7 @@ func TestResolveCachedLookPathAndRunUnaffected(t *testing.T) {
 	srv := s2PasswordServer(t)
 	srv.execHook = func(ch ssh.Channel, cmd string) bool {
 		if strings.Contains(cmd, "command -v") {
-			fmt.Fprint(ch, "/usr/bin/rg\n")
+			fmt.Fprint(ch, "rg\n")
 		} else {
 			fmt.Fprint(ch, "rg-ok\n")
 		}

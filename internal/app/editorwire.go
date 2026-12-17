@@ -747,36 +747,6 @@ func (a *App) jumpToLocationInEditorWindow(ew *editorWindow, loc lsp.Location) b
 	return true
 }
 
-// jumpToLocationMode opens the target of an LSP location, converting
-func (a *App) jumpToLocationMode(loc lsp.Location, pin bool) {
-	if ew := a.activeEditorWindow; ew != nil {
-		if a.jumpToLocationInEditorWindow(ew, loc) {
-			return
-		}
-	}
-	if rel, ok := a.proj.T.URIToRel(loc.URI); ok {
-		var d *buffers.Doc
-		if pin {
-			d = a.openRel(rel, nil, true)
-		} else {
-			a.pushCurrent()
-			d = a.openPreviewRel(rel, nil)
-		}
-		if d == nil {
-			return
-		}
-		a.gotoLocation(d, loc)
-		return
-	}
-	if abs, ok := a.proj.T.AbsFromURI(loc.URI); ok {
-		if d := a.openExternalAbs(abs); d != nil {
-			a.gotoLocation(d, loc)
-		}
-		return
-	}
-	a.toastMsg(locales.ToastDefinitionOutsideProject(loc.URI))
-}
-
 // gotoLocation lands d's caret on loc, converting its UTF-16 column
 func (a *App) gotoLocation(d *buffers.Doc, loc lsp.Location) {
 	snap := d.Snapshot()
@@ -894,5 +864,5 @@ func (a *App) jumpBy(delta int) {
 	}
 	a.inJumpHistory = true
 	defer func() { a.inJumpHistory = false }()
-	a.openRel(next.rel, &next.pos, false)
+	a.openRelAsync(next.rel, &next.pos, false, false)
 }

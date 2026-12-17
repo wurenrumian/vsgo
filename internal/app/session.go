@@ -1,9 +1,12 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"maps"
+	"sync"
 
+	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
 
 	"vsgo/internal/transport"
@@ -132,33 +135,99 @@ func (a *App) restoreSession() {
 		a.activity.Set(ses.Activity)
 	}
 	seen := map[string]bool{}
-	open := func(rel string) {
+	var rels []string
+	add := func(rel string) {
 		if rel == "" || seen[rel] || buffers.IsUntitledKey(rel) || buffers.IsExternalKey(rel) {
 			return
 		}
 		seen[rel] = true
-		d := a.openRelMode(rel, nil, false, true)
-		if d == nil || d.IsImage {
-			return // images have no editor State to restore into
-		}
+		rels = append(rels, rel)
 	}
 	for _, rel := range ses.OpenFiles {
-		open(rel)
+		add(rel)
 	}
 	// Layout-only tabs and a legacy SplitSecond may not be listed in
-	// OpenFiles; open them before rebuilding the tree so no tab is
-	// dropped by the doc gate.
+	// OpenFiles; open them too so no tab is dropped by the doc gate.
 	for _, rel := range sessionLayoutRels(ses.Layout) {
-		open(rel)
+		add(rel)
 	}
-	open(ses.SplitSecond)
-	for _, rel := range ses.Transient {
-		if d, ok := a.bufs.Get(rel); ok {
-			d.Transient = true
-			a.previewRel = rel
+	add(ses.SplitSecond)
+
+	finish := func() {
+		for _, rel := range ses.Transient {
+			if d, ok := a.bufs.Get(rel); ok {
+				d.Transient = true
+				a.previewRel = rel
+			}
 		}
+		a.applySessionLayout(ses)
 	}
-	a.applySessionLayout(ses)
+	openAll := func() {
+		for _, rel := range rels {
+			a.openRelMode(rel, nil, false, true)
+		}
+		finish()
+	}
+	if !a.saveIsRemote() || len(rels) == 0 {
+		openAll()
+		return
+	}
+	// Remote sessions preload every file concurrently (bounded) off the
+	// UI thread, then install them in one UI pass.
+	bundle := a.activeBundle
+	bufs := a.bufs
+	ctx := a.gitCtx()
+	bg.Go(func() {
+		preloaded := preloadSessionFiles(ctx, bufs, rels, sessionPreloadLimit)
+		a.postRun(func() {
+			if !a.bundleIsActive(bundle) || a.bufs != bufs || ctx.Err() != nil {
+				return
+			}
+			for _, pf := range preloaded {
+				if pf.ok {
+					_, _ = bufs.OpenPreloaded(pf.rel, pf.data, pf.info)
+				}
+			}
+			openAll()
+		})
+	})
+}
+
+// sessionPreloadLimit bounds concurrent remote session-restore reads.
+const sessionPreloadLimit = 4
+
+// preloadSessionFiles fetches rels concurrently (at most limit in
+// flight) and returns them in input order; failures stay empty entries
+// so the UI open pass can surface or skip them.
+func preloadSessionFiles(ctx context.Context, bufs *buffers.Manager, rels []string, limit int) []preloadedFile {
+	out := make([]preloadedFile, len(rels))
+	if limit < 1 {
+		limit = 1
+	}
+	sem := make(chan struct{}, limit)
+	var wg sync.WaitGroup
+	for i, rel := range rels {
+		wg.Add(1)
+		go func(i int, rel string) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+			case <-ctx.Done():
+				return
+			}
+			defer func() { <-sem }()
+			if ctx.Err() != nil {
+				return
+			}
+			data, info, err := bufs.FetchFile(ctx, rel)
+			if err != nil {
+				return
+			}
+			out[i] = preloadedFile{rel: rel, data: data, info: info, ok: true}
+		}(i, rel)
+	}
+	wg.Wait()
+	return out
 }
 
 // saveSessionSoon snapshots the current session (open files, active

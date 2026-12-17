@@ -23,6 +23,8 @@ func (a *App) resetLayout() {
 	a.tabChips = map[int]map[string]ui.Element{}
 	a.tabTitles = map[int]map[string]ui.Element{}
 	a.wiredStates = map[*editor.State]bool{}
+	a.stickyControllers = map[int]*stickyController{}
+	a.tabScrolls = map[int]*ui.ScrollState{}
 	a.resetLSPRequests()
 	g := a.newGroup()
 	a.layout = freshNode(g)
@@ -330,6 +332,8 @@ func (a *App) removeEmptyGroup(g *editorGroup) {
 	delete(a.groupContents, g.ID)
 	delete(a.tabChips, g.ID)
 	delete(a.tabTitles, g.ID)
+	delete(a.stickyControllers, g.ID)
+	delete(a.tabScrolls, g.ID)
 	if a.mdPreviewGroup == g.ID {
 		a.setMarkdownPreview(false)
 	}
@@ -473,6 +477,8 @@ func (a *App) closeGroup(g *editorGroup) {
 	delete(a.groupContents, g.ID)
 	delete(a.tabChips, g.ID)
 	delete(a.tabTitles, g.ID)
+	delete(a.stickyControllers, g.ID)
+	delete(a.tabScrolls, g.ID)
 	a.refreshEditorElMirrors()
 	if a.mdPreviewGroup == g.ID {
 		a.setMarkdownPreview(false)

@@ -405,31 +405,46 @@ func (m *Manager) resetClangdProbe() {
 // resolveClangdCommand picks the newest clangd on POSIX hosts in a single
 // shell round-trip (cached per Manager) so hosts whose default `clangd` is
 // an old distro symlink (e.g. clangd-14) prefer installed newer LLVM versions.
+// Concurrent callers share one probe and a transient probe failure is not
+// cached, so the next call retries.
 func (m *Manager) resolveClangdCommand() string {
 	if m.t == nil || !strings.HasPrefix(m.t.RootAbs(), "/") {
 		return ""
 	}
-	m.clangdProbeMu.Lock()
-	if m.clangdProbed {
-		cmd := m.clangdProbedCmd
+	for {
+		m.clangdProbeMu.Lock()
+		if m.clangdProbed {
+			cmd := m.clangdProbedCmd
+			m.clangdProbeMu.Unlock()
+			return cmd
+		}
+		if done := m.clangdProbeDone; done != nil {
+			m.clangdProbeMu.Unlock()
+			<-done
+			continue
+		}
+		done := make(chan struct{})
+		m.clangdProbeDone = done
 		m.clangdProbeMu.Unlock()
-		return cmd
-	}
-	m.clangdProbeMu.Unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	out, err := m.t.Run(ctx, ".", "sh", "-c", clangdProbeScript)
-	cancel()
-	best := ""
-	if err == nil && len(out) > 0 {
-		best = pickBestClangd(string(out))
-	}
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		out, err := m.t.Run(ctx, ".", "sh", "-c", clangdProbeScript)
+		cancel()
+		best := ""
+		if err == nil && len(out) > 0 {
+			best = pickBestClangd(string(out))
+		}
 
-	m.clangdProbeMu.Lock()
-	m.clangdProbed = true
-	m.clangdProbedCmd = best
-	m.clangdProbeMu.Unlock()
-	return best
+		m.clangdProbeMu.Lock()
+		if err == nil {
+			m.clangdProbed = true
+			m.clangdProbedCmd = best
+		}
+		m.clangdProbeDone = nil
+		close(done)
+		m.clangdProbeMu.Unlock()
+		return best
+	}
 }
 
 func pickBestClangd(probeOut string) string {

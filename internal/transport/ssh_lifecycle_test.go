@@ -147,10 +147,10 @@ func TestSSHKeepAlivePauseResume(t *testing.T) {
 // T-0021 dial audit: a server that accepts TCP but never speaks SSH
 // must not hang the dial forever. x/crypto/ssh's ClientConfig.Timeout
 // covers only the TCP leg, so the handshake carries its own 15s
-// deadline (too slow to wait out here) and ctx cancellation closes
-// the raw conn (the panel Cancel path). This test exercises the ctx
-// leg in well under the deadline; the 15s leg is code-inspected
-// (SetDeadline around NewClientConn in NewSSHContext).
+// hard-timeout timer (closeOnTimeout, because jump-host connections
+// ignore SetDeadline) and ctx cancellation closes the raw conn (the
+// panel Cancel path). This test exercises the ctx leg in well under
+// the deadline; the 15s leg is covered by TestCloseOnTimeoutClosesBlockedConn.
 func TestSSHHandshakeStallHonoursContextCancel(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

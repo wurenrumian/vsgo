@@ -32,6 +32,8 @@ func (a *App) fetchDocSymbols(d *buffers.Doc) {
 	}
 	symsMap, reqMap := a.docSyms, a.docSymsRequested
 	uri, rel := d.URI(), d.Rel
+	ver := d.Buffer.Version()
+	bufs := a.bufs
 	ctx := a.lspCtx
 	bundle := a.activeBundle
 	active := a.bundleIsActive(bundle)
@@ -45,6 +47,16 @@ func (a *App) fetchDocSymbols(d *buffers.Doc) {
 		}
 		a.postRun(func() {
 			if err != nil {
+				delete(reqMap, rel)
+				return
+			}
+			// Drop results for a doc that was closed or edited while the
+			// request was in flight; re-arm so a later open/save refetches.
+			if bufs == nil || d.Buffer.Version() != ver {
+				delete(reqMap, rel)
+				return
+			}
+			if cur, ok := bufs.Get(rel); !ok || cur != d {
 				delete(reqMap, rel)
 				return
 			}

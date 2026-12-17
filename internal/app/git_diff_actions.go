@@ -266,6 +266,7 @@ func (a *App) refreshCommits() {
 	bundle := a.activeBundle
 	ctx := a.gitCtx()
 	allBranches := a.settings.ScmAllBranches
+	ticket := a.gitState.commitsGen.Next()
 	bg.Go(func() {
 		cs, err := git.Log(ctx, limit+1, allBranches)
 		if err != nil {
@@ -276,7 +277,7 @@ func (a *App) refreshCommits() {
 			cs = cs[:limit]
 		}
 		a.postRun(func() {
-			if a.bundleIsActive(bundle) {
+			if ticket.Current() && a.bundleIsActive(bundle) {
 				a.gitState.commits.Set(cs)
 				if a.gitState.commitsHasMore != nil {
 					a.gitState.commitsHasMore.Set(hasMore)
@@ -551,6 +552,7 @@ func (a *App) openCommitDiff(hash, rel string) {
 // loadFileHunks refreshes the Hunks section for the SCM selection.
 // Only tracked files with a worktree change have hunks: untracked
 func (a *App) loadFileHunks(rel string) {
+	ticket := a.gitState.hunksGen.Next()
 	if a.git == nil || rel == "" {
 		if a.gitState.hunks != nil {
 			a.gitState.hunks.Set(nil)
@@ -570,7 +572,7 @@ func (a *App) loadFileHunks(rel string) {
 	bg.Go(func() {
 		hs, err := git.FileHunks(ctx, rel)
 		a.postRun(func() {
-			if !a.bundleIsActive(bundle) {
+			if !ticket.Current() || !a.bundleIsActive(bundle) {
 				return
 			}
 			if a.gitState.sel.Peek() != rel {

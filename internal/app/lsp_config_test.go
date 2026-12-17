@@ -12,6 +12,31 @@ import (
 	"vsgo/internal/transport"
 )
 
+func TestDestroyBundleDropsLSPBundleSnapshot(t *testing.T) {
+	a, _ := openTreeApp(t)
+	b := a.activeBundle
+	if b == nil {
+		t.Fatal("no active bundle")
+	}
+	a.refreshLSPBundleSnapshot(b)
+	a.settingsUserRawMu.Lock()
+	_, ok := a.lspBundleSnaps[b]
+	a.settingsUserRawMu.Unlock()
+	if !ok {
+		t.Fatal("snapshot not created")
+	}
+	a.activeBundle = nil // destroyBundleMode refuses the active bundle
+	if !a.destroyBundle(b) {
+		t.Fatal("destroyBundle returned false")
+	}
+	a.settingsUserRawMu.Lock()
+	_, still := a.lspBundleSnaps[b]
+	a.settingsUserRawMu.Unlock()
+	if still {
+		t.Fatal("lspBundleSnaps kept a destroyed bundle")
+	}
+}
+
 // T-0036: workspace/configuration answers come from the merged
 // effective settings (user + folder .vsgo/settings.json): a custom
 // folder section object is returned for its section; an unknown

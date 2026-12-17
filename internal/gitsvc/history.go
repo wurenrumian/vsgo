@@ -29,6 +29,9 @@ func (s *Service) Log(ctx context.Context, n int, allBranches bool) ([]LogCommit
 	if n <= 0 {
 		n = 20
 	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	args := []string{"log", "-z", "-n", strconv.Itoa(n),
 		"--no-color", "--date=short", "--format=" + logFormat}
 	if allBranches {
@@ -36,12 +39,55 @@ func (s *Service) Log(ctx context.Context, n int, allBranches bool) ([]LogCommit
 	}
 	out, err := s.t.Run(ctx, ".", "git", safeReadArgs(args...)...)
 	if err != nil {
-		if _, headErr := s.t.Run(ctx, ".", "git", safeReadArgs("rev-parse", "--verify", "-q", "HEAD")...); headErr != nil {
-			return nil, nil // no commits yet
+		// Only git's own "unborn HEAD" refusal means an empty repo;
+		// transport and cancellation errors must surface to the caller.
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		if emptyLogError(err) {
+			return nil, nil // no commits yet / not a git repo
 		}
 		return nil, err
 	}
 	return parseLog(out), nil
+}
+
+// emptyLogError reports whether err is git saying there is nothing to
+// log: an unborn HEAD or a directory outside any repository. Transports
+// flatten exit codes into the error text, so the stderr marker is the
+// signal available here.
+func emptyLogError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "does not have any commits yet") ||
+		strings.Contains(msg, "bad default revision 'head'") ||
+		strings.Contains(msg, "not a git repository") ||
+		(strings.Contains(msg, "unknown revision or path not in the working tree") && strings.Contains(msg, "head"))
+}
+
+// missingObjectError reports whether err is git saying the requested
+// path/object is absent from the revision (not a transport failure).
+func missingObjectError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	for _, marker := range []string{
+		"does not exist in '",
+		"exists on disk, but not in '",
+		"invalid object name",
+		"not a valid object name",
+		"bad revision",
+		"unknown revision",
+		"bad object",
+	} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func parseLog(out []byte) []LogCommit {
@@ -347,11 +393,13 @@ func (s *Service) CommitTextPair(ctx context.Context, rev, rel string) (string, 
 	parentRev := rev + "^"
 	par, parOK, perr := s.blobText(ctx, parentRev, repoRel)
 	if perr != nil {
-		par, parOK = "", false
+		return "", "", perr
 	}
 	if !parOK && curOK {
 		if oldRepoRel := s.renamedParentPath(ctx, rev, repoRel); oldRepoRel != "" {
-			if p, ok, err := s.blobText(ctx, parentRev, oldRepoRel); err == nil && ok {
+			if p, ok, err := s.blobText(ctx, parentRev, oldRepoRel); err != nil {
+				return "", "", err
+			} else if ok {
 				par, parOK = p, true
 			}
 		}
@@ -375,9 +423,18 @@ func (s *Service) CommitTextPair(ctx context.Context, rev, rel string) (string, 
 }
 
 func (s *Service) blobText(ctx context.Context, rev, repoRel string) (string, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return "", false, err
+	}
 	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("show", "--no-ext-diff", "--no-textconv", rev+":"+repoRel)...)
 	if err != nil {
-		return "", false, nil
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", false, ctxErr
+		}
+		if missingObjectError(err) {
+			return "", false, nil
+		}
+		return "", false, err
 	}
 	return string(out), true, nil
 }

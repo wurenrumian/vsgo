@@ -65,6 +65,113 @@ func TestChildrenCtxSingleflight(t *testing.T) {
 	}
 }
 
+func TestChildrenCtxLeaderCancelDoesNotPoisonWaiters(t *testing.T) {
+	lt, err := transport.NewLocal(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := &cancelFirstListTransport{Local: lt, firstStarted: make(chan struct{})}
+	p := NewProject(tr)
+	leaderCtx, cancelLeader := context.WithCancel(context.Background())
+	leaderDone := make(chan struct{})
+	go func() {
+		_ = p.ChildrenCtx(leaderCtx, "src")
+		close(leaderDone)
+	}()
+	select {
+	case <-tr.firstStarted:
+	case <-time.After(2 * time.Second):
+		t.Fatal("leader List never started")
+	}
+	waiter := make(chan []Node, 1)
+	go func() { waiter <- p.ChildrenCtx(context.Background(), "src") }()
+	time.Sleep(20 * time.Millisecond) // let the waiter attach to the in-flight call
+	cancelLeader()
+	<-leaderDone
+	select {
+	case kids := <-waiter:
+		if len(kids) != 1 || kids[0].Name != "ok.go" {
+			t.Fatalf("waiter after leader cancel = %v, want [ok.go]", names(kids))
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("waiter blocked/returned nil after leader ctx cancelled")
+	}
+}
+
+type cancelFirstListTransport struct {
+	*transport.Local
+	calls        atomic.Int32
+	firstStarted chan struct{}
+}
+
+func (c *cancelFirstListTransport) List(ctx context.Context, rel string) ([]transport.DirEntry, error) {
+	if c.calls.Add(1) == 1 {
+		close(c.firstStarted)
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+	return []transport.DirEntry{{Name: "ok.go"}}, nil
+}
+
+func TestPrefetchReusesInflightAndCache(t *testing.T) {
+	lt, err := transport.NewLocal(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := &countingListTransport{Local: lt, delay: 40 * time.Millisecond, entries: map[string][]transport.DirEntry{
+		"src": {{Name: "a.go"}},
+	}}
+	p := NewProject(tr)
+	done := make(chan struct{})
+	go func() {
+		_ = p.ChildrenCtx(context.Background(), "src")
+		close(done)
+	}()
+	time.Sleep(10 * time.Millisecond) // leader in flight
+	p.PrefetchCtx(context.Background(), "src")
+	<-done
+	p.PrefetchCtx(context.Background(), "src") // cached now
+	if got := tr.listCalls.Load(); got != 1 {
+		t.Fatalf("List calls = %d, want 1 (Prefetch joined inflight then cache)", got)
+	}
+	if !p.Cached("src") {
+		t.Fatal("src not cached after prefetch")
+	}
+}
+
+func TestWalkAllCtxDoesNotGrowTreeCache(t *testing.T) {
+	ft := newFakeTransport(map[string][]transport.DirEntry{
+		".":   {{Name: "src", IsDir: true}},
+		"src": {{Name: "main.go"}},
+	})
+	p := NewProject(ft)
+	got := p.WalkAllCtx(context.Background(), 0, 0)
+	if !slices.Contains(got, "src/main.go") {
+		t.Fatalf("WalkAllCtx = %v, want src/main.go", got)
+	}
+	if p.Cached(".") || p.Cached("src") {
+		t.Fatal("WalkAllCtx populated the tree cache; want walks to stay uncached")
+	}
+}
+
+func TestWalkAllCtxRemoteBoundsSymlinkLoop(t *testing.T) {
+	ft := newFakeTransport(map[string][]transport.DirEntry{
+		".":    {{Name: "loop", IsDir: true}},
+		"loop": {{Name: "loop", IsDir: true}, {Name: "f.txt"}},
+	})
+	p := NewProject(ft) // fakeTransport is non-Local: remote path
+	done := make(chan []string, 1)
+	go func() { done <- p.WalkAllCtx(context.Background(), 0, 4) }()
+	select {
+	case files := <-done:
+		if len(files) > 32 {
+			t.Fatalf("remote loop produced %d files, want bounded walk", len(files))
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("WalkAllCtx did not terminate on a remote symlink loop")
+	}
+}
+
 func TestWalkAllCtxPrunesCommonDirsAndGuardsSymlinkCycle(t *testing.T) {
 	dir := t.TempDir()
 	for _, rel := range []string{

@@ -595,10 +595,11 @@ func (a *App) loadBranches() {
 	git := a.git
 	bundle := a.activeBundle
 	ctx := a.gitCtx()
+	ticket := a.gitState.branchesGen.Next()
 	bg.Go(func() {
 		bs, err := git.Branches(ctx)
 		a.postRun(func() {
-			if !a.bundleIsActive(bundle) {
+			if !ticket.Current() || !a.bundleIsActive(bundle) {
 				return
 			}
 			if err != nil {
@@ -651,6 +652,7 @@ func (a *App) refreshGit() {
 	}
 	git := a.git
 	ctx := a.gitCtx()
+	ticket := a.gitState.refreshGen.Next()
 	var t transport.Transport
 	if a.proj != nil {
 		t = a.proj.T
@@ -686,6 +688,9 @@ func (a *App) refreshGit() {
 			return // project switched/torn down mid-refresh: publish nothing
 		}
 		a.postRun(func() {
+			if !ticket.Current() {
+				return
+			}
 			if bundle != nil && bundle.destroyed {
 				return
 			}

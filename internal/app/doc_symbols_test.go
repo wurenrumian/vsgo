@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/buffers"
 	"vsgo/internal/lsp"
@@ -75,5 +76,41 @@ func TestFetchDocSymbolsNoSourceEarlyReturn(t *testing.T) {
 	}
 	if len(a.docSyms) != 0 {
 		t.Fatalf("cache populated without a source: %v", a.docSyms)
+	}
+}
+
+// A symbol result that lands after the buffer changed must be dropped
+// and the request re-armed, so stale line numbers never feed sticky
+// scroll or sibling menus.
+func TestFetchDocSymbolsDropsResultAfterEdit(t *testing.T) {
+	a, tt := openTreeApp(t)
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	a.symbolSource = func(ctx context.Context, uri string) ([]lsp.Symbol, error) {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+		<-release
+		return []lsp.Symbol{{Name: "StaleSym", Line: 1, EndLine: 2}}, nil
+	}
+	d := a.openRel("src/top.go", nil, false)
+	if d == nil {
+		t.Fatal("openRel src/top.go = nil")
+	}
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("symbol fetch never entered the seam")
+	}
+	d.Buffer.Edit(editor.Edit{Start: 0, End: 0, Text: "// edit\n"})
+	close(release)
+	if !pollUntil(tt, func() bool {
+		return !a.docSymsRequested[d.Rel]
+	}) {
+		t.Fatalf("request not re-armed after stale result: requested=%v syms=%v", a.docSymsRequested, a.docSyms)
+	}
+	if syms := a.docSyms[d.Rel]; len(syms) != 0 {
+		t.Fatalf("stale symbols stored: %v", syms)
 	}
 }

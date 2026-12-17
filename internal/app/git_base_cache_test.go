@@ -1,8 +1,10 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -167,5 +169,40 @@ func TestRefreshGitReusesHeadBaseWithoutGitShow(t *testing.T) {
 	}
 	if got := wrapped.showRuns.Load(); got != before+2 {
 		t.Fatalf("HEAD move ran %d git show calls, want 2 (one per doc)", got-before)
+	}
+}
+
+func TestBaseCacheEvictsBeyondEntryAndByteCaps(t *testing.T) {
+	b := &projectBundle{}
+	b.setBaseHeadRev("rev1", true)
+	for i := range maxBaseCacheEntries + 10 {
+		b.storeBaseAt(fmt.Sprintf("f%03d.txt", i), "x", true, "rev1", true)
+	}
+	b.baseMu.Lock()
+	entries := len(b.baseCache)
+	b.baseMu.Unlock()
+	if entries > maxBaseCacheEntries {
+		t.Fatalf("cache entries = %d, want <= %d", entries, maxBaseCacheEntries)
+	}
+	b.storeBaseAt("big.txt", strings.Repeat("a", maxBaseCacheBytes+1), true, "rev1", true)
+	if _, _, hit := b.cachedBase("big.txt"); hit {
+		t.Fatal("oversized base entry was cached")
+	}
+
+	b2 := &projectBundle{}
+	b2.setBaseHeadRev("r", true)
+	chunk := strings.Repeat("z", 2<<20) // 2 MiB
+	for i := range 12 {
+		b2.storeBaseAt(fmt.Sprintf("m%d", i), chunk, true, "r", true)
+	}
+	b2.baseMu.Lock()
+	bytesOn := baseCacheBytes(b2.baseCache)
+	n := len(b2.baseCache)
+	b2.baseMu.Unlock()
+	if bytesOn > maxBaseCacheBytes || n > maxBaseCacheEntries {
+		t.Fatalf("byte cap exceeded: %d bytes across %d entries", bytesOn, n)
+	}
+	if n == 0 {
+		t.Fatal("byte-cap eviction removed every entry, want recent ones retained")
 	}
 }

@@ -340,10 +340,11 @@ func (a *App) OpenOutline() {
 	ctx := a.lspCtx
 	uri := d.URI()
 	bundle := a.activeBundle
+	ticket := a.outlineGen.Next()
 	bg.Go(func() {
 		syms, err := a.documentSymbols(ctx, uri)
 		a.postRun(func() {
-			if !a.bundleIsActive(bundle) {
+			if !ticket.Current() || !a.bundleIsActive(bundle) {
 				return
 			}
 			if err != nil {
@@ -439,6 +440,7 @@ func (a *App) QuickFixActive() {
 	title := locales.CommandEditorActionQuickFix()
 	diags := d.Diagnostics()
 	codes := append([]string(nil), d.DiagnosticCodes...)
+	ticket := a.quickFixGen.Next()
 	bg.Go(func() {
 		stepCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
@@ -457,7 +459,7 @@ func (a *App) QuickFixActive() {
 			}
 		}
 		a.postRun(func() {
-			if !a.bundleIsActive(bundle) {
+			if !ticket.Current() || !a.bundleIsActive(bundle) {
 				return
 			}
 			if err != nil {

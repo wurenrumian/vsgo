@@ -175,13 +175,19 @@ func dialViaProxyJump(ctx context.Context, cfg SSHConfig, targetAddr string, tim
 			return nil, nil, nil, fmt.Errorf("proxyjump dial %s: %w", hopAddr, derr)
 		}
 		stopCtx := context.AfterFunc(ctx, func() { _ = raw.Close() })
-		_ = raw.SetDeadline(time.Now().Add(timeout))
+		stopTimer := closeOnTimeout(raw, timeout)
 		sc, chans, reqs, serr := ssh.NewClientConn(raw, hopAddr, jClientCfg)
-		_ = raw.SetDeadline(time.Time{})
+		timedOut := stopTimer()
 		stopCtx()
 		if serr != nil {
 			_ = raw.Close()
 			cleanup()
+			if ctx.Err() != nil {
+				return nil, nil, nil, fmt.Errorf("proxyjump %s: %w", hopAddr, ctx.Err())
+			}
+			if timedOut {
+				return nil, nil, nil, fmt.Errorf("proxyjump handshake %s: %w", hopAddr, context.DeadlineExceeded)
+			}
 			if typed := hkRec.recorded(); typed != nil {
 				return nil, nil, nil, fmt.Errorf("proxyjump %s: %w", hopAddr, typed)
 			}

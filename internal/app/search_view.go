@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/bg"
+	"vsgo/internal/buffers"
 	"vsgo/internal/locales"
 )
 
@@ -322,10 +323,17 @@ func (a *App) activateSearchRow(row searchRow) {
 }
 
 // openSearchHit opens row's file at its match line/column and selects the
-// matched span when its byte length is known.
+// matched span when its byte length is known. Remote targets preload off
+// the UI thread before the preview opens.
 func (a *App) openSearchHit(row searchRow) {
 	pos := editor.Pos{Line: row.Line - 1, Col: row.RawCol}
-	d := a.openSearchPreview(row.Rel, &pos)
+	a.preloadDocThen(row.Rel, func() {
+		d := a.openSearchPreview(row.Rel, &pos)
+		a.selectSearchHit(row, pos, d)
+	})
+}
+
+func (a *App) selectSearchHit(row searchRow, pos editor.Pos, d *buffers.Doc) {
 	if d == nil || row.Len <= 0 || d.Buffer == nil {
 		return
 	}

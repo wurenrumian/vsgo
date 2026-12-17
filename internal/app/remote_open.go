@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"path"
 	"slices"
 	"sort"
@@ -350,6 +351,136 @@ func (a *App) openRelAsync(rel string, pos *editor.Pos, preview, pushJump bool) 
 			} else {
 				a.openRel(rel, posCopy, pushJump)
 			}
+		})
+	})
+}
+
+// jumpToLocationMode opens the target of an LSP location, converting
+// between editor-window, project-relative, and external targets.
+func (a *App) jumpToLocationMode(loc lsp.Location, pin bool) {
+	if ew := a.activeEditorWindow; ew != nil {
+		if a.jumpToLocationInEditorWindow(ew, loc) {
+			return
+		}
+	}
+	if a.jumpNeedsPreload(loc) {
+		a.preloadAndJump(loc, pin)
+		return
+	}
+	a.jumpToLocationOpen(loc, pin)
+}
+
+// jumpToLocationOpen is the synchronous landing path, used directly
+// for local/open targets and after a remote preload installed the doc.
+func (a *App) jumpToLocationOpen(loc lsp.Location, pin bool) {
+	if a.proj == nil || a.proj.T == nil {
+		a.toastMsg(locales.ToastDefinitionOutsideProject(loc.URI))
+		return
+	}
+	if rel, ok := a.proj.T.URIToRel(loc.URI); ok {
+		var d *buffers.Doc
+		if pin {
+			d = a.openRel(rel, nil, true)
+		} else {
+			a.pushCurrent()
+			d = a.openPreviewRel(rel, nil)
+		}
+		if d == nil {
+			return
+		}
+		a.gotoLocation(d, loc)
+		return
+	}
+	if abs, ok := a.proj.T.AbsFromURI(loc.URI); ok {
+		if d := a.openExternalAbs(abs); d != nil {
+			a.gotoLocation(d, loc)
+		}
+		return
+	}
+	a.toastMsg(locales.ToastDefinitionOutsideProject(loc.URI))
+}
+
+// jumpNeedsPreload reports whether loc points at a remote file that is
+// not open yet; those reads move off the UI thread before the jump.
+func (a *App) jumpNeedsPreload(loc lsp.Location) bool {
+	if a.proj == nil || a.proj.T == nil || a.bufs == nil {
+		return false
+	}
+	t := a.proj.T
+	if isLocalTransport(t) {
+		return false
+	}
+	if rel, ok := t.URIToRel(loc.URI); ok {
+		_, open := a.bufs.Get(rel)
+		return !open
+	}
+	if abs, ok := t.AbsFromURI(loc.URI); ok {
+		_, open := a.bufs.Get(buffers.KeyForExternal(abs))
+		return !open
+	}
+	return false
+}
+
+// preloadAndJump fetches the target off the UI thread and lands the
+// jump once the doc is installed, so remote navigation never stalls.
+func (a *App) preloadAndJump(loc lsp.Location, pin bool) {
+	bundle := a.activeBundle
+	bufs := a.bufs
+	t := a.proj.T
+	ctx := a.gitCtx()
+	bg.Go(func() {
+		pf := preloadLocationTarget(ctx, t, bufs, loc)
+		a.postRun(func() {
+			if !a.bundleIsActive(bundle) || a.bufs != bufs || a.proj == nil || a.proj.T != t {
+				return
+			}
+			if pf.ok {
+				a.installPreloaded(pf)
+				a.jumpToLocationOpen(loc, pin)
+				return
+			}
+			if ctx.Err() != nil {
+				return
+			}
+			// Fall back to the sync path when preload failed (too large,
+			// vanished) so the existing preview/error handling runs.
+			a.jumpToLocationOpen(loc, pin)
+		})
+	})
+}
+
+// preloadDocThen fetches rel off the UI thread on remote transports and
+// runs then on the UI thread once the doc is installed. Local or
+// already-open docs run then synchronously.
+func (a *App) preloadDocThen(rel string, then func()) {
+	if a.bufs == nil || a.proj == nil || a.proj.T == nil || !a.saveIsRemote() {
+		then()
+		return
+	}
+	if _, open := a.bufs.Get(rel); open {
+		then()
+		return
+	}
+	bundle := a.activeBundle
+	bufs := a.bufs
+	ctx := a.gitCtx()
+	ticket := a.remoteOpenGen.Next()
+	bg.Go(func() {
+		data, info, err := bufs.FetchFile(ctx, rel)
+		a.postRun(func() {
+			if !ticket.Current() || !a.bundleIsActive(bundle) || a.bufs != bufs {
+				return
+			}
+			if err != nil && !errors.Is(err, buffers.ErrTooLarge) {
+				if ctx.Err() == nil {
+					a.toastError(err.Error())
+				}
+				return
+			}
+			if err == nil {
+				_, _ = bufs.OpenPreloaded(rel, data, info)
+			}
+			then()
 		})
 	})
 }

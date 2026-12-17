@@ -142,7 +142,7 @@ func (a *App) reopenClosedEditor() {
 					a.reopenClosedEditor()
 					return
 				}
-				a.openRel(top, nil, false)
+				a.openRelAsync(top, nil, false, false)
 			})
 		})
 		return

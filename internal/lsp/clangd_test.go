@@ -3,11 +3,13 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -240,6 +242,109 @@ func TestResolveClangdCommandOnPOSIXAndOverride(t *testing.T) {
 	mgr.SetCommandOverride(map[string]string{"clangd": "/opt/llvm/bin/clangd"})
 	if got := mgr.commandFor(spec); got != "/opt/llvm/bin/clangd" {
 		t.Fatalf("override commandFor = %q, want /opt/llvm/bin/clangd", got)
+	}
+}
+
+// flakyPOSIXProbeTransport simulates a POSIX host whose clangd probe
+// can fail transiently and can be gated to test single-flight.
+type flakyPOSIXProbeTransport struct {
+	transport.Transport
+	mu       sync.Mutex
+	runs     int
+	fail     bool
+	probeOut string
+	started  chan struct{}
+	gate     chan struct{}
+}
+
+func (f *flakyPOSIXProbeTransport) RootAbs() string { return "/home/user/proj" }
+func (f *flakyPOSIXProbeTransport) Run(ctx context.Context, _, name string, _ ...string) ([]byte, error) {
+	f.mu.Lock()
+	f.runs++
+	fail := f.fail
+	started, gate := f.started, f.gate
+	f.mu.Unlock()
+	if started != nil {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+	}
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if fail {
+		return nil, errors.New("probe timed out")
+	}
+	if name == "sh" {
+		return []byte(f.probeOut), nil
+	}
+	return nil, os.ErrNotExist
+}
+
+func (f *flakyPOSIXProbeTransport) runCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.runs
+}
+
+func TestResolveClangdProbeRetriesAfterTransientFailure(t *testing.T) {
+	ft := &flakyPOSIXProbeTransport{
+		probeOut: "/usr/bin/clangd-20\tUbuntu clangd version 20.1.8\n",
+		fail:     true,
+	}
+	mgr := NewManager(ft)
+	if got := mgr.resolveClangdCommand(); got != "" {
+		t.Fatalf("failed probe = %q, want empty", got)
+	}
+	ft.mu.Lock()
+	ft.fail = false
+	ft.mu.Unlock()
+	if got := mgr.resolveClangdCommand(); got != "/usr/bin/clangd-20" {
+		t.Fatalf("retry after failure = %q, want /usr/bin/clangd-20", got)
+	}
+	if got := mgr.resolveClangdCommand(); got != "/usr/bin/clangd-20" {
+		t.Fatalf("cached probe = %q, want /usr/bin/clangd-20", got)
+	}
+	if runs := ft.runCount(); runs != 2 {
+		t.Fatalf("probe runs = %d, want 2 (failed + successful retry, then cached)", runs)
+	}
+}
+
+func TestResolveClangdProbeSingleflight(t *testing.T) {
+	ft := &flakyPOSIXProbeTransport{
+		probeOut: "/usr/bin/clangd-20\tUbuntu clangd version 20.1.8\n",
+		started:  make(chan struct{}, 1),
+		gate:     make(chan struct{}),
+	}
+	mgr := NewManager(ft)
+	var wg sync.WaitGroup
+	results := make([]string, 4)
+	for i := range results {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			results[i] = mgr.resolveClangdCommand()
+		}(i)
+	}
+	select {
+	case <-ft.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("probe never started")
+	}
+	close(ft.gate)
+	wg.Wait()
+	if runs := ft.runCount(); runs != 1 {
+		t.Fatalf("probe runs = %d, want 1 (single-flight)", runs)
+	}
+	for i, r := range results {
+		if r != "/usr/bin/clangd-20" {
+			t.Fatalf("results[%d] = %q, want /usr/bin/clangd-20", i, r)
+		}
 	}
 }
 

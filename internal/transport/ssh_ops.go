@@ -318,6 +318,9 @@ func (s *SSH) execCommand(dirRel, name string, args []string) string {
 		parts = append(parts, shellQuote(a))
 	}
 	cmd := "cd -- " + shellQuote(s.RelToAbs(dirRel)) + " && "
+	// exec replaces the login shell so sess.Signal(SIGTERM) reaches the
+	// actual child instead of killing only the wrapper and orphaning it.
+	cmd += "exec "
 	if isGitCommand(name) {
 		cmd += "env 'GIT_TERMINAL_PROMPT=0' 'GIT_EDITOR=true' 'GIT_SSH_COMMAND=ssh -oBatchMode=yes' 'LC_ALL=C' "
 	}
@@ -468,17 +471,32 @@ func (s *SSH) resolveContext(ctx context.Context, name string) string {
 func (s *SSH) probeCommandPath(ctx context.Context, name string) (string, bool) {
 	pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	ranClean := func(err error) bool {
+	out, err := s.runRaw(pctx, ".", "sh", "-c", s.probeCommandScript(name))
+	if err != nil {
+		// A clean remote exit means the script ran and found nothing;
+		// anything else is a transport failure and must not be cached.
 		var exitErr *ssh.ExitError
-		return errors.As(err, &exitErr)
+		if errors.As(err, &exitErr) {
+			return "", true
+		}
+		return "", false
 	}
-	out, err := s.runRaw(pctx, ".", "command", "-v", name)
-	if err == nil && len(bytes.TrimSpace(out)) > 0 {
-		return name, true // on PATH; let the shell find it
-	}
-	if err != nil && !ranClean(err) {
-		return "", false // transient failure: do not cache
-	}
+	return strings.TrimSpace(string(out)), true
+}
+
+// probeCommandScript probes PATH, the install locations a non-login SSH
+// session misses, and nvm node bins in one shell round-trip instead of
+// one RTT per candidate (12 RTT -> 1). It prints the resolved command
+// path (or the bare name for a PATH hit) and exits 0 either way; an
+// empty output means genuinely absent.
+func (s *SSH) probeCommandScript(name string) string {
+	var b strings.Builder
+	// PATH first: print the bare name so the shell resolves it as usual.
+	b.WriteString("if command -v ")
+	b.WriteString(shellQuote(name))
+	b.WriteString(" >/dev/null 2>&1; then printf '%s\\n' ")
+	b.WriteString(shellQuote(name))
+	b.WriteString("; exit 0; fi\n")
 	candidates := []string{
 		s.home + "/go/bin/" + name,
 		s.home + "/.cargo/bin/" + name,
@@ -491,31 +509,17 @@ func (s *SSH) probeCommandPath(ctx context.Context, name string) (string, bool) 
 		s.home + "/anaconda3/bin/" + name,
 		s.home + "/.local/share/mise/shims/" + name,
 	}
+	b.WriteString("for p in")
 	for _, cand := range candidates {
-		if pctx.Err() != nil {
-			return "", false
-		}
-		_, cerr := s.runRaw(pctx, ".", "test", "-x", cand)
-		if cerr == nil {
-			return cand, true
-		}
-		if !ranClean(cerr) || pctx.Err() != nil {
-			return "", false
-		}
+		b.WriteString(" ")
+		b.WriteString(shellQuote(cand))
 	}
-	// Check nvm node version bins (best-effort; exit 1 means absent).
-	if pctx.Err() == nil && !strings.ContainsAny(name, "'\"\\;$` \t\n") {
-		nvmCmd := fmt.Sprintf(`for f in %s/.nvm/versions/node/*/bin/%s; do [ -x "$f" ] && printf '%%s\n' "$f" && exit 0; done; exit 1`, shellQuote(s.home), name)
-		nout, nerr := s.runRaw(pctx, ".", "sh", "-c", nvmCmd)
-		if nerr == nil {
-			if p := strings.TrimSpace(string(nout)); p != "" {
-				return p, true
-			}
-		} else if !ranClean(nerr) || pctx.Err() != nil {
-			return "", false
-		}
+	b.WriteString("; do if [ -x \"$p\" ]; then printf '%s\\n' \"$p\"; exit 0; fi; done\n")
+	if !strings.ContainsAny(name, "'\"\\;$` \t\n") {
+		b.WriteString(fmt.Sprintf("for f in %s/.nvm/versions/node/*/bin/%s; do if [ -x \"$f\" ]; then printf '%%s\\n' \"$f\"; exit 0; fi; done\n", shellQuote(s.home), name))
 	}
-	return "", true
+	b.WriteString("exit 0\n")
+	return b.String()
 }
 
 func (s *SSH) runRaw(ctx context.Context, dirRel, name string, args ...string) ([]byte, error) {

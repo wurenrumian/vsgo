@@ -611,17 +611,10 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 			}
 			return
 		}
-		var d *buffers.Doc
 		if pin {
-			d = a.openRel(it.Rel, &pos, true)
+			a.openRelAsync(it.Rel, &pos, false, true)
 		} else {
-			a.pushCurrent()
-			d = a.openPreviewRel(it.Rel, &pos)
-		}
-		if d != nil {
-			if st := a.focusedEditorStateFor(d); st != nil {
-				st.GoTo(pos)
-			}
+			a.openRelAsync(it.Rel, &pos, true, true)
 		}
 		return
 	}
