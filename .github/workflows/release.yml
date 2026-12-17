@@ -256,6 +256,7 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
         run: |
           TAG="$RELEASE_TAG"
           gh release upload "$TAG" dist/* SHA256SUMS-macos.txt --clobber
