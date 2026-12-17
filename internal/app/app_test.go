@@ -14,7 +14,7 @@ import (
 
 func writeFixture(t *testing.T) string {
 	t.Helper()
-	dir := t.TempDir()
+	dir := tempDirRetry(t)
 	src := "package main\n\n// 中文注释\nfunc helper() int { return 42 }\n\nfunc main() { _ = helper() }\n"
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module fixture\n\ngo 1.27\n"), 0o644); err != nil {
 		t.Fatal(err)

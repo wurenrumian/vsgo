@@ -487,18 +487,34 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 	}
 }
 
+// closeLSPDetached tears a manager down off the UI thread: shutdown
+// waits on server exit and must never freeze the window. Under test the
+// close stays synchronous so fixture cleanup is ordered before TempDir
+// removal.
+func closeLSPDetached(m *lsp.Manager) {
+	if m == nil {
+		return
+	}
+	if runningUnderTest() {
+		m.Close()
+		return
+	}
+	bg.Go(m.Close)
+}
+
 // rebuildBundleTransport swaps a remote bundle's transport and
 // services in place (remoteReconnect): the old transport/LSP/
 func (a *App) rebuildBundleTransport(b *projectBundle, t transport.Transport) {
 	if b.watcher != nil {
-		_ = b.watcher.w.Close()
+		closeLocalWatcher(b.watcher)
 		b.watcher = nil
 	}
 	if b.cancel != nil {
 		b.cancel()
 	}
 	if b.lspm != nil {
-		b.lspm.Close()
+		closeLSPDetached(b.lspm)
+		b.lspm = nil
 	}
 	if b.t != nil {
 		_ = b.t.Close()

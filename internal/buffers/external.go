@@ -166,6 +166,12 @@ const (
 // edit in one mtime tick is invisible); else decoded disk text vs savedText.
 // Stat/Read failure => SaveChanged; external/image/binary => SaveOK.
 func (m *Manager) CheckSaveConflict(d *Doc) SaveConflict {
+	return m.CheckSaveConflictContext(context.Background(), d)
+}
+
+// CheckSaveConflictContext is CheckSaveConflict with a caller context;
+// safe to call off the UI thread (all IO is Transport IO).
+func (m *Manager) CheckSaveConflictContext(ctx context.Context, d *Doc) SaveConflict {
 	m.mu.RLock()
 	rel, diskSize, diskMod, savedText, isExt, isImg, isBin, truncated := d.Rel, d.DiskSize, d.DiskMod, d.savedText, d.External(), d.IsImage, d.IsBinary, d.Truncated
 	m.mu.RUnlock()
@@ -175,7 +181,7 @@ func (m *Manager) CheckSaveConflict(d *Doc) SaveConflict {
 	if IsUntitledKey(rel) {
 		return SaveOK
 	}
-	info, err := m.t.Stat(context.Background(), rel)
+	info, err := m.t.Stat(ctx, rel)
 	if err != nil {
 		if isNotExistErr(err) {
 			return SaveGone
@@ -188,7 +194,7 @@ func (m *Manager) CheckSaveConflict(d *Doc) SaveConflict {
 	if info.Size > MaxOpenSize {
 		return SaveChanged // cannot prove unchanged without an unbounded read
 	}
-	data, err := m.t.Read(context.Background(), rel)
+	data, err := m.t.Read(ctx, rel)
 	if err != nil {
 		if isNotExistErr(err) {
 			return SaveGone
@@ -211,6 +217,11 @@ func (m *Manager) CheckSaveConflict(d *Doc) SaveConflict {
 
 // Reload discards edits and loads disk via the shared decode chain. UI thread.
 func (m *Manager) Reload(d *Doc) error {
+	return m.ReloadContext(context.Background(), d)
+}
+
+// ReloadContext is Reload with a caller context; safe off the UI thread.
+func (m *Manager) ReloadContext(ctx context.Context, d *Doc) error {
 	m.mu.RLock()
 	rel, isExt, isImg, isBin, truncated := d.Rel, d.External(), d.IsImage, d.IsBinary, d.Truncated
 	m.mu.RUnlock()
@@ -226,14 +237,14 @@ func (m *Manager) Reload(d *Doc) error {
 	if truncated {
 		return ErrTruncatedReadOnly
 	}
-	info, err := m.t.Stat(context.Background(), rel)
+	info, err := m.t.Stat(ctx, rel)
 	if err != nil {
 		return err
 	}
 	if info.Size > MaxOpenSize {
 		return fmt.Errorf("%w: %s is too large to edit (%d > %d bytes)", ErrTooLarge, rel, info.Size, MaxOpenSize)
 	}
-	data, err := m.t.Read(context.Background(), rel)
+	data, err := m.t.Read(ctx, rel)
 	if err != nil {
 		return err
 	}

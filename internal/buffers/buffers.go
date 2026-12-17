@@ -516,6 +516,13 @@ func (m *Manager) Rekey(oldRel, newRel string) (*Doc, error) {
 }
 
 func (m *Manager) Save(d *Doc) error {
+	return m.SaveContext(context.Background(), d)
+}
+
+// SaveContext writes d's snapshot through the transport. The buffer is
+// only marked clean when its version is unchanged after the write, so
+// edits typed during a slow (remote) save stay dirty.
+func (m *Manager) SaveContext(ctx context.Context, d *Doc) error {
 	m.mu.RLock()
 	rel, enc, isExt, isImg, isBin, truncated := d.Rel, d.encoding, d.External(), d.IsImage, d.IsBinary, d.Truncated
 	m.mu.RUnlock()
@@ -531,16 +538,19 @@ func (m *Manager) Save(d *Doc) error {
 	if truncated {
 		return ErrTruncatedReadOnly
 	}
+	ver := d.Buffer.Version()
 	snap := d.Buffer.Snapshot()
 	var buf bytes.Buffer
 	if _, err := snap.WriteTo(&buf); err != nil {
 		return err
 	}
-	if err := m.t.Write(context.Background(), rel, encodeText(buf.String(), enc)); err != nil {
+	if err := m.t.Write(ctx, rel, encodeText(buf.String(), enc)); err != nil {
 		return err
 	}
-	d.Buffer.MarkSaved()
-	info, statErr := m.t.Stat(context.Background(), rel)
+	if d.Buffer.Version() == ver {
+		d.Buffer.MarkSaved()
+	}
+	info, statErr := m.t.Stat(ctx, rel)
 	m.mu.Lock()
 	d.savedText = buf.String()
 	if statErr == nil {

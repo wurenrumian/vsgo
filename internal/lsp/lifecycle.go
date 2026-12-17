@@ -299,32 +299,105 @@ func (m *Manager) serverFor(spec Spec, docURI string) *server {
 		return s
 	}
 
-	// Single-flight: concurrent starters queue and reuse the first server.
-	m.startMu.Lock()
-	defer m.startMu.Unlock()
-	m.mu.Lock()
-	unavailable := m.closed || m.disabled
-	m.mu.Unlock()
-	if unavailable {
-		return nil
-	}
+	// Per-key single-flight: only a concurrent start of the same
+	// spec+root queues here; other languages start in parallel.
+	lock := m.startLock(key)
+	lock.Lock()
+	defer lock.Unlock()
 	if s := lookup(); s != nil {
 		return s
 	}
 	if !m.canStartServer(key) {
 		return nil
 	}
-	s := m.startServer(spec, rootRel, rootURI)
+	sctx, scancel, gen, finish, ok := m.beginStart()
+	if !ok {
+		return nil
+	}
+	s := m.startServer(sctx, scancel, spec, rootRel, rootURI)
+	finish()
 	if s == nil {
 		return nil
 	}
 	m.mu.Lock()
-	m.servers[key] = s
+	stale := m.closed || gen != m.gen
+	if !stale {
+		m.servers[key] = s
+	}
 	m.mu.Unlock()
+	if stale {
+		// StopServers/Close raced this start: never leave the new
+		// server running after the caller cleared the registry.
+		go shutdownServer(s)
+		return nil
+	}
 	return s
 }
 
-func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
+// startLock returns the single-flight mutex for one spec+root key.
+func (m *Manager) startLock(key string) *sync.Mutex {
+	m.startMu.Lock()
+	defer m.startMu.Unlock()
+	if m.startLocks == nil {
+		m.startLocks = map[string]*sync.Mutex{}
+	}
+	l := m.startLocks[key]
+	if l == nil {
+		l = &sync.Mutex{}
+		m.startLocks[key] = l
+	}
+	return l
+}
+
+// beginStart derives a cancelable context from the manager lifetime and
+// registers its cancel so StopServers can interrupt the in-flight
+// initialize. finish unregisters it once the start attempt settles.
+func (m *Manager) beginStart() (ctx context.Context, cancel context.CancelFunc, gen uint64, finish func(), ok bool) {
+	m.mu.Lock()
+	if m.closed || m.disabled {
+		m.mu.Unlock()
+		return nil, nil, 0, nil, false
+	}
+	gen = m.gen
+	ctx, cancel = context.WithCancel(m.lifeCtx)
+	id := m.registerStart(cancel)
+	m.mu.Unlock()
+	return ctx, cancel, gen, func() { m.unregisterStart(id) }, true
+}
+
+func (m *Manager) registerStart(cancel context.CancelFunc) uint64 {
+	m.startMu.Lock()
+	defer m.startMu.Unlock()
+	id := m.nextStart
+	m.nextStart++
+	if m.startCancels == nil {
+		m.startCancels = map[uint64]context.CancelFunc{}
+	}
+	m.startCancels[id] = cancel
+	return id
+}
+
+func (m *Manager) unregisterStart(id uint64) {
+	m.startMu.Lock()
+	delete(m.startCancels, id)
+	m.startMu.Unlock()
+}
+
+// cancelStarts interrupts every in-flight start; their own failure
+// paths then unwind without waiting out the initialize timeout.
+func (m *Manager) cancelStarts() {
+	m.startMu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(m.startCancels))
+	for _, c := range m.startCancels {
+		cancels = append(cancels, c)
+	}
+	m.startMu.Unlock()
+	for _, c := range cancels {
+		c()
+	}
+}
+
+func (m *Manager) startServer(sctx context.Context, scancel context.CancelFunc, spec Spec, rootRel, rootURI string) *server {
 	command := m.commandFor(spec)
 	args := spec.Args
 	if spec.NeedsDataDir {
@@ -337,7 +410,6 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 		}
 	}
 	// Launch ties the child to sctx: cancel() force-kills a hung server.
-	sctx, scancel := context.WithCancel(context.Background())
 	key := spec.Name + "|" + rootURI
 	if m.OnServerStarting != nil {
 		m.OnServerStarting(spec.Name)
@@ -360,6 +432,9 @@ func (m *Manager) startServer(spec Spec, rootRel, rootURI string) *server {
 	client.OnRequest = func(method string, params json.RawMessage) (any, error) {
 		return m.handleServerRequestFor(s, method, params)
 	}
+	// Start only after both callbacks are bound: the read loop reads
+	// them without synchronization.
+	client.Start()
 
 	params := map[string]any{
 		"processId": nil,
@@ -601,8 +676,12 @@ func (m *Manager) Disabled() bool {
 // StopServers shuts servers down but keeps the manager usable; docs
 // forget server state so re-enable reopens them on a fresh server.
 func (m *Manager) StopServers() {
-	m.startMu.Lock()
-	defer m.startMu.Unlock()
+	// Bump the generation first: a start that lands after the registry
+	// is cleared must shut itself down instead of registering.
+	m.mu.Lock()
+	m.gen++
+	m.mu.Unlock()
+	m.cancelStarts()
 	m.mu.Lock()
 	servers := make([]*server, 0, len(m.servers))
 	for _, s := range m.servers {
@@ -625,9 +704,6 @@ func (m *Manager) StopServers() {
 
 // Close shuts every server down; caller cancels the SyncLoop context.
 func (m *Manager) Close() {
-	// Drain in-flight starts so no server lands after Close.
-	m.startMu.Lock()
-	defer m.startMu.Unlock()
 	m.mu.Lock()
 	m.closed = true
 	servers := make([]*server, 0, len(m.servers))
@@ -636,7 +712,10 @@ func (m *Manager) Close() {
 	}
 	m.servers = map[string]*server{}
 	m.mu.Unlock()
+	// Interrupt in-flight starts, then shut down the registered ones.
+	m.cancelStarts()
 	for _, s := range servers {
 		shutdownServer(s)
 	}
+	m.lifeCancel()
 }

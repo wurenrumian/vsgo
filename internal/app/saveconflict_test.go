@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -322,23 +323,23 @@ func TestSaveConflictCleanDocNoDialog(t *testing.T) {
 // lands through the wrapper.
 type guardCountingTransport struct {
 	transport.Transport
-	stats int
-	reads int
+	stats atomic.Int32
+	reads atomic.Int32
 }
 
 func (g *guardCountingTransport) Stat(ctx context.Context, rel string) (transport.Info, error) {
-	g.stats++
+	g.stats.Add(1)
 	return g.Transport.Stat(ctx, rel)
 }
 
 func (g *guardCountingTransport) Read(ctx context.Context, rel string) ([]byte, error) {
-	g.reads++
+	g.reads.Add(1)
 	return g.Transport.Read(ctx, rel)
 }
 
 func TestSaveConflictRemoteTransportOverwrite(t *testing.T) {
 	var gt *guardCountingTransport
-	a, _, dir := setupSaveConflictApp(t, func(dir string) transport.Transport {
+	a, tt, dir := setupSaveConflictApp(t, func(dir string) transport.Transport {
 		lt, err := transport.NewLocal(dir)
 		if err != nil {
 			t.Fatal(err)
@@ -351,25 +352,89 @@ func TestSaveConflictRemoteTransportOverwrite(t *testing.T) {
 	}
 	d := dirtyDoc(t, a, "a.txt", "mine\n")
 	externalRewrite(t, dir, d, "external version\n")
-	gt.stats, gt.reads = 0, 0
-	calls := 0
+	gt.stats.Store(0)
+	gt.reads.Store(0)
+	var calls atomic.Int32
 	a.saveConflictDialog = func(string) int {
-		calls++
+		calls.Add(1)
 		return saveConflictOverwrite
 	}
 	if !a.saveDoc(d) {
 		t.Fatal("saveDoc = false, want overwrite proceeded")
 	}
-	if calls != 1 {
-		t.Errorf("dialog calls = %d, want 1", calls)
+	if !pollUntil(tt, func() bool {
+		return calls.Load() == 1 && !d.Buffer.Modified() && !a.saveChainInFlight[d]
+	}) {
+		t.Fatalf("remote save did not settle: calls=%d modified=%v inFlight=%v", calls.Load(), d.Buffer.Modified(), a.saveChainInFlight[d])
 	}
-	if gt.stats == 0 || gt.reads == 0 {
-		t.Errorf("guard must Stat+Read through the transport: stats=%d reads=%d", gt.stats, gt.reads)
+	if got := calls.Load(); got != 1 {
+		t.Errorf("dialog calls = %d, want 1", got)
+	}
+	if gt.stats.Load() == 0 || gt.reads.Load() == 0 {
+		t.Errorf("guard must Stat+Read through the transport: stats=%d reads=%d", gt.stats.Load(), gt.reads.Load())
 	}
 	if got := diskText(t, dir, "a.txt"); got != "alpha\nmine\n" {
 		t.Errorf("disk = %q, want buffer overwrite via remote transport", got)
 	}
 	if d.Buffer.Modified() {
 		t.Error("doc still dirty after remote overwrite")
+	}
+}
+
+// slowWriteTransport blocks every Write until released, standing in for
+// a weak SSH link.
+type slowWriteTransport struct {
+	transport.Transport
+	started chan struct{}
+	release chan struct{}
+}
+
+func (s *slowWriteTransport) Write(ctx context.Context, rel string, b []byte) error {
+	select {
+	case s.started <- struct{}{}:
+	default:
+	}
+	select {
+	case <-s.release:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return s.Transport.Write(ctx, rel, b)
+}
+
+func TestRemoteSaveDoesNotBlockUICaller(t *testing.T) {
+	st := &slowWriteTransport{started: make(chan struct{}, 1), release: make(chan struct{})}
+	a, tt, dir := setupSaveConflictApp(t, func(dir string) transport.Transport {
+		lt, err := transport.NewLocal(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st.Transport = lt
+		return st
+	}, map[string]string{"a.txt": "alpha\n"})
+	d := dirtyDoc(t, a, "a.txt", "mine\n")
+	start := time.Now()
+	if !a.saveDoc(d) {
+		t.Fatal("saveDoc = false, want accepted")
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("saveDoc blocked the UI caller for %v", took)
+	}
+	select {
+	case <-st.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("background write never started")
+	}
+	if !d.Buffer.Modified() {
+		t.Fatal("doc marked clean while the write is still in flight")
+	}
+	close(st.release)
+	if !pollUntil(tt, func() bool {
+		return !d.Buffer.Modified() && !a.saveChainInFlight[d]
+	}) {
+		t.Fatal("remote save did not finish after the write was released")
+	}
+	if got := diskText(t, dir, "a.txt"); got != "alpha\nmine\n" {
+		t.Fatalf("disk = %q, want buffer content", got)
 	}
 }

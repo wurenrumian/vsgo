@@ -3,6 +3,7 @@ package app
 import (
 	"maps"
 	"sort"
+	"sync/atomic"
 
 	"vsgo/internal/bg"
 	"vsgo/internal/locales"
@@ -71,8 +72,28 @@ func (a *App) decideBundleTrust(b *projectBundle) {
 	}
 	if b.lspm != nil {
 		a.syncBundleLSPCommandOverride(b)
-		b.lspm.SetDisabled(!b.trusted)
+		applyBundleLSPDisabled(b)
 	}
+}
+
+// testLSPEnabled lets the real-gopls integration tests opt back in:
+// every other test runs with language servers disabled so fixture
+// opens never spawn gopls/go list.
+var testLSPEnabled atomic.Bool
+
+// lspDisabledUnderTest reports whether the test default keeps servers off.
+func lspDisabledUnderTest() bool {
+	return runningUnderTest() && !testLSPEnabled.Load()
+}
+
+// applyBundleLSPDisabled derives the manager's disabled gate from the
+// bundle's trust state and the test default, in one place so a trust
+// flip cannot accidentally re-enable servers in ordinary tests.
+func applyBundleLSPDisabled(b *projectBundle) {
+	if b == nil || b.lspm == nil {
+		return
+	}
+	b.lspm.SetDisabled(!b.trusted || lspDisabledUnderTest())
 }
 
 // bundleTrustedOf reports a bundle's trust state (nil bundle: true
@@ -97,7 +118,7 @@ func (a *App) trustBundle(b *projectBundle) {
 		if _, isLocal := b.t.(*transport.Local); !isLocal {
 			if b.lspm != nil {
 				a.syncBundleLSPCommandOverride(b)
-				b.lspm.SetDisabled(false)
+				applyBundleLSPDisabled(b)
 			}
 			t := b.t
 			bg.Go(func() {
@@ -124,12 +145,12 @@ func (a *App) trustBundle(b *projectBundle) {
 			b.folder = loadFolderPrefs(b.t)
 			if b.lspm != nil {
 				a.syncBundleLSPCommandOverride(b)
-				b.lspm.SetDisabled(false)
+				applyBundleLSPDisabled(b)
 			}
 		}
 	} else if b.lspm != nil {
 		a.syncBundleLSPCommandOverride(b)
-		b.lspm.SetDisabled(false)
+		applyBundleLSPDisabled(b)
 	}
 	if b == a.activeBundle {
 		a.folder = b.folder

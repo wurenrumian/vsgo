@@ -610,7 +610,7 @@ func (a *App) returnAllEditorWindows() {
 		return
 	}
 	for _, ew := range slices.Clone(a.orchestrator.editorWindows) {
-		if ew.owner == a {
+		if ew != nil && ew.owner == a {
 			a.closeEditorWindow(ew, true)
 		}
 	}

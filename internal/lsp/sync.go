@@ -163,101 +163,143 @@ func (m *Manager) syncOnce() {
 	}
 	m.mu.Unlock()
 
+	// Group by language. A pass that needs a cold server start runs
+	// each language in its own goroutine so one slow/hung initialize
+	// never freezes the didChange of languages already running.
+	groups := map[string][]*trackedDoc{}
+	var order []string
+	needStart := false
 	for _, td := range docs {
-		uri, lang := td.docURI(), td.docLang()
+		lang := td.docLang()
 		if len(SpecsForLanguage(lang)) == 0 {
 			continue
 		}
+		if _, ok := groups[lang]; !ok {
+			order = append(order, lang)
+		}
+		groups[lang] = append(groups[lang], td)
 		m.mu.Lock()
-		if td.closed {
-			m.mu.Unlock()
-			continue
+		if td.server == nil {
+			needStart = true
 		}
-		srv := td.server
-		m.mu.Unlock()
-		if srv == nil {
-			s := m.serverForLanguage(lang, uri)
-			if s == nil {
-				continue
-			}
-			m.mu.Lock()
-			if td.closed {
-				m.mu.Unlock()
-				continue
-			}
-			td.server = s
-			m.mu.Unlock()
-			srv = s
-		}
-		snap := td.src.Snapshot()
-		version := snap.Version()
-		// Force-sync pending: skip debounce this pass.
-		m.mu.Lock()
-		if td.closed {
-			m.mu.Unlock()
-			continue
-		}
-		force := m.forceSync[uri]
-		delete(m.forceSync, uri)
-		opened, sentVersion, sentText := td.opened, td.sentVersion, td.sentText
-		pendingVer, pendingAt := td.pendingVer, td.pendingAt
-		m.mu.Unlock()
-		if !opened {
-			m.ensureOpened(td, srv)
-			continue
-		}
-		if version == sentVersion {
-			m.mu.Lock()
-			td.pendingVer = 0
-			m.mu.Unlock()
-			continue
-		}
-		if !force && pendingVer != version {
-			m.mu.Lock()
-			td.pendingVer = version
-			td.pendingAt = time.Now()
-			m.mu.Unlock()
-			continue
-		}
-		if !force && time.Since(pendingAt) < 120*time.Millisecond {
-			continue
-		}
-		// SyncKind None: advance markers only, so WaitSynced never stalls.
-		if srv.syncKind == 0 {
-			m.mu.Lock()
-			td.sentVersion = version
-			td.sentText = snap.String()
-			td.pendingVer = 0
-			m.mu.Unlock()
-			continue
-		}
-		text := snap.String()
-		change := map[string]any{"text": text}
-		// Incremental (2) sends ranges; Full (1, default) the whole doc.
-		if srv.syncKind == 2 {
-			if startLine, endLine, endChar, repl, ok := lineDiff(sentText, text, srv.encoding); ok {
-				change = map[string]any{
-					"range": map[string]any{
-						"start": map[string]any{"line": startLine, "character": 0},
-						"end":   map[string]any{"line": endLine, "character": endChar},
-					},
-					"text": repl,
-				}
-			}
-		}
-		if err := srv.client.Notify("textDocument/didChange", map[string]any{
-			"textDocument":   map[string]any{"uri": uri, "version": int(version)},
-			"contentChanges": []map[string]any{change},
-		}); err != nil {
-			m.logf("lsp: didChange %s: %v", uri, err)
-			continue
-		}
-		m.mu.Lock()
-		td.sentVersion = version
-		td.sentText = text
-		td.pendingVer = 0
 		m.mu.Unlock()
 	}
+	if len(order) <= 1 || !needStart {
+		for _, td := range docs {
+			m.syncDoc(td)
+		}
+		return
+	}
+	var wg sync.WaitGroup
+	for _, lang := range order {
+		group := groups[lang]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for _, td := range group {
+				m.syncDoc(td)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+// syncDoc pushes one tracked doc's state to its server, starting the
+// server first when needed.
+func (m *Manager) syncDoc(td *trackedDoc) {
+	uri, lang := td.docURI(), td.docLang()
+	if len(SpecsForLanguage(lang)) == 0 {
+		return
+	}
+	m.mu.Lock()
+	if td.closed {
+		m.mu.Unlock()
+		return
+	}
+	srv := td.server
+	m.mu.Unlock()
+	if srv == nil {
+		s := m.serverForLanguage(lang, uri)
+		if s == nil {
+			return
+		}
+		m.mu.Lock()
+		if td.closed {
+			m.mu.Unlock()
+			return
+		}
+		td.server = s
+		m.mu.Unlock()
+		srv = s
+	}
+	snap := td.src.Snapshot()
+	version := snap.Version()
+	// Force-sync pending: skip debounce this pass.
+	m.mu.Lock()
+	if td.closed {
+		m.mu.Unlock()
+		return
+	}
+	force := m.forceSync[uri]
+	delete(m.forceSync, uri)
+	opened, sentVersion, sentText := td.opened, td.sentVersion, td.sentText
+	pendingVer, pendingAt := td.pendingVer, td.pendingAt
+	m.mu.Unlock()
+	if !opened {
+		m.ensureOpened(td, srv)
+		return
+	}
+	if version == sentVersion {
+		m.mu.Lock()
+		td.pendingVer = 0
+		m.mu.Unlock()
+		return
+	}
+	if !force && pendingVer != version {
+		m.mu.Lock()
+		td.pendingVer = version
+		td.pendingAt = time.Now()
+		m.mu.Unlock()
+		return
+	}
+	if !force && time.Since(pendingAt) < 120*time.Millisecond {
+		return
+	}
+	// SyncKind None: advance markers only, so WaitSynced never stalls.
+	if srv.syncKind == 0 {
+		m.mu.Lock()
+		td.sentVersion = version
+		td.sentText = snap.String()
+		td.pendingVer = 0
+		m.mu.Unlock()
+		return
+	}
+	text := snap.String()
+	change := map[string]any{"text": text}
+	// Incremental (2) sends ranges; Full (1, default) the whole doc.
+	if srv.syncKind == 2 {
+		if startLine, endLine, endChar, repl, ok := lineDiff(sentText, text, srv.encoding); ok {
+			change = map[string]any{
+				"range": map[string]any{
+					"start": map[string]any{"line": startLine, "character": 0},
+					"end":   map[string]any{"line": endLine, "character": endChar},
+				},
+				"text": repl,
+			}
+		}
+	}
+	if err := srv.client.Notify("textDocument/didChange", map[string]any{
+		"textDocument":   map[string]any{"uri": uri, "version": int(version)},
+		"contentChanges": []map[string]any{change},
+	}); err != nil {
+		m.logf("lsp: didChange %s: %v", uri, err)
+		return
+	}
+	m.mu.Lock()
+	td.sentVersion = version
+	td.sentText = text
+	td.pendingVer = 0
+	m.mu.Unlock()
 }
 
 // RequestSync pushes the buffer next pass, skipping debounce; pair

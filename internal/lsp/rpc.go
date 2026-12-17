@@ -61,9 +61,13 @@ type rpcClient struct {
 }
 
 func newRPCClient(r io.Reader, w io.Writer) *rpcClient {
-	c := &rpcClient{r: r, w: w, pending: map[int]chan rpcResult{}, dead: make(chan struct{})}
+	return &rpcClient{r: r, w: w, pending: map[int]chan rpcResult{}, dead: make(chan struct{})}
+}
+
+// Start begins dispatching inbound frames. Callbacks must be bound
+// before Start: the read loop reads them without synchronization.
+func (c *rpcClient) Start() {
 	go c.readLoop()
-	return c
 }
 
 func (c *rpcClient) markDead(err error) {

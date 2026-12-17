@@ -44,7 +44,9 @@ func TestErrorCenterSaveFailureAndClear(t *testing.T) {
 	}
 	doc.Buffer.Edit(editor.Edit{Start: len(doc.Buffer.String()), End: len(doc.Buffer.String()), Text: "//x\n"})
 	a.saveDoc(doc)
-	if a.errorCount() != 1 {
+	// The wrapper transport is non-Local, so the save runs in the
+	// background; pump the UI until the failure lands.
+	if !pollUntil(tt, func() bool { return a.errorCount() == 1 }) {
 		t.Fatalf("errorCount = %d, want 1 after save failure", a.errorCount())
 	}
 	tt.Advance(150 * time.Millisecond)

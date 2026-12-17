@@ -14,7 +14,8 @@ import (
 )
 
 // skipIfNoGopls gates the real-gopls integration tests below (the
-// lsp package's integration test uses the same LookPath skip).
+// lsp package's integration test uses the same LookPath skip). It is
+// also the explicit opt-in to real language servers under test.
 func skipIfNoGopls(t *testing.T) {
 	t.Helper()
 	if testing.Short() {
@@ -23,6 +24,15 @@ func skipIfNoGopls(t *testing.T) {
 	if _, err := exec.LookPath("gopls"); err != nil {
 		t.Skip("gopls not on PATH")
 	}
+	enableTestLSP(t)
+}
+
+// enableTestLSP opts this test into real language servers, restoring
+// the test default (disabled) afterwards.
+func enableTestLSP(t *testing.T) {
+	t.Helper()
+	testLSPEnabled.Store(true)
+	t.Cleanup(func() { testLSPEnabled.Store(false) })
 }
 
 // openMissingImportFixture builds a tiny Go module whose main.go

@@ -232,7 +232,8 @@ func (a *App) clearRemoteProject() {
 			a.lspCancel = nil
 		}
 		if a.lspm != nil {
-			a.lspm.Close()
+			closeLSPDetached(a.lspm)
+			a.lspm = nil
 		}
 		if a.proj != nil && a.proj.T != nil {
 			_ = a.proj.T.Close()

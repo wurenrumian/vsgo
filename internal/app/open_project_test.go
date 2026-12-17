@@ -17,30 +17,24 @@ import (
 	"vsgo/internal/transport"
 )
 
-// closeAppOnCleanup stops the app's LSP servers before TempDir
-// cleanup: a still-running gopls holds the fixture directory on
-// Windows and fails RemoveAll ("used by another process").
+// closeAppOnCleanup tears the app down before TempDir cleanup: a
+// still-running gopls or watcher holds the fixture directory on Windows
+// and fails RemoveAll ("used by another process"). Mirrors
+// disposeForClose's teardown (timers, bundles, settings watch, updater)
+// without the window-only session flush.
 func closeAppOnCleanup(t *testing.T, a *App) {
 	t.Helper()
 	t.Cleanup(func() {
-		// T-0061: parked bundles keep their LSP servers, watchers
-		// and transports alive by design — destroy them all so no
-		// test leaks processes or inotify instances into the binary.
+		a.stopBackgroundTimersAndDialogs()
 		a.destroyAllBundles()
+		a.stopSettingsWatch()
+		a.teardownUpdater()
 		if a.lspCancel != nil {
 			a.lspCancel()
 		}
 		if a.lspm != nil {
 			a.lspm.Close()
 		}
-		a.stopSettingsWatch()
-		// The local fsnotify watcher must die too: every test that
-		// opened a local project otherwise leaks one inotify
-		// instance for the whole binary, and Ubuntu's per-user
-		// instance cap (default 128) then makes later w.Add calls
-		// fail with ENOSPC (watcher_test timed out on ubuntu CI
-		// once the suite grew past the cap; Windows/macOS have no
-		// such limit, so only ubuntu went red).
 		a.closeWatcher()
 	})
 }
@@ -76,6 +70,32 @@ func tempDirRetry(t *testing.T) string {
 	return dir
 }
 
+// templateDirs records per-binary fixture templates so TestMain can
+// remove them when the binary exits instead of leaking temp dirs.
+var (
+	templateDirsMu sync.Mutex
+	templateDirs   []string
+)
+
+func registerTemplateDir(dir string) string {
+	templateDirsMu.Lock()
+	templateDirs = append(templateDirs, dir)
+	templateDirsMu.Unlock()
+	return dir
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	templateDirsMu.Lock()
+	dirs := templateDirs
+	templateDirs = nil
+	templateDirsMu.Unlock()
+	for _, d := range dirs {
+		_ = os.RemoveAll(d)
+	}
+	os.Exit(code)
+}
+
 // treeFixtureTemplate is built once per test binary; each test
 // gets a CopyFS copy (see gitFixtureTemplate).
 var treeFixtureTemplate = sync.OnceValues(buildTreeFixtureTemplate)
@@ -85,6 +105,7 @@ func buildTreeFixtureTemplate() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	registerTemplateDir(dir)
 	files := map[string]string{
 		"README.md":          "# hello\n",
 		"src/sub/deep.go":    "package sub\n\nfunc Deep() {}\n",
@@ -193,6 +214,7 @@ func TestOpenRealRepoRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := New()
+	closeAppOnCleanup(t, a)
 	a.OpenProjectSoon(lt)
 	tt := ui.NewTester(a.View, 1200, 800)
 	tt.Advance(200 * time.Millisecond)
@@ -515,6 +537,7 @@ func runGallery(t *testing.T, dir string) {
 func TestOpenProjectLocalDirect(t *testing.T) {
 	dir := writeTreeFixture(t)
 	a := New()
+	closeAppOnCleanup(t, a)
 	tt := ui.NewTester(a.View, 1100, 750)
 	tt.Advance(100 * time.Millisecond)
 	a.openProjectLocal(dir)

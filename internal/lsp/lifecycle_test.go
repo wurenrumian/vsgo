@@ -1,8 +1,11 @@
 package lsp
 
 import (
+	"encoding/json"
+	"io"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui/editor"
 )
@@ -47,5 +50,66 @@ func TestManagerOnServerStartingOrderAndMissingBinary(t *testing.T) {
 	mgr.syncOnce()
 	if fired {
 		t.Fatal("OnServerStarting fired when LookPath returned false")
+	}
+}
+
+func TestRPCClientDoesNotDispatchBeforeStart(t *testing.T) {
+	clientR, serverW := io.Pipe()
+	c := newRPCClient(clientR, io.Discard)
+	got := make(chan string, 1)
+	c.OnNotify = func(method string, params json.RawMessage) { got <- method }
+	go func() {
+		s2WriteFrame(serverW, rpcMessage{JSONRPC: "2.0", Method: "test/note"})
+		_ = serverW.Close()
+	}()
+	select {
+	case m := <-got:
+		t.Fatalf("dispatched %q before Start", m)
+	case <-time.After(50 * time.Millisecond):
+	}
+	c.Start()
+	select {
+	case m := <-got:
+		if m != "test/note" {
+			t.Fatalf("dispatch = %q, want test/note", m)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no dispatch after Start")
+	}
+}
+
+func TestCloseInterruptsHungInitialize(t *testing.T) {
+	tr := newS2Transport(s2Script{hangInitialize: true})
+	mgr := NewManager(tr)
+	started := make(chan struct{}, 1)
+	mgr.OnServerStarting = func(string) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+	}
+	doc := &s2Doc{uri: tr.RelURI("main.go"), lang: "go", buf: editor.NewBuffer("package main\n")}
+	mgr.Track(doc)
+	done := make(chan struct{})
+	go func() {
+		mgr.syncOnce()
+		close(done)
+	}()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("server never started")
+	}
+	// Let initialize hit the wire and block waiting for a reply.
+	time.Sleep(50 * time.Millisecond)
+	t0 := time.Now()
+	mgr.Close()
+	if d := time.Since(t0); d > 2*time.Second {
+		t.Fatalf("Close took %v, want prompt interruption of the hung initialize", d)
+	}
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("syncOnce still blocked after Close")
 	}
 }

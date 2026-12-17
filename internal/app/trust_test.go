@@ -45,6 +45,7 @@ func TestResolveTrustMatrix(t *testing.T) {
 // overriding the user 3) under the given intent and returns the app.
 func trustFixtureApp(t *testing.T, intent trustIntent) (*App, *ui.Tester) {
 	t.Helper()
+	enableTestLSP(t)
 	tempSettingsFile(t)
 	dir := writeGitFixture(t)
 	if err := os.MkdirAll(filepath.Join(dir, ".vsgo"), 0o755); err != nil {

@@ -21,7 +21,7 @@ func (a *App) SaveActive() {
 }
 
 // saveStepTimeout bounds one save-chain step (forced sync +
-// request + apply handoff). A var so tests can shrink the
+// request + apply handoff). A var so tests can shrink it
 var saveStepTimeout = 5 * time.Second
 
 // saveChainStep is one save-chain action: a display name for
@@ -55,6 +55,12 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 		a.toastMsg(locales.ToastTruncatedReadonly())
 		return false
 	}
+	steps := a.saveChainSteps(d)
+	// Remote transports pay a network round trip for every Stat/Read/
+	// Write: the whole save (conflict guard included) runs off the UI.
+	if a.saveIsRemote() {
+		return a.saveDocRemote(d, force, steps)
+	}
 	if !force && a.bufs != nil && d.Buffer.Modified() {
 		if kind := a.bufs.CheckSaveConflict(d); kind != buffers.SaveOK {
 			msg := locales.DialogSaveConflictChanged(d.DisplayPath())
@@ -87,6 +93,18 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 			}
 		}
 	}
+	if len(steps) == 0 {
+		return a.saveDocPlain(d)
+	}
+	if a.saveChainInFlight[d] {
+		return true
+	}
+	a.startSaveChain(a.activeBundle, d, steps, force)
+	return true
+}
+
+// saveChainSteps lists the LSP on-save steps configured for d.
+func (a *App) saveChainSteps(d *buffers.Doc) []saveChainStep {
 	var steps []saveChainStep
 	if a.effectiveOrganizeImportsOnSave() {
 		steps = append(steps, saveChainStep{"Organize Imports", "source.organizeImports"})
@@ -97,17 +115,22 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 	if a.effectiveFormatOnSave() {
 		steps = append(steps, saveChainStep{"Format Document", ""})
 	}
-	if len(steps) == 0 || a.lspm == nil || !a.activeTrusted() || len(lsp.SpecsForLanguage(d.LanguageID())) == 0 {
-		return a.saveDocPlain(d)
+	if a.lspm == nil || !a.activeTrusted() || len(lsp.SpecsForLanguage(d.LanguageID())) == 0 {
+		return nil
 	}
+	return steps
+}
+
+// startSaveChain runs the on-save LSP steps off the UI thread and
+// hands the final write to settleDocSave.
+func (a *App) startSaveChain(bundle *projectBundle, d *buffers.Doc, steps []saveChainStep, force bool) {
 	if a.saveChainInFlight[d] {
-		return true
+		return
 	}
 	if a.saveChainInFlight == nil {
 		a.saveChainInFlight = map[*buffers.Doc]bool{}
 	}
 	a.saveChainInFlight[d] = true
-	bundle := a.activeBundle
 	mgr := a.lspm
 	ctx := a.gitCtx()
 	uri := d.URI()
@@ -133,41 +156,7 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 				if cur, open := owner.Get(d.Rel); !open || cur != d {
 					return
 				}
-				// The chain ran async (seconds): disk may have
-				if !force && a.bundleIsActive(bundle) && d.Buffer.Modified() {
-					if kind := owner.CheckSaveConflict(d); kind != buffers.SaveOK {
-						msg := locales.DialogSaveConflictChanged(d.DisplayPath())
-						if kind == buffers.SaveGone {
-							msg = locales.DialogSaveConflictGone(d.DisplayPath())
-						}
-						switch a.askSaveConflict(msg) {
-						case saveConflictOverwrite:
-						case saveConflictReload:
-							if kind == buffers.SaveGone {
-								a.closeDocNow(d.Rel)
-								a.pushClosed(d.Rel)
-								return
-							}
-							if err := owner.Reload(d); err != nil {
-								a.toastError(locales.ToastSaveError(err.Error()))
-								return
-							}
-							a.rootsVersion.Update(func(v int) int { return v + 1 })
-							a.refreshGitSoon()
-							return
-						case saveConflictSaveAs:
-							a.saveAsFor(d)
-							return
-						default: // Cancel: stay dirty, write nothing
-							return
-						}
-					}
-				}
-				if a.bundleIsActive(bundle) {
-					a.saveDocPlain(d)
-				} else {
-					a.saveDocBundlePlain(bundle, d)
-				}
+				a.settleDocSave(bundle, owner, d, force)
 			})
 		}
 		for _, step := range steps {
@@ -230,16 +219,55 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 		}
 		finish("", nil)
 	})
-	return true
 }
 
-// saveDocPlain is the historical synchronous save: write the
-// buffer, tell the server, refresh symbols/git/search. Must run
-func (a *App) saveDocPlain(d *buffers.Doc) bool {
-	if err := a.bufs.Save(d); err != nil {
-		a.toastError(locales.ToastSaveError(err.Error()))
-		return false
+// settleDocSave is the UI-thread handoff after the chain steps: re-check
+// the guard (disk may have moved while formatting), then write. On
+// remote transports the guard+write is delegated back off the UI thread.
+func (a *App) settleDocSave(bundle *projectBundle, owner *buffers.Manager, d *buffers.Doc, force bool) {
+	if a.bundleIsActive(bundle) && a.saveIsRemote() {
+		a.saveDocRemote(d, force, nil)
+		return
 	}
+	if !force && a.bundleIsActive(bundle) && d.Buffer.Modified() {
+		if kind := owner.CheckSaveConflict(d); kind != buffers.SaveOK {
+			msg := locales.DialogSaveConflictChanged(d.DisplayPath())
+			if kind == buffers.SaveGone {
+				msg = locales.DialogSaveConflictGone(d.DisplayPath())
+			}
+			switch a.askSaveConflict(msg) {
+			case saveConflictOverwrite:
+			case saveConflictReload:
+				if kind == buffers.SaveGone {
+					a.closeDocNow(d.Rel)
+					a.pushClosed(d.Rel)
+					return
+				}
+				if err := owner.Reload(d); err != nil {
+					a.toastError(locales.ToastSaveError(err.Error()))
+					return
+				}
+				a.rootsVersion.Update(func(v int) int { return v + 1 })
+				a.refreshGitSoon()
+				return
+			case saveConflictSaveAs:
+				a.saveAsFor(d)
+				return
+			default: // Cancel: stay dirty, write nothing
+				return
+			}
+		}
+	}
+	if a.bundleIsActive(bundle) {
+		a.saveDocPlain(d)
+	} else {
+		a.saveDocBundlePlain(bundle, d)
+	}
+}
+
+// afterSaveHooks runs the post-write UI refresh shared by local and
+// remote saves (LSP DidSave, symbols, git and search).
+func (a *App) afterSaveHooks(d *buffers.Doc) {
 	if a.lspm != nil {
 		a.lspm.DidSave(d.URI())
 	}
@@ -249,6 +277,16 @@ func (a *App) saveDocPlain(d *buffers.Doc) bool {
 	if a.search.ran.Peek() {
 		a.scheduleSearch()
 	}
+}
+
+// saveDocPlain is the historical synchronous save: write the
+// buffer, tell the server, refresh symbols/git/search. Must run
+func (a *App) saveDocPlain(d *buffers.Doc) bool {
+	if err := a.bufs.Save(d); err != nil {
+		a.toastError(locales.ToastSaveError(err.Error()))
+		return false
+	}
+	a.afterSaveHooks(d)
 	return true
 }
 

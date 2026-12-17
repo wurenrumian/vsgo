@@ -20,6 +20,7 @@ func newFakeWatchedServer(t *testing.T, mgr *Manager, name, rootURI string) *fak
 	clientR, serverW := io.Pipe()
 	serverR, clientW := io.Pipe()
 	c := newRPCClient(clientR, clientW)
+	c.Start()
 	srv := &server{client: c, rootURI: rootURI}
 	mgr.servers[name] = srv
 	f := &fakeWatchedServer{srv: srv, msgs: make(chan rpcMessage, 16)}

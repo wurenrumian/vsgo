@@ -39,6 +39,7 @@ type s2Recorded struct {
 type s2Script struct {
 	syncKindRaw       string // raw JSON for capabilities.textDocumentSync; "" = omit
 	hangShutdown      bool
+	hangInitialize    bool   // never answer initialize (simulates a hung server)
 	symbolReply       string // raw JSON result for documentSymbol; "" = null
 	completionCapsRaw string // raw JSON for capabilities.completionProvider; "" = omit
 	completionReply   string // raw JSON result for textDocument/completion; "" = null
@@ -143,6 +144,9 @@ func (p *s2Proc) serve(r io.Reader) {
 		}
 		switch msg.Method {
 		case "initialize":
+			if p.script.hangInitialize {
+				continue
+			}
 			caps := `"positionEncoding":"utf-16"`
 			if p.script.syncKindRaw != "" {
 				caps += `,"textDocumentSync":` + p.script.syncKindRaw
@@ -311,6 +315,7 @@ func TestStringIDRequestEchoedVerbatim(t *testing.T) {
 	c.OnRequest = func(method string, params json.RawMessage) (any, error) {
 		return map[string]any{"echo": method}, nil
 	}
+	c.Start()
 	defer clientW.Close()
 	// Server -> client request with string id, then int id.
 	go func() {
@@ -359,6 +364,7 @@ func TestOversizedContentLengthRejected(t *testing.T) {
 	} {
 		r, w := io.Pipe()
 		c := newRPCClient(r, io.Discard)
+		c.Start()
 		go func() {
 			_, _ = io.WriteString(w, header)
 			w.Close()

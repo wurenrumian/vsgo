@@ -28,6 +28,7 @@ func buildGitFixtureTemplate() (string, error) {
 	if err != nil {
 		return "", err
 	}
+	registerTemplateDir(dir)
 	run := func(args ...string) error {
 		cmd := exec.Command("git", args...)
 		cmd.Dir = dir

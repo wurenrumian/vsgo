@@ -37,6 +37,7 @@ func TestPickerOpensAndFiltersFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := New()
+	closeAppOnCleanup(t, a)
 	a.OpenProjectSoon(lt)
 	tt := ui.NewTester(a.View, 1100, 750)
 	tt.Advance(100 * time.Millisecond)

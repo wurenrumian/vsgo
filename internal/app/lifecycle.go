@@ -348,11 +348,12 @@ func (a *App) destroyBundleMode(b *projectBundle, persist bool) bool {
 		b.cancel()
 	}
 	if b.watcher != nil {
-		_ = b.watcher.w.Close()
+		closeLocalWatcher(b.watcher)
 		b.watcher = nil
 	}
 	if b.lspm != nil {
-		b.lspm.Close()
+		closeLSPDetached(b.lspm)
+		b.lspm = nil
 	}
 	if b.t != nil {
 		_ = b.t.Close()
@@ -403,6 +404,15 @@ func (a *App) destroyAllBundles() {
 func (a *App) disposeForClose() {
 	a.returnAllEditorWindows()
 	a.flushSessionAndSettings()
+	a.stopBackgroundTimersAndDialogs()
+	a.destroyAllBundles()
+	a.stopSettingsWatch()
+	a.teardownUpdater()
+}
+
+// stopBackgroundTimersAndDialogs cancels pending timers and dialogs so
+// no work fires after teardown (shared by window close and test cleanup).
+func (a *App) stopBackgroundTimersAndDialogs() {
 	a.cancelAutoSaveTimer()
 	if a.gitState != nil && a.gitState.timer != nil {
 		a.gitState.timer.Stop()
@@ -422,9 +432,6 @@ func (a *App) disposeForClose() {
 		_ = a.sshBrowseTransport.Close()
 		a.sshBrowseTransport = nil
 	}
-	a.destroyAllBundles()
-	a.stopSettingsWatch()
-	a.teardownUpdater()
 }
 
 // settleDocs asks the per-document discard confirm for every

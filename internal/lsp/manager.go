@@ -4,6 +4,7 @@
 package lsp
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"time"
@@ -48,8 +49,19 @@ type WatchedFile struct {
 type Manager struct {
 	t  transport.Transport
 	mu sync.Mutex
-	// startMu single-flights starts (no duplicate servers).
-	startMu sync.Mutex
+	// startMu guards startLocks and startCancels only; it is never held
+	// across a server start, so one slow language cannot block another.
+	startMu      sync.Mutex
+	startLocks   map[string]*sync.Mutex
+	startCancels map[uint64]context.CancelFunc
+	nextStart    uint64
+	// lifeCtx/lifeCancel own every start attempt: Close cancels them so
+	// an in-flight initialize returns instead of running out its 30s.
+	lifeCtx    context.Context
+	lifeCancel context.CancelFunc
+	// gen bumps on StopServers: a start that lands afterwards is shut
+	// down instead of registering (its servers map was already cleared).
+	gen uint64
 	// syncMu serializes background syncOnce passes (Track/Untrack use mu only).
 	syncMu sync.Mutex
 	docs   map[string]*trackedDoc // by URI
@@ -90,11 +102,14 @@ type Manager struct {
 }
 
 func NewManager(t transport.Transport) *Manager {
+	ctx, cancel := context.WithCancel(context.Background())
 	return &Manager{
-		t:       t,
-		docs:    map[string]*trackedDoc{},
-		wakeCh:  make(chan struct{}, 1),
-		servers: map[string]*server{},
+		t:          t,
+		lifeCtx:    ctx,
+		lifeCancel: cancel,
+		docs:       map[string]*trackedDoc{},
+		wakeCh:     make(chan struct{}, 1),
+		servers:    map[string]*server{},
 	}
 }
 

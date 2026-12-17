@@ -69,8 +69,26 @@ func (a *App) startLocalWatcher(ctx context.Context, lt *transport.Local, proj *
 // closeWatcher stops the current local watcher, if any. Called
 func (a *App) closeWatcher() {
 	if a.watcher != nil {
-		_ = a.watcher.w.Close()
+		closeLocalWatcher(a.watcher)
 		a.watcher = nil
+	}
+}
+
+// closeLocalWatcher closes lw's fsnotify watcher and waits (bounded)
+// for its loop goroutine to exit, so no in-flight event handler can
+// touch a fixture directory that is about to be removed.
+func closeLocalWatcher(lw *localWatcher) {
+	if lw == nil {
+		return
+	}
+	if lw.w != nil {
+		_ = lw.w.Close()
+	}
+	if lw.done != nil {
+		select {
+		case <-lw.done:
+		case <-time.After(2 * time.Second):
+		}
 	}
 }
 

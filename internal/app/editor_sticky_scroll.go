@@ -344,21 +344,11 @@ func (c *stickyController) compute(a *App) ([]stickyPin, string) {
 	snap := doc.Buffer.Snapshot()
 	ver := snap.Version()
 	count := snap.LineCount()
-	if !c.indexOK || c.buf != doc.Buffer || ver != c.indexVer {
-		lines := make([]string, count)
-		for i := range lines {
-			lines[i] = snap.Line(i)
-		}
-		tabSize := st.TabSize
-		isGo := doc.LanguageID() == "go" || strings.HasSuffix(doc.Rel, ".go")
-		c.index = buildStickyIndex(lines, isGo, tabSize)
-		c.buf = doc.Buffer
-		c.indexVer = ver
-		c.indexOK = true
-		c.memoOK = false
-	}
+	// Cheap exits first: never build the whole-file index for an empty
+	// doc, a short doc, or while scrolled to the top.
 	if count == 0 {
 		c.pins = nil
+		c.memoOK = false
 		return nil, ""
 	}
 	vh := st.ViewportHeight()
@@ -368,6 +358,11 @@ func (c *stickyController) compute(a *App) ([]stickyPin, string) {
 		return nil, ""
 	}
 	fv := stickyFirstVisible(st, count)
+	if fv <= 0 {
+		c.pins = nil
+		c.memoOK = false
+		return nil, ""
+	}
 	depth := a.effectiveEditorStickyScrollDepth()
 	symCount := len(a.docSyms[doc.Rel])
 	if c.memoOK && c.memoFirst == fv && c.memoVer == ver && c.memoCount == count && c.memoDepth == depth && c.memoSymCount == symCount {
@@ -375,6 +370,20 @@ func (c *stickyController) compute(a *App) ([]stickyPin, string) {
 	}
 	pins := stickyPinsFromSymbols(a.docSyms[doc.Rel], snap, fv, depth)
 	if len(pins) == 0 {
+		// Indentation fallback only: skip the whole-file scan whenever
+		// LSP symbols already cover the viewport.
+		if !c.indexOK || c.buf != doc.Buffer || ver != c.indexVer {
+			lines := make([]string, count)
+			for i := range lines {
+				lines[i] = snap.Line(i)
+			}
+			tabSize := st.TabSize
+			isGo := doc.LanguageID() == "go" || strings.HasSuffix(doc.Rel, ".go")
+			c.index = buildStickyIndex(lines, isGo, tabSize)
+			c.buf = doc.Buffer
+			c.indexVer = ver
+			c.indexOK = true
+		}
 		pins = c.index.pinsFor(fv, depth)
 	}
 	c.pins = pins
@@ -385,8 +394,10 @@ func (c *stickyController) compute(a *App) ([]stickyPin, string) {
 func (a *App) stickyOverlay(ctrl *stickyController, st *editor.State, doc *buffers.Doc) {
 	ctrl.st, ctrl.doc = st, doc
 	ui.Dynamic(func() {
+		// Rebuild only when the published pin key changes (scroll and
+		// settings push it via ctrl.sig); reading st.Version here would
+		// rebuild the overlay on every keystroke/cursor move.
 		_ = ctrl.sig.Get()
-		_ = st.Version()
 		pins, _ := ctrl.compute(a)
 		if len(pins) == 0 {
 			return

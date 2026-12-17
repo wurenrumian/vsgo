@@ -46,11 +46,38 @@ func gitTry(dir string, args ...string) error {
 // package's git fixture template).
 var opsRepoTemplate = sync.OnceValues(buildOpsRepoTemplate)
 
+// templateDirs records the per-binary fixture template so TestMain can
+// remove it when the binary exits instead of leaking temp dirs.
+var (
+	templateDirsMu sync.Mutex
+	templateDirs   []string
+)
+
+func registerTemplateDir(dir string) string {
+	templateDirsMu.Lock()
+	templateDirs = append(templateDirs, dir)
+	templateDirsMu.Unlock()
+	return dir
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	templateDirsMu.Lock()
+	dirs := templateDirs
+	templateDirs = nil
+	templateDirsMu.Unlock()
+	for _, d := range dirs {
+		_ = os.RemoveAll(d)
+	}
+	os.Exit(code)
+}
+
 func buildOpsRepoTemplate() (string, error) {
 	dir, err := os.MkdirTemp("", "vsgo-gitsvc-template-*")
 	if err != nil {
 		return "", err
 	}
+	registerTemplateDir(dir)
 	run := func(args ...string) error {
 		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
 		cmd.Env = append(os.Environ(),

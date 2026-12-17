@@ -113,5 +113,6 @@ jobs:
       - name: go test (Windows, sharded app)
         if: runner.os == 'Windows'
         run: |
-          go test . ./internal/bg ./internal/buffers ./internal/gitsvc ./internal/keybindings ./internal/launch ./internal/locales ./internal/lsp ./internal/procutil ./internal/settings ./internal/transport ./internal/workspace ./tools/...
-          go run ./tools/testshard -n 4 ./internal/app -short
+          $pkgs = go list ./... | Where-Object { $_ -notmatch '/internal/app$' }
+          go test @pkgs
+          go run ./tools/testshard -n 4 ./internal/app
