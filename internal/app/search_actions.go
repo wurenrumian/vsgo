@@ -329,8 +329,9 @@ func (a *App) runSearch(gen int) {
 			}
 			cancelled := ctx.Err() != nil
 			fd := firstDur()
+			hits, capped := buildSearchResults(snapshot, dirtyHits, dirtyRels, m)
 			a.postRun(func() {
-				a.publishStreamingSearch(gen, bundle, cancelled, start, fd, snapshot, dirtyHits, dirtyRels, m, false)
+				a.publishStreamingSearch(gen, bundle, cancelled, start, fd, hits, capped, false)
 			})
 		}
 		rgHits, cappedStream := streamRgHits(ctx, stdout, searchMaxHits+1, searchStreamInterval, emit)
@@ -357,8 +358,9 @@ func (a *App) runSearch(gen int) {
 			}
 		}
 		fd := firstDur()
+		hits, capped := buildSearchResults(rgHits, dirtyHits, dirtyRels, m)
 		a.postRun(func() {
-			a.publishStreamingSearch(gen, bundle, cancelled, start, fd, rgHits, dirtyHits, dirtyRels, m, true)
+			a.publishStreamingSearch(gen, bundle, cancelled, start, fd, hits, capped, true)
 		})
 	})
 }

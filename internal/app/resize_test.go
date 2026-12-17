@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// T-0047/T-0048 clamp contract: every write path (load, reload,
+// /clamp contract: every write path (load, reload,
 // drag, programmatic signal writes) funnels through these helpers.
 func TestClampSidebarWidth(t *testing.T) {
 	for in, want := range map[float32]float32{

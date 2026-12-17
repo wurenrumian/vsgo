@@ -10,7 +10,7 @@ import (
 	"vsgo/internal/gitsvc"
 )
 
-// relativeAgo buckets (T-0063): minutes/hours/yesterday/days/weeks/
+// relativeAgo buckets: minutes/hours/yesterday/days/weeks/
 // months(30d)/years, English copy in the framework-example shape.
 func TestRelativeAgoBuckets(t *testing.T) {
 	now := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)

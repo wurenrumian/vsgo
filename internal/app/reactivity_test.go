@@ -11,13 +11,13 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// Batch34 W1 (T-0084A) regression tests: MyGo reactivity invariants
+// regression tests: MyGo reactivity invariants
 // for the ui.Show/Dynamic rebuild bugs, split-pane alignment, the
 // keybindings Reset tombstone, overlay SearchField stability and
 // window clamping. Each test also asserts the framework's static
 // invariants (tt.Untracked / tt.StaticEffects) stay empty where the
 // scenario mounts no editor widgets (editor mounts report through
-// the framework's own tracking, covered by batch25's assertions).
+// the framework's own tracking, covered by 's assertions).
 
 func s1AssertClean(t *testing.T, tt *ui.Tester) {
 	t.Helper()

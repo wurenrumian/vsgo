@@ -354,7 +354,7 @@ func TestNormalizeURIPathWatchedFiles(t *testing.T) {
 	}
 }
 
-// T-0036: watchedFiles payload shape.
+// watchedFiles payload shape.
 func TestWatchedFilesParams(t *testing.T) {
 	changes := []WatchedFile{{URI: "file:///x/a.go", Type: WatchedChanged}, {URI: "file:///x/b.go", Type: WatchedDeleted}}
 	data, err := json.Marshal(watchedFilesParams(changes))
@@ -367,7 +367,7 @@ func TestWatchedFilesParams(t *testing.T) {
 	}
 }
 
-// T-0036: NotifyWatchedFiles with no servers still observes via the
+// NotifyWatchedFiles with no servers still observes via the
 // hook and never panics.
 func TestNotifyWatchedFilesHook(t *testing.T) {
 	mgr := NewManager(nil)

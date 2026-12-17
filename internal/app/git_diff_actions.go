@@ -407,18 +407,18 @@ func (a *App) showCommitStat(hash string) {
 		)
 		var wg sync.WaitGroup
 		wg.Add(3)
-		go func() {
+		bg.Go(func() {
 			defer wg.Done()
 			text, err = git.ShowStat(ctx, hash)
-		}()
-		go func() {
+		})
+		bg.Go(func() {
 			defer wg.Done()
 			files, ferr = git.CommitFiles(ctx, hash)
-		}()
-		go func() {
+		})
+		bg.Go(func() {
 			defer wg.Done()
 			numstat, nerr = git.CommitNumstat(ctx, hash)
-		}()
+		})
 		wg.Wait()
 		if nerr != nil {
 			numstat = map[string]gitsvc.DiffStat{}

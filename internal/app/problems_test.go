@@ -229,7 +229,7 @@ func TestSoftWrapTogglePersists(t *testing.T) {
 	}
 }
 
-// T-0036: diagnostic codes reach the Problems text as [code]; a
+// diagnostic codes reach the Problems text as [code]; a
 // diagnostic without a code renders exactly as before.
 func TestProblemsShowCode(t *testing.T) {
 	a, tt := openTreeApp(t)

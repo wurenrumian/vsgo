@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// Tests for the settings merge layer (settings_merge.go, T-0058/A2):
+// Tests for the settings merge layer (settings_merge.go, /A2):
 // pure merge-function cases plus two-instance integration saves on a
 // temp settings file (always via VSGO_SETTINGS, never the real config).
 

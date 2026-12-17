@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// Snippet mapping (T-0034): format 2 with parseable text becomes
+// Snippet mapping: format 2 with parseable text becomes
 // editor.Completion.Snippet with Insert cleared; unparseable text
 // and non-snippet formats keep the historical plain mapping.
 func TestCompletionItemToEditorSnippet(t *testing.T) {

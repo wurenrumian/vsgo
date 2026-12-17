@@ -319,6 +319,6 @@ func (a *App) saveSessionSoon() {
 func (a *App) flushSessionAndSettings() {
 	a.saveSessionSoon()
 	if a.ensureHub().cancelPendingSave(a) {
-		a.saveSettings()
+		a.saveSettingsSync()
 	}
 }

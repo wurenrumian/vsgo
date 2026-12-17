@@ -11,7 +11,7 @@ import (
 	"vsgo/internal/buffers"
 )
 
-// Batch33: literal replace-all must honor MatchCase=false and
+// literal replace-all must honor MatchCase=false and
 // Word=true in open buffers, exactly like regex mode, and insert
 // the replacement verbatim ($ never expands in literal mode).
 func TestLiteralReplaceInBufferMatchCaseWordAndDollar(t *testing.T) {
@@ -42,7 +42,7 @@ func TestLiteralReplaceInBufferMatchCaseWordAndDollar(t *testing.T) {
 	}
 }
 
-// Batch33: closed-file replace must preserve GBK/CRLF exactly —
+// closed-file replace must preserve GBK/CRLF exactly —
 // decode, replace on LF text, re-encode with the remembered meta.
 func TestReplaceClosedGBKPreservesEncoding(t *testing.T) {
 	// GBK bytes for "你好 deep\r\n" (你=C4E3 好=BA C3).
@@ -65,7 +65,7 @@ func TestReplaceClosedGBKPreservesEncoding(t *testing.T) {
 	}
 }
 
-// Batch33: closed-file replace must preserve a UTF-16LE BOM file.
+// closed-file replace must preserve a UTF-16LE BOM file.
 func TestReplaceClosedUTF16PreservesEncoding(t *testing.T) {
 	encode16 := func(s string) []byte {
 		out := []byte{0xFF, 0xFE}

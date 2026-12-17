@@ -14,7 +14,7 @@ import (
 	"vsgo/internal/transport"
 )
 
-// T-0061 bundle tests: park/activate retention, cold dedup, LRU
+// bundle tests: park/activate retention, cold dedup, LRU
 // eviction, close semantics, remote park/reconnect paths, capsule
 // UI at wide/narrow widths, shortcut activation, and the
 // OpenProjects/ActiveProject persistence round trip.

@@ -180,7 +180,7 @@ func TestSettingsPrefsEqual(t *testing.T) {
 	}
 }
 
-// Batch33: an external settings.json edit applies Prefs only —
+// an external settings.json edit applies Prefs only —
 // live State (pending in the debounced save) survives, and only
 // the Prefs merge snapshot advances.
 func TestApplyWatchedSettingsPreservesState(t *testing.T) {
@@ -215,7 +215,7 @@ func TestApplyWatchedSettingsPreservesState(t *testing.T) {
 	}
 }
 
-// Batch33: reloadSettingsIfChanged merges Prefs only and advances
+// reloadSettingsIfChanged merges Prefs only and advances
 // the Prefs snapshot (external edits are never local dirty keys).
 func TestReloadSettingsIfChangedPreservesStateAndAdvancesPrefsSnap(t *testing.T) {
 	a, _, _ := newWatchedApp(t)

@@ -1,6 +1,6 @@
 package transport
 
-// Batch 35 W1 (T-0085B): SSH/transport hardening regressions —
+// SSH/transport hardening regressions —
 // keyboard-interactive auth, multi-default-key fallback, agent
 // connection ownership, IPv6 dialing, hashed known_hosts removal,
 // symlinked directories, keepalive disconnect notification, and

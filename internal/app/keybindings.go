@@ -341,6 +341,11 @@ func (a *App) registerKeybindings() {
 	a.kbWatchWired = true
 	ui.DynamicOn(func() int { return a.kbReloadVer.Get() }, func(int) {
 		a.reloadKeybindings()
+		a.postRun(func() {
+			if a.kbDataVer != nil {
+				a.kbDataVer.Update(func(v int) int { return v + 1 })
+			}
+		})
 	})
 }
 

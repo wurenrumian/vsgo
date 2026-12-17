@@ -111,12 +111,13 @@ func openGitFixture(t *testing.T) (*App, *ui.Tester) {
 	closeAppOnCleanup(t, a)
 	a.OpenProjectSoon(lt)
 	tt := ui.NewTester(a.View, 1200, 800)
+	t.Cleanup(tt.Close)
 	tt.Advance(200 * time.Millisecond)
 	return a, tt
 }
 
 // skipIfShort gates the slowest fixture-heavy tests for the
-// -short fast loop; CI runs the full suite unchanged.
+// short fast loop; CI runs the full suite unchanged.
 func skipIfShort(t *testing.T) {
 	t.Helper()
 	if testing.Short() {
@@ -144,7 +145,7 @@ func settleStep(tt *ui.Tester) {
 }
 
 // bgBaseline records, per key (a test's Tester for settle, its *testing.T
-// for waitFor), the bg.Running() seen the first time settle machinery
+// for waitFor), the bg.Running seen the first time settle machinery
 // runs for that test, and returns it on every later call. mayoi's
 // harness holds the same notion ("held"): the counter is process-wide,
 // and earlier tests in this binary leak counted jobs that never return
@@ -177,7 +178,7 @@ func bgBaseline(key any) int64 {
 // posted is left undrained, then returns. The tester's posted queue
 // is not exported, so queue emptiness is proven the way a frame
 // proves it: each Advance drains the queue, and a counted job posts
-// before it stops counting, so Running() back at baseline right
+// before it stops counting, so Running back at baseline right
 // after an Advance means its post was drained by that Advance. Two
 // such confirming Advances are required, as a drained post's callback
 // can itself start counted work (a refresh timer, a follow-up read).

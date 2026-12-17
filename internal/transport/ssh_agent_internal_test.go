@@ -50,7 +50,7 @@ func newFakeSigners(t *testing.T) (ok, failing fakeSigner) {
 	return ok, failing
 }
 
-// T-0021 T1 (fixture-reachable half): an agent signing failure is
+// T1 (fixture-reachable half): an agent signing failure is
 // logged with the underlying error visible (contains "failed", so
 // the app surfaces it as a toast) instead of vanishing silently;
 // a successful sign logs nothing.

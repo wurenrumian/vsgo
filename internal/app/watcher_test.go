@@ -193,7 +193,7 @@ func TestLocalWatcherTreeRefreshAndOwnSave(t *testing.T) {
 	}
 	errsBefore := len(a.errorEntries.Peek())
 	// Outlive the 300ms debounce plus margin, pumping the tester.
-	time.Sleep(700 * time.Millisecond)
+	time.Sleep(450 * time.Millisecond)
 	tt.Advance(200 * time.Millisecond)
 	if doc.Conflict {
 		t.Error("own save flagged a conflict")
@@ -294,11 +294,11 @@ func TestProjectSwitchClearsStaleTreeOpen(t *testing.T) {
 	}
 }
 
-// T-0084B regression tests: UI-thread blocking I/O elimination,
+// regression tests: UI-thread blocking I/O elimination,
 // watcher handle lifecycle, file-op watch locks, mermaid/image
 // caches, save-chain races, first-open symbol race, tab reactivity.
 
-// --- Fix 2: watcher collapsed-dir unwatch + handle lifecycle ---
+// -- Fix 2: watcher collapsed-dir unwatch + handle lifecycle ---
 func s1WatchApp(t *testing.T, dir string) *App {
 	t.Helper()
 	lt, err := transport.NewLocal(dir)

@@ -119,6 +119,20 @@ func (a *App) saveSettings() {
 		return
 	}
 	hub.publishAll(a)
+	a.afterSettingsPublish()
+}
+
+// saveSettingsSync waits for the disk write; quit/flush paths use it.
+func (a *App) saveSettingsSync() {
+	hub := a.ensureHub()
+	if hub.file == "" {
+		return
+	}
+	hub.publishAllSync(a)
+	a.afterSettingsPublish()
+}
+
+func (a *App) afterSettingsPublish() {
 	a.refreshLSPUserSnapshot()
 	a.refreshLSPBundleSnapshot(a.activeBundle)
 	if !a.prefsChangedSinceNotified() {

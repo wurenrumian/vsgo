@@ -13,7 +13,7 @@ import (
 )
 
 // Frame budgets: deterministic Stats() counts, never wall clock.
-// Baseline commit c2f2439 (batch56 master). Budgets are anchored to
+// Baseline commit c2f2439 (master). Budgets are anchored to
 // measured deltas below; see docs/TESTING.md "Frame budgets".
 
 func fbDiff(before, after ui.Stats) ui.Stats {

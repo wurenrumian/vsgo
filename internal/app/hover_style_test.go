@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// T-0043: the settings rail's selected row must not hover to the
+// the settings rail's selected row must not hover to the
 // same chrome grey an unselected row shows.
 func TestStateHoverColorPanelNav(t *testing.T) {
 	navOn := stateHoverColor(true, colButtonHover)
@@ -21,7 +21,7 @@ func TestStateHoverColorPanelNav(t *testing.T) {
 	}
 }
 
-// T-0043 integration: hovering an ON Aa toggle must keep the
+// integration: hovering an ON Aa toggle must keep the
 // accent fill (Checked merges over Hover), not grey out to the
 // OFF-hover shade — the original bug read as "off".
 func TestSearchToggleHoverPixel(t *testing.T) {

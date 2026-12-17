@@ -10,7 +10,7 @@ import (
 	"vsgo/internal/transport"
 )
 
-// Benchmark scales (T-0023): the synthetic ssh_config below.
+// Benchmark scales: the synthetic ssh_config below.
 const (
 	benchSSHMainHosts    = 60 // Host blocks in the top-level config
 	benchSSHIncludeHosts = 20 // Host blocks in the Include'd file

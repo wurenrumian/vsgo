@@ -213,6 +213,16 @@ const syncWatchesSyncLimit = 8
 // syncWatches (UI thread) makes the watched set match the tree's
 // expanded directories plus parent directories of currently open docs.
 func (a *App) syncWatches() {
+	a.syncWatchesMode(false)
+}
+
+// syncWatchesProbeAsync is syncWatches for periodic background polls: even
+// a small expanded set is stat'ed off the UI thread, then applied on it.
+func (a *App) syncWatchesProbeAsync() {
+	a.syncWatchesMode(true)
+}
+
+func (a *App) syncWatchesMode(forceAsync bool) {
 	lw := a.watcher
 	if lw == nil || lw.proj == nil || lw.proj.T == nil {
 		return
@@ -238,7 +248,13 @@ func (a *App) syncWatches() {
 			}
 		}
 	}
-	if len(want) > syncWatchesSyncLimit {
+	if forceAsync || len(want) > syncWatchesSyncLimit {
+		if len(want) == 0 {
+			if forceAsync {
+				a.applySyncWatches(lw, want, map[string]bool{})
+			}
+			return
+		}
 		lw.mu.Lock()
 		if lw.syncing {
 			lw.mu.Unlock()
@@ -637,7 +653,7 @@ func (a *App) pollExternalRound(ctx context.Context, bufs *buffers.Manager, bund
 		a.postRun(func() {
 			isActive := a.bundleIsActive(bundle)
 			if isActive {
-				a.syncWatches()
+				a.syncWatchesProbeAsync()
 			}
 			activeCh <- isActive
 		})

@@ -12,7 +12,7 @@ import (
 	"vsgo/internal/transport"
 )
 
-// T-0019: the HEAD diff view offers a per-change Revert action that
+// the HEAD diff view offers a per-change Revert action that
 // restores that change's HEAD lines in the live editor buffer. The
 // button is the viewer's floating hunk action, so this drives it
 // through hover and a real click.

@@ -33,7 +33,7 @@ func dialLifecycleSSH(t *testing.T, keepAlive int) *transport.SSH {
 	return st
 }
 
-// T-0072: Close is idempotent, and every operation after Close
+// Close is idempotent, and every operation after Close
 // fails cleanly with the closed error instead of touching dead
 // SFTP/SSH clients (the old Close raced double-close through
 // sftp/conn and later ops surfaced raw protocol errors).
@@ -72,7 +72,7 @@ func TestSSHCloseIdempotentAndOpsFailClean(t *testing.T) {
 	}
 }
 
-// T-0072: exec sessions must not leak a goroutine apiece. The old
+// exec sessions must not leak a goroutine apiece. The old
 // newSession spawned `<-ctx.Done()` per session; with a Background
 // ctx (Done() == nil) that goroutine blocked for the process life.
 // 30 Runs must complete with no net goroutine growth (small slack
@@ -104,7 +104,7 @@ func TestSSHRunDoesNotLeakGoroutines(t *testing.T) {
 	}
 }
 
-// T-0072: PauseKeepAlive stops probes without closing the
+// PauseKeepAlive stops probes without closing the
 // connection (app park); ResumeKeepAlive re-arms them.
 func TestSSHKeepAlivePauseResume(t *testing.T) {
 	srv := startKeepAliveSSHServer(t)
@@ -144,7 +144,7 @@ func TestSSHKeepAlivePauseResume(t *testing.T) {
 	}
 }
 
-// T-0021 dial audit: a server that accepts TCP but never speaks SSH
+// dial audit: a server that accepts TCP but never speaks SSH
 // must not hang the dial forever. x/crypto/ssh's ClientConfig.Timeout
 // covers only the TCP leg, so the handshake carries its own 15s
 // hard-timeout timer (closeOnTimeout, because jump-host connections

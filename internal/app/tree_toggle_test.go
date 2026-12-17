@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// T-0054: clicking a folder row anywhere toggles it, VS Code style —
+// clicking a folder row anywhere toggles it, VS Code style —
 // the name text expands, a second click on the same (already
 // selected) row collapses, and the chevron toggles exactly once per
 // click (the framework arrow toggles by itself; the row handler must

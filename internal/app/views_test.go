@@ -22,7 +22,7 @@ import (
 )
 
 // writeViewsFixture builds a project with a PNG, an SVG, a Markdown
-// file and a deep Go file for the T-0022 view tests.
+// file and a deep Go file for the view tests.
 func writeViewsFixture(t *testing.T) string {
 	t.Helper()
 	dir := tempDirRetry(t)

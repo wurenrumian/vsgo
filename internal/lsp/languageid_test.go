@@ -2,7 +2,7 @@ package lsp
 
 import "testing"
 
-// Extension audit (T-0051): CUDA sources ride the cpp languageID
+// Extension audit: CUDA sources ride the cpp languageID
 // through clangd (no server recognises a "cuda" ID), .hxx is a
 // C++ header, .pyi stubs are python, and .mts/.cts are typescript.
 func TestLanguageIDForPathExtensions(t *testing.T) {

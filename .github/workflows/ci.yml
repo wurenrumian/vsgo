@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: [master]
   pull_request:
 
 permissions:
@@ -36,25 +37,21 @@ jobs:
         with:
           go-version-file: go.mod
 
-      # gofmt gate over the committed blobs (what will actually be
-      # committed), not on-disk files: Windows checkouts may
+      # gofmt gate over committed blobs through a single archive
+      # extraction, not on-disk checkouts: Windows checkouts may
       # materialize CRLF (core.autocrlf=true), which gofmt -l flags
-      # byte-wise even for perfectly formatted blobs. A previous
-      # checkout-index normalization step proved unreliable on some
-      # runner images (files stayed CRLF and every file was listed).
-      # Checking `git show HEAD:<path> | gofmt -d` per tracked file is
-      # immune to checkout line-ending conversion on every platform.
+      # byte-wise even for perfectly formatted blobs. One gofmt process
+      # over the extracted tree also avoids spawning one per file.
       - name: gofmt check
         shell: bash
         run: |
-          bad=""
-          while IFS= read -r f; do
-            if [ -n "$(git show HEAD:"$f" | gofmt -d)" ]; then
-              bad="$bad $f"
-            fi
-          done < <(git ls-files '*.go')
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          git archive HEAD -- '*.go' | tar -xf - -C "$tmp"
+          bad="$(gofmt -l "$tmp")"
           if [ -n "$bad" ]; then
-            echo "gofmt needed on:$bad"
+            echo "gofmt needed on:"
+            echo "$bad"
             exit 1
           fi
 

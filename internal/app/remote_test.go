@@ -36,7 +36,7 @@ func waitRemoteState(t *testing.T, tt *ui.Tester, a *App, want string) {
 	t.Fatalf("remoteState = %q, want %q; texts=%q", a.remoteState.Peek(), want, tt.Texts())
 }
 
-// TestRemoteSessionDisconnectReconnect drives the T-0025 state machine:
+// TestRemoteSessionDisconnectReconnect drives the state machine:
 // connect -> connected host chip (independent of serverText) -> dirty
 // document -> Disconnect -> banner visible -> Reconnect -> state
 // restored with the unsaved text kept -> switching local clears it.

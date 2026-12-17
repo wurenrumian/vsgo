@@ -70,13 +70,17 @@
 - `HashState`：本进程最后写入/处理字节的哈希，供监视器抑制自写回声；方法可并发调用（内部互斥）。
 - `FolderPrefs`（文件夹级 `.vsgo/settings.json`）：仅白名单键可覆盖（`folderKeysSet`）；窗口级字段
   （缩放/侧栏/最近/会话）永不来自文件夹。`Has*` 区分「未设置」与「显式设为默认」。单字段非法仅丢该字段。
-- 原子写：同目录临时文件 + rename；崩溃不留下半写文件。
+- 原子写：同目录临时文件 + rename；崩溃不留下半写文件。`WritePartitionsData` 同时返回已写出的
+  `settings.json` 字节，供应用层 `runtimeHub` 直接更新自写哈希而无需二次回读。
+- 应用层 `runtimeHub`：单写者把合并写盘放到后台串行执行（`publishAll` 异步队列；退出/`flushSessionAndSettings`
+  走 `publishAllSync`），广播用的合并结果由内存分区解码 `FromPartitionMaps` 得到，不再写后读盘。
 - 搜索历史：`searchHistory` 为最近 20 条查询（`MaxSearchHistory`），加载时 `NormalizeSearchHistory` 去空、去重、截断；`PushSearchHistory` 把新查询折到队首。仅用户级。
 - 界面字体：`uiFontFamily` 为可选字符串；加载时 `NormalizeUIFontFamily` 去空白，`NormalizeUIFontFamilyAllowed` 丢弃 `ui.FontFamilies()` 之外的家族；空串 = 系统默认。仅用户级。
 - 更新偏好：`updatesAutoCheck`/`updatesAutoDownload` 为用户级布尔；`lastRunVersion` 存 State，用于升级后一次性 What's New。自动检查关闭时不得发起后台网络请求。
 
 ## 3. `internal/buffers`：打开文档
 
+- `Doc.LanguageID` 的扩展名 → languageID 映射来自纯标准库 `internal/langid`，`buffers` 不依赖 `internal/lsp`。
 - `Manager` 以 `RWMutex` 守卫映射与每个 `Doc` 的磁盘元数据；**锁不跨 Transport I/O**：
   后台轮询只读 RLock 下快照。
 - `MaxOpenSize`（16 MiB）：超限拒绝以可编辑文本打开（整文件读，无流式通道）。图片/已知二进制
@@ -109,10 +113,11 @@
 
 ## 5. `internal/gitsvc`：Git 服务
 
-- `Service` 对「项目所在机器」执行 git；本包无 UI 依赖。索引类命令（状态/暂存/commit/checkout/pull/push/fetch）
-  由 `cmd` 互斥串行（防 `.git/index.lock` 竞争）；只读类（log/branch/show/blame/ls-files）不取锁。
+- `Service` 对「项目所在机器」执行 git；本包无 UI 依赖。触碰索引/工作区的命令（状态/暂存/commit/checkout）
+  由 `cmd` 互斥串行（防 `.git/index.lock` 竞争）；网络命令（fetch/pull/push 及其远端分支操作）由 `net`
+  互斥串行，与本地命令互不阻塞；只读类（log/branch/show/blame/ls-files）不取锁。
 - 参数三档：
-  - `safeGitArgs`（写/网络）：`-c core.fsmonitor=false`、`diff.external=`、`core.pager=cat`。
+  - `safeGitArgs`（写/网络）：保守保留 `-c core.fsmonitor=false`、`diff.external=`、`core.pager=cat`。
     **不**碰 `core.hooksPath` 与凭据配置：写命令由应用层 Trust Mode 门控，受信仓库的合法 hooks 必须运行。
   - `safeReadArgs`（只读）：在上基础上加 `core.hooksPath=/dev/null`——只读命令可对不受信仓库运行，
     `.git/config` 的钩子脚本不得执行。

@@ -13,17 +13,24 @@ func partitionSettingsMaps(s Settings) (prefs, state map[string]json.RawMessage)
 	return isettings.PartitionMaps(s, prefsKeys(), stateSettingKeys())
 }
 
-func writeSettingsPartitions(path string, prefs, state map[string]json.RawMessage) error {
+func writeSettingsPartitionsData(path string, prefs, state map[string]json.RawMessage) ([]byte, error) {
 	var err error
 	for attempt := 0; attempt < 3; attempt++ {
 		if attempt > 0 {
 			time.Sleep(time.Duration(attempt) * 20 * time.Millisecond)
 		}
-		if err = isettings.WritePartitions(path, prefs, state); err == nil {
-			return nil
+		var data []byte
+		if data, err = isettings.WritePartitionsData(path, prefs, state); err == nil {
+			return data, nil
 		}
 	}
-	return err
+	return nil, err
+}
+
+func settingsFromPartitionMaps(prefs, state map[string]json.RawMessage) Settings {
+	s := isettings.FromPartitionMaps(prefs, state, prefsKeys(), stateSettingKeys())
+	s.UiFontFamily = normalizeUIFontFamily(s.UiFontFamily)
+	return s
 }
 
 func cloneRawMap(m map[string]json.RawMessage) map[string]json.RawMessage {

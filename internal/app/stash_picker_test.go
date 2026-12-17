@@ -7,7 +7,7 @@ import (
 	"vsgo/internal/gitsvc"
 )
 
-// T-0019 余项: the four stash commands are registered Git commands
+// 余项: the four stash commands are registered Git commands
 // with the VS Code titles and no default chords.
 func TestStashCommandsRegistered(t *testing.T) {
 	a := New()
@@ -34,7 +34,7 @@ func TestStashCommandsRegistered(t *testing.T) {
 	}
 }
 
-// T-0019 余项: with no project (hence no git service) every stash
+// 余项: with no project (hence no git service) every stash
 // command is a quiet no-op, never a panic.
 func TestStashCommandsNoProject(t *testing.T) {
 	a := New()
@@ -48,7 +48,7 @@ func TestStashCommandsNoProject(t *testing.T) {
 	a.gitStashPick(a.gitStashApply)
 }
 
-// T-0019 余项: the stash picker carries ref+message rows and the
+// 余项: the stash picker carries ref+message rows and the
 // chosen entry reaches the picked action exactly once.
 func TestStashPickerChoosesEntry(t *testing.T) {
 	a, tt, _ := openBatch20App(t, map[string]string{"a.go": "package a\n"})

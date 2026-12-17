@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// T-0036: the three navigation commands are registered as Editor
+// the three navigation commands are registered as Editor
 // commands with the audited chords (Cmd+F12 free in the framework
 // editor's DefaultBindings, which bind only bare F12).
 func TestNavigationCommandsRegistered(t *testing.T) {
@@ -41,7 +41,7 @@ func TestNavigationCommandsRegistered(t *testing.T) {
 	}
 }
 
-// T-0036: the three commands on a doc no server serves (.md) are a
+// the three commands on a doc no server serves (.md) are a
 // silent no-op — no panic, no navigation, still on the same doc.
 func TestNavigationOnMarkdownNoOp(t *testing.T) {
 	a, tt := openTreeApp(t)

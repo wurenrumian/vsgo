@@ -133,6 +133,7 @@ type gitState struct {
 	branchPanel       *ui.Signal[bool]
 	branchSel         *ui.Signal[string]
 	commits           *ui.Signal[[]gitsvc.LogCommit]
+	commitMemo        *ui.Memo[commitListModel]
 	commitsLimit      int
 	commitsHasMore    *ui.Signal[bool]
 	commitSel         *ui.Signal[string]

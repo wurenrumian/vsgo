@@ -44,6 +44,7 @@ func openPanelProjectAppUser(t *testing.T, folderBody string, user *Settings) (*
 	closeAppOnCleanup(t, a)
 	a.OpenProjectSoon(lt)
 	tt := ui.NewTester(a.View, 1200, 800)
+	t.Cleanup(tt.Close)
 	tt.Advance(200 * time.Millisecond)
 	return a, tt, p, dir
 }

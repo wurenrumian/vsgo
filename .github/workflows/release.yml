@@ -1,20 +1,27 @@
 name: Release
 
-# Push a v* tag (e.g. v0.2.0) to build and attach all release assets.
-# Layout (2026-12-10): MyGo needs no cgo, so ONE ubuntu job cross-compiles
-# every platform (-platform windows/amd64,linux/amd64,darwin/arm64) and
-# attaches the Windows portable exe + Linux deb/rpm/tar.gz immediately —
-# the fast ubuntu pool never queues, so the bulk of a release never waits
-# on the scarce macOS runners. The macOS job only packages the .app into
-# .dmg/.pkg (disk images and pkgbuild need a real Mac); if it queues or
-# is cancelled, only the mac assets are missing and `gh run rerun
-# --failed` re-runs just that job. The windows job exists only because
-# MyGo's NSIS setup.exe step downloads NSIS on Windows.
+# Push a v* tag (e.g. v0.2.0) or dispatch with an existing tag to rebuild
+# and re-upload assets. One ubuntu job cross-compiles every platform
+# (-platform linux/amd64,darwin/arm64) and uploads the Linux packages and
+# update archives; the Windows job builds the portable exe + NSIS setup; the
+# macOS job only packages the .app into .dmg/.pkg (needs a real Mac). The
+# verify job creates a DRAFT Release; the publish job promotes it only after
+# the core Linux/Windows assets exist and are non-empty. If the macOS job
+# queues or is cancelled, the published release is still usable and the
+# macOS assets can be uploaded later via workflow_dispatch with the tag.
 on:
   push:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing v* tag to rebuild and re-upload"
+        required: true
+        type: string
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 permissions:
   contents: write
@@ -22,7 +29,7 @@ permissions:
 # Never cancel a release run in flight (a queued macOS job cancelled
 # mid-queue was the 2026-12-09 incident).
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -32,6 +39,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - uses: actions/setup-go@v5
         with:
@@ -40,10 +49,9 @@ jobs:
       # Tag builds must not ship a version-skewed binary: the git tag
       # (sans leading v) and mygo.json "version" must agree (main.go embeds mygo.json).
       - name: Verify tag/version consistency
-        if: startsWith(github.ref, 'refs/tags/v')
         shell: bash
         run: |
-          TAG_VER="${GITHUB_REF_NAME#v}"
+          TAG_VER="${RELEASE_TAG#v}"
           JSON_VER="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' mygo.json | head -n 1)"
           echo "tag=$TAG_VER mygo.json=$JSON_VER"
           if [ -z "$JSON_VER" ]; then
@@ -58,9 +66,12 @@ jobs:
       - name: Check gofmt (committed files)
         shell: bash
         run: |
-          unformatted="$(git ls-files '*.go' | xargs gofmt -l)"
-          if [ -n "$unformatted" ]; then
-            echo "::error::gofmt needed for:"; echo "$unformatted"; exit 1
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          git archive HEAD -- '*.go' | tar -xf - -C "$tmp"
+          bad="$(gofmt -l "$tmp")"
+          if [ -n "$bad" ]; then
+            echo "::error::gofmt needed for:"; echo "$bad"; exit 1
           fi
 
       - name: go vet
@@ -81,17 +92,17 @@ jobs:
       - name: Tests (race)
         run: go test -race . ./internal/... ./tools/...
 
-      # Create the GitHub Release once before parallel build jobs upload assets,
-      # avoiding parallel `gh release create` races.
-      - name: Ensure GitHub Release exists
-        if: startsWith(github.ref, 'refs/tags/')
+      # Create a DRAFT Release once before parallel build jobs upload assets;
+      # the publish job promotes it after core assets are verified.
+      - name: Ensure draft GitHub Release exists
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${{ github.ref_name }}"
+          TAG="$RELEASE_TAG"
           gh release view "$TAG" >/dev/null 2>&1 \
-            || gh release create "$TAG" --title "VSGO $TAG" --generate-notes
+            || gh release create "$TAG" --draft --title "VSGO $TAG" --generate-notes
 
   build-all:
     name: build-all (ubuntu, cross-compile)
@@ -100,6 +111,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - uses: actions/setup-go@v5
         with:
@@ -129,20 +142,20 @@ jobs:
           if-no-files-found: warn
 
       - name: Generate Linux checksums
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         shell: bash
         run: |
           (cd build/linux-amd64 && sha256sum *.deb *.rpm *.tar.gz) > SHA256SUMS-linux.txt
           cat SHA256SUMS-linux.txt
 
       - name: Attach Linux assets to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           shopt -s nullglob
-          TAG="${{ github.ref_name }}"
+          TAG="$RELEASE_TAG"
           gh release upload "$TAG" \
             build/linux-amd64/*.deb \
             build/linux-amd64/*.rpm \
@@ -160,13 +173,13 @@ jobs:
       # files ride along with the .app artifact above, but upload to the
       # release from here (the macOS job only packages dmg/pkg).
       - name: Attach darwin update assets to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           shopt -s nullglob
-          TAG="${{ github.ref_name }}"
+          TAG="$RELEASE_TAG"
           gh release upload "$TAG" \
             build/darwin-arm64/vsgo-*.tar.gz --clobber
           deltas=(build/darwin-arm64/*.delta)
@@ -176,12 +189,17 @@ jobs:
 
       # Manifests last: one separate upload after every archive/delta.
       - name: Attach update manifests to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
         run: |
-          TAG="${{ github.ref_name }}"
+          if [ -z "${MYGO_UPDATER_PRIVATE_KEY:-}" ]; then
+            echo "skipping update manifest upload: MYGO_UPDATER_PRIVATE_KEY not set"
+            exit 0
+          fi
+          TAG="$RELEASE_TAG"
           gh release upload "$TAG" \
             build/linux-amd64/update-linux-amd64.json \
             build/darwin-arm64/update-darwin-arm64.json --clobber
@@ -189,11 +207,9 @@ jobs:
   package-macos:
     name: package macOS (.dmg/.pkg)
     needs: build-all
-    runs-on: macos-latest
+    runs-on: macos-14
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
-
       - uses: actions/download-artifact@v4
         with:
           name: vsgo-darwin-app
@@ -209,10 +225,7 @@ jobs:
           test -n "$APP"
           # Artifact round-trips can drop the exec bit on the launcher.
           find "$APP" -type f -path '*/Contents/MacOS/*' -exec chmod +x {} +
-          VER="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' mygo.json | head -n 1)"
-          if [ "${{ github.ref_type }}" = "tag" ]; then
-            VER="${{ github.ref_name }}"; VER="${VER#v}"
-          fi
+          VER="${RELEASE_TAG#v}"
           if [ -z "$VER" ]; then VER="dev"; fi
           echo "VER=$VER"
           mkdir -p dist dmgstage
@@ -232,21 +245,19 @@ jobs:
           if-no-files-found: error
 
       - name: Generate macOS checksums
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         shell: bash
         run: |
           (cd dist && shasum -a 256 *) > SHA256SUMS-macos.txt
           cat SHA256SUMS-macos.txt
 
       - name: Attach macOS assets to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${{ github.ref_name }}"
-          gh release view "$TAG" >/dev/null 2>&1 \
-            || gh release create "$TAG" --title "VSGO $TAG" --generate-notes || true
+          TAG="$RELEASE_TAG"
           gh release upload "$TAG" dist/* SHA256SUMS-macos.txt --clobber
 
   setup-windows:
@@ -256,6 +267,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
       - uses: actions/setup-go@v5
         with:
@@ -279,7 +292,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Generate Windows checksums
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: |
           $files = @(Get-Item build/windows-amd64/vsgo.exe) + @(Get-ChildItem build/windows-amd64/vsgo-setup-*.exe) + @(Get-ChildItem build/windows-amd64/vsgo-*.tar.gz -ErrorAction SilentlyContinue)
@@ -287,17 +300,18 @@ jobs:
             $h = (Get-FileHash -Algorithm SHA256 -Path $f.FullName).Hash.ToLower()
             "$h  $($f.Name)"
           }
-          $lines | Set-Content -Encoding ascii SHA256SUMS-windows.txt
+          $text = ($lines -join "`n") + "`n"
+          [System.IO.File]::WriteAllText((Join-Path (Get-Location) "SHA256SUMS-windows.txt"), $text, [System.Text.Encoding]::ASCII)
           Get-Content SHA256SUMS-windows.txt
 
       - name: Attach Windows setup.exe to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           shopt -s nullglob
-          TAG="${{ github.ref_name }}"
+          TAG="$RELEASE_TAG"
           gh release upload "$TAG" \
             build/windows-amd64/vsgo.exe \
             build/windows-amd64/vsgo-setup-*.exe \
@@ -310,11 +324,39 @@ jobs:
 
       # Manifest last, in its own upload after every archive/delta.
       - name: Attach Windows update manifest to GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
+        run: |
+          if [ -z "${MYGO_UPDATER_PRIVATE_KEY:-}" ]; then
+            echo "skipping update manifest upload: MYGO_UPDATER_PRIVATE_KEY not set"
+            exit 0
+          fi
+          TAG="$RELEASE_TAG"
+          gh release upload "$TAG" \
+            build/windows-amd64/update-windows-amd64.json --clobber
+
+  publish:
+    name: publish GitHub Release
+    needs: [build-all, setup-windows]
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify core assets and publish
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${{ github.ref_name }}"
-          gh release upload "$TAG" \
-            build/windows-amd64/update-windows-amd64.json --clobber
+          TAG="$RELEASE_TAG"
+          assets="$(gh release view "$TAG" --json assets -q '.assets[].name')"
+          echo "$assets"
+          for pat in '^vsgo\.exe$' 'vsgo-setup-.*\.exe$' '\.deb$' '\.rpm$' '\.tar\.gz$'; do
+            if ! grep -Eq "$pat" <<<"$assets"; then
+              echo "::error::missing core release asset matching $pat"
+              exit 1
+            fi
+          done
+          gh release edit "$TAG" --draft=false

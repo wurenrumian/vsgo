@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// Batch30 W1: double-click pin must land on the SECOND press's row,
+// double-click pin must land on the SECOND press's row,
 // synchronously at that press, even when the framework's click count
 // for the second press is 1 (row element rebuilt after the first
 // click's preview open, system count expired during the editor
@@ -262,8 +262,8 @@ func TestScmSecondPressKeepsPinOnPressedFile(t *testing.T) {
 	}
 }
 
-// Picker tradeoff (batch30 W1 (a)): a single click on a picker row
-// executes immediately and floats the file (batch26 semantics kept);
+// Picker tradeoff ((a)): a single click on a picker row
+// executes immediately and floats the file (semantics kept);
 // the deterministic pin path afterwards is the double-press on the
 // file's TAB, which pins at the second press.
 func TestPickerSingleClickFloatsThenTabDoublePressPins(t *testing.T) {

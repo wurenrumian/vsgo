@@ -13,7 +13,7 @@ import (
 	"vsgo/internal/transport"
 )
 
-// Batch25 W1 (T-0022 split panes + T-0070 revised Markdown preview
+// (split panes + revised Markdown preview
 // tabs). Fixtures: openViewsApp (note.md "# HelloTitle", main.go,
 // src/sub/deep.go, pic.png).
 

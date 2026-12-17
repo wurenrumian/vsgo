@@ -15,7 +15,7 @@ import (
 	"vsgo/internal/transport"
 )
 
-// A3/T-0080: a dirty doc whose file changed on disk since its
+// A3/a dirty doc whose file changed on disk since its
 // snapshot is intercepted at save time with the
 // Overwrite/Reload/Save As/Cancel confirm. The dialog seam records
 // the disk bytes at prompt time (proving nothing was written yet)

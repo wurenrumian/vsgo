@@ -13,7 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// T-0031: the appIcon pref defaults to A3 through every load path
+// the appIcon pref defaults to A3 through every load path
 // (missing file, missing key, unknown ID), round-trips through the
 // Prefs partition, and normalizes on the panel write path.
 func TestAppIconDefaultAndRoundTrip(t *testing.T) {
@@ -73,7 +73,7 @@ func TestAppIconDefaultAndRoundTrip(t *testing.T) {
 	}
 }
 
-// T-0031: user-level only — schema Folder=false, folder files may
+// user-level only — schema Folder=false, folder files may
 // not set it, and the folder scope of the panel hides the row.
 func TestAppIconFolderScopeExcluded(t *testing.T) {
 	f, ok := fieldOf("appIcon")
@@ -110,7 +110,7 @@ func TestAppIconFolderScopeExcluded(t *testing.T) {
 	}
 }
 
-// T-0031: enum options == candidate set, every candidate's bytes
+// enum options == candidate set, every candidate's bytes
 // are a decodable square PNG at framework-usable size, and the
 // default candidate is byte-identical to the historical embed.
 func TestAppIconCandidatesComplete(t *testing.T) {
@@ -160,7 +160,7 @@ func TestAppIconCandidatesComplete(t *testing.T) {
 	}
 }
 
-// T-0031 runtime path: View applies the persisted icon to the
+// runtime path: View applies the persisted icon to the
 // windows seam at startup, the settings panel row changes the
 // pref + reapplies live (brand signal follows), the write
 // persists, and a reconstructed App comes up on the new icon.

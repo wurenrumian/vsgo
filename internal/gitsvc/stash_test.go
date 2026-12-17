@@ -7,7 +7,7 @@ import (
 	"testing"
 )
 
-// Batch20 W1 (T-0019 余项): stash push/apply/pop/drop against a real
+// (余项): stash push/apply/pop/drop against a real
 // repository, plus the pure list parser and ref validator.
 
 func TestStashPushApplyPopDrop(t *testing.T) {

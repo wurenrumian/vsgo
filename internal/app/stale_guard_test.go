@@ -17,7 +17,7 @@ import (
 	"vsgo/internal/workspace"
 )
 
-// Batch33: a parked bundle must cost ZERO disk/SFTP traffic per
+// a parked bundle must cost ZERO disk/SFTP traffic per
 // poll round; the active bundle still polls once per file.
 func TestPollExternalParkedBundleNoStat(t *testing.T) {
 	dir := writeWatchFixture(t)
@@ -47,7 +47,7 @@ func TestPollExternalParkedBundleNoStat(t *testing.T) {
 	}
 }
 
-// Batch33: FormatActive captures lspm + buffer version on the UI
+// FormatActive captures lspm + buffer version on the UI
 // thread; a buffer edited while formatting skips the (erroring)
 // stale answer instead of applying/toasting the error.
 func TestFormatActiveVersionGuardSkipsStale(t *testing.T) {
@@ -102,7 +102,7 @@ func TestFormatActiveVersionGuardSkipsStale(t *testing.T) {
 	}
 }
 
-// Batch33: ApplyRenamePanel has the same capture+version guard.
+// ApplyRenamePanel has the same capture+version guard.
 func TestApplyRenamePanelVersionGuardSkipsStale(t *testing.T) {
 	a, tt := openTreeApp(t)
 	d := a.openRel("src/top.go", nil, false)
@@ -155,7 +155,7 @@ func TestApplyRenamePanelVersionGuardSkipsStale(t *testing.T) {
 	}
 }
 
-// Batch33: runSearch cancels the previous in-flight rg instead of
+// runSearch cancels the previous in-flight rg instead of
 // stacking uncancellable subprocesses.
 func TestRunSearchCancelsPrevious(t *testing.T) {
 	dir := writeWatchFixture(t)
@@ -186,7 +186,7 @@ func TestRunSearchCancelsPrevious(t *testing.T) {
 	}
 }
 
-// Batch33: State-only changes must not mark Prefs dirty for
+// State-only changes must not mark Prefs dirty for
 // didChangeConfiguration; a Prefs change must.
 func TestPrefsChangedSinceNotifiedStateOnlyQuiet(t *testing.T) {
 	a := &App{settingsFile: filepath.Join(t.TempDir(), "settings.json")}
@@ -213,7 +213,7 @@ func TestPrefsChangedSinceNotifiedStateOnlyQuiet(t *testing.T) {
 	}
 }
 
-// Batch33: concurrent LSP configuration reads while the UI thread
+// concurrent LSP configuration reads while the UI thread
 // refreshes the snapshot must be race-free (-race). Readers never
 // touch a.settings; the writer mutates + refreshes on one goroutine
 // exactly like the UI-thread contract.
@@ -248,7 +248,7 @@ func TestEffectiveConfigMapConcurrentRefreshRace(t *testing.T) {
 	wg.Wait()
 }
 
-// Batch33: saveSettingsSoon must land on the UI thread via postRun.
+// saveSettingsSoon must land on the UI thread via postRun.
 // With a recording post func, the debounced save must not run
 // inline on the timer goroutine; with inline post it still saves.
 func TestSaveSettingsSoonPostsToUIThread(t *testing.T) {

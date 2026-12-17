@@ -1,6 +1,6 @@
 package app
 
-// Batch 35 W1 (T-0085B): regression tests for the SSH disconnect
+// regression tests for the SSH disconnect
 // hook, capture-after-dial reconnect, dirty-deleted restore,
 // password-prompt state, redial dedup, browser dial cancellation,
 // and park/welcome residual clears.

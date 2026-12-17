@@ -342,6 +342,23 @@ func (a *App) kbRecErrSig() *ui.Signal[string] {
 	return a.kbRecErr
 }
 
+// kbScrollToID scrolls the virtualized list so id's row is mounted.
+func (a *App) kbScrollToID(id string) {
+	if id == "" || a.kbListEl == nil || a.kbRowsMemo == nil {
+		return
+	}
+	key := "r\x000\x00" + id
+	if a.kbViewSig().Peek() == 1 {
+		key = "r\x001\x00" + id
+	}
+	for i, r := range a.kbRowsMemo.Peek() {
+		if r.Key == key {
+			a.kbListEl.ScrollTo(i, s.Center)
+			return
+		}
+	}
+}
+
 // kbStartRecording starts the native recorder for id (keyboard Enter
 // on the selected row, or a click forwarded from the keycap overlay).
 func (a *App) kbStartRecording(id string) {
@@ -350,6 +367,7 @@ func (a *App) kbStartRecording(id string) {
 	}
 	a.kbSelSig().Set(id)
 	a.kbRecErrSig().Set("")
+	a.kbScrollToID(id)
 	if el, ok := a.kbRecEls[id]; ok && el != nil {
 		el.Record()
 		return
@@ -378,6 +396,7 @@ func (a *App) kbMoveSel(delta int) {
 		idx = len(rows) - 1
 	}
 	a.kbSelSig().Set(rows[idx].ID)
+	a.kbScrollToID(rows[idx].ID)
 }
 
 func (a *App) openKeybindingsPage() {
@@ -541,25 +560,6 @@ func (a *App) keybindingsPanel() {
 	})
 }
 
-func (a *App) kbUnifiedAll() []kbUnifiedRow {
-	return kbUnifiedRows(a.buildKbRows(), a.buildEditorKbRows())
-}
-
-func (a *App) kbFilteredUnified() []kbUnifiedRow {
-	words := matchWords(strings.TrimSpace(a.kbPageQuery.Get()))
-	rows := kbFilterUnified(a.kbUnifiedAll(), words)
-	if a.kbOnlyConflictsSig().Get() {
-		var out []kbUnifiedRow
-		for _, r := range rows {
-			if r.conflicted() {
-				out = append(out, r)
-			}
-		}
-		rows = out
-	}
-	return rows
-}
-
 // kbColumnHeaderEl is the Command / Keybinding / Source column header,
 // aligned with the row columns by the shared widths.
 func (a *App) kbColumnHeaderEl() {
@@ -640,7 +640,6 @@ func (a *App) keybindingsCard() {
 				return false
 			})
 			ui.Text(func() string {
-				_ = a.kbReloadVer.Get()
 				return locales.KeybindingsCommandsCount(strconv.Itoa(len(a.kbFilteredUnified())))
 			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
 			ui.Button("×").Style(s.Width(28), s.Height(28), s.Padding(0), s.Radius(radiusControl),
@@ -667,68 +666,56 @@ func (a *App) keybindingsCard() {
 		})
 		a.kbColumnHeaderEl()
 		ui.Row().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.Align(s.Stretch)).Children(func() {
-			ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
-				ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Align(s.Stretch)).Children(func() {
-					ui.Dynamic(func() {
-						_ = a.kbReloadVer.Get() // rebuild when the model reload lands
-						view := a.kbViewSig().Get()
-						filtered := a.kbFilteredUnified()
-						if len(filtered) == 0 {
-							q := strings.TrimSpace(a.kbPageQuery.Get())
-							msg := locales.KeybindingsNoMatch()
-							if q != "" {
-								msg = fmt.Sprintf("%s %q", locales.KeybindingsNoMatch(), q)
-							}
-							ui.Text(msg).Style(mutedText, s.Padding(10, 4, 4, 4))
-							ui.Row().Style(s.Padding(0, 4)).Children(func() {
-								ui.Button(locales.KeybindingsClearSearch()).Style(styleBoxButton).
-									Label(locales.KeybindingsClearSearch()).Tooltip(locales.KeybindingsClearSearch()).
-									OnClick(func() {
-										a.kbPageQuery.Set("")
-										a.kbOnlyConflictsSig().Set(false)
-									})
+			ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.MinHeight(0), s.MinWidth(0)).Children(func() {
+				ui.Show(func() bool { return len(a.kbFilteredUnified()) == 0 }, func() {
+					ui.Text(func() string {
+						q := strings.TrimSpace(a.kbPageQuery.Get())
+						msg := locales.KeybindingsNoMatch()
+						if q != "" {
+							msg = fmt.Sprintf("%s %q", msg, q)
+						}
+						return msg
+					}).Style(mutedText, s.Padding(10, 4, 4, 4))
+					ui.Row().Style(s.Padding(0, 4)).Children(func() {
+						ui.Button(locales.KeybindingsClearSearch()).Style(styleBoxButton).
+							Label(locales.KeybindingsClearSearch()).Tooltip(locales.KeybindingsClearSearch()).
+							OnClick(func() {
+								a.kbPageQuery.Set("")
+								a.kbOnlyConflictsSig().Set(false)
 							})
-							return
-						}
-						if view == 1 {
-							assigned, unassigned := kbByKeyRows(filtered)
-							for _, row := range assigned {
-								a.kbByKeyRowEl(row)
-							}
-							if len(unassigned) > 0 {
-								ui.Text(locales.KeybindingsUnassigned()).Style(s.FontSize(12), s.FontWeight(s.Bold),
-									s.TextColor(colChromeMuted), s.Padding(8, 4, 2, 4))
-								for _, row := range unassigned {
-									a.kbByKeyRowEl(row)
-								}
-							}
-							return
-						}
-						for _, g := range kbGroupByCategory(filtered) {
-							ui.Text(g.Category).Style(s.FontSize(12), s.FontWeight(s.Bold),
-								s.TextColor(colChromeMuted), s.Padding(8, 4, 2, 4))
-							for _, row := range g.Rows {
-								if row.IsEditor {
-									a.kbEditorRowEl(row.Ed, row)
-								} else {
-									a.kbRowEl(row.App, row)
-								}
-							}
-						}
 					})
+				})
+				ui.Show(func() bool { return len(a.kbFilteredUnified()) > 0 }, func() {
+					list := ui.List(a.kbRowsMemo,
+						func(d kbDisplayRow) string { return d.Key },
+						func(d kbDisplayRow, _ ui.ListRow) {
+							if d.Header != "" {
+								ui.Text(d.Header).Style(s.FontSize(12), s.FontWeight(s.Bold),
+									s.TextColor(colChromeMuted), s.Padding(8, 4, 2, 4))
+								return
+							}
+							if d.ByKey {
+								a.kbByKeyRowEl(d.Row)
+								return
+							}
+							if d.Row.IsEditor {
+								a.kbEditorRowEl(d.Row.Ed, d.Row)
+							} else {
+								a.kbRowEl(d.Row.App, d.Row)
+							}
+						}).Style(s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0))
+					a.kbListEl = list
 				})
 			})
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 4), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string {
-				_ = a.kbReloadVer.Get()
-				c := kbCounts(a.kbUnifiedAll())
+				c := a.kbCountsCached()
 				return locales.KeybindingsFooterCounts(strconv.Itoa(c.Total), strconv.Itoa(c.Custom))
 			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true)).Label("kb-footer-counts")
 			ui.Dynamic(func() {
-				_ = a.kbReloadVer.Get()
 				on := a.kbOnlyConflictsSig().Get()
-				c := kbCounts(a.kbUnifiedAll())
+				c := a.kbCountsCached()
 				label := locales.KeybindingsConflictsCount(strconv.Itoa(c.Conflicts))
 				btn := ui.Button(label).Style(styleBoxButton, s.Height(28), s.Padding(0, 10), s.FontSize(12)).
 					Label(label).Tooltip("Show only conflicting shortcuts").

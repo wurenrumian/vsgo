@@ -43,6 +43,7 @@ func openTreeApp(t *testing.T) (*App, *ui.Tester) {
 	closeAppOnCleanup(t, a)
 	a.OpenProjectSoon(lt)
 	tt := ui.NewTester(a.View, 1200, 800)
+	t.Cleanup(tt.Close)
 	tt.Advance(200 * time.Millisecond)
 	waitTreePrefetched(t, tt, a)
 	return a, tt
@@ -148,7 +149,7 @@ func TestRapidTreeClicksReplacePreviewWithoutPinning(t *testing.T) {
 	}
 }
 
-// T-0071 rule 1: consecutive single-click (preview) opens reuse the
+// rule 1: consecutive single-click (preview) opens reuse the
 // one floating slot — the last file wins, earlier previews close.
 func TestPreviewReuseThreeSingles(t *testing.T) {
 	a, _ := openTreeApp(t)
@@ -171,7 +172,7 @@ func TestPreviewReuseThreeSingles(t *testing.T) {
 	}
 }
 
-// T-0071 rule 4: typing into a floating preview pins it instantly
+// rule 4: typing into a floating preview pins it instantly
 // (Transient clears, slot frees); the next single-click opens a new
 // preview beside it instead of replacing it.
 func TestPreviewEditPinsViaTyping(t *testing.T) {
@@ -209,7 +210,7 @@ func TestPreviewEditPinsViaTyping(t *testing.T) {
 	}
 }
 
-// T-0071 rule 2: double-clicking the floating file's tree row pins
+// rule 2: double-clicking the floating file's tree row pins
 // it; double-clicking an already-pinned file leaves it pinned.
 func TestTreeDoubleClickPinsPreview(t *testing.T) {
 	a, tt := openTreeApp(t)
@@ -259,7 +260,7 @@ func TestTreeDoubleClickPinsPreview(t *testing.T) {
 	}
 }
 
-// T-0071 rule 3: clicking a tab only activates it — floating stays
+// rule 3: clicking a tab only activates it — floating stays
 // floating, pinned stays pinned. (secret.txt/top.go labels exist
 // only on their tabs here: the tree stays collapsed.)
 func TestTabClickKeepsTransientState(t *testing.T) {
@@ -367,7 +368,7 @@ func TestTabDoubleClickDoesNotFloatDirtyDoc(t *testing.T) {
 	}
 }
 
-// T-0071 rule 5: Ctrl+P + Enter opens floating and reuses the slot;
+// rule 5: Ctrl+P + Enter opens floating and reuses the slot;
 // the picker's mouse double-click (list OnActivate) pins instead.
 func TestPickerEnterFloatsDoubleClickPins(t *testing.T) {
 	a, tt := openTreeApp(t)
@@ -411,7 +412,7 @@ func TestPickerEnterFloatsDoubleClickPins(t *testing.T) {
 	}
 }
 
-// T-0071 rule 5: every jump family lands in jumpToLocation, which now
+// rule 5: every jump family lands in jumpToLocation, which now
 // floats and reuses the slot; a pinned target is activated, never
 // demoted to a preview.
 func TestJumpToLocationFloatsAndReuses(t *testing.T) {
@@ -444,7 +445,7 @@ func TestJumpToLocationFloatsAndReuses(t *testing.T) {
 	}
 }
 
-// T-0071 rule 4 (programmatic): applyEdits (format/rename/organize
+// rule 4 (programmatic): applyEdits (format/rename/organize
 // imports path) pins the edited preview.
 func TestApplyEditsPinsPreview(t *testing.T) {
 	a, _ := openTreeApp(t)
@@ -464,7 +465,7 @@ func TestApplyEditsPinsPreview(t *testing.T) {
 	}
 }
 
-// T-0071 rule 7: saveAs lands pinned — Transient clears and the
+// rule 7: saveAs lands pinned — Transient clears and the
 // preview slot is cleared (not transferred to the new rel).
 func TestSaveAsPinsPreview(t *testing.T) {
 	a, _ := openTreeApp(t)

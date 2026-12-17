@@ -10,18 +10,19 @@
 ```powershell
 gofmt -l .            # 应输出为空；有文件列出就先 gofmt -w <文件>
                       # 注：Windows 上 core.autocrlf=true 的工作区是 CRLF，
-                      # gofmt -l 会误报全部文件；blob 为 LF 时属误报，
-                      # CI 里有归一化步骤（见 .github/workflows/ci.yml）。
+                      # gofmt -l 会误报全部文件；CI 用 git archive HEAD 提取
+                      # 已提交的 LF blob 后统一 gofmt -l。
 go vet ./...
 go tool mygo vet .
+go tool mygo i18n check -generated
 go tool staticcheck ./...
 go test ./... -count=1
 ```
 
-CI 在 Windows / Ubuntu / macOS 三平台跑同样的检查（gofmt 检查、两路 vet、
-staticcheck、全部测试）。staticcheck 目前对存量问题是
-`continue-on-error`（见 `.github/workflows/ci.yml` 注释），新增的 staticcheck
-告警不应引入；清完存量后会改为硬失败。
+CI 在 Windows / Ubuntu 两平台跑同样的硬门禁（gofmt、两路 vet、i18n check、
+staticcheck、全部测试；Linux 额外跑 `-race` 与 darwin/arm64 交叉编译）；
+macOS 只保留发版 workflow 的 `.dmg`/`.pkg` 打包 job。staticcheck 已是硬失败，
+新增告警必须清零。
 
 ## UI 改动与截图回归
 

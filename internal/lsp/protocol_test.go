@@ -16,7 +16,7 @@ import (
 	"vsgo/internal/transport"
 )
 
-// T-0036: initialize-result capability parsing, both shapes.
+// initialize-result capability parsing, both shapes.
 func TestParseInitCapabilities(t *testing.T) {
 	enc, _, hasType, hasImpl := parseInitCapabilities(json.RawMessage(
 		`{"capabilities":{"positionEncoding":"utf-8","typeDefinitionProvider":true,"implementationProvider":{"resolveSupport":true}}}`))
@@ -37,7 +37,7 @@ func TestParseInitCapabilities(t *testing.T) {
 	}
 }
 
-// T-0036: navigate gates unadvertised providers before any RPC.
+// navigate gates unadvertised providers before any RPC.
 func TestNavigateUnsupported(t *testing.T) {
 	mgr := NewManager(nil)
 	uri := "file:///x/main.go"
@@ -54,7 +54,7 @@ func TestNavigateUnsupported(t *testing.T) {
 	}
 }
 
-// T-0036: workspace/configuration answering (injected func per
+// workspace/configuration answering (injected func per
 // section, nil -> {}, no func -> historical nulls).
 func TestHandleServerRequestConfiguration(t *testing.T) {
 	params := json.RawMessage(`{"items":[{"section":""},{"section":"gopls"},{"section":"missing"},{"section":"nilsec"}]}`)
@@ -101,7 +101,7 @@ func TestHandleServerRequestConfiguration(t *testing.T) {
 	}
 }
 
-// T-0036: diagnostic code rendering, both JSON shapes.
+// diagnostic code rendering, both JSON shapes.
 func TestDiagCodeString(t *testing.T) {
 	cases := map[string]string{
 		`"U1000"`: "U1000",
@@ -118,7 +118,7 @@ func TestDiagCodeString(t *testing.T) {
 	}
 }
 
-// T-0036 real gopls (skipped off PATH): Implementation from an
+// real gopls (skipped off PATH): Implementation from an
 // interface method call lands on the concrete method.
 func TestGoplsImplementation(t *testing.T) {
 	if _, err := exec.LookPath("gopls"); err != nil {

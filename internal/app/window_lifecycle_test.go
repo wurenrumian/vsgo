@@ -13,7 +13,7 @@ import (
 	"vsgo/internal/transport"
 )
 
-// Batch33 W1 (T-0081) regression tests: window-close persistence,
+// regression tests: window-close persistence,
 // parked-bundle dirty scan, skeleton guards, second-instance routing,
 // delete capture/recycle gating, transient-panel close on switch.
 

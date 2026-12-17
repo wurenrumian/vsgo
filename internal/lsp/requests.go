@@ -66,28 +66,40 @@ func OffsetForPosition(snap editor.Snapshot, line, character int, encoding strin
 }
 
 func wordRangeAt(snap editor.Snapshot, offset int) (int, int) {
-	text := snap.String()
-	start := offset
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > snap.Len() {
+		offset = snap.Len()
+	}
+	p := snap.Pos(offset)
+	line := snap.Line(p.Line)
+	col := p.Col
+	if col > len(line) {
+		col = len(line)
+	}
+	start := col
 	for start > 0 {
-		r, size := lastRune(text[:start])
+		r, size := lastRune(line[:start])
 		if !isWordRune(r) {
 			break
 		}
 		start -= size
 	}
-	end := offset
-	for end < len(text) {
-		r, size := firstRune(text[end:])
+	end := col
+	for end < len(line) {
+		r, size := firstRune(line[end:])
 		if !isWordRune(r) {
 			break
 		}
 		end += size
 	}
-	if start == end && end < len(text) {
-		_, size := firstRune(text[end:])
+	if start == end && end < len(line) {
+		_, size := firstRune(line[end:])
 		end += size
 	}
-	return start, end
+	lineStart := offset - col
+	return lineStart + start, lineStart + end
 }
 
 func isWordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
@@ -169,10 +181,12 @@ func (m *Manager) Hover(ctx context.Context, uri string, offset int) (string, in
 	if strings.TrimSpace(text) == "" {
 		return "", 0, 0, false
 	}
-	start, end := wordRangeAt(snap, offset)
+	var start, end int
 	if h.Range != nil {
 		start = offsetFromLSPPos(snap, h.Range.Start, s.encoding)
 		end = offsetFromLSPPos(snap, h.Range.End, s.encoding)
+	} else {
+		start, end = wordRangeAt(snap, offset)
 	}
 	return text, start, end, true
 }
@@ -349,7 +363,13 @@ func (m *Manager) CompletionWithExtras(ctx context.Context, uri string, offset i
 	triggerKind := 1 // invoked
 	triggerChar := ""
 	if !explicit {
-		if ch, ok := matchCompletionTrigger(snap.String(), offset, s.completionTriggers); ok {
+		pos := lspPosFromOffset(snap, offset, "utf-8")
+		line := snap.Line(pos.Line)
+		col := pos.Character
+		if col > len(line) {
+			col = len(line)
+		}
+		if ch, ok := matchCompletionTrigger(line[:col], col, s.completionTriggers); ok {
 			triggerKind = 2
 			triggerChar = ch
 		}

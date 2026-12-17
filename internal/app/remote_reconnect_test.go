@@ -13,7 +13,7 @@ import (
 	"vsgo/internal/transport"
 )
 
-// T-0021 T6 (batch 22 W1): automatic reconnect after a DETECTED loss.
+// T6: automatic reconnect after a DETECTED loss.
 // The dial seam (a.dialTransport) is the counting/injection point the
 // manual-reconnect tests already use; reconnectBackoff shrinks the
 // ladder so chains run in milliseconds.
@@ -292,7 +292,7 @@ func TestAutoReconnectCancelledByProjectSwitch(t *testing.T) {
 	}
 }
 
-// T-0021 T7 (batch-30 W2): a connection that dies while the window is
+// T7: a connection that dies while the window is
 // busy elsewhere is discovered by the next git probe, which feeds
 // noteRemoteConnectionLost and runs one auto-reconnect dial.
 func TestAutoReconnectDeadConnectionDiscoveredByProbe(t *testing.T) {

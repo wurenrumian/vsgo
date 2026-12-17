@@ -6,7 +6,7 @@ import (
 	"vsgo/internal/gitsvc"
 )
 
-// T-0033 follow-up / SCM: parseCommitStat lifts the header and the
+// follow-up / SCM: parseCommitStat lifts the header and the
 // totals line out of the raw `git show --stat` text; per-file stat
 // lines are dropped (the card lists those paths itself).
 func TestParseCommitStat(t *testing.T) {

@@ -114,6 +114,8 @@ Layout:
 | `main.go`, `internal/launch` | the executable, launch flag & `:line[:col]` classification, single instance, `vsgo://` deep links |
 | `internal/app` | the native UI: shell, editor wiring, SCM, search, SSH panel, settings, themes |
 | `internal/settings` | settings model, schema, atomic split files, three-way merge |
+| `internal/keybindings` | keybindings.json model, format-preserving raw array I/O, chord parsing and conflicts |
+| `internal/langid` | extension → LSP languageID table shared by buffers and lsp |
 | `internal/lsp` | language server processes, JSON-RPC, document sync, navigation |
 | `internal/gitsvc` | Git on the project's machine: status, hunks, branches, worktrees, blame |
 | `internal/transport` | the project's machine: local `os/exec` or SSH (SFTP + Exec) |

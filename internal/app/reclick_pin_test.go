@@ -10,14 +10,14 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// T-0073: one click enters. The framework list's press only chooses
+// one click enters. The framework list's press only chooses
 // (Select); these tests pin the first-click (unselected or
 // preselected row) and re-click (already-selected row) entry paths
 // per surface, against the same end state Enter produces.
 
 // Picker: the first row is preselected on open, yet a single click
 // on it must run Enter's path (floating open, picker closed) —
-// before T-0073 it only re-selected the row.
+// before it only re-selected the row.
 func TestPickerSingleClickFirstRowFloats(t *testing.T) {
 	a, tt := openTreeApp(t)
 	items := openFilesPickerPoll(t, a, tt)
@@ -69,7 +69,7 @@ func TestPickerSingleClickCommandRuns(t *testing.T) {
 }
 
 // Tree: re-clicking the already-selected file row re-previews it
-// after the user has moved to another doc (T-0071 semantics kept:
+// after the user has moved to another doc (semantics kept:
 // still floating, never pinned by a single click).
 func TestTreeReclickSelectedFileRePreviews(t *testing.T) {
 	a, tt := openTreeApp(t)

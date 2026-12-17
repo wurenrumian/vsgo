@@ -369,7 +369,7 @@ func (d *fakeDoc) URI() string               { return d.uri }
 func (d *fakeDoc) LanguageID() string        { return "go" }
 func (d *fakeDoc) Snapshot() editor.Snapshot { return d.buf.Snapshot() }
 
-// T-0032③: ReadAbs reads an absolute remote path outside the root,
+// ③: ReadAbs reads an absolute remote path outside the root,
 // and AbsFromURI accepts this connection's URIs (host-less — our
 // AbsURI never emits a host — or naming the dial host) while
 // refusing a foreign host segment.

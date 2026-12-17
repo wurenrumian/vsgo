@@ -7,7 +7,7 @@ import (
 	"vsgo/internal/gitsvc"
 )
 
-// T-0076: COMMITS and SCM change rows center their texts in the
+// COMMITS and SCM change rows center their texts in the
 // row slot. The row label rect is the full RowHeight slot; hash
 // and subject (commit rows) / basename (change rows) must share
 // that slot's center Y. Before the fix the inner row had no

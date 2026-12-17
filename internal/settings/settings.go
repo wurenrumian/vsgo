@@ -391,12 +391,21 @@ func ReadJSONObject(path string) map[string]json.RawMessage {
 // Load merges Prefs keys from path and State keys from state.json
 // (fallback: embedded in path, pre-v3); corrupt partition = defaults.
 func Load(path string, prefsKeys, stateKeys []string) Settings {
-	s := Default()
 	if path == "" {
-		return s
+		return Default()
 	}
 	prefsObj := ReadJSONObject(path)
 	stateObj := ReadJSONObject(StatePathFor(path))
+	if prefsObj == nil && stateObj == nil {
+		return Default()
+	}
+	return FromPartitionMaps(prefsObj, stateObj, prefsKeys, stateKeys)
+}
+
+// FromPartitionMaps decodes and normalizes Settings from already-read
+// prefs/state maps, without touching disk.
+func FromPartitionMaps(prefsObj, stateObj map[string]json.RawMessage, prefsKeys, stateKeys []string) Settings {
+	s := Default()
 	if prefsObj == nil && stateObj == nil {
 		return s
 	}
@@ -429,8 +438,10 @@ func Load(path string, prefsKeys, stateKeys []string) Settings {
 				continue
 			}
 		}
-		if v, ok := prefsObj[k]; ok {
-			merged[k] = v
+		if prefsObj != nil {
+			if v, ok := prefsObj[k]; ok {
+				merged[k] = v
+			}
 		}
 	}
 	data, err := json.Marshal(merged)

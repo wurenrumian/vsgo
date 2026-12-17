@@ -130,7 +130,10 @@ func (m *Manager) ensureOpened(td *trackedDoc, srv *server) bool {
 	if td.server == srv {
 		td.opened = true
 		td.sentVersion = version
-		td.sentText = text
+		td.sentText = ""
+		if srv.syncKind == 2 {
+			td.sentText = text
+		}
 		td.pendingVer = 0
 	}
 	m.mu.Unlock()
@@ -269,7 +272,7 @@ func (m *Manager) syncDoc(td *trackedDoc) {
 	if srv.syncKind == 0 {
 		m.mu.Lock()
 		td.sentVersion = version
-		td.sentText = snap.String()
+		td.sentText = ""
 		td.pendingVer = 0
 		m.mu.Unlock()
 		return
@@ -297,7 +300,10 @@ func (m *Manager) syncDoc(td *trackedDoc) {
 	}
 	m.mu.Lock()
 	td.sentVersion = version
-	td.sentText = text
+	td.sentText = ""
+	if srv.syncKind == 2 {
+		td.sentText = text
+	}
 	td.pendingVer = 0
 	m.mu.Unlock()
 }

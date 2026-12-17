@@ -13,7 +13,7 @@ import (
 	"vsgo/internal/transport"
 )
 
-// Policy A matrix (T-0065): marked always wins; explicit local
+// Policy A matrix: marked always wins; explicit local
 // trusts; restore and explicit remote restrict.
 func TestResolveTrustMatrix(t *testing.T) {
 	cases := []struct {
@@ -91,7 +91,7 @@ func TestExplicitLocalOpenTrusted(t *testing.T) {
 	}
 }
 
-// Restore open (batch31 default change): restricted — folder layer
+// Restore open (default change): restricted — folder layer
 // skipped, LSP gate closed, git stage blocked with no git write;
 // then the Trust action flips all three gates and persists.
 func TestRestoreRestrictedThenTrustChain(t *testing.T) {

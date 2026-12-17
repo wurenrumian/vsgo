@@ -14,7 +14,7 @@ import (
 	"vsgo/internal/transport"
 )
 
-// Batch25 W2 (T-0072/T-0074) regression tests: single-flight dial
+// (/) regression tests: single-flight dial
 // with generation guard, destroyed-stub landing, per-bundle
 // transport independence, and the remote DiffBase cache
 // (prewarm hit = synchronous install, HEAD-move invalidation,
@@ -112,7 +112,7 @@ func localTransportNoT(dir string) *closeCountingTransport {
 	return &closeCountingTransport{Transport: lt}
 }
 
-// T-0072: rapid A -> B -> A stub activation. The second A click
+// rapid A -> B -> A stub activation. The second A click
 // joins A's in-flight dial (single flight: one dial per identity),
 // B lands first but is superseded (its transport is closed, its
 // bundle never activates), and the final active bundle is A.
@@ -165,7 +165,7 @@ func TestSSHStubRapidSwitchABA(t *testing.T) {
 	tt.Advance(50 * time.Millisecond)
 }
 
-// T-0072: a stub destroyed while its dial is in flight is never
+// a stub destroyed while its dial is in flight is never
 // resurrected; the late transport is closed exactly once.
 func TestSSHStubDestroyedDuringDial(t *testing.T) {
 	a, tt := newBundleTesterApp(t, 1200)
@@ -201,7 +201,7 @@ func TestSSHStubDestroyedDuringDial(t *testing.T) {
 	}
 }
 
-// T-0072: same-host projects own independent connections (the
+// same-host projects own independent connections (the
 // decided sharing model: one transport per bundle, never shared).
 // Parking A must not close A's transport; destroying A closes
 // only A's; B keeps working throughout.
@@ -330,7 +330,7 @@ func TestRemoteBasePrewarmHitInstallsSynchronously(t *testing.T) {
 	}
 }
 
-// T-0074: on a cache miss with a slow remote, attachBase makes
+// on a cache miss with a slow remote, attachBase makes
 // one bounded synchronous attempt (budget), then falls back to
 // async — and stops attempting sync for the rest of the episode,
 // so a batch open pays at most one budget stall.
@@ -372,7 +372,7 @@ func TestRemoteBaseBoundedSyncTimeoutFallback(t *testing.T) {
 	_ = wrapped
 }
 
-// T-0072/T-0074: a BaseText landing for a bundle destroyed while
+// /a BaseText landing for a bundle destroyed while
 // the fetch was in flight is dropped (generation guard) — the
 // orphaned doc never receives a base, and nothing panics.
 func TestRemoteBaseLateLandingAfterDestroyDropped(t *testing.T) {

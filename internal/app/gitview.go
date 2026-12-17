@@ -477,54 +477,51 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 		})
 }
 
+func (a *App) gitCommitListModel() commitListModel {
+	if a.gitState.commitMemo != nil {
+		return a.gitState.commitMemo.Get()
+	}
+	return buildCommitListModel(a.gitState.commits.Peek())
+}
+
 // gitCommitList is the COMMITS section: lane graph, short hash, subject.
+// The list stays mounted across Load More so appended pages keep the
+// scroll position; the memo invalidates only when the log changes.
 func (a *App) gitCommitList() {
-	// Dynamic: the graph rows are derived from the log, so the whole
-	// section rebuilds when the log signal changes.
-	ui.Dynamic(func() {
-		commits := a.gitState.commits.Get()
-		graph := gitGraphRows(commits)
-		lanes := 1
-		for _, g := range graph {
-			if g.Lanes > lanes {
-				lanes = g.Lanes
-			}
-		}
-		if lanes > 6 {
-			lanes = 6
-		}
-		ui.List(func() []gitsvc.LogCommit { return commits },
-			func(c gitsvc.LogCommit) string { return c.Hash },
-			func(c gitsvc.LogCommit, r ui.ListRow) {
-				a.armRowReclick(r.Element(), nil, func() bool { return a.gitState.commitSel.Peek() == c.Hash }, func() { a.showCommitStat(c.Hash) })
-				// Height(24) matches RowHeight below: without it the
-				row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(24)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
-				if r.Index() == 0 {
-					row.ContextMenu(func(m *ui.Menu) {
-						m.Item(locales.MenuUndoLastCommit()).OnClick(func() { a.gitUndoLastCommit() })
-					})
-				}
-				row.Children(func() {
-					if i := r.Index(); i >= 0 && i < len(graph) {
-						gitGraphCell(graph[i], lanes)
-					}
-					ui.Text(c.Short).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
-					ui.Text(c.Subject).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+	ui.List(func() []gitsvc.LogCommit { return a.gitCommitListModel().commits },
+		func(c gitsvc.LogCommit) string { return c.Hash },
+		func(c gitsvc.LogCommit, r ui.ListRow) {
+			a.armRowReclick(r.Element(), nil, func() bool { return a.gitState.commitSel.Peek() == c.Hash }, func() { a.showCommitStat(c.Hash) })
+			// Height(24) matches RowHeight below: without it the
+			row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(24)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
+			if r.Index() == 0 {
+				row.ContextMenu(func(m *ui.Menu) {
+					m.Item(locales.MenuUndoLastCommit()).OnClick(func() { a.gitUndoLastCommit() })
 				})
-			}).Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
-			s.Height(listHeight(len(commits), int(a.listRowHeight(24)), 600))).
-			Select(a.gitState.commitSel).
-			SelectionColor(colSelection).
-			RowHeight(a.listRowHeight(24)).
-			RowLabel(func(c gitsvc.LogCommit) string { return c.Short + " " + c.Subject }).
-			OnActivate(func(c gitsvc.LogCommit) { a.showCommitStat(c.Hash) })
-		ui.Show(func() bool { return a.gitState.commitsHasMore != nil && a.gitState.commitsHasMore.Get() }, func() {
-			ui.Button("Load More…").Style(
-				s.Width(s.Fill), s.Height(24), s.Padding(0, 8), s.Radius(radiusControl),
-				s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-				s.FontSize(12), s.TextColor(colChromeMuted), s.Justify(s.Center), s.Cursor(s.CursorPointer),
-			).FocusRing(false).Label("commits-load-more").OnClick(func() { a.loadMoreCommits() })
-		})
+			}
+			row.Children(func() {
+				model := a.gitCommitListModel()
+				if i := r.Index(); i >= 0 && i < len(model.graph) {
+					gitGraphCell(model.graph[i], model.lanes)
+				}
+				ui.Text(c.Short).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
+				ui.Text(c.Subject).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+			})
+		}).Style(s.Width(s.Fill), s.Cursor(s.CursorPointer),
+		s.Height(func() float32 {
+			return listHeight(len(a.gitState.commits.Get()), int(a.listRowHeight(24)), 600)
+		})).
+		Select(a.gitState.commitSel).
+		SelectionColor(colSelection).
+		RowHeight(a.listRowHeight(24)).
+		RowLabel(func(c gitsvc.LogCommit) string { return c.Short + " " + c.Subject }).
+		OnActivate(func(c gitsvc.LogCommit) { a.showCommitStat(c.Hash) })
+	ui.Show(func() bool { return a.gitState.commitsHasMore != nil && a.gitState.commitsHasMore.Get() }, func() {
+		ui.Button("Load More…").Style(
+			s.Width(s.Fill), s.Height(24), s.Padding(0, 8), s.Radius(radiusControl),
+			s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+			s.FontSize(12), s.TextColor(colChromeMuted), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+		).FocusRing(false).Label("commits-load-more").OnClick(func() { a.loadMoreCommits() })
 	})
 }
 
@@ -805,33 +802,39 @@ func (a *App) commitStatOverlay() {
 								}).Style(s.FontSize(11), s.TextColor(colorDeleted), s.NoShrink(true))
 							})
 						})
-						ui.Dynamic(func() {
-							hash := a.gitState.commitSel.Get()
-							numstat := a.getCommitNumstat()
-							for _, f := range a.gitState.commitFiles.Get() {
-								f := f
+						ui.List(func() []gitsvc.CommitFile {
+							_ = a.gitState.commitSel.Get()
+							return a.gitState.commitFiles.Get()
+						},
+							func(f gitsvc.CommitFile) string {
+								return a.gitState.commitSel.Peek() + "\x00" + f.Path + "\x00" + string(f.Status)
+							},
+							func(f gitsvc.CommitFile, _ ui.ListRow) {
 								letter, ink := commitFileChip(f)
 								btn := ui.Button("").Style(s.Width(s.Fill), s.Height(22), s.Padding(0, 6), s.Radius(radiusControl),
 									s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 									s.Justify(s.Start), s.Cursor(s.CursorPointer))
 								btn.FocusRing(false).Label(f.Path).Tooltip(f.Path).
-									OnClick(func() { a.openCommitDiff(hash, f.Path) })
+									OnClick(func() { a.openCommitDiff(a.gitState.commitSel.Peek(), f.Path) })
 								btn.Children(func() {
 									ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 										ui.Text(letter).Style(s.Width(14), s.FontSize(11), s.FontWeight(s.Bold), s.TextAlign(s.Center), s.TextColor(ink), s.NoShrink(true))
 										ui.Text(f.Path).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-										if st, ok := numstat[f.Path]; ok {
-											if st.Additions > 0 {
-												ui.Text(fmt.Sprintf("+%d", st.Additions)).Style(s.FontSize(11), s.TextColor(colorAdded), s.NoShrink(true))
+										ui.Text(func() string {
+											if st, ok := a.getCommitNumstat()[f.Path]; ok && st.Additions > 0 {
+												return fmt.Sprintf("+%d", st.Additions)
 											}
-											if st.Deletions > 0 {
-												ui.Text(fmt.Sprintf("-%d", st.Deletions)).Style(s.FontSize(11), s.TextColor(colorDeleted), s.NoShrink(true))
+											return ""
+										}).Style(s.FontSize(11), s.TextColor(colorAdded), s.NoShrink(true))
+										ui.Text(func() string {
+											if st, ok := a.getCommitNumstat()[f.Path]; ok && st.Deletions > 0 {
+												return fmt.Sprintf("-%d", st.Deletions)
 											}
-										}
+											return ""
+										}).Style(s.FontSize(11), s.TextColor(colorDeleted), s.NoShrink(true))
 									})
 								})
-							}
-						})
+							}).Style(s.Width(s.Fill)).RowHeight(a.listRowHeight(22))
 					})
 				})
 			})

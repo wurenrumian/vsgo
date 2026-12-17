@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"vsgo/internal/bg"
 	"vsgo/internal/locales"
 )
 
@@ -80,7 +82,7 @@ func streamRgHits(ctx context.Context, r io.Reader, limit int, interval time.Dur
 	stop := make(chan struct{})
 	done := make(chan struct{})
 	if interval > 0 && emit != nil {
-		go func() {
+		bg.Go(func() {
 			defer close(done)
 			ticker := time.NewTicker(interval)
 			defer ticker.Stop()
@@ -94,7 +96,7 @@ func streamRgHits(ctx context.Context, r io.Reader, limit int, interval time.Dur
 					emitSnapshot(false)
 				}
 			}
-		}()
+		})
 	} else {
 		close(done)
 	}
@@ -166,11 +168,11 @@ func buildSearchResults(rgHits, dirty []searchHit, dirtyRels []string, m *search
 	return hits, capped
 }
 
-// publishStreamingSearch publishes rg hits on the UI thread if gen
-// is still current; the final publish settles ran/running.
-// cancelled is sampled on the search goroutine at emit time, since
-// the goroutine's deferred cancel runs before this callback drains.
-func (a *App) publishStreamingSearch(gen int, bundle *projectBundle, cancelled bool, start time.Time, first time.Duration, rgHits, dirty []searchHit, dirtyRels []string, m *searchMatcher, final bool) {
+// publishStreamingSearch publishes already-annotated and sorted rg hits
+// on the UI thread if gen is still current; the final publish settles
+// ran/running. cancelled is sampled on the search goroutine at emit time,
+// since the goroutine's deferred cancel runs before this callback drains.
+func (a *App) publishStreamingSearch(gen int, bundle *projectBundle, cancelled bool, start time.Time, first time.Duration, hits []searchHit, capped bool, final bool) {
 	if cancelled {
 		if final {
 			a.recordOpErrorLimited("search", "stream", start, context.Canceled)
@@ -183,7 +185,6 @@ func (a *App) publishStreamingSearch(gen int, bundle *projectBundle, cancelled b
 	if !a.searchCurrent(gen) || !a.bundleIsActive(bundle) {
 		return
 	}
-	hits, capped := buildSearchResults(rgHits, dirty, dirtyRels, m)
 	a.search.results.Set(hits)
 	a.search.capped.Set(capped)
 	if final {

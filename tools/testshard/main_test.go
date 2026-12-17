@@ -1,62 +1,63 @@
 package main
 
 import (
-	"reflect"
+	"regexp"
+	"strconv"
+	"strings"
 	"testing"
 )
 
-func TestParseListOutput(t *testing.T) {
-	got := parseListOutput([]byte("TestB\nTestA\nBenchmarkC\nok  \tvsgo/internal/app\t0.1s\n"))
-	want := []string{"TestA", "TestB"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("parseListOutput = %v, want %v", got, want)
+func TestSplitRunPatternStaysUnderWindowsLimit(t *testing.T) {
+	var names []string
+	for i := 0; i < 400; i++ {
+		names = append(names, "TestVeryLongGeneratedName_"+strings.Repeat("abcdefghij", 2)+"_"+strconv.Itoa(i))
 	}
-}
-
-func TestShardNamesCoversAll(t *testing.T) {
-	names := []string{"T0", "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9"}
-	groups := shardNames(names, 3)
-	if len(groups) != 3 {
-		t.Fatalf("groups = %d, want 3", len(groups))
+	pats := splitRunPattern(names)
+	if len(pats) < 2 {
+		t.Fatalf("expected chunking, got %d pattern(s)", len(pats))
 	}
-	seen := map[string]int{}
-	for _, group := range groups {
-		for _, name := range group {
-			seen[name]++
+	seen := map[string]bool{}
+	for _, p := range pats {
+		if len(p) > maxRunPatternBytes {
+			t.Errorf("pattern length %d exceeds %d", len(p), maxRunPatternBytes)
+		}
+		re, err := regexp.Compile(p)
+		if err != nil {
+			t.Fatalf("invalid pattern %q: %v", p, err)
+		}
+		for _, n := range names {
+			if re.MatchString(n) {
+				seen[n] = true
+			}
 		}
 	}
-	for _, name := range names {
-		if seen[name] != 1 {
-			t.Fatalf("%s appears %d times, want 1", name, seen[name])
+	if len(seen) != len(names) {
+		t.Fatalf("matched %d names, want %d", len(seen), len(names))
+	}
+}
+
+func TestTestFlagArgsTranslatesAndDefaultsCount(t *testing.T) {
+	got := strings.Join(testFlagArgs([]string{"-short", "-v", "-count=2", "-timeout", "5m"}), " ")
+	want := "-test.short -test.v -test.count=2 -test.timeout 5m"
+	if got != want {
+		t.Fatalf("args = %q, want %q", got, want)
+	}
+	got = strings.Join(testFlagArgs([]string{"-short"}), " ")
+	want = "-test.short -test.count=1"
+	if got != want {
+		t.Fatalf("default count args = %q, want %q", got, want)
+	}
+}
+
+func TestEnvWithProcsReplacesCaseInsensitively(t *testing.T) {
+	t.Setenv("gomaxprocs", "3")
+	var matches []string
+	for _, kv := range envWithProcs(2) {
+		if len(kv) >= len("GOMAXPROCS=") && strings.EqualFold(kv[:len("GOMAXPROCS=")], "GOMAXPROCS=") {
+			matches = append(matches, kv)
 		}
 	}
-	if len(groups[0]) != 4 || len(groups[1]) != 3 || len(groups[2]) != 3 {
-		t.Fatalf("unbalanced shards: %d/%d/%d, want 4/3/3", len(groups[0]), len(groups[1]), len(groups[2]))
-	}
-}
-
-func TestShardNamesCapsAtTestCount(t *testing.T) {
-	groups := shardNames([]string{"TestA", "TestB"}, 8)
-	if len(groups) != 2 {
-		t.Fatalf("groups = %d, want 2", len(groups))
-	}
-}
-
-func TestRunPattern(t *testing.T) {
-	got := runPattern([]string{"TestA", "TestB"})
-	if want := "^(TestA|TestB)$"; got != want {
-		t.Fatalf("runPattern = %q, want %q", got, want)
-	}
-}
-
-func TestWithCount(t *testing.T) {
-	if got, want := withCount([]string{"-short"}), []string{"-short", "-count=1"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("withCount = %v, want %v", got, want)
-	}
-	if got, want := withCount([]string{"-count=5"}), []string{"-count=5"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("withCount existing = %v, want %v", got, want)
-	}
-	if got, want := withCount([]string{"-count", "5"}), []string{"-count", "5"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("withCount separate = %v, want %v", got, want)
+	if len(matches) != 1 || matches[0] != "GOMAXPROCS=2" {
+		t.Fatalf("GOMAXPROCS entries = %v, want only GOMAXPROCS=2", matches)
 	}
 }

@@ -10,7 +10,7 @@ import (
 	"vsgo/internal/workspace"
 )
 
-// T-0036: localWatcher.flush forwards its files set as
+// localWatcher.flush forwards its files set as
 // didChangeWatchedFiles changes (existing path -> Changed(2),
 // missing path -> Deleted(3)), observed through the manager hook.
 func TestWatcherFlushNotifiesWatchedFiles(t *testing.T) {

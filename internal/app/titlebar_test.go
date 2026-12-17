@@ -9,7 +9,7 @@ import (
 )
 
 // The right-side action group folds below the shared 900px narrow
-// threshold and is present from there up (T-0046).
+// threshold and is present from there up .
 func TestTitleActionsVisibleBand(t *testing.T) {
 	for width, want := range map[int]bool{
 		0: false, 899: false, 900: true, 959: true, 1400: true,
@@ -129,7 +129,7 @@ func TestTitleBarRightButtonsFoldNarrow(t *testing.T) {
 	}
 }
 
-// T-0068: the logo cell spans the activity card's column, so
+// the logo cell spans the activity card's column, so
 // the logo centers on the activity buttons' center x; a large
 // left inset (macOS traffic lights) clamps the cell to the
 // logo's content width instead of overlapping the controls.
@@ -151,7 +151,7 @@ func TestLogoCellWidth(t *testing.T) {
 	}
 }
 
-// T-0068: at a normal window the title-bar logo's center x
+// at a normal window the title-bar logo's center x
 // matches the activity bar's Explorer button center x.
 func TestTitleBarLogoCentersOnActivityColumn(t *testing.T) {
 	a := New()
@@ -174,7 +174,7 @@ func TestTitleBarLogoCentersOnActivityColumn(t *testing.T) {
 	}
 }
 
-// T-0068: while a remote session is active the Open Local icon
+// while a remote session is active the Open Local icon
 // button stays present and clickable below the 900px fold
 // threshold (it is exempt from titleActionsVisible — the only
 // visible way back to the local host), while the title bar's

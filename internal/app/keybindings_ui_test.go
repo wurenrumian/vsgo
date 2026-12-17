@@ -163,9 +163,21 @@ func TestKeybindingsPageRowsAndFilter(t *testing.T) {
 	if !def.Cmd.EditorHandled || def.Source != kbSrcDefault {
 		t.Errorf("revealDefinition row = handled %v source %v", def.Cmd.EditorHandled, def.Source)
 	}
-	if !tt.HasText("User") || !tt.HasText("Unbound") {
-		t.Fatalf("source pills missing; texts=%q", tt.Texts())
+	if !tt.HasText("User") {
+		t.Fatalf("user source pill missing; texts=%q", tt.Texts())
 	}
+	a.kbPageQuery.Set("show explorer")
+	tt.Advance(150 * time.Millisecond)
+	if !tt.HasText("Unbound") {
+		t.Fatalf("unbound source pill missing; texts=%q", tt.Texts())
+	}
+	a.kbPageQuery.Set(def.Cmd.ID)
+	tt.Advance(150 * time.Millisecond)
+	if !tt.HasText("Built-in editor shortcut") {
+		t.Fatalf("EditorHandled note missing; texts=%q", tt.Texts())
+	}
+	a.kbPageQuery.Set("")
+	tt.Advance(150 * time.Millisecond)
 	if !tt.HasText("1 unrecognized") || !tt.HasText("1 unsupported two-part") {
 		t.Fatalf("footer diagnostic warning missing; texts=%q", tt.Texts())
 	}
@@ -174,9 +186,6 @@ func TestKeybindingsPageRowsAndFilter(t *testing.T) {
 	}
 	if !tt.HasText("Open JSON") {
 		t.Fatalf("Open JSON button missing; texts=%q", tt.Texts())
-	}
-	if !tt.HasText("Built-in editor shortcut") {
-		t.Fatalf("EditorHandled note missing; texts=%q", tt.Texts())
 	}
 
 	a.kbPageQuery.Set("save all")
@@ -342,12 +351,21 @@ func TestKeybindingsPageViewToggleSwitchesRows(t *testing.T) {
 	if a.kbViewSig().Peek() != 1 {
 		t.Fatalf("view after toggle = %d, want 1 (By Key)", a.kbViewSig().Peek())
 	}
-	if !tt.HasText("Unassigned") {
+	if a.kbListEl == nil {
+		t.Fatal("virtualized list not mounted")
+	}
+	a.kbPageQuery.Set("explorer")
+	tt.Advance(150 * time.Millisecond)
+	if !tt.HasText("Unassigned") || !tt.HasText("Unbound") {
 		t.Fatalf("By Key view missing Unassigned section; texts=%q", tt.Texts())
 	}
+	a.kbPageQuery.Set("save all")
+	tt.Advance(150 * time.Millisecond)
 	if !tt.HasText("Conflict") || !tt.HasText("Save All") {
 		t.Fatalf("By Key view missing conflict/unassigned rows; texts=%q", tt.Texts())
 	}
+	a.kbPageQuery.Set("")
+	tt.Advance(150 * time.Millisecond)
 	if err := tt.Click("By Command"); err != nil {
 		t.Fatalf("click By Command: %v; texts=%q", err, tt.Texts())
 	}
@@ -453,8 +471,13 @@ func TestKeybindingsPageColumnsKeycapsAndSearchByKey(t *testing.T) {
 	// new Save All default.
 	a.kbPageQuery.Set("ctrl+alt")
 	tt.Advance(150 * time.Millisecond)
-	if !tt.HasText("Save File") || !tt.HasText("Find in Files") {
+	if !tt.HasText("Save File") {
 		t.Fatalf("search by key wrong; texts=%q", tt.Texts())
+	}
+	a.kbScrollToID("workbench.action.findInFiles")
+	tt.Advance(150 * time.Millisecond)
+	if !tt.HasText("Find in Files") {
+		t.Fatalf("search by key scrolled row missing; texts=%q", tt.Texts())
 	}
 	// A chord only the seed binds narrows to that single row.
 	a.kbPageQuery.Set("ctrl+shift+e")
@@ -563,12 +586,21 @@ func TestKeybindingsPageConflictFilterToggle(t *testing.T) {
 	if !a.kbOnlyConflicts.Peek() {
 		t.Fatal("conflicts-only filter not on")
 	}
-	if !tt.HasText("Find in Files") || tt.HasText("View: Show Explorer") {
-		t.Fatalf("conflicts-only filter wrong; texts=%q", tt.Texts())
+	for _, r := range a.kbFilteredUnified() {
+		if !r.conflicted() {
+			t.Fatalf("conflicts-only filter kept %q", r.ID)
+		}
+	}
+	a.kbScrollToID("workbench.action.findInFiles")
+	tt.Advance(150 * time.Millisecond)
+	if !tt.HasText("Find in Files") {
+		t.Fatalf("conflicts-only filter missing conflict row; texts=%q", tt.Texts())
 	}
 	if err := tt.Click(label); err != nil {
 		t.Fatalf("click conflicts count off: %v; texts=%q", err, tt.Texts())
 	}
+	tt.Advance(150 * time.Millisecond)
+	a.kbScrollToID("workbench.action.quickOpen")
 	tt.Advance(150 * time.Millisecond)
 	if a.kbOnlyConflicts.Peek() || !tt.HasText("Save File") {
 		t.Fatalf("filter off failed: on=%v texts=%q", a.kbOnlyConflicts.Peek(), tt.Texts())

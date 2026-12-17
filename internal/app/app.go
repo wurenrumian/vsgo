@@ -398,6 +398,7 @@ func newApp(hub *runtimeHub) *App {
 		settingsQuery: ui.NewSignal(""),
 		kbPageState: kbPageState{
 			kbReloadVer:     ui.NewSignal(0),
+			kbDataVer:       ui.NewSignal(0),
 			kbPageOpen:      ui.NewSignal(false),
 			kbPageQuery:     ui.NewSignal(""),
 			kbRecordingID:   ui.NewSignal(""),
@@ -419,6 +420,7 @@ func newApp(hub *runtimeHub) *App {
 			previewVer:     ui.NewSignal(0),
 		},
 	}
+	a.initKBCaches()
 	a.rootCtx, a.rootCancel = context.WithCancel(context.Background())
 	a.search = &searchState{
 		query:     ui.NewSignal(""),
@@ -484,6 +486,9 @@ func newApp(hub *runtimeHub) *App {
 	a.sshImportedHosts = ui.NewSignalFunc([]transport.SSHConfigHostEntry(nil), func(a, b []transport.SSHConfigHostEntry) bool { return slices.Equal(a, b) })
 	a.gitState.branches = ui.NewSignalFunc([]gitsvc.Branch(nil), func(x, y []gitsvc.Branch) bool { return slices.Equal(x, y) })
 	a.gitState.commits = ui.NewSignalFunc([]gitsvc.LogCommit(nil), sameLogCommits)
+	a.gitState.commitMemo = ui.NewMemoFunc(func() commitListModel {
+		return buildCommitListModel(a.gitState.commits.Get())
+	}, func(x, y commitListModel) bool { return sameLogCommits(x.commits, y.commits) })
 	a.gitState.commitsHasMore = ui.NewSignal(false)
 	a.gitState.commitFiles = ui.NewSignalFunc([]gitsvc.CommitFile(nil), func(x, y []gitsvc.CommitFile) bool { return slices.Equal(x, y) })
 	a.gitState.commitNumstat = ui.NewSignalFunc[map[string]gitsvc.DiffStat](nil, maps.Equal)

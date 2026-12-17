@@ -39,6 +39,7 @@
 | `internal/procutil` | 子进程启动（主要是 Windows 无窗口） |
 | `internal/settings` | 独立设置存储/合并层：数据模型、规范化、原子分区读写（settings.json / state.json）、3-way 合并与自写哈希抑制 |
 | `internal/keybindings` | 独立键位纯逻辑层：`keybindings.json` 条目模型、保留原格式的数组读写、按键 token 解析与冲突分类 |
+| `internal/langid` | 扩展名 → LSP languageID 纯映射；`buffers` 与 `lsp` 共用，避免横向依赖 |
 | `internal/locales` | 多语言消息目录（`en.json` / `zh-Hans.json` 及 `mygo generate` 产出的强类型访问器 `catalog_gen.go`） |
 | `internal/app` | 编辑器外壳：窗口、视图、命令、设置/键位 UI、Git/SSH 面板 |
 
@@ -181,13 +182,15 @@ Windows 安装器通过 `packaging/windows/installer.nsh`（`mygo.json` 的
   返回空（`runningUnderTest()` 置位 + argv0 `.test` 后缀双检，
   `settings_detect_test.go`），任何测试不得触碰真实用户设置。
 - **快速与全量**：`go test ./... -short` 跳过最慢的夹具重测试（本地快筛用）；
-  CI 跑全量。新增耗时夹具应登记进 `-short` 的跳过集。
-- **CI**（`.github/workflows/ci.yml`，push/PR 触发）：提交 blob 级 `gofmt -d`
-  为空、`go vet ./...`、`go tool mygo vet .`、`go tool staticcheck ./...`；
-  Ubuntu 跑 `go test -race ./...`，Windows 跑普通全量测试；
+  CI 跑全量（Windows app 用预编译 `tools/testshard` 无 `-short` 分片）。新增耗时夹具应登记进 `-short` 的跳过集。
+- **CI**（`.github/workflows/ci.yml`，`master` push 与 PR 触发）：提交 blob 级 `gofmt`
+  为空、`go vet ./...`、`go tool mygo vet .`、`go tool mygo i18n check -generated`、
+  `go tool staticcheck ./...`；Ubuntu 跑 `go test -race ./...`，Windows 跑普通全量测试；
   Linux 上另有 darwin/arm64 交叉编译检查（无 macOS runner）。
-- **发布门禁**（`release.yml` 的 verify job）：打 tag 前先过 gofmt/vet/mygo vet/
-  staticcheck/`go test -race` 全套，过了才打包多平台产物。
+- **发布门禁**（`release.yml` 的 verify job）：打 tag 或 `workflow_dispatch` 传 `tag` 时先过
+  gofmt/vet/mygo vet/staticcheck/`go test -race` 全套，verify 只建 draft Release；
+  `build-all`/`setup-windows` 上传核心产物后由 `publish` 校验非空并转正，macOS 打包在
+  `macos-14` 上独立运行。
 
 本地提交前最小自检：
 

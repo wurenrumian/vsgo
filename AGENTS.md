@@ -58,7 +58,7 @@
   - **`tmp/`（不进 git）**：过程记忆、决策取舍、调研与实验记录（文档用 `kebab-case-YYYY-MM-DD.md`）。
 - **Git 提交、版本与工作区**：
   - 提交信息走 Conventional Commits：`feat|fix|refactor|test|docs|chore|ci(scope): 简短说明`。
-  - 发版标签 `vX.Y.Z` 必须与 `mygo.json` `"version"`、`main.go` `appVersion` 三处严格一致。
+  - 发版标签 `vX.Y.Z` 必须与 `mygo.json` `"version"` 严格一致（`main.go` 通过 `//go:embed mygo.json` 读取版本号）。
   - 并行临时工作区统一 `vsgo-b<批次>-w<工号>`（分支 `wurenrumian/vsgo-b<批次>-w<工号>`），合入后立即清理。
   - **推送前 squash**：每次 `git push` 前把本次待推送的提交压成约 **5 个**（3–6 个，按功能/批次分组，不按数量硬切）；需要重写已推送历史时先留备份 tag（如 `pre-squash-YYYYMMDD`），并用 `--force-with-lease`。
   - **单日提交上限**：一天内的提交数尽量不超过 **50 个**；GitHub 热力图按默认分支的 author date/email 统计，超限时在推送前按功能压缩（必要时调整 author date）。
@@ -69,8 +69,8 @@
 go tool mygo build          # 正式构建（产物见上）
 go tool mygo dev            # 开发构建热重载
 go test ./internal/<pkg> -run '<Pattern>' -count=1   # 日常改动优先跑受影响包与局部用例
-go run ./tools/testshard -n 4 ./internal/app -short   # app 多进程分片，本地全量替代
-go test ./... -short -count=1                        # 生产行为/跨包变更或发版前；测试/文档改动交给 CI
+go run ./tools/testshard -n 4 ./internal/app          # app 预编译后多进程分片全量
+go test ./... -short -count=1                         # 快速筛查；全量/跨包/发版前由 CI 或分片跑
 go vet ./... ; go tool mygo vet . ; go tool staticcheck ./...
 gofmt -l .                  # 必须为空
 ```

@@ -6,7 +6,7 @@ import (
 	"vsgo/internal/lsp"
 )
 
-// T-0032①: location rows are "basename:line" (":col" when a line
+// ①: location rows are "basename:line" (":col" when a line
 // holds several places or the result is references), deduped by
 // (path, line, col), with the directory as Sub — project-relative
 // inside, absolute outside. The full file:// URI never titles a row.

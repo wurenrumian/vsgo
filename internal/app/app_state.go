@@ -111,6 +111,7 @@ type kbPageState struct {
 	keybindingAppTwoCount       int
 	keybindingEditorCount       int
 	kbReloadVer                 *ui.Signal[int]
+	kbDataVer                   *ui.Signal[int]
 	kbWatchWired                bool
 	kbPageOpen                  *ui.Signal[bool]
 	kbPageQuery                 *ui.Signal[string]
@@ -122,6 +123,11 @@ type kbPageState struct {
 	kbRecErr                    *ui.Signal[string]
 	kbRecEls                    map[string]*ui.ShortcutRecorderElement
 	kbRecSigs                   map[string]*ui.Signal[ui.KeyShortcut]
+	kbAllMemo                   *ui.Memo[[]kbUnifiedRow]
+	kbFilteredMemo              *ui.Memo[[]kbUnifiedRow]
+	kbCountsMemo                *ui.Memo[kbPageCounts]
+	kbRowsMemo                  *ui.Memo[[]kbDisplayRow]
+	kbListEl                    *ui.ListElement[kbDisplayRow, string]
 }
 
 // promptOverlayState holds the shared text-input and symbol-rename overlays.

@@ -3,6 +3,12 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 格式，版本号见
 `mygo.json` 的 `version`。
 
+## [Unreleased]
+
+### 优化
+
+- **稳定性、性能与工程加固（Wave 1–3）**：LSP 生命周期/并发与保存链路异步化、测试默认禁真实 `gopls` 并恢复 Windows 无 `-short` 分片全量；SSH 握手/SFTP 超时、命令探测合批与 `SIGTERM` 透传，远程打开/跳转/会话恢复后台预拉，DiffBase 在远程首帧同步安装（消除 gutter +6px 横跳）；缓存回收与 `bg.Gen` 守卫；流式搜索结果后台标注排序、JSX 单行扫描线性化、快捷键/提交列表 `ui.List` 虚拟化与 memo；`testshard` 预编译与 Windows 命令行分片、CI/Release 触发与 draft→publish 流程加固；`runtimeHub` 后台串行写盘、`keybindings.WriteRaws` 原子写盘、`buffers → lsp` 解耦（`internal/langid`）。
+
 ## [1.6.3] - 2026-12-15
 
 ### 优化
@@ -46,7 +52,7 @@
 
 ### 性能与工程
 
-- **大仓库与远程流畅度**：剩余 UI 线程同步 `Transport` IO 全部移至后台；`gitsvc` 去掉强制 `core.fsmonitor=false`、读写锁与网络锁解耦、跳过无子模块的 `submodule status`；缓存 `git ls-files` 与 LSP `findRoot`；`WalkAllCtx` 防符号链接环并剪枝常见目录；SSH 保活 3 次超时容错、取消先发 `SIGTERM`、细化 `resolveContext` 锁与路径。
+- **大仓库与远程流畅度**：剩余 UI 线程同步 `Transport` IO 全部移至后台；`gitsvc` 保守保留 `-c core.fsmonitor=false`、读写锁与网络锁解耦、跳过无子模块的 `submodule status`；缓存 `git ls-files` 与 LSP `findRoot`；`WalkAllCtx` 防符号链接环并剪枝常见目录；SSH 保活 3 次超时容错、取消先发 `SIGTERM`、细化 `resolveContext` 锁与路径。
 - **架构与发布工程**：抽离纯标准库 `internal/keybindings`、移除 `FolderPrefs` 手工镜像、`main.go` 嵌入 `mygo.json` 单一版本源；纯搬迁拆分全部超 900 行手写文件；加固 `release.yml`/`ci.yml`（消除并行 Release 竞态、CI 补 `i18n check -generated` 与 Windows 4 分片 `testshard`）；慢测试补 `testing.Short()` 分层。
 
 ### 修复

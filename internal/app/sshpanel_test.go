@@ -54,7 +54,7 @@ func genTestPubKey(t *testing.T) ssh.PublicKey {
 	return signer.PublicKey()
 }
 
-// TestSSHPanelConnectReachable is the T-0024 regression: at 1280x800 the
+// TestSSHPanelConnectReachable is the regression: at 1280x800 the
 // Connect button must sit inside the window, nothing may cover it, and
 // Tester.Click must reach it. Pre-fix the panel was in-flow above the
 // Fill-height editor pane and Connect (y≈316) was painted over.
@@ -118,7 +118,7 @@ func TestSSHPanelAliasFillsEmptyFields(t *testing.T) {
 		a.sshOpen.Set(true)
 		tt := ui.NewTester(a.View, 1280, 800)
 		tt.Advance(150 * time.Millisecond)
-		// T-0052: the config entry opens the panel in list state;
+		// the config entry opens the panel in list state;
 		// Custom… enters the manual form where the alias is typed.
 		if err := tt.Click("Custom…"); err != nil {
 			t.Fatalf("Custom… click: %v; texts=%q", err, tt.Texts())

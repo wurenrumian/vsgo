@@ -57,7 +57,7 @@ func TestSSHImportedHostsPanel(t *testing.T) {
 			t.Errorf("panel texts missing %q; texts=%q", want, texts)
 		}
 	}
-	// T-0052: with config entries the panel opens in list state —
+	// with config entries the panel opens in list state —
 	// saved hosts plus the Custom… entry, no manual form rows.
 	if !hasPanelText(texts, "Custom…") {
 		t.Errorf("panel missing Custom… entry; texts=%q", texts)
@@ -138,7 +138,7 @@ func TestSSHImportedHostsPanel(t *testing.T) {
 // TestSSHPanelNoSavedHostsShowsFormDirectly: no config file at the
 // seam path and no SSH recents -> no OpenSSH config section and no
 // empty list page: the panel opens straight in the manual form
-// (T-0052), with no Custom…/Back entries anywhere.
+// , with no Custom…/Back entries anywhere.
 func TestSSHPanelNoSavedHostsShowsFormDirectly(t *testing.T) {
 	a := newPanelTestApp(t) // sshConfigPath points at a nonexistent file
 	tt := ui.NewTester(a.View, 1280, 800)
@@ -164,7 +164,7 @@ func TestSSHPanelNoSavedHostsShowsFormDirectly(t *testing.T) {
 }
 
 // TestSSHPanelListEscAndCustomEntry covers the list state's
-// edges (T-0052): Esc closes the panel; Custom… enters the form;
+// edges: Esc closes the panel; Custom… enters the form;
 // reopening resets to the list even when closed from the form.
 func TestSSHPanelListEscAndCustomEntry(t *testing.T) {
 	cfgPath := filepath.Join(t.TempDir(), "config")

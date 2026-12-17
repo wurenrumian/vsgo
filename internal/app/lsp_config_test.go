@@ -37,7 +37,7 @@ func TestDestroyBundleDropsLSPBundleSnapshot(t *testing.T) {
 	}
 }
 
-// T-0036: workspace/configuration answers come from the merged
+// workspace/configuration answers come from the merged
 // effective settings (user + folder .vsgo/settings.json): a custom
 // folder section object is returned for its section; an unknown
 // section returns {}; the empty section returns the full object.

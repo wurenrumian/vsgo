@@ -161,7 +161,7 @@ func TestStatusBarIndentMenuAppliesToActiveDoc(t *testing.T) {
 	}
 }
 
-// T-0049: the branch item is a real button — clicking it switches to
+// the branch item is a real button — clicking it switches to
 // the Source Control view (setActivity("git")), it is not a label.
 func TestStatusBarBranchClickOpensSCM(t *testing.T) {
 	a, tt := openViewsApp(t, writeViewsFixture(t))
@@ -185,7 +185,7 @@ func TestStatusBarBranchClickOpensSCM(t *testing.T) {
 	}
 }
 
-// T-0049: Ln/Col opens the picker's ":" line mode for real — typing
+// Ln/Col opens the picker's ":" line mode for real — typing
 // a line number and Enter lands the caret on that line.
 func TestStatusBarLnColClickOpensLinePicker(t *testing.T) {
 	a, tt := openViewsApp(t, writeViewsFixture(t))
@@ -222,7 +222,7 @@ func TestStatusBarLnColClickOpensLinePicker(t *testing.T) {
 	}
 }
 
-// T-0049: the language-server item shows the active document's spec
+// the language-server item shows the active document's spec
 // state from the manager-fed lspStates (never while unknown, never
 // for a document whose language has no server), and its click opens
 // the panel that explains the state.
@@ -282,7 +282,7 @@ func TestStatusBarLSPClickFailedErrorsRunningProblems(t *testing.T) {
 	}
 }
 
-// T-0049 regression: the pre-existing diagnostic buttons keep their
+// regression: the pre-existing diagnostic buttons keep their
 // behavior — count toggles Problems, Errors(n) toggles Errors.
 func TestStatusBarDiagAndErrorsClicks(t *testing.T) {
 	a, tt := openViewsApp(t, writeViewsFixture(t))
@@ -310,7 +310,7 @@ func TestStatusBarDiagAndErrorsClicks(t *testing.T) {
 	}
 }
 
-// T-0038: the status-bar encoding item shows the active doc's real
+// the status-bar encoding item shows the active doc's real
 // on-disk coding and EOL (separate "GBK" + "LF" items), not the old
 // hardcoded "UTF-8". Bytes are built in-test with x/text encoders.
 func TestStatusBarShowsRealEncoding(t *testing.T) {

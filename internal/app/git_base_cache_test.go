@@ -14,7 +14,7 @@ import (
 	"vsgo/internal/transport"
 )
 
-// T-0067: refreshGit used to run one git show per open doc on every
+// refreshGit used to run one git show per open doc on every
 // save. The base cache is now keyed by the HEAD oid that rides along
 // with status --branch, so a refresh without a commit is a pure cache
 // hit — including the negative entry for an untracked file.

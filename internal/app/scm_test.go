@@ -93,7 +93,7 @@ func TestSCMGroupsCountsAndBasename(t *testing.T) {
 	}
 }
 
-// Explorer toolbar (T-0033 hover icon bar): New File reaches the
+// Explorer toolbar (hover icon bar): New File reaches the
 // shared prompt and creates at the selected folder; Collapse hides
 // deep rows; Refresh is present. Buttons are icon-only now, found
 // by their full-sentence labels.

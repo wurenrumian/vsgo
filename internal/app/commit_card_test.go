@@ -11,7 +11,7 @@ import (
 )
 
 // openCommitCard clicks the fixture's "init" commit in the SCM
-// history and waits for its stat card (T-0042).
+// history and waits for its stat card .
 func openCommitCard(t *testing.T, a *App, tt *ui.Tester) {
 	t.Helper()
 	if a.activity.Peek() != "git" || !a.sidebarVisible.Peek() {
@@ -34,7 +34,7 @@ func openCommitCard(t *testing.T, a *App, tt *ui.Tester) {
 	}
 }
 
-// T-0042: the commit card must not outlive the SCM view. Switching
+// the commit card must not outlive the SCM view. Switching
 // to Explorer/Search dismisses it, returning to Source Control does
 // not revive it, and clicking a commit again reopens it.
 func TestCommitCardDismissedOnViewSwitch(t *testing.T) {
@@ -80,7 +80,7 @@ func TestCommitCardDismissedOnViewSwitch(t *testing.T) {
 	openCommitCard(t, a, tt)
 }
 
-// T-0042: switching projects dismisses the previous project's card.
+// switching projects dismisses the previous project's card.
 func TestCommitCardClearedOnProjectSwitch(t *testing.T) {
 	skipIfShort(t)
 	t.Setenv("VSGO_SETTINGS", filepath.Join(t.TempDir(), "settings.json"))
@@ -104,7 +104,7 @@ func TestCommitCardClearedOnProjectSwitch(t *testing.T) {
 	}
 }
 
-// T-0069: a click outside the commit card closes it (the
+// a click outside the commit card closes it (the
 // picker-pattern transparent scrim, which consumes the click:
 // the card closes and nothing underneath activates), Esc
 // still closes it, and a click on a file row inside the card

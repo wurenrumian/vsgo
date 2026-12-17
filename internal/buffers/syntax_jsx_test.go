@@ -1,6 +1,7 @@
 package buffers
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui/editor"
@@ -246,5 +247,40 @@ func TestPlainJSStillUsesFrameworkLexer(t *testing.T) {
 	)
 	if lines[0].hasKind(t, editor.TokenTag) {
 		t.Error("plain .js files must not get JSX tag colors")
+	}
+}
+
+type countingBaseTokenizer struct {
+	base    editor.Tokenizer
+	scanned int
+}
+
+func (c *countingBaseTokenizer) Tokenize(line string, state uint64, toks []editor.Token) ([]editor.Token, uint64) {
+	c.scanned += len(line)
+	return c.base.Tokenize(line, state, toks)
+}
+
+// A minified line with many sibling JSX elements must not re-lex the whole
+// tail once per element.
+func TestJSXMinifiedSiblingsTokenizeWithoutTailRescan(t *testing.T) {
+	base := &countingBaseTokenizer{base: editor.LanguageNamed("JavaScript").Tokenizer}
+	tok := jsxTokenizer{base: base}
+	var b strings.Builder
+	b.WriteString("const x = [")
+	const n = 300
+	for i := 0; i < n; i++ {
+		if i > 0 {
+			b.WriteByte(',')
+		}
+		b.WriteString("<A/>")
+	}
+	b.WriteString("];")
+	line := b.String()
+	toks, _ := tok.Tokenize(line, 0, nil)
+	if len(toks) == 0 {
+		t.Fatal("no tokens")
+	}
+	if base.scanned > 4*len(line) {
+		t.Fatalf("base tokenizer scanned %d bytes for a %d-byte line, want linear", base.scanned, len(line))
 	}
 }

@@ -25,6 +25,28 @@ func sameLogCommits(x, y []gitsvc.LogCommit) bool {
 	return true
 }
 
+// commitListModel is the memoized COMMITS list input: the log and its
+// derived lane geometry, recomputed only when the log changes.
+type commitListModel struct {
+	commits []gitsvc.LogCommit
+	graph   []gitGraphRow
+	lanes   int
+}
+
+func buildCommitListModel(commits []gitsvc.LogCommit) commitListModel {
+	graph := gitGraphRows(commits)
+	lanes := 1
+	for _, g := range graph {
+		if g.Lanes > lanes {
+			lanes = g.Lanes
+		}
+	}
+	if lanes > 6 {
+		lanes = 6
+	}
+	return commitListModel{commits: commits, graph: graph, lanes: lanes}
+}
+
 // gitGraphRow is one commit's lane geometry in the SCM history graph.
 // Slots are stable: a lane keeps its x while it lives, and a new parent
 // takes the commit's freed slot or the first free one, so pass-through

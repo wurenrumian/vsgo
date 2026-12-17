@@ -11,7 +11,7 @@ import (
 	"vsgo/internal/transport"
 )
 
-// A3/T-0080: the save-time guard verdicts. The buffer is dirtied
+// A3/the save-time guard verdicts. The buffer is dirtied
 // first; the disk then changes underneath it (same-size and
 // different-size), is rewritten identically, vanishes, or stays
 // put. Chtimes pins the mtime so the same-size case cannot hide

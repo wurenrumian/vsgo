@@ -153,7 +153,7 @@ func TestBlameDirtyNoteAndNoActiveFile(t *testing.T) {
 // status is computed from (equal => no hunks; one differing line =>
 // that line's hunk). Three states: clean, one line edited, restored.
 //
-// attachBase installs synchronously on local projects (batch 21:
+// attachBase installs synchronously on local projects (
 // the async install landed a frame late and the framework's +6px
 // gutter slot visibly shifted the text on open), so the tracked
 // assertions below run with no poll: DiffBase must already be in

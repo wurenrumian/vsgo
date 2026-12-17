@@ -106,6 +106,7 @@ func (t jsxTokenizer) Tokenize(line string, state uint64, tokens []editor.Token)
 	st := decodeJSXState(state)
 	baseState := state & jsxBaseMask
 	out := tokens
+	var scratch []editor.Token
 	inJS := true
 	for pos := 0; pos < len(line); {
 		switch {
@@ -116,7 +117,7 @@ func (t jsxTokenizer) Tokenize(line string, state uint64, tokens []editor.Token)
 			if !inJS {
 				baseState = 0
 			}
-			pos = t.js(line, &st, &out, pos, &baseState)
+			pos = t.js(line, &st, &out, pos, &baseState, &scratch)
 			inJS = true
 		default:
 			pos = t.children(line, &st, &out, pos)
@@ -130,54 +131,77 @@ func (t jsxTokenizer) Tokenize(line string, state uint64, tokens []editor.Token)
 }
 
 // js lexes one run of JavaScript from pos with the framework's lexer, stopping
-// where JSX starts or an enclosing expression ends.
-func (t jsxTokenizer) js(line string, st *jsxState, out *[]editor.Token, pos int, baseState *uint64) int {
-	toks, next := t.base.Tokenize(line[pos:], *baseState, nil)
+// where JSX starts or an enclosing expression ends. It tokenizes up to the next
+// '<' when that byte is a standalone JS operator, so minified lines with many
+// sibling JSX elements scan each tail once instead of once per element.
+func (t jsxTokenizer) js(line string, st *jsxState, out *[]editor.Token, pos int, baseState *uint64, scratch *[]editor.Token) int {
 	cur := pos
 	var prevKind editor.TokenKind
 	var prevText string
 	havePrev := false
-	for _, tok := range toks {
-		end := pos + tok.End
-		seg := line[cur:end]
-		if tok.Kind == editor.TokenOperator {
-			if at := jsxStart(line, cur, seg, prevKind, prevText, havePrev); at >= 0 {
-				if at > cur {
-					addJSXToken(out, at, editor.TokenOperator)
-				}
-				addJSXToken(out, at+1, editor.TokenPunctuation)
-				st.inTag, st.namePending, st.closingTag = true, true, false
-				st.tagDepth = st.depth
-				return at + 1
+	for cur < len(line) {
+		rest := line[cur:]
+		dst := (*scratch)[:0]
+		var toks []editor.Token
+		var nextState uint64
+		if idx := strings.IndexByte(rest, '<'); idx >= 0 {
+			prefix := rest[:idx+1]
+			ptoks, pnext := t.base.Tokenize(prefix, *baseState, dst)
+			if n := len(ptoks); n > 0 && ptoks[n-1].Kind == editor.TokenOperator && ptoks[n-1].End == len(prefix) {
+				toks, nextState = ptoks, pnext
+			} else {
+				toks, nextState = t.base.Tokenize(rest, *baseState, dst)
 			}
+		} else {
+			toks, nextState = t.base.Tokenize(rest, *baseState, dst)
 		}
-		if tok.Kind == editor.TokenPunctuation && st.top() == jsxCtxExpr {
-			// A template literal's closing "}" is a TokenEscape, never
-			// punctuation, so only real code braces count here.
-			for k := 0; k < len(seg); k++ {
-				switch seg[k] {
-				case '{':
-					st.push(jsxCtxExpr)
-				case '}':
-					if st.top() == jsxCtxExpr {
-						st.pop()
-						if st.top() != jsxCtxExpr {
-							addJSXToken(out, cur+k+1, tok.Kind)
-							return cur + k + 1
+		*scratch = toks[:0]
+		baseOff := cur
+		for _, tok := range toks {
+			end := baseOff + tok.End
+			seg := line[cur:end]
+			if tok.Kind == editor.TokenOperator {
+				if at := jsxStart(line, cur, seg, prevKind, prevText, havePrev); at >= 0 {
+					if at > cur {
+						addJSXToken(out, at, editor.TokenOperator)
+					}
+					addJSXToken(out, at+1, editor.TokenPunctuation)
+					st.inTag, st.namePending, st.closingTag = true, true, false
+					st.tagDepth = st.depth
+					return at + 1
+				}
+			}
+			if tok.Kind == editor.TokenPunctuation && st.top() == jsxCtxExpr {
+				// A template literal's closing "}" is a TokenEscape, never
+				// punctuation, so only real code braces count here.
+				for k := 0; k < len(seg); k++ {
+					switch seg[k] {
+					case '{':
+						st.push(jsxCtxExpr)
+					case '}':
+						if st.top() == jsxCtxExpr {
+							st.pop()
+							if st.top() != jsxCtxExpr {
+								addJSXToken(out, cur+k+1, tok.Kind)
+								return cur + k + 1
+							}
 						}
 					}
 				}
+				addJSXToken(out, end, tok.Kind)
+			} else {
+				addJSXToken(out, end, tok.Kind)
 			}
-			addJSXToken(out, end, tok.Kind)
-		} else {
-			addJSXToken(out, end, tok.Kind)
+			if tok.Kind != editor.TokenText || strings.TrimSpace(seg) != "" {
+				prevKind, prevText, havePrev = tok.Kind, seg, true
+			}
+			cur = end
 		}
-		if tok.Kind != editor.TokenText || strings.TrimSpace(seg) != "" {
-			prevKind, prevText, havePrev = tok.Kind, seg, true
+		*baseState = nextState
+		if cur == baseOff {
+			return len(line)
 		}
-		cur = end
 	}
-	*baseState = next
 	return len(line)
 }
 

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // FileEntry is one VS Code keybindings.json row.
@@ -142,13 +143,46 @@ func FormatRaws(rows []json.RawMessage) []byte {
 }
 
 // WriteRaws writes rows as a format-preserving JSON array, creating parent dirs.
+// It writes a same-directory temp file and renames it into place so a crash
+// never leaves a torn keybindings.json.
 func WriteRaws(path string, rows []json.RawMessage) error {
-	if dir := filepath.Dir(path); dir != "" && dir != "." {
+	dir := filepath.Dir(path)
+	if dir != "" && dir != "." {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
 	}
-	return os.WriteFile(path, FormatRaws(rows), 0o644)
+	if dir == "" {
+		dir = "."
+	}
+	tmp, err := os.CreateTemp(dir, ".keybindings-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName)
+	if _, err := tmp.Write(FormatRaws(rows)); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	var renameErr error
+	for attempt := 0; attempt < 8; attempt++ {
+		if renameErr = os.Rename(tmpName, path); renameErr == nil {
+			return nil
+		}
+		if !os.IsPermission(renameErr) && !strings.Contains(strings.ToLower(renameErr.Error()), "being used by another process") {
+			break
+		}
+		time.Sleep(time.Duration(5+attempt*5) * time.Millisecond)
+	}
+	return renameErr
 }
 
 // NewRowRaw marshals a single key/command entry into raw JSON.

@@ -43,7 +43,7 @@ func openBatch20App(t *testing.T, files map[string]string) (*App, *ui.Tester, st
 	return a, tt, dir
 }
 
-// T-0040 余三项: the tab commands are registered File commands
+// 余三项: the tab commands are registered File commands
 // (chords are golden-asserted in commands_b1_test.go).
 func TestTabCommandsRegistered(t *testing.T) {
 	a := New()
@@ -70,7 +70,7 @@ func TestTabCommandsRegistered(t *testing.T) {
 	}
 }
 
-// T-0040 余三项: Ctrl+Tab cycling walks the tab-bar order with
+// 余三项: Ctrl+Tab cycling walks the tab-bar order with
 // wrap-around; one tab makes both directions a no-op.
 func TestNextPreviousEditor(t *testing.T) {
 	a, _, _ := openBatch20App(t, map[string]string{
@@ -109,7 +109,7 @@ func TestNextPreviousEditor(t *testing.T) {
 	}
 }
 
-// T-0040 余三项: CloseDoc pushes onto the reopen stack; reopen
+// 余三项: CloseDoc pushes onto the reopen stack; reopen
 // pops newest-first, skips vanished files, and an empty stack is
 // a silent no-op.
 func TestReopenClosedEditor(t *testing.T) {
@@ -139,7 +139,7 @@ func TestReopenClosedEditor(t *testing.T) {
 	}
 }
 
-// T-0040 余三项: a closed file deleted from disk is discarded by
+// 余三项: a closed file deleted from disk is discarded by
 // reopen, which lands on the next older entry.
 func TestReopenSkipsDeletedFile(t *testing.T) {
 	a, _, dir := openBatch20App(t, map[string]string{
@@ -161,7 +161,7 @@ func TestReopenSkipsDeletedFile(t *testing.T) {
 	}
 }
 
-// T-0040 余三项: switching projects clears the reopen stack, so
+// 余三项: switching projects clears the reopen stack, so
 // reopen never resurrects the other project's files.
 func TestReopenStackClearedOnProjectSwitch(t *testing.T) {
 	a, tt, _ := openBatch20App(t, map[string]string{"a.go": "package a\n"})
@@ -185,7 +185,7 @@ func TestReopenStackClearedOnProjectSwitch(t *testing.T) {
 	}
 }
 
-// T-0040 余三项: saveAs writes the buffer to the target under the
+// 余三项: saveAs writes the buffer to the target under the
 // doc's coding, redirects the doc, leaves the old path's disk
 // content alone, and lands clean.
 func TestSaveAs(t *testing.T) {

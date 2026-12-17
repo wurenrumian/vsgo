@@ -11,7 +11,7 @@ import (
 	"vsgo/internal/buffers"
 )
 
-// T-0057/A1: a launch hand-off before the first View queues the
+// /A1: a launch hand-off before the first View queues the
 // project+files; the first View opens the project and then every
 // in-project file (last one active).
 func TestOpenLaunchPathsQueuesBeforeFirstView(t *testing.T) {

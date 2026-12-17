@@ -6,7 +6,7 @@ import (
 	"vsgo/internal/transport"
 )
 
-// T-0078: a parked (or destroyed) bundle's watcher flush is
+// a parked (or destroyed) bundle's watcher flush is
 // dropped at the postRun entry — it must not run syncWatches
 // against the active project (observable: a stale treeOpen entry
 // survives) and must not bump rootsVersion. The active bundle's

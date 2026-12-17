@@ -15,7 +15,6 @@ import (
 	"github.com/fsnotify/fsnotify"
 
 	"vsgo/internal/bg"
-	"vsgo/internal/locales"
 	isettings "vsgo/internal/settings"
 )
 
@@ -39,6 +38,11 @@ type runtimeHub struct {
 	projectOwner map[string]string        // projectKey -> owning slot
 	projects     map[string]sharedProject // projectKey -> registry entry
 	winStates    []isettings.WindowState
+	writeCh      chan *hubPublishJob
+	stopCh       chan struct{}
+	workerOnce   sync.Once
+	stopOnce     sync.Once
+	publishMu    sync.Mutex
 }
 type hubBasis struct {
 	prefs map[string]json.RawMessage
@@ -60,6 +64,8 @@ func newRuntimeHub(file string) *runtimeHub {
 		appSlot:      map[*App]string{},
 		projectOwner: map[string]string{},
 		projects:     map[string]sharedProject{},
+		writeCh:      make(chan *hubPublishJob),
+		stopCh:       make(chan struct{}),
 	}
 	if file != "" {
 		loaded := loadSettings(file)
@@ -314,115 +320,8 @@ func (h *runtimeHub) publishPrefs(src *App) { h.publishAll(src) }
 // publishState writes src's dirty partitions (see publishAll).
 func (h *runtimeHub) publishState(src *App) { h.publishAll(src) }
 
-// publishAll is the single-writer save: 3-way splice src's dirty keys
-// onto disk under the hub lock, advance snapshots, then broadcast the
-// merged result to other windows. Per-window basis (src's partitions
-// at its last publish) keeps stale shared keys in other windows from
-// looking dirty when they publish before the broadcast is pumped.
-func (h *runtimeHub) publishAll(src *App) {
-	if src == nil || h.file == "" {
-		return
-	}
-	refusedFuture := false
-	h.mu.Lock()
-	// Publish a copy: the canonical Windows snapshot and its main
-	// top-level mirror belong on disk, but src's own window fields
-	// (its settings copy drives its signals) must survive publish.
-	pubSettings := src.settings
-	if len(h.winStates) > 0 {
-		pubSettings.Windows = cloneWindowStates(h.winStates)
-		pubSettings.ApplyMainWindowMirror()
-		src.settings.Windows = pubSettings.Windows
-	}
-	curPrefs, curState := partitionSettingsMaps(pubSettings)
-	basis := h.basis[src]
-	snapPrefs := basis.prefs
-	if snapPrefs == nil {
-		snapPrefs = h.snapPrefs
-	}
-	snapState := basis.state
-	if snapState == nil {
-		snapState = h.snapState
-	}
-	if snapPrefs == nil {
-		snapPrefs = map[string]json.RawMessage{}
-	}
-	if snapState == nil {
-		snapState = map[string]json.RawMessage{}
-	}
-
-	writeWhole := func() bool {
-		if err := saveSettingsFile(h.file, pubSettings); err != nil {
-			return false
-		}
-		prefs, state := partitionSettingsMaps(pubSettings)
-		h.snapPrefs, h.snapState = prefs, state
-		h.basis[src] = hubBasis{prefs: cloneRawMap(curPrefs), state: cloneRawMap(curState)}
-		src.settingsMod = settingsFileModTime(h.file)
-		h.noteWrittenLocked()
-		return true
-	}
-
-	diskPrefs, diskState, err := readDiskPartitions(h.file)
-	var loaded Settings
-	switch {
-	case err != nil && isFutureVersion(err):
-		refusedFuture = true
-	case err != nil:
-		if !writeWhole() {
-			h.mu.Unlock()
-			return
-		}
-		loaded = loadSettings(h.file)
-	default:
-		outPrefs, outState, merr := mergeSettingsPartitions(diskPrefs, diskState, curPrefs, curState, snapPrefs, snapState)
-		if merr != nil {
-			if !writeWhole() {
-				h.mu.Unlock()
-				return
-			}
-			loaded = loadSettings(h.file)
-			break
-		}
-		if werr := writeSettingsPartitions(h.file, outPrefs, outState); werr != nil {
-			h.mu.Unlock()
-			return
-		}
-		h.snapPrefs, h.snapState = cloneRawMap(outPrefs), cloneRawMap(outState)
-		h.basis[src] = hubBasis{prefs: cloneRawMap(curPrefs), state: cloneRawMap(curState)}
-		src.settingsMod = settingsFileModTime(h.file)
-		h.noteWrittenLocked()
-		loaded = loadSettings(h.file)
-	}
-	if h.saveSrc == src && h.saveTimer != nil {
-		h.saveTimer.Stop()
-		h.saveTimer = nil
-		h.saveSrc = nil
-	}
-	targets := append([]*App(nil), h.order...)
-	h.mu.Unlock()
-
-	if refusedFuture {
-		msg := locales.ToastSettingsNotSavedNewer(h.file)
-		src.postRun(func() { src.toastMsg(msg) })
-		return
-	}
-	for _, other := range targets {
-		if other == src {
-			continue
-		}
-		other.postRun(func() { other.applyBroadcast(loaded) })
-	}
-}
-
 func isFutureVersion(err error) bool {
 	return errors.Is(err, isettings.ErrFutureVersion)
-}
-
-func (h *runtimeHub) noteWrittenLocked() {
-	if data, err := os.ReadFile(h.file); err == nil {
-		h.hash.Store(data)
-	}
 }
 
 func (h *runtimeHub) scheduleSave(src *App) {
@@ -465,6 +364,7 @@ func (h *runtimeHub) cancelPendingSave(a *App) bool {
 }
 
 func (h *runtimeHub) stop() {
+	h.stopOnce.Do(func() { close(h.stopCh) })
 	h.mu.Lock()
 	if h.saveTimer != nil {
 		h.saveTimer.Stop()

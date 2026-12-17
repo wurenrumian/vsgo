@@ -16,7 +16,7 @@ import (
 	"vsgo/internal/transport"
 )
 
-// T-0060: the recent-projects picker (command + "recent" mode).
+// the recent-projects picker (command + "recent" mode).
 
 func TestPickItemsFromRecentsContentAndSearch(t *testing.T) {
 	local := RecentProject{Kind: "local", Path: filepath.Join("some", "where", "projx")}
@@ -164,7 +164,7 @@ func TestRecentPickerEmptyEscCloses(t *testing.T) {
 	}
 }
 
-// T-0060: re-selecting the current local folder is a no-op — no
+// re-selecting the current local folder is a no-op — no
 // confirm, no buffers rebuild — even with a dirty document open.
 func TestOpenProjectLocalSameRootNoOpDirty(t *testing.T) {
 	a, _ := openTreeApp(t)
@@ -206,7 +206,7 @@ func TestOpenProjectLocalSameRootNoOpDirty(t *testing.T) {
 	}
 }
 
-// T-0060: session keys. There is no fake *transport.SSH seam (its cfg
+// session keys. There is no fake *transport.SSH seam (its cfg
 // is unexported and only NewSSHContext stores one), so the SSH key
 // shape is asserted through sshSessionKey — the exact builder
 // projectKeyFor delegates to with the transport's accessors — plus
@@ -267,7 +267,7 @@ func TestProjectKeyForLocalSessionKey(t *testing.T) {
 	}
 }
 
-// T-0060: an UnknownHostKeyError from a recent-SSH dial joins the
+// an UnknownHostKeyError from a recent-SSH dial joins the
 // panel trust flow; Trust retries through dialPanelSSH to success.
 func TestOpenRecentSSHUnknownHostKeyTrustFlow(t *testing.T) {
 	a := newPanelTestApp(t)

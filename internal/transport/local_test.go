@@ -90,7 +90,7 @@ func TestLocalRun(t *testing.T) {
 	}
 }
 
-// T-0032③: ReadAbs reads outside the project root; directories and
+// ③: ReadAbs reads outside the project root; directories and
 // missing files error like Read does.
 func TestLocalReadAbsOutsideRoot(t *testing.T) {
 	root := t.TempDir()
@@ -115,7 +115,7 @@ func TestLocalReadAbsOutsideRoot(t *testing.T) {
 	}
 }
 
-// T-0032③: AbsFromURI decodes file URIs to absolute OS paths with
+// ③: AbsFromURI decodes file URIs to absolute OS paths with
 // no root judgment (URIToRel keeps owning the inside-root call).
 func TestLocalAbsFromURI(t *testing.T) {
 	lt, err := NewLocal(t.TempDir())

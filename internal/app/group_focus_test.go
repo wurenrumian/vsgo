@@ -7,7 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// T-0105 follow-up: moving the pointer between split panes must not
+// follow-up: moving the pointer between split panes must not
 // steal the group's focus (which restyles the tab bar, moves the caret
 // and saves under onFocusChange). Only a press, key or text does.
 func TestSplitHoverDoesNotMoveGroupFocus(t *testing.T) {

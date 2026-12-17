@@ -14,7 +14,7 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
-	"vsgo/internal/lsp"
+	"vsgo/internal/langid"
 	"vsgo/internal/transport"
 )
 
@@ -173,9 +173,9 @@ func (d *Doc) LanguageID() string {
 		return ""
 	}
 	if d.External() {
-		return lsp.LanguageIDForPath(d.Abs)
+		return langid.ForPath(d.Abs)
 	}
-	return lsp.LanguageIDForPath(d.Rel)
+	return langid.ForPath(d.Rel)
 }
 
 func (d *Doc) Snapshot() editor.Snapshot { return d.Buffer.Snapshot() }

@@ -16,7 +16,7 @@ import (
 )
 
 // mustEncodeText encodes s with enc for fixtures built in-test (no
-// binary fixture files, T-0038).
+// binary fixture files, ).
 func mustEncodeText(t *testing.T, enc *encoding.Encoder, s string) []byte {
 	t.Helper()
 	out, err := enc.Bytes([]byte(s))
@@ -36,7 +36,7 @@ func utf16Bytes(t *testing.T, order unicode.Endianness, s string) []byte {
 	return mustEncodeText(t, unicode.UTF16(order, unicode.UseBOM).NewEncoder(), s)
 }
 
-// T-0038: decode→encode round-trip per coding. wantReenc defaults to
+// decode→encode round-trip per coding. wantReenc defaults to
 // the input bytes; EOL-normalization cases state their own.
 func TestDecodeEncodeRoundTrip(t *testing.T) {
 	utf16le := utf16Bytes(t, unicode.LittleEndian, "你好，世界\n")
@@ -91,7 +91,7 @@ func TestDecodeEncodeRoundTrip(t *testing.T) {
 	}
 }
 
-// T-0038: a truncated UTF-16 stream (BOM + odd trailing byte) is the
+// a truncated UTF-16 stream (BOM + odd trailing byte) is the
 // one input decodeText refuses — Open surfaces it as binary.
 func TestDecodeTruncatedUTF16Refused(t *testing.T) {
 	if _, _, ok := decodeText([]byte{0xFF, 0xFE, 'a'}); ok {
@@ -99,7 +99,7 @@ func TestDecodeTruncatedUTF16Refused(t *testing.T) {
 	}
 }
 
-// T-0038: runes the target charset cannot represent degrade to '?'
+// runes the target charset cannot represent degrade to '?'
 // on save instead of failing it or switching charsets.
 func TestEncodeUnrepresentableRuneDegrades(t *testing.T) {
 	for _, kind := range []textEncoding{encGBK, encWindows1252} {
@@ -114,10 +114,10 @@ func TestEncodeUnrepresentableRuneDegrades(t *testing.T) {
 	}
 }
 
-// T-0038 Open integration: GBK and UTF-16LE files open (UTF-16 past
+// Open integration: GBK and UTF-16LE files open (UTF-16 past
 // the NUL sniff via its BOM), expose text+meta, and Save reproduces
 // the original bytes; a NUL-bearing file without a BOM is still
-// refused as binary (pre-T-0038 semantics).
+// refused as binary (pre-semantics).
 func TestOpenDecodesAndSaveReproduces(t *testing.T) {
 	dir := t.TempDir()
 	gbk := gbkBytes(t, "你好，世界\n")
@@ -177,7 +177,7 @@ func TestOpenDecodesAndSaveReproduces(t *testing.T) {
 	}
 }
 
-// T-0038: an external change that only re-codes the same text adopts
+// an external change that only re-codes the same text adopts
 // the new coding on a clean reload; a dirty buffer conflicts and
 // keeps its own text and coding untouched.
 func TestApplyExternalAdoptsNewCoding(t *testing.T) {
@@ -235,7 +235,7 @@ func TestApplyExternalAdoptsNewCoding(t *testing.T) {
 	}
 }
 
-// T-0038 regression: a CRLF file whose buffer is untouched must not
+// regression: a CRLF file whose buffer is untouched must not
 // read as externally changed — the snapshot is LF internally, so the
 // equality check has to run on re-encoded on-disk bytes.
 func TestApplyExternalUnchangedCRLFIsNone(t *testing.T) {

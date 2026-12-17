@@ -495,7 +495,7 @@ func runGallery(t *testing.T, dir string) {
 	galleryShot(t, tt, dir, "problems")
 	a.showProblems.Set(false)
 	tt.Advance(100 * time.Millisecond)
-	// Errors panel with one recorded failure (batch3_test way).
+	// Errors panel with one recorded failure.
 	a.recordError("gallery: boom")
 	a.showErrors.Set(true)
 	galleryShot(t, tt, dir, "errors")

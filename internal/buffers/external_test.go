@@ -15,7 +15,7 @@ import (
 
 func testModTime() time.Time { return time.Unix(1_700_000_000, 0) }
 
-// T-0032③: an external doc decodes through the shared chain (GBK
+// ③: an external doc decodes through the shared chain (GBK
 // meta sticks), names itself by the absolute base, and Save refuses
 // with ErrExternalReadonly leaving the bytes untouched.
 func TestOpenExternalGBKReadonly(t *testing.T) {
@@ -81,7 +81,7 @@ func TestOpenExternalGBKReadonly(t *testing.T) {
 	}
 }
 
-// T-0032③: SaveAll skips external docs without interrupting the
+// ③: SaveAll skips external docs without interrupting the
 // batch — the project doc still saves, the external file is
 // untouched even with a (API-forced) dirty external buffer.
 func TestSaveAllSkipsExternal(t *testing.T) {
@@ -123,7 +123,7 @@ func TestSaveAllSkipsExternal(t *testing.T) {
 	}
 }
 
-// T-0032③: external docs are never polled — Fetch/Apply/Check all
+// ③: external docs are never polled — Fetch/Apply/Check all
 // report no-change even after the file changes on disk.
 func TestExternalNeverPolled(t *testing.T) {
 	lt, err := transport.NewLocal(t.TempDir())

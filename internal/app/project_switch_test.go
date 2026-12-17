@@ -70,7 +70,7 @@ func TestOpenProjectForcesSessionSnapshot(t *testing.T) {
 	}
 }
 
-// Residual spot-check (T-0059): the standalone commit-diff pair is
+// Residual spot-check: the standalone commit-diff pair is
 // the easiest damaging leftover — the main view renders it whenever
 // commitDiff != "" && diffState != nil, flashing the old project's
 // diff over the new project — so assert that pair plus the cheap

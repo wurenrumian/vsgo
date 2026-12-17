@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// T-0050 A4 tranche 1: two Apps in one process must not share
+// A4 tranche 1: two Apps in one process must not share
 // mutable state. The former package-level sync.Map registries
 // (app-icon signals, settings-panel states) are per-App fields
 // now; settings/watcher state was always per-App and stays so —

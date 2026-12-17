@@ -16,7 +16,7 @@ func openFilesPickerPoll(t *testing.T, a *App, tt *ui.Tester) []pickItem {
 	t.Helper()
 	tt.Key(ui.Cmd, ui.KeyP)
 	if !pollUntil(tt, func() bool {
-		return a.pickerOpen.Peek() && len(a.pickerItems.Peek()) > 0
+		return a.pickerOpen.Peek() && !a.pickerLoading.Peek() && len(a.pickerItems.Peek()) > 0
 	}) {
 		t.Fatalf("files picker did not open with items; open=%v texts=%q",
 			a.pickerOpen.Peek(), tt.Texts())
@@ -25,7 +25,7 @@ func openFilesPickerPoll(t *testing.T, a *App, tt *ui.Tester) []pickItem {
 	return a.pickerItems.Peek()
 }
 
-// Clicking outside the picker card closes it (T-0055); clicking
+// Clicking outside the picker card closes it ; clicking
 // blank card area does not; clicking a list row chooses it.
 func TestPickerClickOutsideClosesFilesMode(t *testing.T) {
 	a, tt := openTreeApp(t)
@@ -52,7 +52,7 @@ func TestPickerClickOutsideClosesFilesMode(t *testing.T) {
 
 	// Click the second list row: first row top follows the results
 	// row + gap 6; rows are RowHeight 24. Mid-card x lands in the
-	// row. A single click enters the row (T-0073): it chooses and
+	// row. A single click enters the row : it chooses and
 	// runs the field's Enter path (floating open), closing the
 	// picker — no second click needed.
 	second := a.pickerItems.Peek()[1]
@@ -120,7 +120,7 @@ func pickerCardAnchorFor(t *testing.T, a *App, tt *ui.Tester) ui.Rect {
 	return r
 }
 
-// T-0032②: Esc closes the picker (and the settings panel) even
+// ②: Esc closes the picker (and the settings panel) even
 // when the keyboard focus is not in its Filter/search field —
 // the framework OverlayShortcut path, not the field's OnKey.
 // The Filter-local Esc and arrows/Enter keep working (the

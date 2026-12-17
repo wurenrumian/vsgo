@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// T-0033: the Explorer header is the project row plus its hover
+// the Explorer header is the project row plus its hover
 // icon bar (new file/folder, refresh, collapse all) — the old
 // always-visible text row (New File / New Folder / Reveal /
 // Refresh / Collapse) is gone, and the icons are wired: Collapse

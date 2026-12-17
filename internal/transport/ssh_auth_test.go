@@ -13,7 +13,7 @@ import (
 	"vsgo/internal/transport"
 )
 
-// T-0021 T5: a security-key (sk-*) identity file can never be parsed
+// T5: a security-key (sk-*) identity file can never be parsed
 // as a plain private key; the dial must say so and point at
 // `ssh-add -K` instead of silently falling through to the next
 // auth method. Detection is by file name or by the sk-* type string

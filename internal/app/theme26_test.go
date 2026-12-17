@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// T-0077: the theme buttons' icon and tooltip follow the
+// the theme buttons' icon and tooltip follow the
 // *effective appearance* (dark/light actually showing), with the
 // mode (follow-system / folder override) kept as tooltip text.
 // Matrix: {system+OS dark, system+OS light, forced dark, forced
@@ -42,7 +42,7 @@ func TestThemeAppearanceMatrix(t *testing.T) {
 	}
 }
 
-// T-0077 regression: effectiveDark must follow the folder override
+// regression: effectiveDark must follow the folder override
 // (applyTheme already did), not just the user preference — with
 // folder=dark and user=light the window shows dark, so the
 // buttons' darkNow must be true.

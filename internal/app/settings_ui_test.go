@@ -47,7 +47,7 @@ func (r *recordingTransport) readCount(rel string) int {
 	return n
 }
 
-// T-0018 schemaVersion: a hand-written v1 file (no schemaVersion) loads
+// schemaVersion: a hand-written v1 file (no schemaVersion) loads
 // with the same field semantics, saves as the current version, and
 // re-reads unchanged.
 func TestSettingsSchemaVersionRoundTrip(t *testing.T) {

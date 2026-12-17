@@ -100,7 +100,7 @@ func TestOpenBinaryAndImagePreviews(t *testing.T) {
 	}
 }
 
-// Batch33 (T-0082): a touch (same bytes, newer mtime) must update
+// a touch (same bytes, newer mtime) must update
 // DiskMod in ApplyExternal's unchanged branch — otherwise
 // FetchExternal re-reads the file every poll round forever.
 func TestApplyExternalTouchUpdatesDiskModAndStopsReread(t *testing.T) {
@@ -137,7 +137,7 @@ func TestApplyExternalTouchUpdatesDiskModAndStopsReread(t *testing.T) {
 	}
 }
 
-// Batch33: an on-disk file that grows past MaxOpenSize must never
+// an on-disk file that grows past MaxOpenSize must never
 // be pulled into RAM by the poller / reload / conflict paths.
 func TestOversizeExternalNeverReadUnbounded(t *testing.T) {
 	dir := t.TempDir()
@@ -168,7 +168,7 @@ func TestOversizeExternalNeverReadUnbounded(t *testing.T) {
 	}
 }
 
-// Batch33: concurrent poller (FetchExternal/Docs) vs UI-thread
+// concurrent poller (FetchExternal/Docs) vs UI-thread
 // Open/Close/Save must be race-free. Run with -race.
 func TestManagerConcurrentPollVsEditRace(t *testing.T) {
 	dir := t.TempDir()
@@ -214,7 +214,7 @@ func TestManagerConcurrentPollVsEditRace(t *testing.T) {
 	wg.Wait()
 }
 
-// Batch33: the exported DecodeText/EncodeText pair round-trips
+// the exported DecodeText/EncodeText pair round-trips
 // GBK CRLF and UTF-16LE BOM exactly (closed-file replace-all).
 func TestDecodeEncodeTextExportedRoundTrip(t *testing.T) {
 	gbk := gbkBytes(t, "你好 deep\r\n")

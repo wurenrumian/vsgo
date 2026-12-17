@@ -11,7 +11,7 @@ import (
 	"vsgo/internal/lsp"
 )
 
-// T-0032③: a definition landing outside the project (but on this
+// ③: a definition landing outside the project (but on this
 // machine) opens a read-only external doc instead of the historical
 // refusal — content right, caret on the landing line/col, no LSP
 // wiring (no wired flag, no completion/hover callbacks), and Save

@@ -11,7 +11,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// Benchmark scales (T-0023). Kept in one place so a number in a
+// Benchmark scales . Kept in one place so a number in a
 // report can be traced to its input size.
 const (
 	benchPickerItems    = 1000 // synthetic quick-pick candidates

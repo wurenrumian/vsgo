@@ -4,8 +4,9 @@ import (
 	"context"
 	"path"
 	"sort"
-	"strings"
 	"time"
+
+	"vsgo/internal/langid"
 )
 
 // Spec describes one language server. Servers for a language form a
@@ -135,13 +136,7 @@ func SpecForLanguage(languageID string) (Spec, bool) {
 
 // LanguageIDForPath maps a path to a languageID, or "" if unserved.
 func LanguageIDForPath(relPath string) string {
-	ext := strings.ToLower(path.Ext(relPath))
-	for _, s := range registry {
-		if id, ok := s.Extensions[ext]; ok {
-			return id
-		}
-	}
-	return ""
+	return langid.ForPath(relPath)
 }
 
 // LanguageInfo is one served languageID with its extensions.

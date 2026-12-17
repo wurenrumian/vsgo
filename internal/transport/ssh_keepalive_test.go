@@ -261,7 +261,7 @@ func assertCleanClosedOps(t *testing.T, st *transport.SSH) {
 	}
 }
 
-// T-0021 T7: server kills the live connection mid-session; the next
+// T7: server kills the live connection mid-session; the next
 // keepalive probe fails, the transport performs a full Close
 // (closed=true), and later ops fail with the clean closed error
 // instead of raw dead-SFTP errors. Before the fix the probe only
@@ -291,7 +291,7 @@ func TestSSHServerKillActiveKeepAliveClosesClient(t *testing.T) {
 	}
 }
 
-// T-0021 T7 / batch-25 H5 end-to-end: while parked (keepalive
+// T7 / H5 end-to-end: while parked (keepalive
 // paused) the server kills the connection and nothing notices —
 // no probes run, the transport stays open. On resume (app
 // activate) the next probe fails and closes the transport, the
@@ -322,7 +322,7 @@ func TestSSHServerKillWhileParkedDiscoveredOnResume(t *testing.T) {
 	assertCleanClosedOps(t, st)
 }
 
-// T-0021 T7 (stall half): a server that accepts the connection but
+// T7 (stall half): a server that accepts the connection but
 // never replies to keepalive requests must not pin the probe
 // goroutine forever. The reply wait is bounded by one interval;
 // on timeout the transport closes with a timed-out log line.

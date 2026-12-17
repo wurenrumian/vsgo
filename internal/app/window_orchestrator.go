@@ -343,7 +343,7 @@ func (o *windowOrchestrator) flushAllWindows() {
 	}
 	o.captureAllWindows()
 	if pub := o.publisherApp(); pub != nil {
-		pub.saveSettings()
+		pub.saveSettingsSync()
 	}
 }
 

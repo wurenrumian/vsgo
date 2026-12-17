@@ -241,7 +241,7 @@ func (g *gatedSearchTransport) Launch(ctx context.Context, dirRel, name string, 
 	return nopWriteCloser{}, pr, func() error { return nil }, nil
 }
 
-// T-0020: remote search now streams through Transport.Launch like the
+// remote search now streams through Transport.Launch like the
 // local path; results appear while rg is still running, not only after
 // exit.
 func TestStreamingRemoteSearchPublishesBeforeExit(t *testing.T) {

@@ -9,9 +9,11 @@
 | app 分片 | `go run ./tools/testshard -n 4 ./internal/app -short` | 本地需要 app 全量时用多核 |
 | 全量 | `go test ./...` | CI 权威门禁；本地只在生产行为/跨包变更或发版前跑 |
 
-`internal/app` 现含 1,030+ 个顶层测试。`tools/testshard` 把顶层测试按名字分成 N 个独立
-`go test` 进程；4 是当前测试过的稳定默认值，更高分片数会放大 Windows 句柄清理和墙钟断言，
-不建议日常使用。
+`internal/app` 现含 1,050+ 个顶层测试。`tools/testshard` 先用 `go test -c` 预编译一次测试
+二进制，再把顶层测试按名字分成 N 个独立进程并发执行（每个进程以包目录为工作目录，环境与
+`go test` 一致）；单个分片的 `-run` 模式若超过 12KB 会自动拆成多段顺序执行，避开 Windows
+32KB 命令行上限。4 是当前测试过的稳定默认值，更高分片数会放大 Windows 句柄清理和墙钟断言，
+不建议日常使用。CI 的 Windows 腿已跑完整 app 套件（不再带 `-short`）。
 
 ## 为什么不用 t.Parallel
 
@@ -29,7 +31,8 @@ go run ./tools/testshard -n 2 -list '^TestEditorWindow' ./internal/app
 - `-n`：分片数，默认 4。
 - `-procs`：每个分片的 `GOMAXPROCS`，默认 2；0 表示继承。
 - `-list`：用于列出并筛选顶层测试名的正则，默认 `^Test`。
-- `-count=1` 会自动追加；显式传 `-count` 时不重复追加。
+- 其余测试参数（如 `-short`、`-v`、`-count=1`）会翻译为测试二进制的 `-test.*` 参数后透传；
+  `-count=1` 会自动追加，显式传 `-count` 时不重复追加。
 - 不支持自己传 `-run`（分片器需要独占该参数）。
 - 任一 shard 失败时整体退出码为 1，并打印该分片的完整输出。
 
@@ -115,8 +118,18 @@ VSGO_GALLERY=gallery go test ./internal/app -run TestScreenshotUI -count=1
 
 ## CI
 
-- Linux：`go test -race . ./internal/...`
-- Windows：`go test . ./internal/...`
-- 另有 `gofmt`、`go vet`、`go tool mygo vet .`、`staticcheck`。
+- 触发：`push` 仅 `master` 分支 + `pull_request`（tag 发版由 `release.yml` 负责，避免双跑）。
+- Linux：`go test -race . ./internal/... ./tools/...`；Windows：非 app 包 `go test`，app 用
+  `tools/testshard -n 4 ./internal/app` 跑无 `-short` 全量。
+- 另有 `gofmt`（`git archive HEAD` 提取已提交 LF blob 后一次 `gofmt -l`）、`go vet`、
+  `go tool mygo vet .`、`go tool mygo i18n check -generated`、`staticcheck`。
 - 本地测试重组、改名、文档改动不重复拉全量；推送后以 CI 为准。
 - 生产代码或跨包行为变更：合并前本地跑一次全量，发版前再跑一次。
+
+## 发布流程
+
+`release.yml` 由 `v*` tag 或 `workflow_dispatch`（必填已存在的 `tag` 输入）触发：
+`verify` 创建 draft Release；`build-all`（Linux/macOS 交叉编译）与 `setup-windows` 上传核心
+产物；`publish` 校验 `.deb`/`.rpm`/`vsgo.exe`/`vsgo-setup-*.exe`/`.tar.gz` 存在后把 draft 转正；
+`package-macos` 在 `macos-14` 上补 `.dmg`/`.pkg` 并可在转正后继续上传。无私钥时跳过
+`update-*.json` 上传；`SHA256SUMS-windows.txt` 固定 LF 换行。

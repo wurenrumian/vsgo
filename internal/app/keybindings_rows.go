@@ -202,6 +202,39 @@ type kbPageCounts struct {
 	Conflicts int
 }
 
+// kbDisplayRow is one virtualized row in the shortcuts page: either a
+// category/group header or a command row.
+type kbDisplayRow struct {
+	Key    string
+	Header string
+	Row    kbUnifiedRow
+	ByKey  bool
+}
+
+func buildKBDisplayRows(filtered []kbUnifiedRow, view int) []kbDisplayRow {
+	out := make([]kbDisplayRow, 0, len(filtered)+8)
+	if view == 1 {
+		assigned, unassigned := kbByKeyRows(filtered)
+		for _, r := range assigned {
+			out = append(out, kbDisplayRow{Key: "r\x001\x00" + r.ID, Row: r, ByKey: true})
+		}
+		if len(unassigned) > 0 {
+			out = append(out, kbDisplayRow{Key: "h\x001\x00unassigned", Header: locales.KeybindingsUnassigned()})
+			for _, r := range unassigned {
+				out = append(out, kbDisplayRow{Key: "r\x001\x00" + r.ID, Row: r, ByKey: true})
+			}
+		}
+		return out
+	}
+	for _, g := range kbGroupByCategory(filtered) {
+		out = append(out, kbDisplayRow{Key: "h\x000\x00" + g.Category, Header: g.Category})
+		for _, r := range g.Rows {
+			out = append(out, kbDisplayRow{Key: "r\x000\x00" + r.ID, Row: r})
+		}
+	}
+	return out
+}
+
 func kbCounts(rows []kbUnifiedRow) kbPageCounts {
 	c := kbPageCounts{Total: len(rows)}
 	conflictChords := map[string]bool{}

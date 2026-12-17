@@ -62,21 +62,32 @@ func PartitionMaps(s Settings, prefsKeys, stateKeys []string) (prefs, state map[
 
 // WritePartitions writes both partitions atomically, prefs first.
 func WritePartitions(path string, prefs, state map[string]json.RawMessage) error {
+	_, err := WritePartitionsData(path, prefs, state)
+	return err
+}
+
+// WritePartitionsData writes both partitions atomically and returns the
+// exact settings.json bytes written, so callers can update self-write
+// hashes without re-reading the file.
+func WritePartitionsData(path string, prefs, state map[string]json.RawMessage) ([]byte, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
+		return nil, err
 	}
 	prefsData, err := json.MarshalIndent(prefs, "", "  ")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if err := WriteFileAtomic(path, prefsData, "settings-*.tmp"); err != nil {
-		return err
+		return nil, err
 	}
 	stateData, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return WriteFileAtomic(StatePathFor(path), stateData, "state-*.tmp")
+	if err := WriteFileAtomic(StatePathFor(path), stateData, "state-*.tmp"); err != nil {
+		return nil, err
+	}
+	return prefsData, nil
 }
 
 func CloneRawMap(m map[string]json.RawMessage) map[string]json.RawMessage {
