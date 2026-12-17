@@ -3,7 +3,7 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 格式，版本号见
 `mygo.json` 的 `version`。
 
-## [Unreleased]
+## [1.7.0] - 2026-12-17
 
 ### 优化
 
