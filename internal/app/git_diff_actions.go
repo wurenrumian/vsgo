@@ -521,16 +521,13 @@ func (a *App) jumpToBlame(bl gitsvc.BlameLine) {
 	if rel == "" {
 		return
 	}
-	d := a.openRel(rel, nil, true)
-	if d == nil {
-		return
-	}
 	pos := editor.Pos{Line: bl.Line - 1, Col: 0}
-	a.markPendingGoto(rel, pos, a.focusedGroupPeek())
-	if st := a.focusedEditorStateFor(d); st != nil {
-		st.GoTo(pos)
-	}
-	a.applyBlameInlays()
+	a.openRelAsyncThen(rel, &pos, false, true, func(d *buffers.Doc) {
+		if d == nil {
+			return
+		}
+		a.applyBlameInlays()
+	})
 }
 
 // openCommitDiff shows the parent-vs-commit diff of one file from

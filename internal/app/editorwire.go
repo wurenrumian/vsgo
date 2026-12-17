@@ -594,6 +594,9 @@ func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
 		var preloaded preloadedFile
 		if err == nil && len(locs) == 1 {
 			preloaded = preloadLocationTarget(reqCtx, projT, bufs, locs[0])
+			if preloaded.ok && !preloaded.external && bundle != nil {
+				prefetchBaseRel(reqCtx, bundle, bundle.git, preloaded.rel)
+			}
 		}
 		a.postRun(func() {
 			defer a.endLSPRequest(req)
@@ -688,6 +691,9 @@ func (a *App) gotoNavigation(d *buffers.Doc, offset int, kind navigationKind) {
 		var preloaded preloadedFile
 		if err == nil && len(locs) == 1 {
 			preloaded = preloadLocationTarget(reqCtx, projT, bufs, locs[0])
+			if preloaded.ok && !preloaded.external && bundle != nil {
+				prefetchBaseRel(reqCtx, bundle, bundle.git, preloaded.rel)
+			}
 		}
 		a.postRun(func() {
 			defer a.endLSPRequest(req)

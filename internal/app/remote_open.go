@@ -300,29 +300,36 @@ func (a *App) installPreloaded(pf preloadedFile) {
 // openRelAsync opens rel without stalling the UI thread on unopened remote
 // files; local or already-open files stay synchronous.
 func (a *App) openRelAsync(rel string, pos *editor.Pos, preview, pushJump bool) {
+	a.openRelAsyncThen(rel, pos, preview, pushJump, nil)
+}
+
+// openRelAsyncThen is openRelAsync with a landing callback for callers
+// that need the doc once it is actually open on the UI thread.
+func (a *App) openRelAsyncThen(rel string, pos *editor.Pos, preview, pushJump bool, then func(*buffers.Doc)) {
 	if a.bufs == nil || rel == "" {
 		return
 	}
-	if _, open := a.bufs.Get(rel); open || a.proj == nil || a.proj.T == nil {
+	land := func(rel string, pos *editor.Pos) *buffers.Doc {
+		var d *buffers.Doc
 		if preview {
 			if pushJump {
 				a.pushCurrent()
 			}
-			a.openPreviewRel(rel, pos)
+			d = a.openPreviewRel(rel, pos)
 		} else {
-			a.openRel(rel, pos, pushJump)
+			d = a.openRel(rel, pos, pushJump)
 		}
+		if then != nil {
+			then(d)
+		}
+		return d
+	}
+	if _, open := a.bufs.Get(rel); open || a.proj == nil || a.proj.T == nil {
+		land(rel, pos)
 		return
 	}
 	if _, isLocal := a.proj.T.(*transport.Local); isLocal {
-		if preview {
-			if pushJump {
-				a.pushCurrent()
-			}
-			a.openPreviewRel(rel, pos)
-		} else {
-			a.openRel(rel, pos, pushJump)
-		}
+		land(rel, pos)
 		return
 	}
 	ticket := a.remoteOpenGen.Next()
@@ -335,7 +342,7 @@ func (a *App) openRelAsync(rel string, pos *editor.Pos, preview, pushJump bool) 
 		posCopy = &p
 	}
 	bg.Go(func() {
-		data, info, err := bufs.FetchFile(ctx, rel)
+		data, info, err := fetchRemoteFileWithBase(ctx, bundle, bufs, rel)
 		a.postRun(func() {
 			if !ticket.Current() || !a.bundleIsActive(bundle) || a.bufs != bufs {
 				return
@@ -343,14 +350,7 @@ func (a *App) openRelAsync(rel string, pos *editor.Pos, preview, pushJump bool) 
 			if err == nil {
 				_, _ = bufs.OpenPreloaded(rel, data, info)
 			}
-			if preview {
-				if pushJump {
-					a.pushCurrent()
-				}
-				a.openPreviewRel(rel, posCopy)
-			} else {
-				a.openRel(rel, posCopy, pushJump)
-			}
+			land(rel, posCopy)
 		})
 	})
 }
@@ -430,6 +430,9 @@ func (a *App) preloadAndJump(loc lsp.Location, pin bool) {
 	ctx := a.gitCtx()
 	bg.Go(func() {
 		pf := preloadLocationTarget(ctx, t, bufs, loc)
+		if pf.ok && !pf.external && bundle != nil {
+			prefetchBaseRel(ctx, bundle, bundle.git, pf.rel)
+		}
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) || a.bufs != bufs || a.proj == nil || a.proj.T != t {
 				return
@@ -466,7 +469,7 @@ func (a *App) preloadDocThen(rel string, then func()) {
 	ctx := a.gitCtx()
 	ticket := a.remoteOpenGen.Next()
 	bg.Go(func() {
-		data, info, err := bufs.FetchFile(ctx, rel)
+		data, info, err := fetchRemoteFileWithBase(ctx, bundle, bufs, rel)
 		a.postRun(func() {
 			if !ticket.Current() || !a.bundleIsActive(bundle) || a.bufs != bufs {
 				return

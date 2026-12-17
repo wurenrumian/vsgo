@@ -378,15 +378,8 @@ func (a *App) problemFilterButton(st *problemFilterState, label, value string) {
 // jumpToProblem permanently opens the diagnostic's file and lands the
 // caret on it — the same landing jumpToLocation uses (openRel plus
 func (a *App) jumpToProblem(it problemItem) {
-	a.pushCurrent()
-	d := a.openRel(it.Rel, nil, true)
-	if d == nil {
-		return
-	}
-	a.markPendingGoto(it.Rel, it.Pos, a.focusedGroupPeek())
-	if st := a.focusedEditorStateFor(d); st != nil {
-		st.GoTo(it.Pos)
-	}
+	pos := it.Pos
+	a.openRelAsync(it.Rel, &pos, false, true)
 }
 
 // gotoDiagnostic jumps to the next/previous diagnostic after/before

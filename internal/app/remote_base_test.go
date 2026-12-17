@@ -462,3 +462,28 @@ func (g *gatedReadTransport) Read(ctx context.Context, rel string) ([]byte, erro
 	}
 	return g.Transport.Read(ctx, rel)
 }
+
+// Opening a remote file must install DiffBase on the first frame even when
+// the base was not prewarmed: the base fetch runs alongside the file read
+// so the gutter never widens after the text appears.
+func TestOpenRelAsyncFirstFrameHasDiffBase(t *testing.T) {
+	dir := remoteBaseRepo(t, map[string]string{"a.txt": "head one\n"})
+	a, tt, wrapped := openDelayedRemoteApp(t, dir, 0)
+	wrapped.delayMs.Store(120)
+	b := a.activeBundle
+	b.resetBaseCache()
+	a.openRelAsync("a.txt", nil, false, false)
+	if !pollUntilFor(tt, 5*time.Second, func() bool {
+		d := a.activeDoc()
+		return d != nil && d.Rel == "a.txt"
+	}) {
+		t.Fatal("a.txt never opened")
+	}
+	d := a.activeDoc()
+	if d.State.DiffBase == nil {
+		t.Fatal("first frame rendered without DiffBase (gutter will jump +6px)")
+	}
+	if got := d.State.DiffBase.String(); got != "head one\n" {
+		t.Fatalf("DiffBase = %q, want HEAD text", got)
+	}
+}

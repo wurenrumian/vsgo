@@ -419,7 +419,7 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 			// Height(22) matches RowHeight below: without it the
 			row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(22)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.ContextMenu(func(m *ui.Menu) {
-				m.Item(locales.MenuOpenFile()).OnClick(func() { a.openRel(rel, nil, false) })
+				m.Item(locales.MenuOpenFile()).OnClick(func() { a.openRelAsync(rel, nil, false, false) })
 				if staged {
 					m.Item(locales.MenuOpenStagedDiff()).OnClick(func() { a.openStagedDiff(rel) })
 					m.Item(locales.MenuOpenWorkingDiff()).OnClick(func() { a.openDiff(rel) })

@@ -172,13 +172,22 @@ func (a *App) restoreSession() {
 		openAll()
 		return
 	}
-	// Remote sessions preload every file concurrently (bounded) off the
-	// UI thread, then install them in one UI pass.
+	// Remote sessions preload every file and its HEAD base concurrently
+	// (bounded) off the UI thread, then install them in one UI pass.
 	bundle := a.activeBundle
 	bufs := a.bufs
 	ctx := a.gitCtx()
 	bg.Go(func() {
+		var basesWG sync.WaitGroup
+		basesWG.Add(1)
+		bg.Go(func() {
+			defer basesWG.Done()
+			if bundle != nil {
+				prefetchBaseRels(ctx, bundle, bundle.git, rels, sessionPreloadLimit)
+			}
+		})
 		preloaded := preloadSessionFiles(ctx, bufs, rels, sessionPreloadLimit)
+		basesWG.Wait()
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) || a.bufs != bufs || ctx.Err() != nil {
 				return
@@ -208,7 +217,7 @@ func preloadSessionFiles(ctx context.Context, bufs *buffers.Manager, rels []stri
 	var wg sync.WaitGroup
 	for i, rel := range rels {
 		wg.Add(1)
-		go func(i int, rel string) {
+		bg.Go(func() {
 			defer wg.Done()
 			select {
 			case sem <- struct{}{}:
@@ -224,7 +233,7 @@ func preloadSessionFiles(ctx context.Context, bufs *buffers.Manager, rels []stri
 				return
 			}
 			out[i] = preloadedFile{rel: rel, data: data, info: info, ok: true}
-		}(i, rel)
+		})
 	}
 	wg.Wait()
 	return out

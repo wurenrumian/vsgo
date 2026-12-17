@@ -90,7 +90,7 @@ func (a *App) pinRelNow(rel string) {
 		}
 		return
 	}
-	a.openRel(rel, nil, false)
+	a.openRelAsync(rel, nil, false, false)
 }
 
 // armRowReclick arms one ui.List/ui.Tree row for re-click activation

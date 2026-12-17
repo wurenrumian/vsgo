@@ -21,7 +21,7 @@ import (
 // fileContextMenu is the explorer tree's right-click menu for a node
 func (a *App) fileContextMenu(m *ui.Menu, n workspace.Node) {
 	if !n.IsDir {
-		m.Item(locales.MenuOpen()).OnClick(func() { a.openRel(n.Rel, nil, false) })
+		m.Item(locales.MenuOpen()).OnClick(func() { a.openRelAsync(n.Rel, nil, false, false) })
 		m.Item(locales.MenuOpenToSide()).OnClick(func() { a.openFileToSide(n.Rel) })
 		if a.gitState != nil && a.gitState.status != nil {
 			if st := a.gitState.status.Peek(); st != nil && st.Files[n.Rel].Conflict {
