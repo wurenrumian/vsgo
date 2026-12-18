@@ -18,11 +18,13 @@ func (a *App) themeToggleButton() {
 		s.Background(s.Transparent),
 		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.08))),
 		s.Pressed(s.Background(s.RGBA(255, 255, 255, 0.18))),
+		ui.Animate(motionMicro),
 	)
 	el.Children(func() {
 		ui.Icon(func() *ui.SVG {
 			return themeModeIcon(a.effectiveThemeModeBound())
-		}).Style(s.Width(24), s.Height(24), s.TextColor(s.Hex("#a8a8a8")))
+		}).Style(s.Width(24), s.Height(24), s.TextColor(s.Hex("#a8a8a8"))).
+			ContentTransition(motionContentIcon)
 	})
 	el.Label("Toggle Theme").Tooltip(func() string {
 		return themeButtonTip(a.effectiveThemeModeBound(), a.effectiveDarkBound(), a.folderHas("themeMode"))
@@ -108,7 +110,10 @@ func (a *App) capsuleChip(v projectCapsuleView, compact bool) {
 				s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true),
 				s.MinWidth(minW), s.MaxWidth(maxW))
 			ui.Show(func() bool { return b != nil && bundleDirtyCount(b) > 0 }, func() {
-				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(s.Palette.Accent))
+				ui.Box().Style(s.Width(7), s.Height(7), s.Radius(4), s.Background(s.Palette.Accent),
+					ui.Animate(motionPop),
+					s.Enter(s.Opacity(0), s.Scale(0.4)),
+					s.Exit(s.Opacity(0), s.Scale(0.4)))
 			})
 		})
 	})
@@ -249,10 +254,11 @@ func (a *App) closeProjectsPanel() {
 // projectsPanel is the narrow-window project list card (the picker
 func (a *App) projectsPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(50),
+		styleBackdropMotion,
 		s.Padding(72, 24, 0), s.Justify(s.Center)).Children(func() {
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
 			s.Background(s.Transparent)).AccessHidden(true).OnClick(func() { a.closeProjectsPanel() })
-		ui.Column().Style(s.Width(420), s.Padding(10), s.Gap(6), s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).
+		ui.Column().Style(s.Width(420), s.Padding(10), s.Gap(6), s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}), styleDialogCardMotion).
 			Role(ui.RoleDialog).Label(locales.TitlebarOpenProjects()).
 			OverlayShortcut(0, ui.KeyEscape, func() { a.closeProjectsPanel() }).Children(func() {
 			ui.Text(locales.TitlebarOpenProjects()).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Padding(0, 4))

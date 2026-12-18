@@ -139,7 +139,7 @@ func (a *App) remotePreparingVisible() bool {
 func (a *App) remotePreparingBanner() {
 	ui.Row().Style(s.Width(s.Fill), s.Height(34), s.MarginBottom(4), s.Padding(0, 12), s.Gap(10),
 		s.Align(s.Center), s.Background(colInputBG), s.Radius(radiusControl), s.Cursor(s.CursorDefault),
-		s.Overflow(s.Clip)).Children(func() {
+		s.Overflow(s.Clip), styleCollapseVertMotion).Children(func() {
 		ui.Icon(iconGlobe).Style(s.Width(15), s.Height(15), s.TextColor(s.Palette.Accent), s.NoShrink(true))
 		ui.Text(func() string {
 			title, _ := a.remotePreparingState()
@@ -159,7 +159,7 @@ func (a *App) remotePreparingBanner() {
 func (a *App) remoteBanner() {
 	ui.Row().Style(s.Width(s.Fill), s.Height(34), s.MarginBottom(4), s.Padding(0, 12), s.Gap(10),
 		s.Align(s.Center), s.Background(colInputBG), s.Radius(radiusControl), s.Cursor(s.CursorDefault),
-		s.Overflow(s.Clip)).Children(func() {
+		s.Overflow(s.Clip), styleCollapseVertMotion).Children(func() {
 		ui.Text("⚠").Style(s.FontSize(13), s.TextColor(colError))
 		ui.Text(func() string {
 			host := a.remoteHost.Get()
@@ -190,7 +190,7 @@ func (a *App) cancelRenamePanel() {
 
 // renamePanel is the F2 inline rename input (VS Code style).
 func (a *App) renamePanel() {
-	ui.Row().Style(s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Background(colOverlayBG), s.Radius(radiusControl), s.Overflow(s.Clip), s.Cursor(s.CursorDefault)).Children(func() {
+	ui.Row().Style(s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Background(colOverlayBG), s.Radius(radiusControl), s.Overflow(s.Clip), s.Cursor(s.CursorDefault), styleCollapseVertMotion).Children(func() {
 		ui.Text("Rename to:").Style(s.FontSize(13), s.TextColor(colChromeText))
 		input := ui.TextInput(a.renameInput)
 		input.Placeholder("new name").Label("Rename").Style(s.Width(280), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
@@ -252,7 +252,7 @@ func (a *App) breadcrumbs(rel string) {
 			ui.Button(seg).Style(s.Height(20), s.MinWidth(0), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(13), s.TextColor(ink), s.Cursor(s.CursorPointer),
-				s.Justify(s.Center), s.Align(s.Center)).FocusRing(false).
+				s.Justify(s.Center), s.Align(s.Center), ui.Animate(motionMicro)).FocusRing(false).
 				Label("crumb:" + strings.Join(parts[:i+1], "/")).
 				Tooltip(func() string {
 					if last {

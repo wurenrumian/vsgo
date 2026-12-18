@@ -52,11 +52,11 @@ func (a *App) editorWindowView(ew *editorWindow) {
 	ui.Shortcut(ui.Cmd, ui.KeyG, func() { a.openLinePicker() })
 	ui.Shortcut(ui.Cmd|ui.Shift, ui.KeyO, func() { a.openSymbolsPicker() })
 	bar := c.TitleBar()
-	ui.Column().Style(fill, s.Background(colFrameBG)).Children(func() {
+	ui.Column().Style(fill, s.Background(colFrameBG), ui.Animate(motionTheme)).Children(func() {
 		ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
 			b := bar.Get()
 			return s.Of(s.Width(s.Fill), s.Height(32), s.Padding(0, max(b.Right, 8), 0, 8))
-		}), s.Gap(8), s.Align(s.Center), s.Background(colFrameBG)).Children(func() {
+		}), s.Gap(8), s.Align(s.Center), s.Background(colFrameBG), ui.Animate(motionTheme)).Children(func() {
 			ui.ScrollView().Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(28)).Children(func() {
 				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Role(ui.RoleTabList).Label("Open Editors").Children(func() {
 					ui.Dynamic(func() {

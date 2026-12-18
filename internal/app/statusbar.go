@@ -139,7 +139,7 @@ func (a *App) statusBar() {
 	bg := s.Background(colSidebarBG)
 	fg := s.TextColor(colChromeText)
 	small := s.Of(s.FontSize(12))
-	ui.Row().Style(bg, s.Width(s.Fill), s.Height(24), s.Padding(0, 12), s.Gap(16), s.Align(s.Center),
+	ui.Row().Style(bg, ui.Animate(motionTheme), s.Width(s.Fill), s.Height(24), s.Padding(0, 12), s.Gap(16), s.Align(s.Center),
 		s.Radius(radiusTab), s.Overflow(s.Clip), s.Cursor(s.CursorDefault)).Children(func() {
 		ui.Row().Style(s.Grow(1), s.Gap(16), s.Align(s.Center)).Children(func() {
 			branchText := func() string {
@@ -166,11 +166,11 @@ func (a *App) statusBar() {
 			ui.Button("").
 				Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-					s.FontSize(12), s.TextColor(colChromeText)).
+					s.FontSize(12), s.TextColor(colChromeText), ui.Animate(motionMicro)).
 				Children(func() {
 					ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 						ui.Icon(iconBranch).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Accent))
-						ui.Text(branchText).Style(fg, small)
+						ui.Text(branchText).Style(fg, small).ContentTransition(motionContentFade)
 					})
 				}).
 				Label(branchText).
@@ -188,14 +188,15 @@ func (a *App) statusBar() {
 						return colError
 					}
 					return colChromeMuted
-				})).Tooltip(locales.StatusProblemsTooltip(a.commandKeyText("workbench.action.toggleProblemsPanel"))).
+				}), ui.Animate(motionMicro)).Tooltip(locales.StatusProblemsTooltip(a.commandKeyText("workbench.action.toggleProblemsPanel"))).
 				OnClick(func() { a.toggleProblems() })
 			ui.Show(func() bool { return len(a.errorEntries.Get()) > 0 }, func() {
 				ui.Button(func() string {
 					return locales.StatusErrors(strconv.Itoa(len(a.errorEntries.Get())))
 				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-					s.FontSize(12), s.TextColor(colError)).
+					s.FontSize(12), s.TextColor(colError), ui.Animate(motionPop),
+					s.Enter(s.Opacity(0), s.Scale(0.9)), s.Exit(s.Opacity(0), s.Scale(0.9))).
 					Tooltip(func() string {
 						return locales.StatusRecordedErrors(len(a.errorEntries.Get()))
 					}).
@@ -212,7 +213,8 @@ func (a *App) statusBar() {
 					return prefix + formatUpdateVersion(a.updateAvailableSig().Get())
 				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-					s.FontSize(12), s.TextColor(colChromeText)).
+					s.FontSize(12), s.TextColor(colChromeText), ui.Animate(motionPop),
+					s.Enter(s.Opacity(0), s.Scale(0.9)), s.Exit(s.Opacity(0), s.Scale(0.9))).
 					Tooltip(func() string {
 						ver := formatUpdateVersion(a.updateAvailableSig().Get())
 						if a.updateInstalledSig().Get() {
@@ -231,7 +233,8 @@ func (a *App) statusBar() {
 				ui.Button(func() string { return zoomPercent(ui.Current().Zoom()) }).
 					Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 						s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-						s.FontSize(12), s.TextColor(colChromeText)).
+						s.FontSize(12), s.TextColor(colChromeText), ui.Animate(motionPop),
+						s.Enter(s.Opacity(0), s.Scale(0.9)), s.Exit(s.Opacity(0), s.Scale(0.9))).
 					Tooltip(locales.StatusResetZoom(a.commandKeyText("workbench.action.zoomReset"))).
 					OnClick(func() { a.resetZoom() })
 			})
@@ -240,7 +243,7 @@ func (a *App) statusBar() {
 					return lnColTextState(a.activeDocPeek(), a.activeEditorState())
 				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-					s.FontSize(12), s.TextColor(colChromeText)).
+					s.FontSize(12), s.TextColor(colChromeText), ui.Animate(motionMicro)).
 					Tooltip(locales.StatusGoToLineColumn()).
 					OnClick(func() { a.openLinePicker() })
 			})
@@ -252,7 +255,7 @@ func (a *App) statusBar() {
 					return indentLabelState(a.activeDocPeek(), a.activeEditorState())
 				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-					s.FontSize(12), s.TextColor(colChromeText)).
+					s.FontSize(12), s.TextColor(colChromeText), ui.Animate(motionMicro)).
 					Tooltip(func() string {
 						d := a.activeDocPeek()
 						if d == nil {
@@ -307,7 +310,7 @@ func (a *App) statusBar() {
 					return d.EOL().String()
 				}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-					s.FontSize(12), s.TextColor(colChromeText)).
+					s.FontSize(12), s.TextColor(colChromeText), ui.Animate(motionMicro)).
 					Tooltip(locales.StatusChangeEol()).
 					OnClick(func() { a.toggleActiveEOL() })
 			})
@@ -322,7 +325,7 @@ func (a *App) statusBar() {
 				return "plaintext"
 			}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-				s.FontSize(12), s.TextColor(colChromeText)).
+				s.FontSize(12), s.TextColor(colChromeText), ui.Animate(motionMicro)).
 				Tooltip(locales.StatusChangeLanguageMode()).
 				OnClick(func() { a.changeLanguageMode() })
 			ui.Show(func() bool { _, _, _, ok := a.lspStatus(); return ok }, func() {
@@ -336,7 +339,8 @@ func (a *App) statusBar() {
 							return colError
 						}
 						return colChromeText
-					})).
+					}), ui.Animate(motionPop),
+					s.Enter(s.Opacity(0), s.Scale(0.9)), s.Exit(s.Opacity(0), s.Scale(0.9))).
 					Tooltip(func() string {
 						text, failed, starting, _ := a.lspStatus()
 						if failed {
@@ -435,7 +439,8 @@ func (a *App) remoteChip() {
 		return text
 	}).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-		s.FontSize(12), fg).
+		s.FontSize(12), fg, ui.Animate(motionPop),
+		s.Enter(s.Opacity(0), s.Scale(0.9)), s.Exit(s.Opacity(0), s.Scale(0.9))).
 		Tooltip(func() string {
 			if a.remoteDialTarget != nil {
 				if target := a.remoteDialTarget.Get(); target != "" {

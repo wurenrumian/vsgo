@@ -262,14 +262,14 @@ func (a *App) treeSelectedNodes() []workspace.Node {
 }
 
 func (a *App) explorerView() {
-	ui.Column().Group().Style(fill).Role(ui.RoleRegion).Label("Explorer").Children(func() {
+	ui.Column().Group().Style(fill, styleViewSwitchMotion).Role(ui.RoleRegion).Label("Explorer").Children(func() {
 		ui.Text(locales.PanelExplorer()).Style(sectionHead)
 		ui.Row().Style(s.Padding(2, 12, 6), s.Gap(4), s.Align(s.Center)).Children(func() {
 			// The whole project row (chevron + name)
 			toggle := ui.Button("").Style(
 				s.Grow(1), s.MinWidth(0), s.Height(24), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-				s.Cursor(s.CursorPointer), s.Justify(s.Start), s.Align(s.Center),
+				s.Cursor(s.CursorPointer), s.Justify(s.Start), s.Align(s.Center), ui.Animate(motionMicro),
 			)
 			toggle.Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
@@ -753,9 +753,9 @@ func (a *App) sidebarDrag(ev ui.PointerEvent) {
 // edge), so the strip matches the split-pane gutter geometry.
 func (a *App) sidebarPane() {
 	ui.Box().Style(
-		ui.Animate(motionSlide),
-		s.Enter(s.Opacity(0), s.X(-8)),
-		s.Exit(s.Opacity(0), s.X(-8)),
+		ui.Animate(motionCollapse),
+		s.Enter(s.Collapse(true), s.Opacity(0), s.X(-10)),
+		s.Exit(s.Collapse(true), s.Opacity(0), s.X(-10)),
 		s.Dynamic(func() s.Attr {
 			return s.Of(s.Width(clampSidebarWidth(a.sidebarW.Get())))
 		}),
@@ -771,7 +771,7 @@ func (a *App) sidebarPane() {
 }
 
 func (a *App) sidebar() {
-	ui.Column().Style(fill, s.Background(colSidebarBG), s.MarginY(8), s.Radius(radiusCard), s.Overflow(s.Clip)).Role(ui.RoleComplementary).Label("Sidebar").Children(func() {
+	ui.Column().Style(fill, s.Background(colSidebarBG), ui.Animate(motionTheme), s.MarginY(8), s.Radius(radiusCard), s.Overflow(s.Clip)).Role(ui.RoleComplementary).Label("Sidebar").Children(func() {
 		ui.Show(func() bool { return !a.hasProject.Get() }, func() {
 			ui.Text("No project open.").Style(s.Padding(12))
 			ui.Text("Use “Open Folder…” in the title bar.").Style(mutedText, s.Padding(0, 12))

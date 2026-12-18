@@ -1,7 +1,6 @@
 package app
 
 import (
-	"math"
 	"testing"
 	"time"
 
@@ -10,16 +9,18 @@ import (
 )
 
 func TestMotionTokens(t *testing.T) {
-	if !(motionFast < motionBase && motionBase < motionSlow) {
-		t.Fatalf("token order: fast=%v base=%v slow=%v", motionFast, motionBase, motionSlow)
+	if !(motionMicroDur < motionFast && motionFast < motionBase && motionBase < motionSlow) {
+		t.Fatalf("token order: micro=%v fast=%v base=%v slow=%v", motionMicroDur, motionFast, motionBase, motionSlow)
 	}
 	if motionSlow > 240*time.Millisecond || motionExit >= motionFast {
 		t.Fatalf("slow=%v exit=%v fast=%v", motionSlow, motionExit, motionFast)
 	}
 	for name, tr := range map[string]*ui.Transition{
-		"fade":  motionFade,
-		"slide": motionSlide,
-		"pop":   motionPop,
+		"fade":     motionFade,
+		"backdrop": motionBackdrop,
+		"slide":    motionSlide,
+		"dialog":   motionDialog,
+		"collapse": motionCollapse,
 	} {
 		a := tr.Animation
 		if a.Duration <= 0 || a.Duration > 240*time.Millisecond {
@@ -28,18 +29,33 @@ func TestMotionTokens(t *testing.T) {
 		if tr.ExitDuration <= 0 || tr.ExitDuration >= a.Duration {
 			t.Errorf("%s exit = %v, want shorter than enter %v", name, tr.ExitDuration, a.Duration)
 		}
-		if a.Ease == nil || math.Abs(float64(a.Ease(0.5)-ui.EaseOut(0.5))) > 1e-6 {
-			t.Errorf("%s ease is not EaseOut", name)
-		}
-		if a.Spring.Duration != 0 || a.Spring.Bounce != 0 || a.Spring.Stiffness != 0 || a.Spring.Damping != 0 {
-			t.Errorf("%s uses a spring: %+v", name, a.Spring)
-		}
 		if !tr.Opacity || tr.Size || tr.Position || tr.Width || tr.Height {
-			t.Errorf("%s must animate opacity/pose only, never layout size: %+v", name, *tr)
+			t.Errorf("%s must keep layout size/position off: %+v", name, *tr)
 		}
 	}
-	if !motionSlide.Pose || !motionPop.Pose {
-		t.Error("slide/pop must animate pose")
+	for name, anim := range map[string]ui.Animation{
+		"snappy": motionSpringSnappy,
+		"gentle": motionSpringGentle,
+	} {
+		if anim.Duration != 0 {
+			t.Errorf("%s spring must have Duration=0, got %v", name, anim.Duration)
+		}
+		if st := anim.Spring.SettleTime(); st <= 0 || st > 450*time.Millisecond {
+			t.Errorf("%s spring SettleTime = %v, want (0, 450ms]", name, st)
+		}
+	}
+	if !motionSlide.Pose || !motionPop.Pose || !motionDialog.Pose || !motionChevron.Pose {
+		t.Error("slide/pop/dialog/chevron must animate pose")
+	}
+	if !motionMicro.Colors || !motionMicro.Animation.Oklab {
+		t.Error("motionMicro must animate colors in Oklab")
+	}
+	if !motionTheme.Colors || !motionTheme.Shadow {
+		t.Error("motionTheme must animate colors and shadows")
+	}
+	ind := motionIndicator(activityIndicatorMatch{})
+	if ind.Match == nil {
+		t.Error("motionIndicator must set Match")
 	}
 }
 
@@ -127,4 +143,46 @@ func TestMotionSidebarRevealExit(t *testing.T) {
 	if _, ok := tt.Find("Sidebar"); !ok {
 		t.Fatal("sidebar did not reveal again")
 	}
+}
+
+func TestMotionKeybindingsAndBottomPanel(t *testing.T) {
+	a, tt := openTreeApp(t)
+	settleMotion(t, tt)
+
+	a.openKeybindingsPage()
+	settleMotion(t, tt)
+	if !a.kbPageOpen.Peek() {
+		t.Fatal("keybindings panel did not open")
+	}
+	tt.Key(0, ui.KeyEscape)
+	settleMotion(t, tt)
+	if a.kbPageOpen.Peek() {
+		t.Fatal("keybindings panel did not close")
+	}
+
+	// Activity bar indicator switch settles with zero untracked reads.
+	if err := tt.Click("Search"); err != nil {
+		t.Fatal(err)
+	}
+	settleMotion(t, tt)
+	if err := tt.Click("Source Control"); err != nil {
+		t.Fatal(err)
+	}
+	settleMotion(t, tt)
+
+	// Bottom panel opens, switches tabs smoothly, and collapses away cleanly.
+	a.postRun(func() {
+		a.showProblems.Set(true)
+		a.showErrors.Set(true)
+		a.setBottomTab("problems")
+	})
+	settleMotion(t, tt)
+	a.postRun(func() { a.setBottomTab("errors") })
+	settleMotion(t, tt)
+	a.postRun(func() {
+		a.showProblems.Set(false)
+		a.showErrors.Set(false)
+	})
+	settleMotion(t, tt)
+	fbAssertUntracked(t, tt)
 }

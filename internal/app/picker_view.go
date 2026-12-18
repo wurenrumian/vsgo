@@ -21,9 +21,7 @@ func pickerFocusRingAttr(selected bool) s.Attr {
 // pickerPanel renders the quick-pick as a centered floating card
 func (a *App) pickerPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(50),
-		ui.Animate(motionSlide),
-		s.Enter(s.Opacity(0), s.Y(6)),
-		s.Exit(s.Opacity(0), s.Y(6)),
+		styleBackdropMotion,
 		s.Padding(72, 24, 0), s.Justify(s.Center)).Children(func() {
 		// pattern): a transparent full-area layer under the
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
@@ -32,7 +30,7 @@ func (a *App) pickerPanel() {
 			s.Dynamic(func() s.Attr {
 				sz := ui.Current().Size().Get()
 				return s.Of(s.Width(cardWidthFor(sz.Width, 620, 32, 300)), s.Height(cardHeightFor(sz.Height, 340, 96, 200)))
-			}), s.Padding(10), s.Gap(6), s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)})).
+			}), s.Padding(10), s.Gap(6), s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}), styleDialogCardMotion).
 			OverlayShortcut(0, ui.KeyEscape, func() { a.closePicker() }).Children(func() {
 			searchField := ui.SearchField(a.pickerQuery)
 			searchField.Placeholder(func() string {
@@ -107,7 +105,8 @@ func (a *App) pickerPanel() {
 			})
 			ui.Text(func() string {
 				return locales.PickerResults(strconv.Itoa(len(a.pickerItems.Get())))
-			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.Padding(0, 4))
+			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.Padding(0, 4)).
+				ContentTransition(motionContentNumeric)
 			list := ui.List(a.pickerItems,
 				func(it pickItem) string { return it.ID },
 				func(it pickItem, r ui.ListRow) {

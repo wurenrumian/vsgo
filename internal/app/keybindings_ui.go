@@ -553,6 +553,7 @@ func (a *App) kbRemoveRow(cmdID string, src kbRowSource, defaultChord string) {
 
 func (a *App) keybindingsPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(60),
+		styleBackdropMotion,
 		s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
 			s.Background(s.RGBA(0, 0, 0, 0.22))).AccessHidden(true).OnClick(func() { a.closeKeybindingsPage() })
@@ -584,7 +585,8 @@ func (a *App) keybindingsCard() {
 			return s.Of(s.Width(a.cardWidth(840, 32, 360)), s.Height(a.cardHeight(560, 32, 280)))
 		}), s.Padding(16, 12), s.Gap(8), s.Align(s.Stretch),
 		s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
-		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}))
+		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}),
+		styleDialogCardMotion)
 	card.Role(ui.RoleDialog).Label(locales.KeybindingsTitle())
 	card.OverlayShortcut(0, ui.KeyEscape, func() { a.closeKeybindingsPage() })
 	card.OnKey(func(k ui.KeyEvent) bool {
@@ -784,7 +786,7 @@ func kbDiagnosticSummary(unrec, twoPart int) string {
 
 func (a *App) kbRowShell(id string, children func()) {
 	row := ui.Row().Group().Style(s.Width(s.Fill), s.Padding(6, 4), s.Gap(10), s.Align(s.Center),
-		s.Radius(radiusControl),
+		s.Radius(radiusControl), ui.Animate(motionMicro),
 		s.Dynamic(func() s.Attr {
 			if a.kbSelSig().Get() == id {
 				return s.Of(s.Background(colSelection))

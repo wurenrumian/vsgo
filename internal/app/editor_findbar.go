@@ -12,6 +12,7 @@ var (
 		s.Background(colOverlayBG), s.BorderWidth(0),
 		s.Radius(radiusCard), s.Cursor(s.CursorDefault),
 		s.Shadow(s.BoxShadow{Y: 6, Blur: 18, Color: s.RGBA(0, 0, 0, 0.28)}),
+		stylePopoverMotion,
 	)
 	editorPartFieldStyle = s.Of(
 		s.Width(220), s.MinWidth(0), s.MinHeight(24), s.Padding(3, 6),
@@ -23,6 +24,7 @@ var (
 		s.BorderWidth(0), s.Radius(radiusControl),
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 		s.TextColor(colChromeText), s.Cursor(s.CursorPointer),
+		ui.Animate(motionMicro),
 	)
 	editorPartToggleStyle = s.Of(
 		s.Padding(2, 5), s.MinHeight(22), s.FontSize(11),
@@ -30,6 +32,7 @@ var (
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 		s.TextColor(colChromeText), s.Cursor(s.CursorPointer),
 		s.Checked(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText)),
+		ui.Animate(motionMicro),
 	)
 	editorPartStatusStyle = s.Of(
 		s.FontSize(11), s.TextColor(colChromeMuted),
@@ -156,7 +159,7 @@ func renderEditorFindBar(bar ui.Element, f *editor.FindBar, bindings func() []ed
 			button("✕", "Close", func() { closeFindBar(f) })
 		})
 		ui.Show(f.Replacing(), func() {
-			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Cursor(s.CursorDefault)).Children(func() {
+			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Cursor(s.CursorDefault), styleCollapseVertMotion).Children(func() {
 				f.ReplacementInput(ui.TextInput(f.Replacement()).Placeholder("Replace")).Label("Replace").Style(editorPartFieldStyle)
 				ui.Show(func() bool { return size.Get() > 0 }, func() {
 					button("Replace", "Replace", f.Replace)

@@ -13,9 +13,7 @@ import (
 
 func (a *App) settingsPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(60),
-		ui.Animate(motionFade),
-		s.Enter(s.Opacity(0)),
-		s.Exit(s.Opacity(0)),
+		styleBackdropMotion,
 		s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
 			s.Background(s.RGBA(0, 0, 0, 0.22))).AccessHidden(true).OnClick(func() { a.closeSettings() })
@@ -34,7 +32,8 @@ func (a *App) settingsCard() {
 			return s.Of(s.Width(a.cardWidth(880, 32, 360)), s.Height(a.cardHeight(640, 32, 280)))
 		}), s.Padding(10), s.Gap(10),
 		s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
-		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}))
+		s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}),
+		styleDialogCardMotion)
 	card.Role(ui.RoleDialog).Label(locales.SettingsPanelTitle())
 	card.OverlayShortcut(0, ui.KeyEscape, func() { a.closeSettings() })
 	card.OverlayShortcut(ui.Cmd, ui.KeyF, func() { a.focusSettingsSearch() })
@@ -119,7 +118,8 @@ var styleSettingsSegmentChoice = s.Of(
 	s.Hover(s.Background(colChromeHover)),
 	s.Pressed(s.Background(colChromePressed)),
 	s.Checked(s.Background(colEditorBG), s.TextColor(colChromeText),
-		s.FontWeight(s.Semibold)))
+		s.FontWeight(s.Semibold)),
+	ui.Animate(motionMicro))
 
 // panelScopeControlEl is the User/Folder scope segmented control in
 // the content header. Folder is disabled (with tooltip) when no
@@ -388,10 +388,15 @@ func (a *App) panelNavEl(scope, cat string, searching bool) {
 						return colButtonBG
 					}
 					return s.Transparent
-				}), s.Hover(s.Background(stateHoverColor(selected, colButtonHover))))
+				}), s.Hover(s.Background(stateHoverColor(selected, colButtonHover))),
+				ui.Animate(motionMicro))
 			btns[i] = btn
 			btn.Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+					if selected {
+						ui.Box().Style(s.Width(3), s.Height(16), s.Radius(2), s.Background(s.Palette.Accent),
+							s.NoShrink(true), ui.Animate(motionIndicator(settingsCatMatch{}))).AccessHidden(true)
+					}
 					lbl := ui.Text(settingsCategoryTitle(catName)).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 					if selected {
 						lbl.Style(s.TextColor(s.Palette.Accent), s.FontWeight(s.Bold))

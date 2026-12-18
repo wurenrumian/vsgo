@@ -260,6 +260,61 @@ func (g *diffWheelGlide) step(f ui.Frame) bool {
 	return true
 }
 
+// smoothScrollEditorToLine glides the editor viewport to targetLine over
+// motionScroll (130ms cubic ease-out), matching Winc's jump-scroll glide.
+// Snaps immediately under ReduceMotion/Instant or when no UI context is live.
+func (a *App) smoothScrollEditorToLine(st *editor.State, targetLine int, onScrolled func()) {
+	if st == nil {
+		return
+	}
+	if a == nil || a.viewCtx == nil || a.viewCtx.Preferences().ReduceMotion || a.viewCtx.Instant() {
+		st.ScrollTo(targetLine)
+		if onScrolled != nil {
+			onScrolled()
+		}
+		return
+	}
+	fromY := st.ScrollY()
+	toY := max(0.0, st.LineTop(targetLine))
+	if math.Abs(toY-fromY) < 1 {
+		st.ScrollTo(targetLine)
+		if onScrolled != nil {
+			onScrolled()
+		}
+		return
+	}
+	start := a.viewCtx.Now()
+	lastY := fromY
+	ui.OnFrame(func(f ui.Frame) bool {
+		curY := st.ScrollY()
+		if math.Abs(curY-lastY) > 0.5 {
+			return false
+		}
+		if f.Now.Before(start) {
+			start = f.Now
+		}
+		el := f.Now.Sub(start)
+		if el >= motionScroll {
+			st.SetScrollY(toY)
+			st.Refresh()
+			if onScrolled != nil {
+				onScrolled()
+			}
+			return false
+		}
+		p := float64(max(el, 0)) / float64(motionScroll)
+		e := 1 - (1-p)*(1-p)*(1-p)
+		ny := fromY + (toY-fromY)*e
+		st.SetScrollY(ny)
+		st.Refresh()
+		lastY = st.ScrollY()
+		if onScrolled != nil {
+			onScrolled()
+		}
+		return true
+	})
+}
+
 // attachEditorSmoothScroll installs a 150ms cubic ease-out wheel glide on el,
 // matching MyGo's ScrollView feel, plus Cmd/Ctrl+wheel zoom when onZoom is set.
 func attachEditorSmoothScroll(el ui.Element, st *editor.State, onZoom func(int), onScrolled ...func()) {

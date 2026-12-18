@@ -21,7 +21,7 @@ var (
 	// margins do not shrink the box and the right edge overflows.
 	editorPane = s.Of(s.Width(s.Fill), s.Height(s.Fill),
 		s.MarginTop(4), s.MarginBottom(8), s.Radius(radiusCard),
-		s.Overflow(s.Clip), s.Background(colEditorBG))
+		s.Overflow(s.Clip), s.Background(colEditorBG), ui.Animate(motionTheme))
 )
 
 // cardWidthFor/cardHeightFor clamp an overlay card's size to w/h:
@@ -357,7 +357,7 @@ func (a *App) View() {
 		a.pruneTreeMulti()
 	})
 
-	ui.Column().Style(fill, s.Background(colFrameBG), s.Cursor(s.CursorDefault)).Children(func() {
+	ui.Column().Style(fill, s.Background(colFrameBG), ui.Animate(motionTheme), s.Cursor(s.CursorDefault)).Children(func() {
 		ui.Show(func() bool { return a.editorOnlyOn() }, func() {
 			a.editorOnlyView(c)
 		})
@@ -433,20 +433,32 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.08))),
 		s.Pressed(s.Background(s.RGBA(255, 255, 255, 0.18))),
 		s.Checked(s.Background(s.RGBA(255, 255, 255, 0.14))),
+		ui.Animate(motionMicro),
 	)
 	el.Children(func() {
 		ui.ZStack().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			ui.Icon(icon).Style(s.Width(24), s.Height(24), s.TextColor(ink))
+			ui.Show(active, func() {
+				ui.Box().Style(
+					s.Width(3), s.Height(18), s.Radius(2),
+					s.Background(s.Palette.Accent),
+					s.JustifySelf(s.Start), s.AlignSelf(s.Center), s.MarginLeft(1),
+					ui.Animate(motionIndicator(activityIndicatorMatch{})),
+				).AccessHidden(true)
+			})
+			ui.Icon(icon).Style(s.Width(24), s.Height(24), s.TextColor(ink), ui.Animate(motionMicro))
 			if id == "git" {
 				ui.Show(func() bool { return gitChangeCount(a.gitState.status.Get()) > 0 }, func() {
 					ui.Box().Style(
 						s.MinWidth(14), s.Height(14), s.Padding(0, 3), s.Radius(7),
 						s.Background(s.Hex("#4c7da8")), s.Justify(s.Center), s.Align(s.Center),
 						s.JustifySelf(s.End), s.AlignSelf(s.End), s.Margin(2),
+						ui.Animate(motionPop),
+						s.Enter(s.Opacity(0), s.Scale(0.6)),
+						s.Exit(s.Opacity(0), s.Scale(0.6)),
 					).Children(func() {
 						ui.Text(func() string { return badgeCount(gitChangeCount(a.gitState.status.Get())) }).Style(
 							s.FontSize(9), s.TextColor(s.Hex("#ffffff")), s.SingleLine(true),
-						)
+						).ContentTransition(motionContentNumeric)
 					})
 				})
 			}
@@ -466,6 +478,7 @@ func (a *App) settingsRailButton() {
 		s.Background(s.Transparent),
 		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.08))),
 		s.Pressed(s.Background(s.RGBA(255, 255, 255, 0.18))),
+		ui.Animate(motionMicro),
 	)
 	el.Children(func() {
 		ui.Icon(iconSliders).Style(s.Width(24), s.Height(24), s.TextColor(s.Hex("#a8a8a8")))
@@ -474,7 +487,7 @@ func (a *App) settingsRailButton() {
 }
 
 func (a *App) mainArea() {
-	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Background(colFrameBG),
+	ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Background(colFrameBG), ui.Animate(motionTheme),
 		s.Padding(0, editorAreaInset, 0, editorAreaInset)).Role(ui.RoleMain).Label("Editor").Children(func() {
 		ui.Show(func() bool { return a.renameOpen.Get() && a.renameOwner == nil }, func() {
 			a.renamePanel()
@@ -524,6 +537,9 @@ func (a *App) mainArea() {
 			editorArea()
 			ui.Show(func() bool { return a.anyBottomPanelOpen() }, func() {
 				ui.Column().Style(s.Width(s.Fill),
+					ui.Animate(motionCollapse),
+					s.Enter(s.Collapse(true), s.Opacity(0), s.Y(8)),
+					s.Exit(s.Collapse(true), s.Opacity(0), s.Y(8)),
 					s.Dynamic(func() s.Attr {
 						return s.Of(s.Height(clampBottomPanelHeight(a.bottomPanelH.Get())))
 					}),

@@ -56,7 +56,7 @@ type searchState struct {
 
 // searchView is the VS Code Search panel: query box + result list.
 func (a *App) searchView() {
-	ui.Column().Style(fill, s.Padding(8), s.Gap(8)).Role(ui.RoleRegion).Label("Search").Children(func() {
+	ui.Column().Style(fill, s.Padding(8), s.Gap(8), styleViewSwitchMotion).Role(ui.RoleRegion).Label("Search").Children(func() {
 		ui.Text(locales.PanelSearch()).Style(sectionHead)
 		a.sidebarOfflineBanner()
 		q := ui.SearchField(a.search.query)
@@ -131,7 +131,8 @@ func (a *App) searchView() {
 					return fmt.Sprintf("%s results in 1 file", n)
 				}
 				return fmt.Sprintf("%s results in %d files", n, len(files))
-			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).
+				ContentTransition(motionContentNumeric)
 		})
 		filterInput := func(sig *ui.Signal[string], placeholder string, stacked bool) {
 			in := ui.TextInput(sig)

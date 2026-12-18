@@ -46,6 +46,7 @@ var styleFlatButton = s.Of(
 	s.Background(s.Transparent), s.FontSize(13), s.TextColor(colChromeText),
 	s.Hover(s.Background(colChromeHover)),
 	s.Pressed(s.Background(colChromePressed)),
+	ui.Animate(motionMicro),
 )
 
 // Secondary button for panels and the empty state: a filled
@@ -54,6 +55,7 @@ var styleBoxButton = s.Of(
 	s.Background(colButtonHover),
 	s.FontSize(13), s.TextColor(colChromeText),
 	s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
+	ui.Animate(motionMicro),
 )
 
 // effectiveWindowFontSize resolves a window font size setting: 0

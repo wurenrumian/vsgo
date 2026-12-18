@@ -413,16 +413,16 @@ func (a *App) stickyOverlay(ctrl *stickyController, st *editor.State, doc *buffe
 			}
 		}
 		left := st.TextX()
-		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.ZIndex(30)).Label("sticky-overlay").Children(func() {
+		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.ZIndex(30),
+			ui.Animate(motionFade), s.Enter(s.Opacity(0))).Label("sticky-overlay").Children(func() {
 			for _, pin := range pins {
 				pin := pin
 				ui.Row().Style(s.Height(lineH), s.Padding(0, 8, 0, left), s.Align(s.Center),
-					s.Background(colStickyBG), s.Cursor(s.CursorPointer)).
+					s.Background(colStickyBG), s.Hover(s.Background(colChromeHover)), ui.Animate(motionMicro), s.Cursor(s.CursorPointer)).
 					Label(fmt.Sprintf("sticky:%d", pin.line)).
 					OnClick(func() {
 						a.pushCurrent()
-						st.ScrollTo(pin.line)
-						ctrl.publish(a)
+						a.smoothScrollEditorToLine(st, pin.line, func() { ctrl.publish(a); a.repaintMinimapForState(st) })
 					}).Children(func() {
 					ui.Text(pin.text).Style(s.FontSize(fontSize), s.TextColor(colChromeMuted),
 						s.SingleLine(true), s.Grow(1), s.MinWidth(0))

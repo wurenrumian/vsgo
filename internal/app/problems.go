@@ -266,28 +266,41 @@ func (a *App) activeBottomTabPeek() string {
 func (a *App) bottomPanelTabsBar() {
 	tab := func(id, label string, open func() bool) {
 		ui.Show(open, func() {
-			ui.Button(label).Style(
+			active := func() bool { return a.activeBottomTab() == id }
+			el := ui.Button("").Style(
 				s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
-				s.FontSize(11),
 				s.Background(func() s.Color {
-					if a.activeBottomTab() == id {
+					if active() {
 						return colEditorBG
 					}
 					return s.Transparent
 				}),
-				s.TextColor(func() s.Color {
-					if a.activeBottomTab() == id {
-						return colChromeText
-					}
-					return colChromeMuted
-				}),
 				s.Hover(s.Background(colChromeHover)),
-			).FocusRing(false).Role(ui.RoleTab).AccessSelected(func() bool { return a.activeBottomTab() == id }).
+				ui.Animate(motionMicro),
+			).FocusRing(false).Role(ui.RoleTab).Label(label).AccessSelected(active).
 				OnClick(func() { a.setBottomTab(id) })
+			el.Children(func() {
+				ui.ZStack().Style(s.Height(s.Fill), s.Align(s.Center)).Children(func() {
+					ui.Text(label).Style(s.FontSize(11), s.SingleLine(true), s.TextColor(func() s.Color {
+						if active() {
+							return colChromeText
+						}
+						return colChromeMuted
+					}), ui.Animate(motionMicro))
+					ui.Show(active, func() {
+						ui.Box().Style(
+							s.Width(s.Fill), s.Height(2), s.Radius(1),
+							s.Background(s.Palette.Accent),
+							s.AlignSelf(s.End),
+							ui.Animate(motionIndicator(bottomTabIndicatorMatch{})),
+						).AccessHidden(true)
+					})
+				})
+			})
 		})
 	}
 	ui.Row().Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 6), s.Gap(4), s.Align(s.Center),
-		s.Background(colSidebarBG), s.Radius(radiusControl)).Role(ui.RoleTabList).Label("Bottom Panels").Children(func() {
+		s.Background(colSidebarBG), s.Radius(radiusControl), ui.Animate(motionTheme)).Role(ui.RoleTabList).Label("Bottom Panels").Children(func() {
 		tab("problems", "Problems", func() bool { return a.showProblems.Get() })
 		tab("errors", "Errors", func() bool { return a.showErrors.Get() })
 		tab("blame", "Blame", func() bool { return a.gitState.blameOpen.Get() })
