@@ -15,6 +15,7 @@ import (
 // resetLayout starts a fresh single-group layout (project open/reset).
 func (a *App) resetLayout() {
 	a.cancelTabDrag()
+	a.previewDiffID = ""
 	a.groupSeq = 0
 	a.primaryGroup = map[string]int{}
 	a.editorEls = map[int]ui.Element{}
@@ -26,7 +27,12 @@ func (a *App) resetLayout() {
 	a.stickyControllers = map[int]*stickyController{}
 	a.tabScrolls = map[int]*ui.ScrollState{}
 	a.resetLSPRequests()
+	switching := a.layout != nil && a.activeBundle != nil
 	g := a.newGroup()
+	if switching {
+		g.enterPending = true
+		g.enterDY = 4
+	}
 	a.layout = freshNode(g)
 	a.focusedGroupID.Set(g.ID)
 	a.bumpLayoutVersion()
@@ -215,6 +221,9 @@ func (a *App) closeTabInGroup(g *editorGroup, id string) {
 	t, ok := g.findTab(id)
 	if !ok {
 		return
+	}
+	if t.ID == a.previewDiffID {
+		a.previewDiffID = ""
 	}
 	if a.tabDrag != nil && a.tabDrag.From == g.ID && a.tabDrag.Tab.ID == id {
 		a.cancelTabDrag()
@@ -480,6 +489,7 @@ func (a *App) closeGroup(g *editorGroup) {
 	delete(a.stickyControllers, g.ID)
 	delete(a.tabScrolls, g.ID)
 	a.refreshEditorElMirrors()
+	a.dropStalePreviewDiff()
 	if a.mdPreviewGroup == g.ID {
 		a.setMarkdownPreview(false)
 	}
@@ -500,6 +510,9 @@ func (a *App) rekeyGroupTabs(oldRel, newRel string) {
 				continue
 			}
 			if t.Kind != tabFile {
+				if t.ID == a.previewDiffID {
+					a.previewDiffID = ""
+				}
 				g.removeTab(t.ID)
 				continue
 			}
@@ -549,16 +562,21 @@ func (a *App) removeRelTabs(rel string) {
 				if t.Kind == tabFile {
 					a.dropRelState(g, rel)
 				}
+				if t.ID == a.previewDiffID {
+					a.previewDiffID = ""
+				}
 				g.removeTab(t.ID)
 			}
 		}
 	})
 	delete(a.primaryGroup, rel)
 	a.pruneEmptyGroups()
+	a.dropStalePreviewDiff()
 }
 
 // groupTabsChanged updates focused-tab state and schedules session save.
 func (a *App) groupTabsChanged() {
+	a.dropStalePreviewDiff()
 	a.syncFocusedTabState()
 	a.saveSessionSoon()
 }

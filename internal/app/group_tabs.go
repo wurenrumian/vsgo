@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strconv"
 
 	s "github.com/egoist/mygo/style"
@@ -12,65 +13,65 @@ import (
 
 // groupTabBar is one group's own tab strip (D-09/D-11).
 func (a *App) groupTabBar(g *editorGroup) {
-	ui.Dynamic(func() {
-		_ = g.Ver.Get()
-		// The strip stays neutral: focus is drawn on the editor card's
-		// frame, so the bar must not restyle as the pointer moves.
-		bar := ui.Row().Style(s.Background(s.Transparent), s.Padding(4, 8, 4, 12), s.Gap(6), s.Align(s.Center))
-		bar.Role(ui.RoleTabList).Label("Open Editors")
-		bar.Children(func() {
-			if a.narrowGroups() {
-				a.groupSwitchPill(g)
+	// The strip stays neutral: focus is drawn on the editor card's
+	// frame, so the bar must not restyle as the pointer moves.
+	bar := ui.Row().Style(s.Background(s.Transparent), s.Padding(4, 8, 4, 12), s.Gap(6), s.Align(s.Center))
+	bar.Role(ui.RoleTabList).Label("Open Editors")
+	bar.Children(func() {
+		if a.narrowGroups() {
+			a.groupSwitchPill(g)
+		}
+		scroll := a.tabScrollFor(g)
+		strip := ui.ScrollView().Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(28)).TrackScroll(scroll)
+		// The wheel and the all-tabs menu move the strip; a bar drawn
+		// over the tabs only gets in the way.
+		strip.Scrollbars(false)
+		strip.OnScroll(func(ev ui.ScrollEvent) bool { return a.tabStripScroll(scroll, ev) })
+		strip.Children(func() {
+			if a.tabChips == nil {
+				a.tabChips = map[int]map[string]ui.Element{}
 			}
-			scroll := a.tabScrollFor(g)
-			strip := ui.ScrollView().Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(28)).TrackScroll(scroll)
-			// The wheel and the all-tabs menu move the strip; a bar drawn
-			// over the tabs only gets in the way.
-			strip.Scrollbars(false)
-			strip.OnScroll(func(ev ui.ScrollEvent) bool { return a.tabStripScroll(scroll, ev) })
-			strip.Children(func() {
-				if a.tabChips == nil {
-					a.tabChips = map[int]map[string]ui.Element{}
-				}
-				if a.tabTitles == nil {
-					a.tabTitles = map[int]map[string]ui.Element{}
-				}
-				a.tabChips[g.ID] = map[string]ui.Element{}
-				a.tabTitles[g.ID] = map[string]ui.Element{}
-				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-					for _, t := range g.Tabs {
-						a.groupTabChip(g, t)
-					}
+			if a.tabTitles == nil {
+				a.tabTitles = map[int]map[string]ui.Element{}
+			}
+			a.tabChips[g.ID] = map[string]ui.Element{}
+			a.tabTitles[g.ID] = map[string]ui.Element{}
+			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
+				ui.For(func() []groupTab {
+					_ = g.tabVer.Get()
+					return slices.Clone(g.Tabs)
+				}, func(t groupTab) string { return t.ID }, func(t groupTab) {
+					a.groupTabChip(g, t)
 				})
 			})
-			// Tabs that do not fit: the strip scrolls (wheel, drag) and
-			// this lists them all, so none is reachable only by dragging.
-			ui.Show(func() bool { return scroll.MaxX() > 0.5 }, func() {
-				a.tabOverflowButton(g)
-			})
-			if a.groupCount() > 1 {
-				closeBtn := ui.Button("×").Style(
-					s.Width(20), s.Height(20), s.Padding(0), s.BorderWidth(0),
-					s.Radius(radiusControl), s.Background(s.Transparent),
-					s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
-					s.TextColor(colChromeMuted), s.FontSize(14), s.Cursor(s.CursorPointer),
-					s.Justify(s.Center), s.Align(s.Center)).FocusRing(false)
-				closeBtn.Label("Close Group").Tooltip("Close Group").
-					OnClick(func() { a.closeGroup(g) })
-			}
 		})
-		bar.ContextMenu(func(m *ui.Menu) { a.groupBarMenu(m, g) })
-		bar.OnPointer(func(ev ui.PointerEvent) {
-			if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks >= 2 && !a.pointOnGroupTabChip(g, ev.Window) {
-				a.focusGroup(g)
-				a.newUntitledFile()
-			}
+		// Tabs that do not fit: the strip scrolls (wheel, drag) and
+		// this lists them all, so none is reachable only by dragging.
+		ui.Show(func() bool { return scroll.MaxX() > 0.5 }, func() {
+			a.tabOverflowButton(g)
 		})
-		if a.groupTabBars == nil {
-			a.groupTabBars = map[int]ui.Element{}
+		if a.groupCount() > 1 {
+			closeBtn := ui.Button("×").Style(
+				s.Width(20), s.Height(20), s.Padding(0), s.BorderWidth(0),
+				s.Radius(radiusControl), s.Background(s.Transparent),
+				s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
+				s.TextColor(colChromeMuted), s.FontSize(14), s.Cursor(s.CursorPointer),
+				s.Justify(s.Center), s.Align(s.Center), ui.Animate(motionMicro)).FocusRing(false)
+			closeBtn.Label("Close Group").Tooltip("Close Group").
+				OnClick(func() { a.closeGroup(g) })
 		}
-		a.groupTabBars[g.ID] = bar
 	})
+	bar.ContextMenu(func(m *ui.Menu) { a.groupBarMenu(m, g) })
+	bar.OnPointer(func(ev ui.PointerEvent) {
+		if ev.Kind == ui.PointerPress && ev.Button == 0 && ev.Clicks >= 2 && !a.pointOnGroupTabChip(g, ev.Window) {
+			a.focusGroup(g)
+			a.newUntitledFile()
+		}
+	})
+	if a.groupTabBars == nil {
+		a.groupTabBars = map[int]ui.Element{}
+	}
+	a.groupTabBars[g.ID] = bar
 }
 
 // tabScrollFor returns the group's tab-strip scroll state, made on
@@ -115,7 +116,7 @@ func (a *App) tabStripScroll(st *ui.ScrollState, ev ui.ScrollEvent) bool {
 func (a *App) tabOverflowButton(g *editorGroup) {
 	ui.Button("").Style(s.Width(20), s.Height(20), s.Padding(0), s.NoShrink(true), s.Radius(radiusControl), s.BorderWidth(0),
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-		s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), s.Justify(s.Center), s.Align(s.Center)).
+		s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), s.Justify(s.Center), s.Align(s.Center), ui.Animate(motionMicro)).
 		FocusRing(false).
 		Label("Show Open Editors").
 		Tooltip("Show Open Editors").
@@ -133,7 +134,7 @@ func (a *App) tabOverflowButton(g *editorGroup) {
 		}, ui.PopoverMenuButtonOptions{
 			Placement: ui.Placement{Align: s.End},
 			Panel: s.Of(s.Padding(4), s.Radius(radiusControl), s.Background(colOverlayBG), s.BorderWidth(0),
-				s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, 0.22)})),
+				s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, 0.22)}), stylePopoverMotion),
 			Item:      s.Of(s.Padding(0, 10), s.MinHeight(26), s.FontSize(13), s.Radius(radiusControl)),
 			Separator: s.Margin(3, 4),
 		})
@@ -178,7 +179,7 @@ func (a *App) groupSwitchPill(g *editorGroup) {
 		return groupPillLabel(idx, a.groupCount())
 	}).Style(s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0),
 		s.Background(colInputBG), s.Hover(s.Background(colChromeHover)),
-		s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer)).
+		s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), ui.Animate(motionMicro)).
 		Label("Switch Editor Group (" + groupPillLabel(idx, a.groupCount()) + ")").
 		FocusRing(false).Tooltip("Switch Editor Group").OnClick(func() { a.focusNextGroup() })
 }
@@ -197,40 +198,32 @@ func (a *App) groupTabChip(g *editorGroup, t groupTab) {
 		doc, _ = a.bufs.Get(t.Rel)
 	}
 	isPreview := t.Kind == tabMDPreview
-	active := g.Active.Peek() == t.ID
-	closeEntry := func() { a.closeTabInGroup(g, t.ID) }
-	chip := ui.Row().Style(s.Height(28), s.Padding(0, 6, 0, 12), s.Gap(4), s.Align(s.Center), s.Radius(radiusTab), s.Cursor(s.CursorPointer),
-		s.Background(func() s.Color {
-			if !active {
-				return s.Transparent
-			}
+	active := func() bool { return g.Active.Get() == t.ID }
+	hover := ui.NewSignal(false)
+	chipBG := func() s.Color {
+		if active() {
 			if a.groupCount() > 1 && a.focusedGroupID.Get() != g.ID {
 				return colSidebarBG
 			}
 			return colEditorBG
-		}),
-		ui.Animate(motionMicro))
-	if !active {
-		chip.Style(s.Hover(s.Background(colChromeHover)))
+		}
+		if hover.Get() {
+			return colChromeHover
+		}
+		return s.Transparent
 	}
+	closeEntry := func() { a.closeTabInGroup(g, t.ID) }
+	chip := ui.Row().Style(s.Height(28), s.Padding(0, 6, 0, 12), s.Gap(4), s.Align(s.Center), s.Radius(radiusTab), s.Cursor(s.CursorPointer),
+		s.Overflow(s.Clip),
+		s.Background(chipBG),
+		styleTabChipMotion)
+	chip.OnHover(func(in bool) { hover.Set(in) })
 	pointer := func(ev ui.PointerEvent) { a.tabChipPointer(g, t, ev) }
 	chip.OnPointer(pointer)
 	var titleEl ui.Element
 	chip.ContextMenu(func(m *ui.Menu) {
 		a.groupTabMenu(m, g, t, doc)
 	}).Children(func() {
-		if active {
-			ui.Box().Style(
-				s.Position(s.Absolute), s.Left(8), s.Right(8), s.Bottom(0), s.Height(2), s.Radius(1),
-				s.Background(func() s.Color {
-					if a.groupCount() > 1 && a.focusedGroupID.Get() != g.ID {
-						return colChromeMuted
-					}
-					return s.Palette.Accent
-				}),
-				ui.Animate(motionIndicator(tabIndicatorMatch{groupID: g.ID})),
-			).AccessHidden(true)
-		}
 		if t.Kind == tabFile || t.Kind == tabMDPreview {
 			if doc != nil {
 				a.fileIcon(doc.Name()).OnPointer(pointer)
@@ -241,7 +234,7 @@ func (a *App) groupTabChip(g *editorGroup, t groupTab) {
 			ui.Text("±").Style(s.Width(14), s.FontSize(12), s.TextAlign(s.Center), s.TextColor(colChromeMuted))
 		}
 		title := ui.Button(func() string {
-			_ = g.Ver.Get()
+			_ = g.tabVer.Get()
 			name := tabDisplayName(t, a.docNameForTab)
 			if t.Kind == tabFile && doc != nil {
 				if doc.Conflict {
@@ -254,17 +247,28 @@ func (a *App) groupTabChip(g *editorGroup, t groupTab) {
 			s.Background(s.Transparent), s.Hover(s.Background(s.Transparent)),
 			s.Pressed(s.Background(s.Transparent)),
 			s.Italic(func() bool {
+				_ = g.tabVer.Get()
 				if t.Kind == tabMDPreview {
 					return true
 				}
-				return t.Kind == tabFile && doc != nil && doc.Transient && !doc.Buffer.Modified()
+				if t.Kind == tabDiff || t.Kind == tabCommitDiff {
+					return a.isPreviewDiffTab(t)
+				}
+				if t.Kind == tabFile && doc != nil {
+					_ = doc.State.Version()
+					return doc.Transient && !doc.Buffer.Modified()
+				}
+				return false
 			}),
 			s.FontSize(13), s.TextColor(func() s.Color {
-				if active && (a.groupCount() <= 1 || a.focusedGroupID.Get() == g.ID) {
+				if active() && (a.groupCount() <= 1 || a.focusedGroupID.Get() == g.ID) {
 					return colTabActiveText
 				}
 				return colTabInactive
-			}), ui.Animate(motionMicro)).FocusRing(false).Role(ui.RoleTab).AccessSelected(func() bool { return g.Active.Get() == t.ID }).Tooltip(a.groupTabTooltip(t, doc, isPreview)).OnClick(func() {
+			}), ui.Animate(motionSelected)).FocusRing(false).Role(ui.RoleTab).AccessSelected(active).Tooltip(func() string {
+			_ = g.tabVer.Get()
+			return a.groupTabTooltip(t, doc, isPreview)
+		}).OnClick(func() {
 			a.activateTabInGroup(g, t.ID)
 		})
 		title.OnPointer(pointer)
@@ -309,6 +313,7 @@ func (a *App) groupBarMenu(m *ui.Menu, g *editorGroup) {
 	if g == nil {
 		return
 	}
+	styleMenu(m)
 	m.Item(locales.MenuFocusGroup()).OnClick(func() { a.focusGroup(g) })
 	m.Item(locales.MenuSplitRight()).OnClick(func() {
 		a.focusGroup(g)
@@ -325,6 +330,7 @@ func (a *App) groupBarMenu(m *ui.Menu, g *editorGroup) {
 }
 
 func (a *App) groupTabMenu(m *ui.Menu, g *editorGroup, t groupTab, doc *buffers.Doc) {
+	styleMenu(m)
 	closeEntry := func() { a.closeTabInGroup(g, t.ID) }
 	if t.Kind == tabFile && doc != nil {
 		m.Item(locales.MenuOpenToSide()).OnClick(func() { a.openFileToSide(t.Rel) })
@@ -354,6 +360,15 @@ func (a *App) groupTabMenu(m *ui.Menu, g *editorGroup, t groupTab, doc *buffers.
 			m.Separator()
 		}
 	}
+	if t.Kind == tabDiff || t.Kind == tabCommitDiff {
+		if a.isPreviewDiffTab(t) {
+			m.Item(locales.MenuKeepOpen()).OnClick(func() { a.pinDiffPreview(t.ID) })
+			m.Separator()
+		} else {
+			m.Item(locales.MenuMakePreview()).OnClick(func() { a.floatDiffPreview(g, t.ID) })
+			m.Separator()
+		}
+	}
 	m.Item(locales.MenuClose()).OnClick(closeEntry)
 	m.Item(locales.MenuCloseOthers()).OnClick(func() { a.closeOthersInGroup(g, t.ID) })
 	m.Item(locales.MenuCloseToRight()).OnClick(func() { a.closeTabsToRightInGroup(g, t.ID) })
@@ -368,14 +383,20 @@ func (a *App) groupTabMenu(m *ui.Menu, g *editorGroup, t groupTab, doc *buffers.
 }
 
 func (a *App) groupTabTooltip(t groupTab, doc *buffers.Doc, isPreview bool) string {
+	diffHint := func(tip string) string {
+		if a.isPreviewDiffTab(t) {
+			return tip + " — double-click tab to pin"
+		}
+		return tip + " — double-click tab to make it a preview"
+	}
 	switch t.Kind {
 	case tabDiff:
 		if t.Commit == "staged" {
-			return "Staged diff: " + t.Rel
+			return diffHint("Staged diff: " + t.Rel)
 		}
-		return "Diff: " + t.Rel
+		return diffHint("Diff: " + t.Rel)
 	case tabCommitDiff:
-		return "Commit diff: " + shortHash(t.Commit) + " " + t.Rel
+		return diffHint("Commit diff: " + shortHash(t.Commit) + " " + t.Rel)
 	case tabConflictDiff:
 		return "3-way conflict: " + t.Rel
 	case tabMDPreview:

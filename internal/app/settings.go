@@ -92,6 +92,14 @@ func normalizeMarkdownPreviewMode(v string) string {
 	return isettings.NormalizeMarkdownPreviewMode(v)
 }
 
+func normalizeSearchOpenMode(v string) string {
+	return isettings.NormalizeSearchOpenMode(v)
+}
+
+func (a *App) effectiveSearchOpenMode() string {
+	return a.settings.EffectiveSearchOpenMode()
+}
+
 // effectiveMarkdownPreviewMode is the remembered eye-button placement.
 func (a *App) effectiveMarkdownPreviewMode() string {
 	return a.settings.EffectiveMarkdownPreviewMode()
@@ -463,6 +471,8 @@ func (a *App) normalizeUserPref(key string) {
 		a.settings.UiDensity = normalizeUIDensity(a.settings.UiDensity)
 	case "autoSave":
 		a.settings.AutoSave = normalizeAutoSave(a.settings.AutoSave)
+	case "searchOpenMode":
+		a.settings.SearchOpenMode = normalizeSearchOpenMode(a.settings.SearchOpenMode)
 	case "markdownPreviewMode":
 		a.settings.MarkdownPreviewMode = normalizeMarkdownPreviewMode(a.settings.MarkdownPreviewMode)
 	case "searchHistory":
@@ -655,6 +665,12 @@ func (a *App) setUserPref(key string, raw json.RawMessage) error {
 			return err
 		}
 		a.settings.AutoSave = v
+	case "searchOpenMode":
+		v, err := decodePrefJSON[string](raw)
+		if err != nil {
+			return err
+		}
+		a.settings.SearchOpenMode = v
 	case "markdownPreviewMode":
 		v, err := decodePrefJSON[string](raw)
 		if err != nil {

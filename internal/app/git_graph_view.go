@@ -360,6 +360,7 @@ func (a *App) gitGraphToolbar() {
 		ui.Row().Style(s.Height(24), s.Padding(2), s.Gap(2), s.Radius(radiusControl), s.Background(colSidebarBG), s.NoShrink(true)).Children(func() {
 			scopeBtn := func(label string, all bool) {
 				active := func() bool { return a.gitState.graphAllBranches.Get() == all }
+				hover := ui.NewSignal(false)
 				el := ui.Button("").Style(
 					s.Height(20), s.Padding(0, 8), s.Radius(radiusControl-2), s.BorderWidth(0),
 					s.Cursor(s.CursorPointer), s.Align(s.Center), s.Justify(s.Center),
@@ -367,16 +368,19 @@ func (a *App) gitGraphToolbar() {
 						if active() {
 							return colEditorBG
 						}
+						if hover.Get() {
+							return colChromeHover
+						}
 						return s.Transparent
 					}),
-					s.Hover(s.Background(colChromeHover)),
-					ui.Animate(motionMicro),
+					ui.Animate(motionSelected),
 				).FocusRing(false).Label(label).OnClick(func() {
 					if a.gitState.graphAllBranches.Peek() != all {
 						a.gitState.graphAllBranches.Set(all)
 						a.refreshGitGraph()
 					}
 				})
+				el.OnHover(func(in bool) { hover.Set(in) })
 				el.Children(func() {
 					ui.ZStack().Style(s.Height(s.Fill), s.Align(s.Center)).Children(func() {
 						ui.Text(label).Style(s.FontSize(11), s.SingleLine(true), s.TextColor(func() s.Color {
@@ -384,14 +388,7 @@ func (a *App) gitGraphToolbar() {
 								return colChromeText
 							}
 							return colChromeMuted
-						}), ui.Animate(motionMicro))
-						ui.Show(active, func() {
-							ui.Box().Style(
-								s.Width(s.Fill), s.Height(2), s.Radius(1),
-								s.Background(s.Palette.Accent), s.AlignSelf(s.End),
-								ui.Animate(motionIndicator(gitGraphScopeMatch{})),
-							).AccessHidden(true)
-						})
+						}), ui.Animate(motionSelected))
 					})
 				})
 			}
@@ -456,6 +453,7 @@ func (a *App) gitGraphBody() {
 					)
 					row.OnClick(func() { a.selectGitGraphCommit(hash) })
 					row.ContextMenu(func(m *ui.Menu) {
+						styleMenu(m)
 						m.Item("Copy Commit Hash").OnClick(func() { a.copyText(c.Hash) })
 						m.Item("Copy Commit Subject").OnClick(func() { a.copyText(c.Subject) })
 						m.Separator()
@@ -501,6 +499,7 @@ func (a *App) gitGraphBody() {
 				Select(a.gitState.graphSel).
 				SelectionColor(colSelection).
 				RowHeight(rowH).
+				MoveAnimation(motionListMove).
 				RowLabel(func(c gitsvc.LogCommit) string { return c.Short + " " + c.Subject }).
 				OnActivate(func(c gitsvc.LogCommit) { a.selectGitGraphCommit(c.Hash) })
 
@@ -624,7 +623,7 @@ func (a *App) gitGraphDetailInspector() {
 					return a.gitState.graphDetailLoading != nil && a.gitState.graphDetailLoading.Get() &&
 						len(a.gitState.graphDetailFiles.Get()) == 0
 				}, func() {
-					ui.Text("Loading changed files…").Style(mutedText)
+					loadingLine("Loading changed files…")
 				})
 
 				ui.Show(func() bool { return len(a.gitState.graphDetailFiles.Get()) > 0 }, func() {

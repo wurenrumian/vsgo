@@ -24,7 +24,7 @@ func (a *App) groupConflictView(g *editorGroup, t groupTab) {
 		if vs == nil {
 			a.ensureConflictView(g, t)
 			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Text("Loading conflict…").Style(mutedText)
+				loadingLine("Loading conflict…")
 			})
 			return
 		}

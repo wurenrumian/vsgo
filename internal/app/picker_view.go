@@ -112,6 +112,7 @@ func (a *App) pickerPanel() {
 				func(it pickItem, r ui.ListRow) {
 					r.Element().OnClick(func() { a.choosePick(it) })
 					ui.Row().Style(s.Gap(8), s.Padding(0, 8), s.Align(s.Center), s.Height(a.listRowHeight(24)),
+						ui.Animate(motionMicro),
 						s.Dynamic(func() s.Attr { return pickerFocusRingAttr(r.Selected()) })).Children(func() {
 						if it.File {
 							a.fileIcon(path.Base(it.Rel))
@@ -159,36 +160,44 @@ func (a *App) pickerPanel() {
 				Select(a.pickerSel).
 				SelectionColor(colSelection).
 				RowHeight(a.listRowHeight(24)).
+				MoveAnimation(motionListMove).
 				RowLabel(func(it pickItem) string { return it.Title }).
 				OnActivate(func(it pickItem) { a.choosePickMode(it, true) })
 			list.KeepFocus()
 			ui.Show(func() bool { return len(a.pickerItems.Get()) == 0 }, func() {
-				ui.Text(func() string {
+				ui.Dynamic(func() {
 					if a.pickerShowLoading() {
+						text := locales.PickerLoading()
 						if a.pickerEffectiveMode() == "symbols" {
-							return locales.PickerLoadingSymbols()
+							text = locales.PickerLoadingSymbols()
 						}
-						return locales.PickerLoading()
+						ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Padding(0, 10, 0, 4)).Children(func() {
+							ui.Spinner().Style(s.Width(14), s.Height(14))
+							ui.Text(text).Style(mutedText)
+						})
+						return
 					}
-					switch a.pickerEffectiveMode() {
-					case "commands":
-						return locales.PickerEmptyCommands()
-					case "recent":
-						return locales.PickerEmptyRecent()
-					case "addproject":
-						return locales.PickerEmptyAddproject()
-					case "moveTab":
-						return locales.PickerEmptyMoveTab()
-					case "locations":
-						return locales.PickerEmptyLocations()
-					case "symbols":
-						return locales.PickerEmptySymbols()
-					case "line":
-						return locales.PickerEmptyLine()
-					default:
-						return locales.PickerEmptyFiles()
-					}
-				}).Style(mutedText, s.Padding(0, 10, 0, 4))
+					ui.Text(func() string {
+						switch a.pickerEffectiveMode() {
+						case "commands":
+							return locales.PickerEmptyCommands()
+						case "recent":
+							return locales.PickerEmptyRecent()
+						case "addproject":
+							return locales.PickerEmptyAddproject()
+						case "moveTab":
+							return locales.PickerEmptyMoveTab()
+						case "locations":
+							return locales.PickerEmptyLocations()
+						case "symbols":
+							return locales.PickerEmptySymbols()
+						case "line":
+							return locales.PickerEmptyLine()
+						default:
+							return locales.PickerEmptyFiles()
+						}
+					}).Style(mutedText, s.Padding(0, 10, 0, 4))
+				})
 			})
 		})
 	})

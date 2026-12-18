@@ -56,6 +56,7 @@ func titleBarButton(icon *ui.SVG, label func() string, tip string, onClick func(
 }
 
 func (a *App) projectCapsuleMenu(m *ui.Menu, v projectCapsuleView) {
+	styleMenu(m)
 	key := sessionKeyForDesc(v.desc)
 	if v.bundle != nil && v.bundle != a.activeBundle {
 		m.Item(locales.MenuActivate()).OnClick(func() { a.activateBundleByKey(v.bundle.key) })
@@ -89,14 +90,23 @@ func (a *App) capsuleChip(v projectCapsuleView, compact bool) {
 		_ = a.bundlesVer.Get()
 		return b != nil && a.activeBundle == b
 	}
-	el := ui.Button("").Style(styleFlatButton, s.Padding(0, 10),
+	hover := ui.NewSignal(false)
+	el := ui.Button("").Style(
+		s.Height(24), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+		s.FontSize(13), s.TextColor(colChromeText),
 		s.Background(func() s.Color {
 			if active() {
 				return colEditorBG
 			}
+			if hover.Get() {
+				return colChromeHover
+			}
 			return s.Transparent
 		}),
-		s.Checked(s.Background(colEditorBG), s.TextColor(colChromeText)))
+		s.Pressed(s.Background(colChromePressed)),
+		ui.Animate(motionSelected),
+		s.Enter(s.Background(s.Transparent)))
+	el.OnHover(func(in bool) { hover.Set(in) })
 	el.Checked(active)
 	el.Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
@@ -204,13 +214,33 @@ func (a *App) removeProjectShortcut(key string) {
 	a.unpinProjectShortcut(key)
 }
 
+// capsuleChipKey keeps a chip's element stable while its project stays in
+// the same open/closed state, so switching the active project animates the
+// chip's own selection state instead of rebuilding it.
+func capsuleChipKey(a *App, v projectCapsuleView) string {
+	key, state := sessionKeyForDesc(v.desc), "closed"
+	if v.bundle != nil {
+		state = fmt.Sprintf("own:%p", v.bundle)
+	} else if v.foreign != nil {
+		state = fmt.Sprintf("foreign:%p", v.foreign)
+	}
+	return fmt.Sprintf("%s|%s|%t|%t", key, state, a.shortcutIsRemote(v), a.shortcutUntrusted(v))
+}
+
 func (a *App) projectCapsulesRow(width int) {
+	compact := width < 1050
 	// No bundlesVer read here: untracked signal reads in a view body are banned;
-	// the parent DynamicOn key drives re-render on bundle changes.
+	// the parent DynamicOn key drives structural re-renders, while ui.For keeps
+	// stable chips mounted so their selection colors can transition.
 	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MaxWidth(float32(width*45/100))).Children(func() {
-		for _, v := range a.sharedProjectCapsules() {
-			a.capsuleChip(v, width < 1050)
-		}
+		ui.For(func() []projectCapsuleView {
+			_ = a.bundlesVer.Get()
+			return a.sharedProjectCapsules()
+		}, func(v projectCapsuleView) string {
+			return capsuleChipKey(a, v)
+		}, func(v projectCapsuleView) {
+			a.capsuleChip(v, compact)
+		})
 		plus := ui.Button("+").Style(styleFlatButton, s.Padding(0, 8))
 		plus.Label("Add Project Shortcut").Tooltip(locales.TitlebarAddShortcut()).
 			OnClick(func() { a.openAddProjectPicker() })
@@ -221,6 +251,7 @@ func (a *App) projectCapsulesRow(width int) {
 // its name, several show "[n ▾]"; either opens the project panel.
 func (a *App) projectFoldCapsule() {
 	label := func() string {
+		_ = a.bundlesVer.Get()
 		shared := a.sharedProjectCapsules()
 		if len(shared) == 1 {
 			return shared[0].name()
@@ -232,6 +263,7 @@ func (a *App) projectFoldCapsule() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
 			ui.Text(label).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.MaxWidth(140))
 			ui.Show(func() bool {
+				_ = a.bundlesVer.Get()
 				for _, b := range a.bundles {
 					if b != a.activeBundle && bundleDirtyCount(b) > 0 {
 						return true
@@ -377,22 +409,19 @@ func (a *App) titleBar(c *ui.Context) {
 		})
 		// DynamicOn, not Show(bool): Show misses count changes that keep len>=1 true.
 		type capsuleKey struct {
-			ver     int
-			tabsLen int
-			n       int
-			fold    bool
-			compact bool
-			bucketW int
+			fold     bool
+			compact  bool
+			bucketW  int
+			nonempty bool
 		}
 		ui.DynamicOn(func() capsuleKey {
+			_ = a.bundlesVer.Get()
 			w := int(size.Get().Width)
 			return capsuleKey{
-				ver:     a.bundlesVer.Get(),
-				tabsLen: len(a.tabs.Get()),
-				n:       len(a.sharedProjectCapsules()),
-				fold:    w < 900,
-				compact: w < 1050,
-				bucketW: (w / 40) * 40,
+				fold:     w < 900,
+				compact:  w < 1050,
+				bucketW:  (w / 40) * 40,
+				nonempty: len(a.sharedProjectCapsules()) > 0,
 			}
 		}, func(k capsuleKey) {
 			if len(a.sharedProjectCapsules()) == 0 {

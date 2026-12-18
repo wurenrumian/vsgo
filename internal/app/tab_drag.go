@@ -58,6 +58,8 @@ func (a *App) tabChipPointer(g *editorGroup, t groupTab, ev ui.PointerEvent) {
 		}
 		if t.Kind == tabFile {
 			a.noteTabPress(t.Rel, ev)
+		} else if t.Kind == tabDiff || t.Kind == tabCommitDiff {
+			a.noteDiffTabPress(g, t.ID, ev)
 		}
 		a.beginTabDrag(g, t, ev)
 	case ui.PointerMove:

@@ -21,6 +21,41 @@ func TestStateHoverColorPanelNav(t *testing.T) {
 	}
 }
 
+// Hovering the active tab must keep its selected surface: clicking a
+// tab leaves the pointer over it, and greying it out reads as "not
+// switched".
+func TestActiveTabHoverKeepsSelectedSurface(t *testing.T) {
+	skipIfShort(t)
+	a, tt := openTabDragApp(t, "main.go", "note.md")
+	settleMotion(t, tt)
+	g := a.groupAt(0)
+	active, ok := a.tabChips[g.ID][fileGroupTab("note.md").ID]
+	if !ok || !active.Valid() {
+		t.Fatal("active tab chip missing")
+	}
+	r := active.Bounds()
+	sample := func() color.RGBA {
+		img := tt.Image()
+		return img.RGBAAt(int(r.X+r.W-10), int(r.Y+4))
+	}
+	tt.MoveTo(ui.Point{X: 4, Y: 4})
+	settleMotion(t, tt)
+	rest := sample()
+	tt.MoveTo(ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2})
+	settleMotion(t, tt)
+	got := sample()
+	absInt := func(v int) int {
+		if v < 0 {
+			return -v
+		}
+		return v
+	}
+	diff := absInt(int(got.R)-int(rest.R)) + absInt(int(got.G)-int(rest.G)) + absInt(int(got.B)-int(rest.B))
+	if diff > 3 {
+		t.Fatalf("hovering the active tab changed its surface from %v to %v", rest, got)
+	}
+}
+
 // integration: hovering an ON Aa toggle must keep the
 // accent fill (Checked merges over Hover), not grey out to the
 // OFF-hover shade — the original bug read as "off".

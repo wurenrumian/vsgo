@@ -120,7 +120,7 @@ func (a *App) searchFileReplaceButton(rel string) {
 	ui.Show(func() bool { return a.search.replace.Get() != "" }, func() {
 		ui.Button("Replace").Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 			s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-			s.FontSize(11), s.TextColor(colChromeMuted)).
+			s.FontSize(11), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).
 			Tooltip("Replace all matches in this file").
 			OnClick(func() { a.ReplaceInFile(rel) })
 	})

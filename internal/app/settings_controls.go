@@ -139,15 +139,29 @@ func (a *App) panelThemeControl(row settingsRow, scope string, overridden bool) 
 	ui.Row().Style(s.Height(28), s.Padding(2), s.Gap(2), s.Radius(radiusControl), s.Background(colButtonHover), s.NoShrink(true)).Children(func() {
 		for _, ch := range choices {
 			ch := ch
-			btn := ui.Button(ch.label).Style(
-				s.Radius(radiusControl), s.Padding(0, 10), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.FontSize(13),
-				s.Dynamic(func() s.Attr {
+			btn := ui.Button("").Style(
+				s.Height(24), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+				s.Background(func() s.Color {
 					if cur() == ch.mode {
-						return s.Of(s.Background(colEditorBG), s.TextColor(colChromeText), s.FontWeight(s.Semibold))
+						return colEditorBG
 					}
-					return s.Of(s.Background(s.Transparent), s.TextColor(colChromeMuted), s.Hover(s.Background(colChromeHover)))
+					return s.Transparent
 				}),
+				ui.Animate(motionSelected),
+				s.Enter(s.Background(s.Transparent)),
 			).Label(ch.label)
+			btn.Children(func() {
+				ui.ZStack().Style(s.Height(s.Fill), s.Padding(0, 10), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+					ui.Text(func() string { return ch.label }).Style(s.FontSize(13),
+						s.TextColor(func() s.Color {
+							if cur() == ch.mode {
+								return colChromeText
+							}
+							return colChromeMuted
+						}),
+						ui.Animate(motionSelected))
+				})
+			})
 			if overridden {
 				btn.Disabled(true).Tooltip(locales.SettingsOverriddenTooltip())
 			}
@@ -196,6 +210,13 @@ func settingsEnumLabel(key, value string) string {
 			return locales.SettingsEnumAfterDelay()
 		case "onFocusChange":
 			return locales.SettingsEnumOnFocusChange()
+		}
+	case "searchOpenMode":
+		switch value {
+		case "", "side":
+			return locales.SettingsEnumSidePane()
+		case "float":
+			return locales.SettingsEnumFloatingTab()
 		}
 	case "markdownPreviewMode":
 		switch value {
@@ -279,12 +300,12 @@ func (a *App) panelEnumControl(row settingsRow, scope string, overridden bool) {
 	})
 	sel.Popup(func(panel ui.Element) {
 		panel.Style(s.Background(colOverlayBG), s.Radius(radiusControl), s.Padding(4), s.Cursor(s.CursorDefault),
-			s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}))
+			s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}), stylePopoverMotion)
 		for _, opt := range row.Field.Options {
 			label := settingsEnumLabel(key, opt)
 			sel.Item(opt).Label(label).Style(s.Padding(0, 8), s.Height(28), s.Radius(radiusControl),
 				s.Cursor(s.CursorPointer), s.FontSize(13), s.TextColor(colChromeText),
-				s.Focused(s.Background(colChromeHover)), s.Checked(s.FontWeight(s.Semibold))).Children(func() {
+				s.Focused(s.Background(colChromeHover)), s.Checked(s.FontWeight(s.Semibold)), ui.Animate(motionMicro)).Children(func() {
 				ui.Text(func() string {
 					if sig.Get() == opt {
 						return "✓"
@@ -332,6 +353,7 @@ var styleStepperButton = s.Of(
 	s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 	s.Background(s.Transparent), s.FontSize(15), s.TextColor(colChromeText),
 	s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
+	ui.Animate(motionMicro),
 )
 
 func (a *App) panelNumberControl(row settingsRow, scope string, overridden bool) {

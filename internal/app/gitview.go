@@ -146,7 +146,7 @@ func (a *App) gitView() {
 		})
 		// The change groups and history scroll together: with three
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(2)).Children(func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Padding(0, 12, 0, 0)).Children(func() {
 				ui.Show(func() bool {
 					st := a.gitState.status.Get()
 					return a.gitState.loading != nil && a.gitState.loading.Get() && (st == nil || st.NotRepo)
@@ -156,26 +156,32 @@ func (a *App) gitView() {
 					return !(a.gitState.loading != nil && a.gitState.loading.Get()) && (st == nil || st.NotRepo)
 				}, func() { emptyPane(locales.PanelNotGitRepo()) })
 				ui.Show(func() bool { return len(conflictsOf()) > 0 }, func() {
-					a.scmGroupHeader(func() string {
-						return locales.ScmMergeConflicts(strconv.Itoa(len(conflictsOf())))
-					}, colorDeleted, "", "", nil)
-					a.gitChangeList(conflictsOf, "conflicts", 132)
+					ui.Column().Style(styleCollapseVertMotion).Children(func() {
+						a.scmGroupHeader(func() string {
+							return locales.ScmMergeConflicts(strconv.Itoa(len(conflictsOf())))
+						}, colorDeleted, "", "", nil)
+						a.gitChangeList(conflictsOf, "conflicts", 132)
+					})
 				})
 				ui.Show(func() bool { return len(stagedOf()) > 0 }, func() {
-					a.scmGroupHeader(func() string {
-						return locales.ScmStagedChanges(strconv.Itoa(len(stagedOf())))
-					}, colChromeText, "-", locales.ScmUnstageAll(), func() { a.gitUnstageAll() })
-					a.gitChangeList(stagedOf, "staged", 132)
+					ui.Column().Style(styleCollapseVertMotion).Children(func() {
+						a.scmGroupHeader(func() string {
+							return locales.ScmStagedChanges(strconv.Itoa(len(stagedOf())))
+						}, colChromeText, "-", locales.ScmUnstageAll(), func() { a.gitUnstageAll() })
+						a.gitChangeList(stagedOf, "staged", 132)
+					})
 				})
 				a.scmGroupHeader(func() string {
 					return locales.ScmChanges(strconv.Itoa(len(changesOf())))
 				}, colChromeText, "+", locales.ScmStageAll(), func() { a.gitStageAll() })
 				a.gitChangeList(changesOf, "changes", 176)
 				ui.Show(func() bool { return len(untrackedOf()) > 0 }, func() {
-					a.scmGroupHeader(func() string {
-						return locales.ScmUntracked(strconv.Itoa(len(untrackedOf())))
-					}, colChromeText, "+", locales.ScmStageAll(), func() { a.gitStageAll() })
-					a.gitChangeList(untrackedOf, "untracked", 132)
+					ui.Column().Style(styleCollapseVertMotion).Children(func() {
+						a.scmGroupHeader(func() string {
+							return locales.ScmUntracked(strconv.Itoa(len(untrackedOf())))
+						}, colChromeText, "+", locales.ScmStageAll(), func() { a.gitStageAll() })
+						a.gitChangeList(untrackedOf, "untracked", 132)
+					})
 				})
 				ui.Show(func() bool {
 					st := a.gitState.status.Get()
@@ -212,7 +218,7 @@ func (a *App) gitView() {
 								h := h
 								ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 									ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Padding(2, 4), s.Radius(radiusControl),
-										s.Cursor(s.CursorPointer), s.Hover(s.Background(colChromeHover))).
+										s.Cursor(s.CursorPointer), s.Hover(s.Background(colChromeHover)), ui.Animate(motionMicro)).
 										Tooltip("Jump to hunk in diff").
 										OnClick(func() { a.openDiffAtLine(a.gitState.sel.Peek(), h.NewStart) }).
 										Children(func() {
@@ -245,14 +251,14 @@ func (a *App) gitView() {
 // blamePanel is the VS Code-style bottom panel for git blame: header
 func (a *App) blamePanel() {
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Background(colSidebarBG),
-		s.Radius(radiusCard), s.Overflow(s.Clip)).Role(ui.RoleRegion).Label("Blame").Children(func() {
+		s.Radius(radiusCard), s.Overflow(s.Clip), stylePanelFadeMotion).Role(ui.RoleRegion).Label("Blame").Children(func() {
 		ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.PanelBlame()).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
 			ui.Text(func() string { return a.gitState.blameRel.Get() }).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
 			ui.Box().Style(s.Grow(1))
 			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-				s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).Label("Close Blame").
+				s.FontSize(13), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).FocusRing(false).Label("Close Blame").
 				Tooltip("Close Blame").
 				OnClick(func() { a.closeBlamePanel() })
 		})
@@ -282,6 +288,7 @@ func (a *App) blamePanel() {
 			Select(a.gitState.blameSel).
 			SelectionColor(colSelection).
 			RowHeight(a.listRowHeight(22)).
+			MoveAnimation(motionListMove).
 			RowLabel(func(bl gitsvc.BlameLine) string {
 				return fmt.Sprintf("Ln %d  %s  %s  %s", bl.Line, bl.Author, bl.Time.Format("2006-01-02"), bl.Summary)
 			}).OnActivate(func(bl gitsvc.BlameLine) { a.jumpToBlame(bl) })
@@ -423,6 +430,7 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 			// Height(22) matches RowHeight below: without it the
 			row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(22)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.ContextMenu(func(m *ui.Menu) {
+				styleMenu(m)
 				m.Item(locales.MenuOpenFile()).OnClick(func() { a.openRelAsync(rel, nil, false, false) })
 				if staged {
 					m.Item(locales.MenuOpenStagedDiff()).OnClick(func() { a.openStagedDiff(rel) })
@@ -471,6 +479,7 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 		Select(a.gitState.sel).
 		SelectionColor(colSelection).
 		RowHeight(a.listRowHeight(22)).
+		MoveAnimation(motionListMove).
 		RowLabel(func(rel string) string { return rel }).
 		OnActivate(func(rel string) {
 			if staged {
@@ -500,6 +509,7 @@ func (a *App) gitCommitList() {
 			row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(24)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			if r.Index() == 0 {
 				row.ContextMenu(func(m *ui.Menu) {
+					styleMenu(m)
 					m.Item(locales.MenuUndoLastCommit()).OnClick(func() { a.gitUndoLastCommit() })
 				})
 			}
@@ -521,13 +531,14 @@ func (a *App) gitCommitList() {
 		Select(a.gitState.commitSel).
 		SelectionColor(colSelection).
 		RowHeight(a.listRowHeight(24)).
+		MoveAnimation(motionListMove).
 		RowLabel(func(c gitsvc.LogCommit) string { return c.Short + " " + c.Subject }).
 		OnActivate(func(c gitsvc.LogCommit) { a.showCommitStat(c.Hash) })
 	ui.Show(func() bool { return a.gitState.commitsHasMore != nil && a.gitState.commitsHasMore.Get() }, func() {
 		ui.Button("Load More…").Style(
 			s.Width(s.Fill), s.Height(24), s.Padding(0, 8), s.Radius(radiusControl),
 			s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-			s.FontSize(12), s.TextColor(colChromeMuted), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+			s.FontSize(12), s.TextColor(colChromeMuted), s.Justify(s.Center), s.Cursor(s.CursorPointer), ui.Animate(motionMicro),
 		).FocusRing(false).Label("commits-load-more").OnClick(func() { a.loadMoreCommits() })
 	})
 }
@@ -569,6 +580,7 @@ func (a *App) gitSubmoduleList() {
 			}, func() { a.revealRel(sm.Path) })
 			row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(22)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.ContextMenu(func(m *ui.Menu) {
+				styleMenu(m)
 				m.Item(locales.MenuUpdateSubmodule()).OnClick(func() { a.gitUpdateSubmodule(sm.Path) })
 			})
 			row.Children(func() {
@@ -595,6 +607,7 @@ func (a *App) gitSubmoduleList() {
 		Select(a.gitState.submoduleSel).
 		SelectionColor(colSelection).
 		RowHeight(a.listRowHeight(22)).
+		MoveAnimation(motionListMove).
 		RowLabel(func(sm gitsvc.Submodule) string { return sm.Path }).
 		OnActivate(func(sm gitsvc.Submodule) { a.revealRel(sm.Path) })
 }
@@ -632,6 +645,7 @@ func (a *App) gitWorktreeList() {
 			}, func() { a.copyText(wt.Path) })
 			row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(22)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.ContextMenu(func(m *ui.Menu) {
+				styleMenu(m)
 				m.Item(locales.MenuCopyPath()).OnClick(func() { a.copyText(wt.Path) })
 				if !wt.Main {
 					m.Item(locales.MenuRemoveWorktree()).OnClick(func() { a.gitRemoveWorktree(wt) })
@@ -657,6 +671,7 @@ func (a *App) gitWorktreeList() {
 		Select(a.gitState.worktreeSel).
 		SelectionColor(colSelection).
 		RowHeight(a.listRowHeight(22)).
+		MoveAnimation(motionListMove).
 		RowLabel(func(wt gitsvc.Worktree) string { return worktreeLabel(wt) + " " + wt.Path }).
 		OnActivate(func(wt gitsvc.Worktree) { a.copyText(wt.Path) })
 }
@@ -676,6 +691,7 @@ func (a *App) branchList() {
 				a.armRowReclick(r.Element(), nil, func() bool { return a.gitState.branchSel.Peek() == b.Name }, func() { a.selectBranch(b) })
 				row := ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 				row.ContextMenu(func(m *ui.Menu) {
+					styleMenu(m)
 					m.Item(locales.ScmNewBranchFrom(b.Name)).OnClick(func() { a.newBranch(b.Name) })
 					if b.Remote {
 						m.Item(locales.ScmDeleteRemoteBranch()).OnClick(func() { a.deleteBranch(b) })
@@ -701,6 +717,7 @@ func (a *App) branchList() {
 			s.Height(func() float32 { return listHeight(len(a.gitState.branches.Get()), int(a.listRowHeight(22)), 176) })).
 			Select(a.gitState.branchSel).
 			RowHeight(a.listRowHeight(22)).
+			MoveAnimation(motionListMove).
 			RowLabel(func(b gitsvc.Branch) string { return b.Name }).
 			OnActivate(func(b gitsvc.Branch) { a.selectBranch(b) })
 		ui.Show(func() bool { return len(a.gitState.branches.Get()) == 0 }, func() {
@@ -763,7 +780,7 @@ func (a *App) commitStatOverlay() {
 					ui.Box().Style(s.Grow(1))
 					ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl),
 						s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-						s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).Label("Close Commit").
+						s.FontSize(13), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).FocusRing(false).Label("Close Commit").
 						Tooltip("Close").OnClick(func() { a.closeCommitStat() })
 				})
 				ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
@@ -822,7 +839,7 @@ func (a *App) commitStatOverlay() {
 								letter, ink := commitFileChip(f)
 								btn := ui.Button("").Style(s.Width(s.Fill), s.Height(22), s.Padding(0, 6), s.Radius(radiusControl),
 									s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-									s.Justify(s.Start), s.Cursor(s.CursorPointer))
+									s.Justify(s.Start), s.Cursor(s.CursorPointer), ui.Animate(motionMicro))
 								btn.FocusRing(false).Label(f.Path).Tooltip(f.Path).
 									OnClick(func() { a.openCommitDiff(a.gitState.commitSel.Peek(), f.Path) })
 								btn.Children(func() {

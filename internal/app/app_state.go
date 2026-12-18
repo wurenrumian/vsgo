@@ -145,14 +145,18 @@ type promptOverlayState struct {
 
 // resizeDragState holds sidebar and bottom-panel sash drag bookkeeping.
 type resizeDragState struct {
-	sidebarW       *ui.Signal[float32]
-	bottomPanelH   *ui.Signal[float32]
-	gripDragOn     bool
-	gripStartY     float32
-	gripStartH     float32
-	gripSideOn     bool
-	gripSideStartX float32
-	gripSideStartW float32
+	sidebarW        *ui.Signal[float32]
+	bottomPanelH    *ui.Signal[float32]
+	gripDragOn      bool
+	gripStartY      float32
+	gripStartH      float32
+	gripSideOn      bool
+	gripSideStartX  float32
+	gripSideStartW  float32
+	gripSideHovered bool
+	gripBottomHover bool
+	gripSideHot     *ui.Signal[bool]
+	gripBottomHot   *ui.Signal[bool]
 }
 
 // previewMediaState holds Markdown preview, image cache, and Mermaid cache state.

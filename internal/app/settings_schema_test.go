@@ -54,6 +54,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 		"formatOnSave", "organizeImportsOnSave", "fixAllOnSave",
 		"confirmBeforeQuit", "restoreLastProject", "explorerAutoReveal", "scmAllBranches", "autoSave",
 		"markdownPreviewMode",
+		"searchOpenMode",
 		"searchHistory",
 	}
 	structKeys := keySet(settingsJSONKeys())
@@ -105,6 +106,7 @@ func TestSettingsSchemaCoversPrefs(t *testing.T) {
 		"restoreLastProject", "explorerAutoReveal", "scmAllBranches", "autoSave",
 		"updatesAutoCheck", "updatesAutoDownload",
 		"markdownPreviewMode",
+		"searchOpenMode",
 		"searchHistory",
 	} {
 		if isFolderKey(k) {

@@ -81,6 +81,7 @@ type projectBundle struct {
 	backStack        []jumpEntry
 	fwdStack         []jumpEntry
 	previewRel       string
+	previewDiffID    string
 	mru              []string
 	warnedLarge      map[string]bool
 	searchCollapsed  map[string]bool
@@ -540,6 +541,7 @@ func (a *App) rebuildBundleTransport(b *projectBundle, t transport.Transport) {
 	a.warnedLarge, b.warnedLarge = nil, nil
 	a.tabs.Set(nil)
 	a.previewRel = ""
+	a.previewDiffID = ""
 	a.setMarkdownPreview(false)
 	a.resetLayout()
 }
@@ -660,6 +662,7 @@ func (a *App) plainToBundle(b *projectBundle) {
 	b.pendingGoto = a.pendingGoto
 	b.backStack, b.fwdStack = a.backStack, a.fwdStack
 	b.previewRel = a.previewRel
+	b.previewDiffID = a.previewDiffID
 	b.mru = a.mru
 	b.warnedLarge = a.warnedLarge
 	b.searchCollapsed = a.search.collapsed
@@ -685,6 +688,7 @@ func (a *App) plainFromBundle(b *projectBundle) {
 
 	a.backStack, a.fwdStack = b.backStack, b.fwdStack
 	a.previewRel = b.previewRel
+	a.previewDiffID = b.previewDiffID
 	a.mru = b.mru
 	a.warnedLarge = b.warnedLarge
 	if b.searchCollapsed == nil {

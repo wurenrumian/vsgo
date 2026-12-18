@@ -79,7 +79,7 @@ func (a *App) sshPanel() {
 				el := ui.Button("").Style(s.Height(32), s.Padding(0, 12), s.Radius(9), s.BorderWidth(0),
 					s.Cursor(s.CursorPointer), s.Background(s.Transparent),
 					s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
-					s.Width(s.Fill), s.Justify(s.Start))
+					s.Width(s.Fill), s.Justify(s.Start), ui.Animate(motionMicro))
 				el.Children(func() {
 					ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 						if icon != nil {
@@ -147,7 +147,7 @@ func (a *App) sshPanel() {
 					if unk == nil {
 						return
 					}
-					ui.Column().Style(s.Gap(4), s.Padding(8), s.Radius(radiusControl), s.Background(colInputBG)).Children(func() {
+					ui.Column().Style(s.Gap(4), s.Padding(8), s.Radius(radiusControl), s.Background(colInputBG), styleCollapseVertMotion).Children(func() {
 						ui.Text("Unknown host key for "+unk.Addr).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
 						ui.Text("Fingerprint: " + unk.Fingerprint).Style(mutedText)
 						ui.Row().Style(s.Gap(8)).Children(func() {
@@ -160,7 +160,7 @@ func (a *App) sshPanel() {
 					if mism == nil {
 						return
 					}
-					ui.Column().Style(s.Gap(4), s.Padding(8), s.Radius(radiusControl), s.Background(colInputBG)).Children(func() {
+					ui.Column().Style(s.Gap(4), s.Padding(8), s.Radius(radiusControl), s.Background(colInputBG), styleCollapseVertMotion).Children(func() {
 						ui.Text("Host key changed for "+mism.Addr).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
 						ui.Text("Trusted: " + strings.Join(mism.WantFingerprints, ", ")).Style(mutedText)
 						ui.Text("New: " + mism.GotFingerprint).Style(mutedText)
@@ -459,18 +459,18 @@ func (a *App) sshBrowseDisplayPath() string {
 // The browsed path writes into Remote folder as directories load, so
 // Connect can use it without a separate confirmation step.
 func (a *App) sshBrowserView() {
-	ui.Column().Style(s.Gap(4), s.Padding(8), s.Radius(radiusControl), s.Background(colInputBG)).Children(func() {
+	ui.Column().Style(s.Gap(4), s.Padding(8), s.Radius(radiusControl), s.Background(colInputBG), styleCollapseVertMotion).Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			ui.Text(func() string { return "Folder: " + a.sshBrowseDisplayPath() }).
 				Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0),
 				s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-				s.FontSize(13), s.TextColor(colChromeMuted)).
+				s.FontSize(13), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).
 				FocusRing(false).Label(locales.SshBrowserClose()).Tooltip(locales.SshBrowserClose()).
 				OnClick(func() { a.closeSSHBrowser() })
 		})
 		ui.Show(func() bool { return a.sshBrowse.loading.Get() }, func() {
-			ui.Text("Loading…").Style(mutedText)
+			loadingLine("Loading…")
 		})
 		ui.Show(func() bool { return a.sshBrowse.err.Get() != "" }, func() {
 			ui.Text(a.sshBrowse.err).Style(s.FontSize(12), s.TextColor(colError))

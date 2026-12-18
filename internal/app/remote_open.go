@@ -147,7 +147,7 @@ func sortBrowseDirs(dirs []transport.DirEntry) {
 func (a *App) browseDirRow(iconRel, name, label string, chevron bool, onClick func()) {
 	el := ui.Button("").Style(s.Width(s.Fill), s.Height(28), s.Padding(0, 10), s.Radius(9), s.BorderWidth(0),
 		s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Justify(s.Start),
-		s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)))
+		s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)), ui.Animate(motionMicro))
 	el.Children(func() {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Width(s.Fill)).Children(func() {
 			a.folderIcon(iconRel)
@@ -184,7 +184,7 @@ func (a *App) remoteFolderBrowserView() {
 				return "Folder: ."
 			}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
 			ui.Show(func() bool { return a.remoteBrowse.loading.Get() }, func() {
-				ui.Text("Loading…").Style(mutedText)
+				loadingLine("Loading…")
 			})
 			ui.Show(func() bool { return a.remoteBrowse.err.Get() != "" }, func() {
 				ui.Text(a.remoteBrowse.err).Style(s.FontSize(12), s.TextColor(colError))

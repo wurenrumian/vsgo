@@ -169,7 +169,7 @@ func (a *App) openReferencesPanel(locs []lsp.Location, title string) {
 
 func (a *App) referencesPanel() {
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Background(colSidebarBG),
-		s.Radius(radiusCard), s.Overflow(s.Clip)).Role(ui.RoleRegion).Label("References").
+		s.Radius(radiusCard), s.Overflow(s.Clip), stylePanelFadeMotion).Role(ui.RoleRegion).Label("References").
 		OnKey(func(k ui.KeyEvent) bool {
 			if k.Key == ui.KeyEscape && k.Mods == 0 {
 				a.showRefs.Set(false)
@@ -183,11 +183,11 @@ func (a *App) referencesPanel() {
 					return t
 				}
 				return locales.PanelReferences()
-			}).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+			}).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText)).ContentTransition(motionContentFade)
 			ui.Box().Style(s.Grow(1))
 			ui.Button("Clear").Style(s.Height(20), s.Padding(0, 6), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-				s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer)).
+				s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), ui.Animate(motionMicro)).
 				FocusRing(false).OnClick(func() {
 				a.refsItems.Set(nil)
 				a.refsTitle.Set("References")
@@ -195,7 +195,7 @@ func (a *App) referencesPanel() {
 			})
 			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-				s.FontSize(13), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer)).
+				s.FontSize(13), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), ui.Animate(motionMicro)).
 				FocusRing(false).Label("Close References").Tooltip("Close").
 				OnClick(func() { a.showRefs.Set(false) })
 		})
@@ -230,6 +230,7 @@ func (a *App) referencesPanel() {
 				Select(a.refsSel).
 				SelectionColor(colSelection).
 				RowHeight(a.listRowHeight(24)).
+				MoveAnimation(motionListMove).
 				RowLabel(func(it refItem) string { return fmt.Sprintf("%s:%d %s", it.Rel, it.Line, it.Snippet) }).
 				OnActivate(func(it refItem) { a.jumpToLocation(it.Loc) })
 		})

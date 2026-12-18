@@ -73,6 +73,8 @@ func TestSettingsEnumLabelLocaleAndFallback(t *testing.T) {
 		{"autoSave", "off", "Off"},
 		{"autoSave", "afterDelay", "After Delay"},
 		{"autoSave", "onFocusChange", "On Focus Change"},
+		{"searchOpenMode", "side", "Side Pane"},
+		{"searchOpenMode", "float", "Floating Preview Tab"},
 		{"locale", "xx", "xx"},
 		{"unknownKey", "raw", "raw"},
 	}
@@ -89,6 +91,8 @@ func TestSettingsEnumLabelLocaleAndFallback(t *testing.T) {
 		{"locale", "zh-Hans", "简体中文"},
 		{"uiDensity", "compact", "紧凑"},
 		{"autoSave", "afterDelay", "延迟后"},
+		{"searchOpenMode", "side", "侧栏分屏"},
+		{"searchOpenMode", "float", "浮动标签页"},
 		{"autoSave", "bogus", "bogus"},
 	}
 	for _, tc := range zhCases {

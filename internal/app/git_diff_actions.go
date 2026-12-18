@@ -26,6 +26,9 @@ func (a *App) OpenDiff() {
 
 // openDiff opens the HEAD diff of rel as a tab in the focused group.
 func (a *App) openDiff(rel string) {
+	if rel == "" {
+		return
+	}
 	d := a.openRel(rel, nil, false)
 	if d == nil {
 		return
@@ -34,10 +37,180 @@ func (a *App) openDiff(rel string) {
 	if g == nil {
 		return
 	}
-	t := diffGroupTab(rel)
+	a.openDiffTab(g, diffGroupTab(rel), false)
+}
+
+// openDiffPreview opens rel's file preview and working-tree diff preview
+// together, so a single Source Control click does not accumulate tabs.
+func (a *App) openDiffPreview(rel string) {
+	if rel == "" {
+		return
+	}
+	if a.openPreviewRel(rel, nil) == nil {
+		return
+	}
+	g := a.focusedGroupPeek()
+	if g == nil {
+		return
+	}
+	a.openDiffTab(g, diffGroupTab(rel), true)
+}
+
+func (a *App) isPreviewDiffTab(t groupTab) bool {
+	return t.ID != "" && t.ID == a.previewDiffID && (t.Kind == tabDiff || t.Kind == tabCommitDiff)
+}
+
+func (a *App) findTabGroupByID(id string) (*editorGroup, groupTab, bool) {
+	if id == "" {
+		return nil, groupTab{}, false
+	}
+	var foundG *editorGroup
+	var foundT groupTab
+	found := false
+	walkGroups(a.layout, func(g *editorGroup) {
+		if found || g == nil {
+			return
+		}
+		if t, ok := g.findTab(id); ok {
+			foundG, foundT, found = g, t, true
+		}
+	})
+	return foundG, foundT, found
+}
+
+func (a *App) bumpTabStripForID(id string) {
+	if id == "" {
+		return
+	}
+	walkGroups(a.layout, func(g *editorGroup) {
+		if g != nil && g.hasTab(id) {
+			g.bumpTabs()
+		}
+	})
+}
+
+func (a *App) dropStalePreviewDiff() {
+	if a.previewDiffID == "" {
+		return
+	}
+	if _, _, ok := a.findTabGroupByID(a.previewDiffID); !ok {
+		a.previewDiffID = ""
+	}
+}
+
+func (a *App) dropPreviewDiffTab() {
+	if a.previewDiffID == "" {
+		return
+	}
+	oldID := a.previewDiffID
+	a.previewDiffID = ""
+	g, _, ok := a.findTabGroupByID(oldID)
+	if !ok {
+		return
+	}
+	a.closeTabInGroup(g, oldID)
+}
+
+func (a *App) openDiffTab(g *editorGroup, t groupTab, preview bool) {
+	if g == nil {
+		return
+	}
+	if preview {
+		if _, ok := g.findTab(t.ID); ok {
+			if a.previewDiffID != t.ID {
+				a.dropPreviewDiffTab()
+				if g = findEditorGroup(a.layout, g.ID); g == nil {
+					g = a.focusedGroupPeek()
+				}
+				if g == nil {
+					return
+				}
+			}
+			a.openTabInGroup(g, t)
+			a.activateTabInGroup(g, t.ID)
+			a.ensureGroupDiff(g, t)
+			return
+		}
+		a.dropPreviewDiffTab()
+		if g = findEditorGroup(a.layout, g.ID); g == nil {
+			g = a.focusedGroupPeek()
+		}
+		if g == nil {
+			return
+		}
+		a.openTabInGroup(g, t)
+		a.previewDiffID = t.ID
+		a.activateTabInGroup(g, t.ID)
+		g.bumpTabs()
+		a.ensureGroupDiff(g, t)
+		a.saveSessionSoon()
+		return
+	}
+	if a.previewDiffID == t.ID {
+		a.previewDiffID = ""
+		a.bumpTabStripForID(t.ID)
+	}
 	a.openTabInGroup(g, t)
 	a.activateTabInGroup(g, t.ID)
 	a.ensureGroupDiff(g, t)
+}
+
+func (a *App) pinDiffPreview(id string) {
+	if id == "" || a.previewDiffID != id {
+		return
+	}
+	a.previewDiffID = ""
+	a.bumpTabStripForID(id)
+	a.saveSessionSoon()
+}
+
+func (a *App) floatDiffPreview(g *editorGroup, id string) {
+	if g == nil || id == "" {
+		return
+	}
+	if _, ok := g.findTab(id); !ok {
+		return
+	}
+	if a.previewDiffID == id {
+		return
+	}
+	a.dropPreviewDiffTab()
+	if findEditorGroup(a.layout, g.ID) == nil {
+		return
+	}
+	a.previewDiffID = id
+	g.bumpTabs()
+	a.saveSessionSoon()
+}
+
+func (a *App) toggleDiffPreview(g *editorGroup, id string) {
+	if g == nil || id == "" {
+		return
+	}
+	t, ok := g.findTab(id)
+	if !ok {
+		return
+	}
+	if a.isPreviewDiffTab(t) {
+		a.pinDiffPreview(id)
+		return
+	}
+	a.floatDiffPreview(g, id)
+}
+
+func (a *App) pinPreviewDiffForRel(rel string) {
+	if rel == "" || a.previewDiffID == "" {
+		return
+	}
+	g, t, ok := a.findTabGroupByID(a.previewDiffID)
+	if !ok || t.Rel != rel {
+		return
+	}
+	a.previewDiffID = ""
+	if g != nil {
+		g.bumpTabs()
+	}
+	a.saveSessionSoon()
 }
 
 // openStagedDiff opens a read-only HEAD-vs-Index diff of rel in the focused group.
@@ -49,10 +222,7 @@ func (a *App) openStagedDiff(rel string) {
 	if g == nil {
 		return
 	}
-	t := stagedDiffGroupTab(rel)
-	a.openTabInGroup(g, t)
-	a.activateTabInGroup(g, t.ID)
-	a.ensureGroupDiff(g, t)
+	a.openDiffTab(g, stagedDiffGroupTab(rel), false)
 }
 
 // openDiffAtLine opens the working diff of rel and jumps to the hunk covering 1-based line.
@@ -245,7 +415,7 @@ func renderDiffHunkActions(bar ui.Element, act *editor.DiffHunkActions) {
 	ui.Button("Revert Change").Style(
 		s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0),
 		s.Cursor(s.CursorPointer), s.Background(colButtonBG), s.FontSize(11),
-		s.TextColor(colChromeText), s.Hover(s.Background(colButtonHover)),
+		s.TextColor(colChromeText), s.Hover(s.Background(colButtonHover)), ui.Animate(motionMicro),
 	).FocusRing(false).Tooltip("Restore the HEAD lines for this change in the editor (undoable, not saved)").OnClick(act.Revert)
 }
 
@@ -540,10 +710,8 @@ func (a *App) openCommitDiff(hash, rel string) {
 		return
 	}
 	t := commitDiffGroupTab(hash, rel)
-	a.openTabInGroup(g, t)
-	a.activateTabInGroup(g, t.ID)
 	a.closeCommitStat()
-	a.ensureGroupDiff(g, t)
+	a.openDiffTab(g, t, true)
 }
 
 // loadFileHunks refreshes the Hunks section for the SCM selection.

@@ -335,6 +335,7 @@ var styleKbCellIconBtn = s.Of(
 	s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
 	s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer),
 	s.Justify(s.Center), s.Align(s.Center),
+	ui.Animate(motionMicro),
 )
 
 func (a *App) kbCellActionsEl(act kbCellActions) {

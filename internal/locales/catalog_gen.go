@@ -499,7 +499,7 @@ func CommandGitOpenGraph() string {
 // CommandGitOpenGraph says "Git: Open Graph"
 // in the language of msgs.
 func (msgs Messages) CommandGitOpenGraph() string {
-	return Catalog.Format(msgs.locale, "command_git_open_graph", nil)
+	return Catalog.Format(msgs.locale, "command_git_openGraph", nil)
 }
 
 // CommandGitUndoLastCommit says "Git: Undo Last Commit (Soft)"
@@ -2158,6 +2158,18 @@ func (msgs Messages) SettingsRowPreviewMermaid() string {
 	return Catalog.Format(msgs.locale, "settings_row_previewMermaid", nil)
 }
 
+// SettingsRowSearchOpenMode says "Search Result Open Mode"
+// in the language the app shows.
+func SettingsRowSearchOpenMode() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowSearchOpenMode() })
+}
+
+// SettingsRowSearchOpenMode says "Search Result Open Mode"
+// in the language of msgs.
+func (msgs Messages) SettingsRowSearchOpenMode() string {
+	return Catalog.Format(msgs.locale, "settings_row_searchOpenMode", nil)
+}
+
 // SettingsRowMarkdownPreviewMode says "Markdown Preview Mode"
 // in the language the app shows.
 func SettingsRowMarkdownPreviewMode() string {
@@ -2504,6 +2516,18 @@ func SettingsRowHintPreviewMermaid() string {
 // in the language of msgs.
 func (msgs Messages) SettingsRowHintPreviewMermaid() string {
 	return Catalog.Format(msgs.locale, "settings_row_hint_previewMermaid", nil)
+}
+
+// SettingsRowHintSearchOpenMode says "Where clicking a search result opens the file."
+// in the language the app shows.
+func SettingsRowHintSearchOpenMode() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsRowHintSearchOpenMode() })
+}
+
+// SettingsRowHintSearchOpenMode says "Where clicking a search result opens the file."
+// in the language of msgs.
+func (msgs Messages) SettingsRowHintSearchOpenMode() string {
+	return Catalog.Format(msgs.locale, "settings_row_hint_searchOpenMode", nil)
 }
 
 // SettingsRowHintMarkdownPreviewMode says "Where the Markdown preview button opens."
@@ -3752,6 +3776,30 @@ func SettingsEnumOnFocusChange() string {
 // in the language of msgs.
 func (msgs Messages) SettingsEnumOnFocusChange() string {
 	return Catalog.Format(msgs.locale, "settings_enum_on_focus_change", nil)
+}
+
+// SettingsEnumSidePane says "Side Pane"
+// in the language the app shows.
+func SettingsEnumSidePane() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumSidePane() })
+}
+
+// SettingsEnumSidePane says "Side Pane"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumSidePane() string {
+	return Catalog.Format(msgs.locale, "settings_enum_side_pane", nil)
+}
+
+// SettingsEnumFloatingTab says "Floating Preview Tab"
+// in the language the app shows.
+func SettingsEnumFloatingTab() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsEnumFloatingTab() })
+}
+
+// SettingsEnumFloatingTab says "Floating Preview Tab"
+// in the language of msgs.
+func (msgs Messages) SettingsEnumFloatingTab() string {
+	return Catalog.Format(msgs.locale, "settings_enum_floating_tab", nil)
 }
 
 // SettingsEnumAppiconA1 says "Cyan"

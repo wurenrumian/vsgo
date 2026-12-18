@@ -71,10 +71,10 @@ func (a *App) panelRailEl() {
 		ui.Text(locales.SettingsPanelTitle()).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(colChromeText))
 		ui.Dynamic(func() {
 			_ = st.ver.Get()
-			cat := st.cat.Get()
 			scope := a.panelScopeBound()
-			searching := strings.TrimSpace(a.settingsQuery.Get()) != ""
-			a.panelNavEl(scope, cat, searching)
+			_ = a.settingsQuery.Get()
+			_ = a.panelModifiedOnly()
+			a.panelNavEl(scope)
 		})
 		ui.Column().Style(s.Grow(1))
 	})
@@ -119,7 +119,8 @@ var styleSettingsSegmentChoice = s.Of(
 	s.Pressed(s.Background(colChromePressed)),
 	s.Checked(s.Background(colEditorBG), s.TextColor(colChromeText),
 		s.FontWeight(s.Semibold)),
-	ui.Animate(motionMicro))
+	s.Enter(s.Background(s.Transparent)),
+	ui.Animate(motionSelected))
 
 // panelScopeControlEl is the User/Folder scope segmented control in
 // the content header. Folder is disabled (with tooltip) when no
@@ -170,10 +171,10 @@ func (a *App) settingsCardNarrowBody() {
 		a.panelSearchRowEl()
 		ui.Dynamic(func() {
 			_ = st.ver.Get()
-			cat := st.cat.Get()
 			scope := a.panelScopeBound()
-			searching := strings.TrimSpace(a.settingsQuery.Get()) != ""
-			a.panelChipsEl(scope, cat, searching)
+			_ = a.settingsQuery.Get()
+			_ = a.panelModifiedOnly()
+			a.panelChipsEl(scope)
 		})
 		a.panelRowsScrollEl(st)
 		a.panelContentFooterEl()
@@ -182,7 +183,7 @@ func (a *App) settingsCardNarrowBody() {
 
 // panelChipsEl is the narrow category switcher: chips in two rows so
 // no row outgrows the card. Labels match the rail's for a11y/tests.
-func (a *App) panelChipsEl(scope, cat string, searching bool) {
+func (a *App) panelChipsEl(scope string) {
 	st := a.panelState()
 	cats := a.categoriesForScope(scope)
 	if len(cats) == 0 {
@@ -195,23 +196,40 @@ func (a *App) panelChipsEl(scope, cat string, searching bool) {
 			ui.Row().Style(s.Gap(4)).Children(func() {
 				for _, c := range rowCats {
 					catName := c
-					selected := catName == cat && !searching
+					selected := func() bool {
+						return st.cat.Get() == catName && strings.TrimSpace(a.settingsQuery.Get()) == ""
+					}
+					hover := ui.NewSignal(false)
 					btn := ui.Button("").Style(s.Height(28), s.Padding(0, 10), s.Radius(14),
 						s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Align(s.Center),
 						s.Background(func() s.Color {
-							if selected {
+							if selected() {
 								return colButtonBG
 							}
+							if hover.Get() {
+								return colChromeHover
+							}
 							return colButtonHover
-						}), s.Hover(s.Background(stateHoverColor(selected, colButtonHover))))
+						}),
+						ui.Animate(motionSelected))
+					btn.OnHover(func(in bool) { hover.Set(in) })
 					btn.Children(func() {
 						ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-							lbl := ui.Text(settingsCategoryTitle(catName)).Style(s.FontSize(12), s.SingleLine(true))
-							if selected {
-								lbl.Style(s.TextColor(s.Palette.Accent), s.FontWeight(s.Bold))
-							} else {
-								lbl.Style(s.TextColor(colChromeMuted))
-							}
+							ui.Text(settingsCategoryTitle(catName)).Style(
+								s.FontSize(12), s.SingleLine(true),
+								s.TextColor(func() s.Color {
+									if selected() {
+										return s.Palette.Accent
+									}
+									return colChromeMuted
+								}),
+								s.FontWeight(func() s.Weight {
+									if selected() {
+										return s.Bold
+									}
+									return s.Weight(400)
+								}),
+								ui.Animate(motionSelected))
 						})
 					})
 					btn.Label(settingsCategoryTitle(catName) + " category").AccessSelected(selected).
@@ -242,7 +260,7 @@ func (a *App) panelSearchRowEl() {
 		ui.Show(func() bool { return strings.TrimSpace(a.settingsQuery.Get()) != "" }, func() {
 			ui.Button("×").Style(s.Width(24), s.Height(24), s.Padding(0), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
-				s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).
+				s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).
 				FocusRing(false).Label("Clear settings search").Tooltip(locales.SettingsClearSearch()).
 				OnClick(func() {
 					a.settingsQuery.Set("")
@@ -262,13 +280,13 @@ func (a *App) panelContentHeaderEl(st *settingsPanelState) {
 				_ = st.ver.Get()
 				return a.panelHeaderTitle()
 			}).Style(s.FontSize(16), s.FontWeight(s.Bold), s.TextColor(colChromeText),
-				s.SingleLine(true), s.MinWidth(0))
+				s.SingleLine(true), s.MinWidth(0)).ContentTransition(motionContentFade)
 			title.TooltipTruncated()
 			sub := ui.Text(func() string {
 				_ = st.ver.Get()
 				return a.panelHeaderSubtitle()
 			}).Style(s.FontSize(11), s.TextColor(colChromeMuted),
-				s.SingleLine(true), s.MinWidth(0))
+				s.SingleLine(true), s.MinWidth(0)).ContentTransition(motionContentFade)
 			sub.TooltipTruncated()
 		})
 		a.panelScopeControlEl(st, 0)
@@ -276,7 +294,8 @@ func (a *App) panelContentHeaderEl(st *settingsPanelState) {
 			s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 			s.NoShrink(true), s.Background(colButtonHover),
 			s.Hover(s.Background(colChromeHover)),
-			s.Checked(s.Background(s.Palette.Accent))).
+			s.Checked(s.Background(s.Palette.Accent)),
+			s.Enter(s.Background(s.Transparent)), ui.Animate(motionSelected)).
 			Checked(func() bool { return a.panelModifiedOnly() }).
 			Label(locales.SettingsModified()).Tooltip(locales.SettingsModifiedTooltip()).
 			OnClick(func() { st.modifiedOnly.Set(!st.modifiedOnly.Peek()) })
@@ -288,44 +307,51 @@ func (a *App) panelContentHeaderEl(st *settingsPanelState) {
 							return s.Palette.AccentText
 						}
 						return colChromeMuted
-					}))
+					}), ui.Animate(motionSelected))
 				ui.Box().Style(s.Width(6), s.Height(6), s.Radius(3), s.NoShrink(true),
 					s.Background(func() s.Color {
 						if a.panelModifiedOnly() {
 							return s.Palette.AccentText
 						}
 						return s.Palette.Accent
-					})).
+					}), ui.Animate(motionSelected)).
 					Label(locales.SettingsModifiedDotTooltip()).Tooltip(locales.SettingsModifiedDotTooltip())
 			})
 		})
 		ui.Button("×").Style(s.Width(28), s.Height(28), s.Padding(0), s.Radius(radiusControl),
 			s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
-			s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted)).
+			s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).
 			FocusRing(false).Label("Close Settings").Tooltip("Close Settings").OnClick(func() { a.closeSettings() })
 	})
 }
 
 // panelRowsScrollEl is the scrolling rows area shared by both layouts.
+// The keyed wrapper replays a soft enter only when the visible slice
+// changes (category, scope, filter, query), not on every value edit.
 func (a *App) panelRowsScrollEl(st *settingsPanelState) {
 	ui.ScrollView().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
-		ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Padding(0, 12, 0, 0)).Children(func() {
-			ui.Dynamic(func() {
-				_ = st.ver.Get() // rebuild on every panel write
-				cat := st.cat.Get()
-				scope := a.panelScopeBound()
-				query := strings.TrimSpace(a.settingsQuery.Get())
-				filtered := a.panelFilteredRows(scope)
-				if query != "" {
-					a.panelSearchResultsEl(filtered)
-					if len(filtered) == 0 {
-						a.panelEmptyStateEl(locales.SettingsNoMatching()+": \""+query+"\"", true)
+		ui.DynamicOn(func() string {
+			return a.panelScopeBound() + "\x00" + st.cat.Get() + "\x00" +
+				strings.TrimSpace(a.settingsQuery.Get()) + "\x00" + strconv.FormatBool(a.panelModifiedOnly())
+		}, func(string) {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Padding(0, 12, 0, 0), styleSettingsSwitchMotion).Children(func() {
+				ui.Dynamic(func() {
+					_ = st.ver.Get() // rebuild on every panel write
+					cat := st.cat.Get()
+					scope := a.panelScopeBound()
+					query := strings.TrimSpace(a.settingsQuery.Get())
+					filtered := a.panelFilteredRows(scope)
+					if query != "" {
+						a.panelSearchResultsEl(filtered)
+						if len(filtered) == 0 {
+							a.panelEmptyStateEl(locales.SettingsNoMatching()+": \""+query+"\"", true)
+						}
+					} else if a.panelModifiedOnly() && len(a.panelCategoryVisibleRows(scope, a.panelDisplayCategory(scope))) == 0 {
+						a.panelEmptyStateEl(locales.SettingsNoModified(), false)
+					} else {
+						a.panelCategoryRowsEl(scope, cat)
 					}
-				} else if a.panelModifiedOnly() && len(a.panelCategoryVisibleRows(scope, a.panelDisplayCategory(scope))) == 0 {
-					a.panelEmptyStateEl(locales.SettingsNoModified(), false)
-				} else {
-					a.panelCategoryRowsEl(scope, cat)
-				}
+				})
 			})
 		})
 	})
@@ -372,7 +398,7 @@ func (a *App) panelContentFooterEl() {
 // panelNavEl is the left category rail: visible-row counts (following
 // the search/Modified filter) and Up/Down + Enter keyboard navigation
 // between categories.
-func (a *App) panelNavEl(scope, cat string, searching bool) {
+func (a *App) panelNavEl(scope string) {
 	st := a.panelState()
 	cats := a.categoriesForScope(scope)
 	btns := make([]ui.Element, len(cats))
@@ -380,29 +406,41 @@ func (a *App) panelNavEl(scope, cat string, searching bool) {
 		for i, c := range cats {
 			catName := c
 			count := a.panelCategoryCount(catName, scope)
-			selected := catName == cat && !searching
+			selected := func() bool {
+				return st.cat.Get() == catName && strings.TrimSpace(a.settingsQuery.Get()) == ""
+			}
+			hover := ui.NewSignal(false)
 			btn := ui.Button("").Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 10), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Justify(s.Start), s.Align(s.Center),
 				s.Background(func() s.Color {
-					if selected {
+					if selected() {
 						return colButtonBG
 					}
+					if hover.Get() {
+						return colChromeHover
+					}
 					return s.Transparent
-				}), s.Hover(s.Background(stateHoverColor(selected, colButtonHover))),
-				ui.Animate(motionMicro))
+				}),
+				ui.Animate(motionSelected))
+			btn.OnHover(func(in bool) { hover.Set(in) })
 			btns[i] = btn
 			btn.Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-					if selected {
-						ui.Box().Style(s.Width(3), s.Height(16), s.Radius(2), s.Background(s.Palette.Accent),
-							s.NoShrink(true), ui.Animate(motionIndicator(settingsCatMatch{}))).AccessHidden(true)
-					}
-					lbl := ui.Text(settingsCategoryTitle(catName)).Style(s.FontSize(13), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-					if selected {
-						lbl.Style(s.TextColor(s.Palette.Accent), s.FontWeight(s.Bold))
-					} else {
-						lbl.Style(s.TextColor(colChromeText))
-					}
+					ui.Text(settingsCategoryTitle(catName)).Style(
+						s.FontSize(13), s.Grow(1), s.MinWidth(0), s.SingleLine(true),
+						s.TextColor(func() s.Color {
+							if selected() {
+								return s.Palette.Accent
+							}
+							return colChromeText
+						}),
+						s.FontWeight(func() s.Weight {
+							if selected() {
+								return s.Bold
+							}
+							return s.Weight(400)
+						}),
+						ui.Animate(motionSelected))
 					ui.Text(strconv.Itoa(count)).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true)).
 						Label(settingsCategoryTitle(catName) + " visible count")
 				})
@@ -532,7 +570,7 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 	}
 	if a.windowNarrow() {
 		rowEl := ui.Column().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(6),
-			s.Radius(radiusControl), s.Hover(s.Background(colChromeHover)))
+			s.Radius(radiusControl), s.Hover(s.Background(colChromeHover)), ui.Animate(motionMicro))
 		rowEl.OnHover(func(in bool) { hoverSig.Set(in) })
 		rowEl.Children(func() {
 			textCol()
@@ -541,7 +579,7 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 		return
 	}
 	rowEl := ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center),
-		s.Radius(radiusControl), s.Hover(s.Background(colChromeHover)))
+		s.Radius(radiusControl), s.Hover(s.Background(colChromeHover)), ui.Animate(motionMicro))
 	rowEl.OnHover(func(in bool) { hoverSig.Set(in) })
 	rowEl.Children(func() {
 		textCol()

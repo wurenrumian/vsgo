@@ -647,7 +647,7 @@ func (a *App) keybindingsCard() {
 			ui.Button("×").Style(s.Width(28), s.Height(28), s.Padding(0), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
 				s.Hover(s.Background(colChromeHover)), s.FontSize(14), s.TextColor(colChromeMuted),
-				s.Justify(s.Center), s.Align(s.Center)).
+				s.Justify(s.Center), s.Align(s.Center), ui.Animate(motionMicro)).
 				FocusRing(false).Label("Close Keyboard Shortcuts").Tooltip("Close Keyboard Shortcuts").OnClick(func() { a.closeKeybindingsPage() })
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 4), s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -663,7 +663,7 @@ func (a *App) keybindingsCard() {
 					s.Hover(s.Background(colChromeHover)),
 					s.Pressed(s.Background(colChromePressed)),
 					s.Checked(s.Background(colEditorBG), s.TextColor(colChromeText),
-						s.FontWeight(s.Semibold)))
+						s.FontWeight(s.Semibold)), ui.Animate(motionMicro))
 			}
 		})
 		a.kbColumnHeaderEl()
@@ -705,7 +705,8 @@ func (a *App) keybindingsCard() {
 							} else {
 								a.kbRowEl(d.Row.App, d.Row)
 							}
-						}).Style(s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0))
+						}).Style(s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0)).
+						MoveAnimation(motionListMove)
 					a.kbListEl = list
 				})
 			})

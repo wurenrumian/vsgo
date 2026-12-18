@@ -11,7 +11,7 @@ var (
 		s.MinWidth(0), s.Gap(4), s.Padding(6),
 		s.Background(colOverlayBG), s.BorderWidth(0),
 		s.Radius(radiusCard), s.Cursor(s.CursorDefault),
-		s.Shadow(s.BoxShadow{Y: 6, Blur: 18, Color: s.RGBA(0, 0, 0, 0.28)}),
+		s.Shadow(s.BoxShadow{Y: 3, Blur: 10, Color: s.RGBA(0, 0, 0, 0.18)}),
 		stylePopoverMotion,
 	)
 	editorPartFieldStyle = s.Of(
@@ -110,7 +110,7 @@ func (a *App) handleOpenFindToggle(st *editor.State, mods ui.Modifiers, key ui.K
 // bubbling up to editor.View's PointerCursor (which otherwise forces the
 // text I-beam cursor over buttons and chrome).
 func renderEditorFindBar(bar ui.Element, f *editor.FindBar, bindings func() []editor.Binding) {
-	bar.Unselectable().Style(editorPartPanelStyle)
+	bar.Unselectable().Style(s.Cursor(s.CursorDefault))
 	size := f.Size()
 	button := func(label, tip string, fn func()) ui.Element {
 		return ui.Button(label).Label(tip).Tooltip(tip).Style(editorPartButtonStyle).FocusRing(false).OnClick(fn)
@@ -120,7 +120,7 @@ func renderEditorFindBar(bar ui.Element, f *editor.FindBar, bindings func() []ed
 			on.Set(!on.Peek())
 		})
 	}
-	ui.Column().Style(s.Gap(4), s.Cursor(s.CursorDefault)).OnKey(func(k ui.KeyEvent) bool {
+	ui.Column().Style(editorPartPanelStyle, s.Gap(4)).OnKey(func(k ui.KeyEvent) bool {
 		if k.Key == ui.KeyEscape && k.Mods == 0 {
 			closeFindBar(f)
 			return true
@@ -171,9 +171,11 @@ func renderEditorFindBar(bar ui.Element, f *editor.FindBar, bindings func() []ed
 }
 
 func renderEditorGoToLine(bar ui.Element, g *editor.GoToLineBar) {
-	bar.Unselectable().Style(editorPartPanelStyle, s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8))
-	g.Input(ui.TextInput(g.Text()).Placeholder(g.Range().Peek())).Label("Go to Line").Style(editorPartFieldStyle)
-	ui.Text(g.Status()).Unselectable().Style(editorPartStatusStyle)
+	bar.Unselectable().Style(s.Cursor(s.CursorDefault))
+	ui.Row().Style(editorPartPanelStyle, s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {
+		g.Input(ui.TextInput(g.Text()).Placeholder(g.Range().Peek())).Label("Go to Line").Style(editorPartFieldStyle)
+		ui.Text(g.Status()).Unselectable().Style(editorPartStatusStyle)
+	})
 }
 
 func (a *App) bindDiffTopBars(ds *editor.DiffState) {

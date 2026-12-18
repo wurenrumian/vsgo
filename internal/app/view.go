@@ -122,6 +122,8 @@ func (a *App) View() {
 	a.wireQuitConfirm()
 	a.initUpdater()
 
+	c.SetTooltipStyle(styleTooltipMotion)
+	installAnimatedToasts()
 	a.applyTheme(c)
 	a.watchWindowButtonsTheme(c)
 	if a.settings.Zoom != 0 && a.settings.Zoom != 1 {
@@ -265,7 +267,7 @@ func (a *App) View() {
 			return
 		}
 		a.loadFileHunks(rel)
-		a.openDiff(rel)
+		a.openDiffPreview(rel)
 	})
 	ui.Watch(func() string { return a.gitState.branchSel.Get() }, func(name, prev string) {
 		if name == "" || name == prev {
@@ -421,6 +423,7 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 		}
 		return s.Hex("#a8a8a8")
 	}
+	hover := ui.NewSignal(false)
 	el := ui.Button("").Style(
 		s.Width(40), s.Height(40), s.Radius(10), s.BorderWidth(0), s.Padding(0), s.Cursor(s.CursorPointer),
 		s.Justify(s.Center), s.Align(s.Center),
@@ -428,24 +431,18 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 			if active() {
 				return s.RGBA(255, 255, 255, 0.14)
 			}
+			if hover.Get() {
+				return s.RGBA(255, 255, 255, 0.08)
+			}
 			return s.Transparent
 		}),
-		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.08))),
 		s.Pressed(s.Background(s.RGBA(255, 255, 255, 0.18))),
-		s.Checked(s.Background(s.RGBA(255, 255, 255, 0.14))),
-		ui.Animate(motionMicro),
+		ui.Animate(motionSelected),
 	)
+	el.OnHover(func(in bool) { hover.Set(in) })
 	el.Children(func() {
 		ui.ZStack().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			ui.Show(active, func() {
-				ui.Box().Style(
-					s.Width(3), s.Height(18), s.Radius(2),
-					s.Background(s.Palette.Accent),
-					s.JustifySelf(s.Start), s.AlignSelf(s.Center), s.MarginLeft(1),
-					ui.Animate(motionIndicator(activityIndicatorMatch{})),
-				).AccessHidden(true)
-			})
-			ui.Icon(icon).Style(s.Width(24), s.Height(24), s.TextColor(ink), ui.Animate(motionMicro))
+			ui.Icon(icon).Style(s.Width(24), s.Height(24), s.TextColor(ink), ui.Animate(motionSelected))
 			if id == "git" {
 				ui.Show(func() bool { return gitChangeCount(a.gitState.status.Get()) > 0 }, func() {
 					ui.Box().Style(
@@ -568,6 +565,26 @@ func (a *App) mainArea() {
 					return s.Of(s.Bottom(clampBottomPanelHeight(a.bottomPanelH.Get()) + editorAreaInset - editorAreaInset/2))
 				}),
 				s.Background(s.Transparent), s.Cursor(s.CursorResizeRow))
+			setGripBottomHot := func(v bool) {
+				if a.gripBottomHot != nil {
+					a.gripBottomHot.Set(v)
+				}
+			}
+			grip.OnHover(func(in bool) {
+				a.gripBottomHover = in
+				if !a.gripDragOn {
+					setGripBottomHot(in)
+				}
+			})
+			grip.Children(func() {
+				ui.Show(func() bool { return a.gripBottomHot != nil && a.gripBottomHot.Get() }, func() {
+					ui.Box().Style(
+						s.Position(s.Absolute), s.Top((editorAreaInset-2)/2), s.Left(0), s.Right(0),
+						s.Height(2), s.Radius(1), s.Background(s.Palette.Accent),
+						ui.Animate(motionFade), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)),
+					).AccessHidden(true)
+				})
+			})
 			grip.Label("bottom-panel-grip").OnPointer(func(ev ui.PointerEvent) {
 				switch ev.Kind {
 				case ui.PointerPress:
@@ -578,12 +595,16 @@ func (a *App) mainArea() {
 					a.gripDragOn = true
 					a.gripStartY = ev.Window.Y
 					a.gripStartH = a.bottomPanelH.Peek()
+					setGripBottomHot(true)
 				case ui.PointerMove:
 					if a.gripDragOn {
 						a.setBottomPanelHeight(a.gripStartH + (a.gripStartY - ev.Window.Y))
+						a.gripStartY = ev.Window.Y
+						a.gripStartH = a.bottomPanelH.Peek()
 					}
-				case ui.PointerRelease:
+				case ui.PointerRelease, ui.PointerCancel:
 					a.gripDragOn = false
+					setGripBottomHot(a.gripBottomHover)
 				}
 			})
 		})

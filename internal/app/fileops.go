@@ -20,6 +20,7 @@ import (
 
 // fileContextMenu is the explorer tree's right-click menu for a node
 func (a *App) fileContextMenu(m *ui.Menu, n workspace.Node) {
+	styleMenu(m)
 	if !n.IsDir {
 		m.Item(locales.MenuOpen()).OnClick(func() { a.openRelAsync(n.Rel, nil, false, false) })
 		m.Item(locales.MenuOpenToSide()).OnClick(func() { a.openFileToSide(n.Rel) })

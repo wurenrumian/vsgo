@@ -133,6 +133,7 @@ type Settings struct {
 	UpdatesAutoCheck        bool     `json:"updatesAutoCheck,omitempty"`    // background update checks; off = no network until manual check
 	UpdatesAutoDownload     bool     `json:"updatesAutoDownload,omitempty"` // install found updates without asking; needs UpdatesAutoCheck
 	SearchHistory           []string `json:"searchHistory,omitempty"`       // last 20 queries, most recent first
+	SearchOpenMode          string   `json:"searchOpenMode,omitempty"`      // ""/"side" (default) | "float"; search-result click target, user-level only
 	MarkdownPreviewMode     string   `json:"markdownPreviewMode,omitempty"` // ""/"tab" (default) | "pane" | "side"; eye-button preview placement, user-level only
 
 	SidebarWidth      float32         `json:"sidebarWidth,omitempty"`
@@ -253,6 +254,24 @@ func NormalizeAutoSave(v string) string {
 	default:
 		return ""
 	}
+}
+
+// NormalizeSearchOpenMode keeps known targets; unknown values collapse to "" (side).
+func NormalizeSearchOpenMode(v string) string {
+	switch v {
+	case "", "side", "float":
+		return v
+	default:
+		return ""
+	}
+}
+
+// EffectiveSearchOpenMode resolves the stored target: "" means side.
+func (s Settings) EffectiveSearchOpenMode() string {
+	if s.SearchOpenMode == "float" {
+		return "float"
+	}
+	return "side"
 }
 
 // NormalizeMarkdownPreviewMode keeps known modes; unknown values collapse to "" (tab).
@@ -477,6 +496,7 @@ func FromPartitionMaps(prefsObj, stateObj map[string]json.RawMessage, prefsKeys,
 	loaded.SearchHistory = NormalizeSearchHistory(loaded.SearchHistory)
 	loaded.CommandRecents = NormalizeCommandRecents(loaded.CommandRecents)
 	loaded.AutoSave = NormalizeAutoSave(loaded.AutoSave)
+	loaded.SearchOpenMode = NormalizeSearchOpenMode(loaded.SearchOpenMode)
 	loaded.MarkdownPreviewMode = NormalizeMarkdownPreviewMode(loaded.MarkdownPreviewMode)
 	switch loaded.ThemeMode {
 	case "", "dark", "light", "system":

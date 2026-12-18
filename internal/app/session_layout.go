@@ -21,7 +21,7 @@ func (a *App) captureLayoutSnapshot() *settings.LayoutSnapshot {
 			return nil
 		}
 		if n.Group != nil {
-			gs := groupLayoutSnapshot(n.Group, n.Group.ID == focusedID, a.tabCursor, a.tabScroll, a.tabTransient)
+			gs := groupLayoutSnapshot(n.Group, n.Group.ID == focusedID, a.tabCursor, a.tabScroll, a.tabTransient, a.previewDiffID)
 			return &settings.LayoutSnapshot{Group: gs}
 		}
 		axis := n.Axis
@@ -125,6 +125,7 @@ func (a *App) applySessionLayoutKnown(ses settings.Session, known []groupDiffSta
 	}
 	oldFocus := a.focusedGroupID.Peek()
 	a.cancelTabDrag()
+	a.previewDiffID = ""
 	a.layout = nil
 	a.groupSeq = 0
 	a.primaryGroup = map[string]int{}
@@ -170,6 +171,8 @@ func (a *App) applySessionLayoutKnown(ses settings.Session, known []groupDiffSta
 							a.previewRel = t.Rel
 						}
 					}
+				} else if ts.Transient && (t.Kind == tabDiff || t.Kind == tabCommitDiff) {
+					a.previewDiffID = t.ID
 				}
 			}
 			if g.tabIndex(n.Group.Active) < 0 {

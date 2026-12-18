@@ -471,6 +471,20 @@ func (a *App) newUntitledFile() {
 	a.saveSessionSoon()
 }
 
+// refreshTabStateFor repaints the tab strip(s) showing rel after its
+// floating-preview state changes in place.
+func (a *App) refreshTabStateFor(rel string) {
+	if a.layout != nil && rel != "" {
+		id := fileGroupTab(rel).ID
+		walkGroups(a.layout, func(g *editorGroup) {
+			if g != nil && g.hasTab(id) {
+				g.bumpTabs()
+			}
+		})
+	}
+	a.notifyTabs()
+}
+
 // pinEditedPreview pins a preview tab whose content was just edited
 func (a *App) pinEditedPreview(d *buffers.Doc) {
 	if d == nil || !d.Transient {
@@ -480,7 +494,8 @@ func (a *App) pinEditedPreview(d *buffers.Doc) {
 	if a.previewRel == d.Rel {
 		a.previewRel = ""
 	}
-	a.notifyTabs()
+	a.pinPreviewDiffForRel(d.Rel)
+	a.refreshTabStateFor(d.Rel)
 	a.saveSessionSoon()
 }
 
@@ -513,7 +528,7 @@ func (a *App) toggleTabPreview(rel string) {
 	}
 	d.Transient = true
 	a.previewRel = rel
-	a.notifyTabs()
+	a.refreshTabStateFor(rel)
 	a.saveSessionSoon()
 }
 
@@ -541,6 +556,7 @@ func (a *App) openPreviewRel(rel string, pos *editor.Pos) *buffers.Doc {
 	if d != nil {
 		d.Transient = true
 		a.previewRel = rel
+		a.refreshTabStateFor(rel)
 		a.saveSessionSoon()
 	}
 	return d

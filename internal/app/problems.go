@@ -266,34 +266,32 @@ func (a *App) activeBottomTabPeek() string {
 func (a *App) bottomPanelTabsBar() {
 	tab := func(id, label string, open func() bool) {
 		ui.Show(open, func() {
-			active := func() bool { return a.activeBottomTab() == id }
-			el := ui.Button("").Style(
-				s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
-				s.Background(func() s.Color {
-					if active() {
-						return colEditorBG
-					}
-					return s.Transparent
-				}),
-				s.Hover(s.Background(colChromeHover)),
-				ui.Animate(motionMicro),
-			).FocusRing(false).Role(ui.RoleTab).Label(label).AccessSelected(active).
-				OnClick(func() { a.setBottomTab(id) })
-			el.Children(func() {
-				ui.ZStack().Style(s.Height(s.Fill), s.Align(s.Center)).Children(func() {
-					ui.Text(label).Style(s.FontSize(11), s.SingleLine(true), s.TextColor(func() s.Color {
+			ui.Row().Style(styleCollapseHorizMotion).Children(func() {
+				active := func() bool { return a.activeBottomTab() == id }
+				hover := ui.NewSignal(false)
+				el := ui.Button("").Style(
+					s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+					s.Background(func() s.Color {
 						if active() {
-							return colChromeText
+							return colEditorBG
 						}
-						return colChromeMuted
-					}), ui.Animate(motionMicro))
-					ui.Show(active, func() {
-						ui.Box().Style(
-							s.Width(s.Fill), s.Height(2), s.Radius(1),
-							s.Background(s.Palette.Accent),
-							s.AlignSelf(s.End),
-							ui.Animate(motionIndicator(bottomTabIndicatorMatch{})),
-						).AccessHidden(true)
+						if hover.Get() {
+							return colChromeHover
+						}
+						return s.Transparent
+					}),
+					ui.Animate(motionSelected),
+				).FocusRing(false).Role(ui.RoleTab).Label(label).AccessSelected(active).
+					OnClick(func() { a.setBottomTab(id) })
+				el.OnHover(func(in bool) { hover.Set(in) })
+				el.Children(func() {
+					ui.ZStack().Style(s.Height(s.Fill), s.Align(s.Center)).Children(func() {
+						ui.Text(label).Style(s.FontSize(11), s.SingleLine(true), s.TextColor(func() s.Color {
+							if active() {
+								return colChromeText
+							}
+							return colChromeMuted
+						}), ui.Animate(motionSelected))
 					})
 				})
 			})
@@ -382,7 +380,7 @@ func (a *App) problemFilterButton(st *problemFilterState, label, value string) {
 			return colChromeMuted
 		}),
 		s.Hover(s.Background(colChromeHover)),
-		s.FontSize(11)).
+		s.FontSize(11), ui.Animate(motionMicro)).
 		Checked(func() bool { return st.sig.Get() == value }).
 		Tooltip("Show " + label + " problems").
 		OnClick(func() { st.sig.Set(value) })
@@ -472,7 +470,7 @@ func (a *App) gotoDiagnostic(delta int) {
 func (a *App) problemsPanel() {
 	st := a.problemFilterState()
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Background(colSidebarBG),
-		s.Radius(radiusCard), s.Overflow(s.Clip)).Role(ui.RoleRegion).Label("Problems").Children(func() {
+		s.Radius(radiusCard), s.Overflow(s.Clip), stylePanelFadeMotion).Role(ui.RoleRegion).Label("Problems").Children(func() {
 		ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.PanelProblems()).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
 			ui.Text(func() string {
@@ -480,14 +478,14 @@ func (a *App) problemsPanel() {
 					return fmt.Sprintf("(%d)", n)
 				}
 				return ""
-			}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+			}).Style(s.FontSize(11), s.TextColor(colChromeMuted)).ContentTransition(motionContentNumeric)
 			a.problemFilterButton(st, "All", problemFilterAll)
 			a.problemFilterButton(st, "Errors", problemFilterErrors)
 			a.problemFilterButton(st, "Warnings", problemFilterWarnings)
 			ui.Box().Style(s.Grow(1))
 			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-				s.FontSize(13), s.TextColor(colChromeMuted)).FocusRing(false).Label("Close Problems").
+				s.FontSize(13), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).FocusRing(false).Label("Close Problems").
 				Tooltip(fmt.Sprintf("Close Problems (%s)", a.commandKeyText("workbench.action.toggleProblemsPanel"))).
 				OnClick(func() { a.showProblems.Set(false) })
 		})
@@ -531,6 +529,7 @@ func (a *App) problemsPanel() {
 			Select(a.problemSel).
 			SelectionColor(colSelection).
 			RowHeight(a.listRowHeight(22)).
+			MoveAnimation(motionListMove).
 			RowLabel(func(row problemRow) string { return problemRowLabel(row) }).
 			OnActivate(func(row problemRow) {
 				if !row.Header {

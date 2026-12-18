@@ -87,6 +87,8 @@ func settingsRowTitle(key string) string {
 		return locales.SettingsRowFixAllOnSave()
 	case "autoSave":
 		return locales.SettingsRowAutoSave()
+	case "searchOpenMode":
+		return locales.SettingsRowSearchOpenMode()
 	case "scmAllBranches":
 		return locales.SettingsRowScmAllBranches()
 	case "confirmBeforeQuit":
@@ -167,6 +169,8 @@ func settingsRowEnglishTitle(key string) string {
 		return en.SettingsRowFixAllOnSave()
 	case "autoSave":
 		return en.SettingsRowAutoSave()
+	case "searchOpenMode":
+		return en.SettingsRowSearchOpenMode()
 	case "scmAllBranches":
 		return en.SettingsRowScmAllBranches()
 	case "confirmBeforeQuit":
@@ -246,6 +250,8 @@ func settingsRowHint(key string) string {
 		return locales.SettingsRowHintFixAllOnSave()
 	case "autoSave":
 		return locales.SettingsRowHintAutoSave()
+	case "searchOpenMode":
+		return locales.SettingsRowHintSearchOpenMode()
 	case "scmAllBranches":
 		return locales.SettingsRowHintScmAllBranches()
 	case "confirmBeforeQuit":
@@ -324,6 +330,8 @@ func settingsRowEnglishHint(key string) string {
 		return en.SettingsRowHintFixAllOnSave()
 	case "autoSave":
 		return en.SettingsRowHintAutoSave()
+	case "searchOpenMode":
+		return en.SettingsRowHintSearchOpenMode()
 	case "scmAllBranches":
 		return en.SettingsRowHintScmAllBranches()
 	case "confirmBeforeQuit":
@@ -550,6 +558,8 @@ func (a *App) panelEffectiveRaw(key string) json.RawMessage {
 		return jsonBoolRaw(a.effectiveFixAllOnSave())
 	case "autoSave":
 		return jsonStringRaw(a.effectiveAutoSave())
+	case "searchOpenMode":
+		return jsonStringRaw(a.effectiveSearchOpenMode())
 	case "markdownPreviewMode":
 		return jsonStringRaw(a.effectiveMarkdownPreviewMode())
 	}

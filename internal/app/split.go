@@ -246,10 +246,7 @@ func (a *App) openSearchPreview(rel string, pos *editor.Pos) *buffers.Doc {
 	}
 	if a.searchPreviewGroupID != 0 {
 		if g := findEditorGroup(a.layout, a.searchPreviewGroupID); g != nil {
-			a.focusGroup(g)
-			d := a.openPreviewRel(rel, pos)
-			a.restoreSearchPreviewGroup(rel, pos, d)
-			return d
+			return a.openPreviewInGroup(g, rel, pos)
 		}
 		a.searchPreviewGroupID = 0
 	}
@@ -260,9 +257,8 @@ func (a *App) openSearchPreview(rel string, pos *editor.Pos) *buffers.Doc {
 	if a.groupCount() >= maxEditorGroups {
 		return a.openPreviewRel(rel, pos)
 	}
-	target := focused
 	fresh := a.newGroup()
-	root, ok := insertGroup(a.layout, target.ID, fresh, splitAxisRow, false)
+	root, ok := insertGroup(a.layout, focused.ID, fresh, splitAxisRow, false)
 	if !ok {
 		return a.openPreviewRel(rel, pos)
 	}
@@ -270,56 +266,55 @@ func (a *App) openSearchPreview(rel string, pos *editor.Pos) *buffers.Doc {
 	a.searchPreviewGroupID = fresh.ID
 	a.focusGroup(fresh)
 	a.bumpLayoutVersion()
-	d := a.openPreviewRel(rel, pos)
-	a.restoreSearchPreviewGroup(rel, pos, d)
-	return d
+	return a.openPreviewInGroup(fresh, rel, pos)
 }
 
-// restoreSearchPreviewGroup puts rel back in the search group when
-// replacing a clean preview pruned that group as empty mid-open, or
-// when rel landed in another group.
-func (a *App) restoreSearchPreviewGroup(rel string, pos *editor.Pos, d *buffers.Doc) {
-	if d == nil || a.searchPreviewGroupID == 0 || a.layout == nil {
-		return
+// openPreviewInGroup replaces the transient preview inside g without
+// emptying the group first, so repeated replacements never collapse and
+// rebuild the search pane or replay its open animation.
+func (a *App) openPreviewInGroup(g *editorGroup, rel string, pos *editor.Pos) *buffers.Doc {
+	if a.bufs == nil || g == nil {
+		return nil
 	}
-	if g := findEditorGroup(a.layout, a.searchPreviewGroupID); g != nil {
-		if _, ok := g.fileTab(rel); ok {
-			return
-		}
-		a.openTabInGroup(g, fileGroupTab(rel))
-		for _, other := range a.leafGroups() {
-			if other != g {
-				a.closeTabInGroup(other, fileGroupTab(rel).ID)
+	if d, ok := a.bufs.Get(rel); ok && !d.Transient {
+		a.focusGroup(g)
+		return a.openRel(rel, pos, false)
+	}
+	oldRel := a.previewRel
+	closeOld := ""
+	if oldRel != "" && oldRel != rel {
+		if pd, ok := a.bufs.Get(oldRel); ok {
+			if g.hasTab(fileGroupTab(oldRel).ID) {
+				if pd.Buffer.Modified() {
+					pd.Transient = false
+					a.previewRel = ""
+					a.refreshTabStateFor(oldRel)
+				} else {
+					closeOld = oldRel
+				}
+			} else {
+				// The previous floating preview lives in another pane:
+				// pin it instead of closing, so opening the search split
+				// never empties and prunes the pane the user is reading.
+				pd.Transient = false
+				a.previewRel = ""
+				a.refreshTabStateFor(oldRel)
 			}
 		}
-		a.focusGroup(g)
-		return
 	}
-	if a.groupCount() >= maxEditorGroups {
-		a.searchPreviewGroupID = 0
-		return
+	a.focusGroup(g)
+	d := a.openRel(rel, pos, false)
+	if d == nil {
+		return nil
 	}
-	anchor := a.focusedGroupPeek()
-	if anchor == nil {
-		return
+	if closeOld != "" {
+		a.closeDocNow(closeOld)
 	}
-	fresh := newEditorGroup(a.searchPreviewGroupID, nil, nil)
-	root, ok := insertGroup(a.layout, anchor.ID, fresh, splitAxisRow, false)
-	if !ok {
-		return
-	}
-	a.layout = root
-	a.bumpLayoutVersion()
-	if tab, ok := anchor.fileTab(rel); ok {
-		a.openTabInGroup(fresh, tab)
-		a.closeTabInGroup(anchor, tab.ID)
-		a.focusGroup(fresh)
-	} else {
-		a.focusGroup(fresh)
-		a.openPreviewRel(rel, pos)
-	}
-	a.bumpLayoutVersion()
+	d.Transient = true
+	a.previewRel = rel
+	a.refreshTabStateFor(rel)
 	a.saveSessionSoon()
+	return d
 }
 
 // closeSplitEditor closes the focused group (when more than one exists).
@@ -340,18 +335,17 @@ func (a *App) setMarkdownPreview(on bool) {
 	if !on {
 		owner = findEditorGroup(a.layout, a.mdPreviewGroup)
 		a.mdPreviewGroup = 0
+		if owner != nil {
+			owner.bump()
+		}
 		a.mdPreview.Set(false)
 	} else {
 		owner = a.focusedGroupPeek()
 		if owner != nil {
 			a.mdPreviewGroup = owner.ID
+			owner.bump()
 		}
 		a.mdPreview.Set(true)
-	}
-	// Bump the owning group so its content remounts (editor back
-	// after pane preview) instead of only flipping the signal.
-	if owner != nil {
-		owner.bump()
 	}
 }
 

@@ -146,6 +146,10 @@ var settingsSchema = []settingsField{
 		Options: []string{"pane", "tab", "side"}, Folder: false,
 	},
 	{
+		Key: "searchOpenMode", Category: settingsCategoryGeneral, Kind: settingsKindEnum,
+		Options: []string{"side", "float"}, Folder: false,
+	},
+	{
 		Key: "scmAllBranches", Category: settingsCategoryGit, Kind: settingsKindBool,
 		Folder: false,
 	},

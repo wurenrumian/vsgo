@@ -340,6 +340,7 @@ func (a *App) explorerIconAction(icon *ui.SVG, tip string, onClick func()) {
 		s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0),
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 		s.Cursor(s.CursorPointer), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true),
+		ui.Animate(motionMicro),
 	)
 	el.Children(func() {
 		ui.Icon(icon).Style(s.Width(16), s.Height(16), s.TextColor(colChromeMuted))
@@ -610,6 +611,8 @@ func (a *App) fileTree() {
 			})
 		})
 	tree.SelectionColor(colSelection)
+	tree.MoveAnimation(motionListMove)
+	tree.RowStyle(styleTreeRowMotion)
 	a.treeEl = tree
 	tree.Style(s.Grow(1), s.Width(s.Fill), s.Padding(2, 6), s.Cursor(s.CursorPointer)).
 		RowHeight(a.listRowHeight(26)).
@@ -729,6 +732,11 @@ func (a *App) fileTree() {
 // sidebarDrag drives the sidebar gutter drag strip: press starts a
 // drag, double-click resets to the default width.
 func (a *App) sidebarDrag(ev ui.PointerEvent) {
+	setHot := func(v bool) {
+		if a.gripSideHot != nil {
+			a.gripSideHot.Set(v)
+		}
+	}
 	switch ev.Kind {
 	case ui.PointerPress:
 		if ev.Clicks >= 2 {
@@ -738,12 +746,18 @@ func (a *App) sidebarDrag(ev ui.PointerEvent) {
 		a.gripSideOn = true
 		a.gripSideStartX = ev.Window.X
 		a.gripSideStartW = a.sidebarW.Peek()
+		setHot(true)
 	case ui.PointerMove:
 		if a.gripSideOn {
+			// Advance the anchor each move (rather than from the press) so
+			// hitting a clamp does not make reversing feel stuck.
 			a.setSidebarWidth(a.gripSideStartW + (ev.Window.X - a.gripSideStartX))
+			a.gripSideStartX = ev.Window.X
+			a.gripSideStartW = a.sidebarW.Peek()
 		}
-	case ui.PointerRelease:
+	case ui.PointerRelease, ui.PointerCancel:
 		a.gripSideOn = false
+		setHot(a.gripSideHovered)
 	}
 }
 
@@ -767,6 +781,21 @@ func (a *App) sidebarPane() {
 			}),
 			s.Background(s.Transparent), s.Cursor(s.CursorResizeColumn))
 		strip.Label("sidebar-grip").OnPointer(func(ev ui.PointerEvent) { a.sidebarDrag(ev) })
+		strip.OnHover(func(in bool) {
+			a.gripSideHovered = in
+			if !a.gripSideOn && a.gripSideHot != nil {
+				a.gripSideHot.Set(in)
+			}
+		})
+		strip.Children(func() {
+			ui.Show(func() bool { return a.gripSideHot != nil && a.gripSideHot.Get() }, func() {
+				ui.Box().Style(
+					s.Position(s.Absolute), s.Left((editorAreaInset-2)/2), s.Top(0), s.Bottom(0),
+					s.Width(2), s.Radius(1), s.Background(s.Palette.Accent),
+					ui.Animate(motionFade), s.Enter(s.Opacity(0)), s.Exit(s.Opacity(0)),
+				).AccessHidden(true)
+			})
+		})
 	})
 }
 

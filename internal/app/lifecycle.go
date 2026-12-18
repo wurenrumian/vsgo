@@ -123,6 +123,7 @@ func (a *App) coldActivate(b *projectBundle) {
 	a.treeSel.Set("")
 	a.clearTreeMulti()
 	a.previewRel = ""
+	a.previewDiffID = ""
 	a.setMarkdownPreview(false)
 	a.diffState = nil
 	a.gitState.commitDiff.Set("")
@@ -611,6 +612,7 @@ func (a *App) resetToWelcome() {
 	a.wired = map[string]bool{}
 	a.pendingGoto = map[string]pendingJumpPos{}
 	a.previewRel = ""
+	a.previewDiffID = ""
 	// No stale Project A residual may leak into the welcome
 	a.docSyms = nil
 	a.docSymsRequested = map[string]bool{}

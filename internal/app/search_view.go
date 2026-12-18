@@ -106,10 +106,12 @@ func (a *App) searchView() {
 			ui.Text(func() string { return a.search.errSig.Get() }).
 				Style(s.FontSize(12), s.TextColor(colError), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 		})
-		ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-			a.searchToggle("Aa", a.search.matchCase, "Match Case")
-			a.searchToggle("ab", a.search.word, "Whole Word")
-			a.searchToggle(".*", a.search.regex, "Regex (RE2: supports \\d, (?i), groups and classes; no lookaround or backreferences)")
+		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+			ui.Row().Style(s.Gap(2), s.Padding(2), s.Radius(radiusControl), s.Background(colButtonHover), s.NoShrink(true)).Children(func() {
+				a.searchToggle("Aa", a.search.matchCase, "Match Case")
+				a.searchToggle("ab", a.search.word, "Whole Word")
+				a.searchToggle(".*", a.search.regex, "Regex (RE2: supports \\d, (?i), groups and classes; no lookaround or backreferences)")
+			})
 			ui.Text(func() string {
 				hits := a.search.results.Get()
 				if len(hits) == 0 {
@@ -131,7 +133,7 @@ func (a *App) searchView() {
 					return fmt.Sprintf("%s results in 1 file", n)
 				}
 				return fmt.Sprintf("%s results in %d files", n, len(files))
-			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).
+			}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0), s.TextAlign(s.End)).
 				ContentTransition(motionContentNumeric)
 		})
 		filterInput := func(sig *ui.Signal[string], placeholder string, stacked bool) {
@@ -210,33 +212,43 @@ func (a *App) searchView() {
 					a.openSearchHit(row)
 				})
 				if row.Header {
-					ui.Row().Style(s.Gap(6), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
-						if a.search.collapsed[row.Rel] {
-							ui.Icon(iconChevronRight).Style(s.Width(14), s.Height(14), s.TextColor(colChromeMuted))
-						} else {
-							ui.Icon(iconChevronDown).Style(s.Width(14), s.Height(14), s.TextColor(colChromeMuted))
+					dir := filepath.ToSlash(filepath.Dir(filepath.FromSlash(row.Rel)))
+					hasDir := dir != "." && dir != ""
+					ui.Row().Style(s.Height(30), s.Gap(6), s.Padding(0, 8), s.Align(s.Center)).Children(func() {
+						ui.Icon(iconChevronRight).Style(s.Width(14), s.Height(14), s.NoShrink(true), s.TextColor(colChromeMuted), ui.Animate(motionChevron),
+							s.Dynamic(func() s.Attr {
+								if a.search.collapsed[row.Rel] {
+									return s.Rotate(0)
+								}
+								return s.Rotate(90)
+							}))
+						name := ui.Text(filepath.Base(row.Rel)).Style(s.FontWeight(s.Semibold), s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.MinWidth(0))
+						if !hasDir {
+							name.Style(s.Grow(1))
 						}
-						ui.Text(filepath.Base(row.Rel)).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.MinWidth(0))
-						if dir := filepath.Dir(filepath.FromSlash(row.Rel)); dir != "." {
-							ui.Text(filepath.ToSlash(dir)).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+						if hasDir {
+							ui.Text(dir).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).Tooltip(dir)
 						}
-						ui.Text(fmt.Sprint(row.Count)).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+						ui.Row().Style(s.Height(18), s.Padding(0, 6), s.Radius(9), s.Background(colButtonHover),
+							s.Align(s.Center), s.Justify(s.Center), s.NoShrink(true)).Children(func() {
+							ui.Text(fmt.Sprint(row.Count)).Style(s.FontSize(11), s.FontWeight(s.Semibold), s.TextColor(colChromeMuted), s.SingleLine(true))
+						})
 						if row.Dirty {
-							ui.Text("•").Style(s.FontSize(11), s.TextColor(colChromeMuted)).
+							ui.Text("•").Style(s.FontSize(12), s.TextColor(colWarning), s.NoShrink(true)).
 								Tooltip("Unsaved buffer: matches from editor memory")
 						}
 						a.searchFileReplaceButton(row.Rel)
 					})
 					return
 				}
-				ui.Column().Style(s.Gap(1), s.Padding(0, 8, 0, 28)).Children(func() {
-					ui.Row().Style(s.Gap(6)).Children(func() {
-						ui.Text(fmt.Sprint(row.Line)).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.MinWidth(0))
+				ui.Column().Style(s.Gap(2), s.Padding(2, 8, 2, 8)).Children(func() {
+					ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+						ui.Text(fmt.Sprint(row.Line)).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(colChromeMuted), s.Width(26), s.TextAlign(s.End), s.SingleLine(true), s.NoShrink(true))
 						if pre, hit, post := splitHighlight(row.Text, row.Col, row.Len); hit != "" {
 							if pre != "" {
 								ui.Text(pre).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.MinWidth(0))
 							}
-							ui.Text(hit).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(s.Palette.Accent), s.SingleLine(true), s.MinWidth(0))
+							ui.Text(hit).Style(s.FontSize(13), s.FontWeight(s.Semibold), s.TextColor(s.Palette.Accent), s.Background(colSelection), s.SingleLine(true), s.MinWidth(0))
 							if post != "" {
 								ui.Text(post).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 							}
@@ -248,19 +260,21 @@ func (a *App) searchView() {
 					ui.Show(func() bool {
 						return a.search.preview != nil && a.search.preview.Get().active()
 					}, func() {
-						ui.Text(func() string {
-							if _, ok := a.search.preview.Get().line(row.Text); !ok {
-								return ""
-							}
-							return "− " + row.Text
-						}).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(colError), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-						ui.Text(func() string {
-							newLine, ok := a.search.preview.Get().line(row.Text)
-							if !ok {
-								return ""
-							}
-							return "+ " + newLine
-						}).Style(s.Font("monospace"), s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.LightDark(s.Hex("#1a7f1a"), s.Hex("#4ec94e"))), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+						ui.Column().Style(styleCollapseVertMotion, s.Gap(2), s.Width(s.Fill), s.Padding(0, 0, 0, 34)).Children(func() {
+							ui.Text(func() string {
+								if _, ok := a.search.preview.Get().line(row.Text); !ok {
+									return ""
+								}
+								return "− " + row.Text
+							}).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(colError), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+							ui.Text(func() string {
+								newLine, ok := a.search.preview.Get().line(row.Text)
+								if !ok {
+									return ""
+								}
+								return "+ " + newLine
+							}).Style(s.Font("monospace"), s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.LightDark(s.Hex("#1a7f1a"), s.Hex("#4ec94e"))), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+						})
 					})
 				})
 			})
@@ -268,6 +282,7 @@ func (a *App) searchView() {
 			Select(a.search.sel).
 			SelectionColor(colSelection).
 			EstimatedRowHeight(a.listRowHeight(22)).
+			MoveAnimation(motionListMove).
 			RowLabel(func(row searchRow) string { return row.Rel }).
 			OnActivate(func(row searchRow) { a.activateSearchRow(row) })
 		a.search.listEl = list.Element
@@ -329,23 +344,22 @@ func (a *App) activateSearchRow(row searchRow) {
 func (a *App) openSearchHit(row searchRow) {
 	pos := editor.Pos{Line: row.Line - 1, Col: row.RawCol}
 	a.preloadDocThen(row.Rel, func() {
-		d := a.openSearchPreview(row.Rel, &pos)
+		var d *buffers.Doc
+		if a.effectiveSearchOpenMode() == "float" {
+			d = a.openPreviewRel(row.Rel, nil)
+		} else {
+			d = a.openSearchPreview(row.Rel, nil)
+		}
 		a.selectSearchHit(row, pos, d)
 	})
 }
 
 func (a *App) selectSearchHit(row searchRow, pos editor.Pos, d *buffers.Doc) {
-	if d == nil || row.Len <= 0 || d.Buffer == nil {
+	if d == nil || d.Buffer == nil {
 		return
 	}
-	a.markPendingGotoSelect(row.Rel, pos, row.Len, a.focusedGroupPeek())
 	if st := a.focusedEditorStateFor(d); st != nil {
-		st.GoTo(pos)
-		start := st.Cursor()
-		end := min(start+row.Len, d.Buffer.Len())
-		if end > start {
-			st.Select(start, end)
-		}
+		a.applyPendingGoto(st, d, pos, row.Len, true)
 	}
 }
 
@@ -420,11 +434,15 @@ func stateHoverColor(on bool, onHover s.Color) s.Color {
 
 // searchToggle is one Aa/ab/.* option toggle button; active shows
 func (a *App) searchToggle(label string, sig *ui.Signal[bool], tip string) ui.Element {
-	return ui.Button(label).Style(
-		s.Height(24), s.Width(32), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.FontSize(12), s.Cursor(s.CursorPointer),
+	hover := ui.NewSignal(false)
+	el := ui.Button(label).Style(
+		s.Height(22), s.Width(28), s.Padding(0), s.Radius(radiusControl-2), s.BorderWidth(0), s.FontSize(11), s.Cursor(s.CursorPointer),
 		s.Background(func() s.Color {
 			if sig.Get() {
 				return s.Palette.Accent
+			}
+			if hover.Get() {
+				return colChromeHover
 			}
 			return s.Transparent
 		}),
@@ -434,10 +452,13 @@ func (a *App) searchToggle(label string, sig *ui.Signal[bool], tip string) ui.El
 			}
 			return colChromeMuted
 		}),
-		s.Hover(s.Background(colChromeHover)),
 		s.Checked(s.Background(s.Palette.Accent)),
-	).Checked(func() bool { return sig.Get() }).Label(tip).Tooltip(tip).OnClick(func() {
+		ui.Animate(motionSelected),
+	).Checked(func() bool { return sig.Get() }).Label(tip).Tooltip(tip)
+	el.OnHover(func(in bool) { hover.Set(in) })
+	el.OnClick(func() {
 		sig.Set(!sig.Peek())
 		a.scheduleSearch()
 	})
+	return el
 }

@@ -31,8 +31,8 @@ func TestLocaleCatalogKeysMatch(t *testing.T) {
 	if en["@@locale"] != "en" || zh["@@locale"] != "zh-Hans" {
 		t.Fatalf("@@locale en=%q zh=%q", en["@@locale"], zh["@@locale"])
 	}
-	if len(en) != 845 || len(zh) != 845 {
-		t.Fatalf("catalog sizes en=%d zh=%d, want 845 incl @@locale (844 messages)", len(en), len(zh))
+	if len(en) != 851 || len(zh) != 851 {
+		t.Fatalf("catalog sizes en=%d zh=%d, want 851 incl @@locale (850 messages)", len(en), len(zh))
 	}
 	for k := range en {
 		zv, ok := zh[k]
@@ -84,6 +84,7 @@ var commandTitleSamples = map[string][2]string{
 	"git.stageAll":                                      {"Git: Stage All Changes", "Git：暂存全部更改"},
 	"git.unstageAll":                                    {"Git: Unstage All Changes", "Git：取消暂存全部更改"},
 	"git.commit":                                        {"Git: Commit", "Git：提交"},
+	"git.openGraph":                                     {"Git: Open Graph", "Git：打开提交图"},
 	"editor.action.sortLinesAscending":                  {"Sort Lines Ascending", "按升序排列行"},
 	"editor.action.transformToSnakecase":                {"Transform to Snake Case", "转换为蛇形命名"},
 	"editor.action.trimTrailingWhitespace":              {"Trim Trailing Whitespace", "裁剪尾随空格"},
@@ -99,8 +100,8 @@ func TestCommandTitlesEnglishVerbatim(t *testing.T) {
 	a := New()
 	closeAppOnCleanup(t, a)
 	cmds := a.commandList()
-	if len(cmds) != 157 {
-		t.Fatalf("command count = %d, want 157", len(cmds))
+	if len(cmds) != 158 {
+		t.Fatalf("command count = %d, want 158", len(cmds))
 	}
 	for id, want := range commandTitleSamples {
 		c, ok := a.commandByID(id)
@@ -225,6 +226,7 @@ var settingsRowTitleCases = []struct{ key, en, zh string }{
 	{"columnGuides", "Column Guides", "列参考线"},
 	{"previewMermaid", "Mermaid Preview", "Mermaid 预览"},
 	{"markdownPreviewMode", "Markdown Preview Mode", "Markdown 预览模式"},
+	{"searchOpenMode", "Search Result Open Mode", "搜索结果打开方式"},
 	{"editorStickyScroll", "Sticky Scroll", "吸顶滚动"},
 	{"editorStickyScrollDepth", "Sticky Scroll Depth", "吸顶滚动层数"},
 	{"editorMinimap", "Editor Minimap", "编辑器微型地图"},
@@ -246,8 +248,8 @@ var settingsRowTitleCases = []struct{ key, en, zh string }{
 }
 
 func TestSettingsRowTitlesEnglishVerbatim(t *testing.T) {
-	if len(settingsRowTitleCases) != 35 {
-		t.Fatalf("settings row title cases = %d, want 35", len(settingsRowTitleCases))
+	if len(settingsRowTitleCases) != 36 {
+		t.Fatalf("settings row title cases = %d, want 36", len(settingsRowTitleCases))
 	}
 	seen := map[string]bool{}
 	for _, tc := range settingsRowTitleCases {
@@ -284,8 +286,8 @@ func TestSettingsRowTitlesZhHansAndFallback(t *testing.T) {
 	for _, r := range a.allSettingsRows() {
 		byKey[r.Key()] = r
 	}
-	if len(byKey) != 35 {
-		t.Fatalf("allSettingsRows = %d rows, want 35", len(byKey))
+	if len(byKey) != 36 {
+		t.Fatalf("allSettingsRows = %d rows, want 36", len(byKey))
 	}
 	for _, tc := range settingsRowTitleCases {
 		if got := settingsRowTitle(tc.key); got != tc.zh {
@@ -350,6 +352,7 @@ var settingsRowHintCases = []struct{ key, en, zh string }{
 	{"columnGuides", "Vertical rulers at column positions, e.g. 80, 100.", "在指定列显示垂直参考线，例如 80, 100。"},
 	{"previewMermaid", "Render Mermaid diagrams in Markdown preview.", "在 Markdown 预览中渲染 Mermaid 图表。"},
 	{"markdownPreviewMode", "Where the Markdown preview button opens.", "点击 Markdown 预览按钮时的打开方式。"},
+	{"searchOpenMode", "Where clicking a search result opens the file.", "点击搜索结果时的文件打开位置。"},
 	{"editorStickyScroll", "Keep enclosing scope headers pinned while scrolling.", "滚动时在顶部固定当前作用域标题行。"},
 	{"editorStickyScrollDepth", "Maximum pinned scope levels (1–3).", "最多固定的作用域层数（1–3）。"},
 	{"editorMinimap", "Show a code overview on the right edge.", "在编辑区右侧显示代码缩略图。"},
@@ -370,8 +373,8 @@ var settingsRowHintCases = []struct{ key, en, zh string }{
 }
 
 func TestSettingsRowHintsEnglishVerbatim(t *testing.T) {
-	if len(settingsRowHintCases) != 34 {
-		t.Fatalf("settings row hint cases = %d, want 34", len(settingsRowHintCases))
+	if len(settingsRowHintCases) != 35 {
+		t.Fatalf("settings row hint cases = %d, want 35", len(settingsRowHintCases))
 	}
 	seen := map[string]bool{}
 	for _, tc := range settingsRowHintCases {

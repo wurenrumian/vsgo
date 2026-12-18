@@ -137,13 +137,13 @@ func TestSidebarDragClampsAndDoubleClickResets(t *testing.T) {
 func TestBottomPanelHeightDrivesRender(t *testing.T) {
 	a, tt := openTreeApp(t)
 	a.showProblems.Set(true)
-	tt.Advance(150 * time.Millisecond)
+	tt.Advance(350 * time.Millisecond)
 	at180, ok := tt.Find("PROBLEMS")
 	if !ok {
 		t.Fatal("PROBLEMS header not found")
 	}
 	a.bottomPanelH.Set(320)
-	tt.Advance(150 * time.Millisecond)
+	tt.Advance(350 * time.Millisecond)
 	at320, ok := tt.Find("PROBLEMS")
 	if !ok {
 		t.Fatal("PROBLEMS header lost after resize")

@@ -16,6 +16,30 @@ const pressPinWindow = 1000 * time.Millisecond
 // file and leave the first floating preview open.
 const pressPinSlop float32 = 6
 
+// noteDiffTabPress pins or floats a diff tab on double-press.
+func (a *App) noteDiffTabPress(g *editorGroup, id string, ev ui.PointerEvent) {
+	a.noteDiffTabPressAt(g, id, ev, ui.Current().Now())
+}
+
+func (a *App) noteDiffTabPressAt(g *editorGroup, id string, ev ui.PointerEvent, now time.Time) {
+	if g == nil || id == "" {
+		return
+	}
+	key := "difftab:" + id
+	second := ev.Button == 0 && a.lastPressButton == 0 &&
+		!a.lastPressAt.IsZero() && now.Sub(a.lastPressAt) <= pressPinWindow &&
+		pressNear(a.lastPressPoint, ev.Window)
+	same := second && key == a.lastPressRel
+	a.lastPressRel = key
+	a.lastPressAt = now
+	a.lastPressPoint = ev.Window
+	a.lastPressButton = ev.Button
+	if !same || g.Active.Peek() != id {
+		return
+	}
+	a.toggleDiffPreview(g, id)
+}
+
 // noteRowPress records a primary press on a file row and pins its tab
 // when it is the second press of a double-press: same spot, same row
 // (or the row that reflowed under the pointer), within pressPinWindow.
@@ -84,6 +108,7 @@ func (a *App) pressLandedOn(rel string) bool {
 
 // pinRelNow pins rel's tab immediately: an open transient doc clears
 func (a *App) pinRelNow(rel string) {
+	a.pinPreviewDiffForRel(rel)
 	if d, ok := a.bufs.Get(rel); ok {
 		if d.Transient {
 			a.pinEditedPreview(d)

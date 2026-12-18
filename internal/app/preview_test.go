@@ -86,6 +86,102 @@ func TestPreviewTabsReplaceAndPin(t *testing.T) {
 	}
 }
 
+// Source Control single-click opens both the file and its working diff
+// as floating preview tabs; the next clicked row replaces both, while
+// an explicit pinned open clears the preview state.
+func TestSCMClickFloatsFileAndDiffTabs(t *testing.T) {
+	skipIfShort(t)
+	a, tt := openGitFixture(t)
+	if err := writeFile(filepath.Join(a.proj.T.RootAbs(), "main.go"), "package main\n\n// changed\n"); err != nil {
+		t.Fatal(err)
+	}
+	a.refreshGit()
+	if !pollUntil(tt, func() bool {
+		st := a.gitState.status.Peek()
+		return st != nil && !st.NotRepo && len(st.Files) >= 2
+	}) {
+		t.Fatalf("git status never arrived: %+v", a.gitState.status.Peek())
+	}
+	a.activity.Set("git")
+	tt.Advance(150 * time.Millisecond)
+	if err := tt.Click("untracked.go"); err != nil {
+		t.Fatal(err)
+	}
+	if !pollUntil(tt, func() bool { return a.gitState.diffRel.Peek() == "untracked.go" }) {
+		t.Fatalf("first click did not open diff (diffRel=%q)", a.gitState.diffRel.Peek())
+	}
+	g := a.focusedGroupPeek()
+	if g == nil {
+		t.Fatal("focused group missing")
+	}
+	untracked, ok := a.bufs.Get("untracked.go")
+	if !ok || !untracked.Transient || a.previewRel != "untracked.go" {
+		t.Fatalf("file tab should be floating preview: ok=%v doc=%+v previewRel=%q", ok, untracked, a.previewRel)
+	}
+	firstDiff := diffGroupTab("untracked.go").ID
+	if _, ok := g.findTab(firstDiff); !ok {
+		t.Fatalf("diff tab missing; tabs=%+v", g.Tabs)
+	}
+	if a.previewDiffID != firstDiff {
+		t.Fatalf("previewDiffID = %q, want %q", a.previewDiffID, firstDiff)
+	}
+
+	if err := tt.Click("main.go"); err != nil {
+		t.Fatal(err)
+	}
+	if !pollUntil(tt, func() bool { return a.gitState.diffRel.Peek() == "main.go" }) {
+		t.Fatalf("second click did not open diff (diffRel=%q)", a.gitState.diffRel.Peek())
+	}
+	if _, ok := a.bufs.Get("untracked.go"); ok {
+		t.Fatal("old floating file preview should have been replaced")
+	}
+	if g.hasTab(firstDiff) {
+		t.Fatal("old floating diff preview should have been replaced")
+	}
+	mainDoc, ok := a.bufs.Get("main.go")
+	if !ok || !mainDoc.Transient || a.previewRel != "main.go" {
+		t.Fatalf("main.go should be floating preview: ok=%v doc=%+v previewRel=%q", ok, mainDoc, a.previewRel)
+	}
+	secondDiff := diffGroupTab("main.go").ID
+	if a.previewDiffID != secondDiff || !g.hasTab(secondDiff) {
+		t.Fatalf("main.go diff should be floating preview: id=%q has=%v", a.previewDiffID, g.hasTab(secondDiff))
+	}
+
+	a.openDiff("main.go")
+	if a.previewDiffID != "" {
+		t.Fatalf("explicit openDiff should pin diff preview, previewDiffID=%q", a.previewDiffID)
+	}
+	if a.previewRel != "" || mainDoc.Transient {
+		t.Fatalf("explicit openDiff should pin file preview: previewRel=%q transient=%v", a.previewRel, mainDoc.Transient)
+	}
+}
+
+func TestSCMDiffTabDoubleClickPinsPreview(t *testing.T) {
+	skipIfShort(t)
+	a, tt := openGitFixture(t)
+	if !pollUntil(tt, func() bool {
+		st := a.gitState.status.Peek()
+		return st != nil && !st.NotRepo && len(st.Files) > 0
+	}) {
+		t.Fatalf("git status never arrived: %+v", a.gitState.status.Peek())
+	}
+	a.activity.Set("git")
+	tt.Advance(150 * time.Millisecond)
+	if err := tt.Click("untracked.go"); err != nil {
+		t.Fatal(err)
+	}
+	if !pollUntil(tt, func() bool { return a.gitState.diffRel.Peek() == "untracked.go" }) {
+		t.Fatalf("click did not open diff (diffRel=%q)", a.gitState.diffRel.Peek())
+	}
+	if a.previewDiffID != diffGroupTab("untracked.go").ID {
+		t.Fatalf("diff tab should start floating: previewDiffID=%q", a.previewDiffID)
+	}
+	doublePressTab(t, tt, "untracked.go (diff)")
+	if a.previewDiffID != "" {
+		t.Fatalf("double-clicking diff tab should pin it: previewDiffID=%q", a.previewDiffID)
+	}
+}
+
 // Tree single-click previews; Enter on the selected file pins it.
 func TestTreeClickPreviewsEnterPins(t *testing.T) {
 	a, tt := openTreeApp(t)

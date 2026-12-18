@@ -304,7 +304,7 @@ func (a *App) breadcrumbs(rel string) {
 					ui.Button(seg.Name).Style(s.Height(20), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
 						s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 						s.FontSize(13), s.TextColor(colChromeText), s.Cursor(s.CursorPointer),
-						s.Justify(s.Center), s.Align(s.Center)).FocusRing(false).
+						s.Justify(s.Center), s.Align(s.Center), ui.Animate(motionMicro)).FocusRing(false).
 						Label("crumbsym:" + seg.Name).
 						OnClick(func() { a.jumpToSymbolSeg(d, seg) })
 				}
@@ -313,9 +313,10 @@ func (a *App) breadcrumbs(rel string) {
 						ui.Button("▾").Style(s.Height(20), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
 							s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 							s.FontSize(13), s.TextColor(colChromeText), s.Cursor(s.CursorPointer),
-							s.Justify(s.Center), s.Align(s.Center)).FocusRing(false).
+							s.Justify(s.Center), s.Align(s.Center), ui.Animate(motionMicro)).FocusRing(false).
 							Label("crumbsym:siblings").
 							Menu(func(m *ui.Menu) {
+								styleMenu(m)
 								curChain := a.breadcrumbSymbolChain(rel)
 								if len(curChain) == 0 {
 									return
@@ -361,7 +362,8 @@ func (a *App) markdownPreviewButtons(rel string) {
 	btnStyle := func(ink s.Color) s.Attr {
 		return s.Of(s.Width(24), s.Height(20), s.Padding(0), s.NoShrink(true), s.Radius(radiusControl), s.BorderWidth(0),
 			s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-			s.TextColor(ink), s.Cursor(s.CursorPointer), s.Justify(s.Center), s.Align(s.Center))
+			s.TextColor(ink), s.Cursor(s.CursorPointer), s.Justify(s.Center), s.Align(s.Center),
+			ui.Animate(motionMicro))
 	}
 	ui.Button("").Style(btnStyle(eyeInk)).FocusRing(false).
 		Label("md-eye").
@@ -398,7 +400,7 @@ func (a *App) markdownPreviewButtons(rel string) {
 		}, ui.PopoverMenuButtonOptions{
 			Placement: ui.Placement{Align: s.End},
 			Panel: s.Of(s.Padding(4), s.Radius(radiusControl), s.Background(colOverlayBG), s.BorderWidth(0),
-				s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, 0.22)})),
+				s.Shadow(s.BoxShadow{Y: 10, Blur: 24, Color: s.RGBA(0, 0, 0, 0.22)}), stylePopoverMotion),
 			Item:      s.Of(s.Padding(0, 10), s.MinHeight(26), s.FontSize(13), s.Radius(radiusControl)),
 			Separator: s.Margin(3, 4),
 		})
@@ -446,7 +448,7 @@ func (a *App) welcomeView() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 					for _, r := range a.settings.Recent {
 						r := r
-						ui.Button(r.Label()).Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start)).Tooltip(r.Label()).OnClick(func() {
+						ui.Button(r.Label()).Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start), ui.Animate(motionMicro)).Tooltip(r.Label()).OnClick(func() {
 							if r.Kind == "ssh" {
 								a.openRecentSSH(r)
 							} else {

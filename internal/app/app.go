@@ -178,6 +178,7 @@ type App struct {
 	// a same-file view in another group never steals it.
 	pendingGoto   map[string]pendingJumpPos
 	pendingScroll map[string]int
+	searchJumps   map[*editor.State]*searchJumpAnim
 	diffState     *editor.DiffState
 	backStack     []jumpEntry
 	fwdStack      []jumpEntry
@@ -244,6 +245,7 @@ type App struct {
 	projectKey        string // project identity (bundles, recents, git)
 	sessionKey        string // session key of the active project (plain projectKey; single-window ownership)
 	previewRel        string // rel of the transient (preview) tab, "" for none
+	previewDiffID     string // tab ID of the transient preview diff tab, "" for none
 	lastPressRel      string
 	lastPressAt       time.Time
 	lastPressPoint    ui.Point
@@ -354,8 +356,10 @@ func newApp(hub *runtimeHub) *App {
 		remoteDialTarget: ui.NewSignal(""),
 		treeLoading:      ui.NewSignal(false),
 		resizeDragState: resizeDragState{
-			sidebarW:     ui.NewSignal[float32](sidebarDefaultWidth),
-			bottomPanelH: ui.NewSignal[float32](bottomPanelDefaultHeight),
+			sidebarW:      ui.NewSignal[float32](sidebarDefaultWidth),
+			bottomPanelH:  ui.NewSignal[float32](bottomPanelDefaultHeight),
+			gripSideHot:   ui.NewSignal(false),
+			gripBottomHot: ui.NewSignal(false),
 		},
 		wired:         map[string]bool{},
 		wiredStates:   map[*editor.State]bool{},

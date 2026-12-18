@@ -25,6 +25,10 @@ func (a *App) renderSplit(n *splitNode) {
 		ratio = ui.NewSignal[float32](50)
 		n.Ratio = ratio
 	}
+	if n.entering {
+		n.entering = false
+		ratio = animateSplitOpen(ratio, n.enterFrom)
+	}
 	ui.Watch(func() float32 { return ratio.Get() }, func(pct, prev float32) {
 		if pct != prev {
 			a.saveSessionSoon()
@@ -62,6 +66,33 @@ func (a *App) editorPaneFocus(g *editorGroup) s.Attr {
 	)
 }
 
+// animateSplitOpen drives a freshly created branch's displayed share from
+// its entry edge to the persisted ratio, then keeps the displayed signal
+// mirrored to the persisted one so dragging and session saves stay in sync.
+func animateSplitOpen(persist *ui.Signal[float32], from float32) *ui.Signal[float32] {
+	target := persist.Peek()
+	if from == target {
+		return persist
+	}
+	display := ui.NewSignal(from)
+	anim := ui.NewAnimated(from, motionSplitOpen)
+	started := false
+	ui.Watch(anim.Get, func(v, _ float32) { display.Set(v) })
+	ui.Watch(display.Get, func(v, _ float32) {
+		if started && anim.Settled() && persist.Peek() != v {
+			persist.Set(v)
+		}
+	})
+	ui.Watch(anim.Settled, func(rest, _ bool) {
+		if started && rest && persist.Peek() != display.Peek() {
+			persist.Set(display.Peek())
+		}
+	})
+	started = true
+	anim.Set(target)
+	return display
+}
+
 // groupView draws one leaf: its own tab bar plus the active tab's content.
 func (a *App) groupView(g *editorGroup) {
 	if g == nil {
@@ -73,13 +104,22 @@ func (a *App) groupView(g *editorGroup) {
 				a.focusGroup(g)
 			}
 		})
+	if g.enterPending {
+		dx, dy := g.enterDX, g.enterDY
+		g.enterPending = false
+		wrap.Style(paneEnterMotion(dx, dy))
+	}
 	wrap.Children(func() {
 		a.groupTabBar(g)
 		content := ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
 		content.Children(func() {
 			ui.Dynamic(func() {
 				_ = g.Ver.Get()
-				a.groupContent(g)
+				_ = a.imageVer.Get()
+				_ = a.mdPreview.Get()
+				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1)).Children(func() {
+					a.groupContent(g)
+				})
 			})
 		})
 		if a.groupContents == nil {
@@ -143,7 +183,7 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 	first := g.shownRel != doc.Rel
 	g.shownRel = doc.Rel
 	if doc.IsImage {
-		_ = a.imageVer.Get()
+		_ = a.imageVer.Peek()
 		ui.Column().Style(editorPane, a.editorPaneFocus(g)).Children(func() {
 			a.breadcrumbs(doc.Rel)
 			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault)).Children(func() {
@@ -170,91 +210,93 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 		})
 		return
 	}
-	if a.mdPreview.Get() && (a.mdPreviewGroup == 0 || a.mdPreviewGroup == g.ID) && isMarkdownPath(doc.Rel) {
+	if a.mdPreview.Peek() && (a.mdPreviewGroup == 0 || a.mdPreviewGroup == g.ID) && isMarkdownPath(doc.Rel) {
 		a.markdownSurface(g, doc, func() { a.clearMarkdownPreviewInGroup(g.ID) })
 		return
 	}
 	ui.Column().Style(editorPane, a.editorPaneFocus(g)).Children(func() {
-		a.breadcrumbs(doc.Rel)
-		if doc.Truncated {
-			ui.Row().Style(s.Width(s.Fill), s.Height(24), s.Padding(0, 12), s.Gap(8),
-				s.Align(s.Center), s.Background(colChromeHover)).Children(func() {
-				ui.Text(fmt.Sprintf("Read-only preview · file truncated (%s on disk)", formatBytes(doc.DiskSize))).
-					Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true)).
-					Label("truncated-banner")
-			})
-		}
-		st := a.stateForTab(g, fileGroupTab(doc.Rel))
-		if st == nil {
-			st = doc.State
-		}
-		ctrl := a.stickyFor(g.ID)
-		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			var el ui.Element
-			mount := func() {
-				el = editor.View(st).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
-				attachEditorSmoothScroll(el, st, a.zoomBy, func() { ctrl.publish(a); a.repaintMinimapForState(st) })
-				a.editorEls[g.ID] = el
-				switch groupIndex(a.layout, g.ID) {
-				case 0:
-					a.editorEl = el
-				case 1:
-					a.editorEl2 = el
-				}
-			}
-			showMinimap := a.effectiveEditorMinimap() && doc.Buffer != nil && minimapBuildVisible(doc.Buffer.LineCount(), a.minimapStateFor(g).lastHeight)
-			// While the strip shows it carries the scrollbar at its
-			// right edge, so the editor's native bars (which would sit
-			// between editor and strip) are hidden; restored otherwise.
-			// Sync defers its Refresh frame-post and dedupes repeats,
-			// so this build never feeds back through st.Refresh().
-			a.syncMinimapNoScrollbars(g, st, showMinimap)
-			// The sticky overlay is absolute inside the editor's own
-			// column: spanning the row would paint its opaque rows
-			// over the minimap's top, flickering it while scrolling.
-			editorColumn := func() {
-				a.bindStickyTopBarGuards(st)
-				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-					mount()
-					a.stickyOverlay(ctrl, st, doc)
+		body := func() {
+			a.breadcrumbs(doc.Rel)
+			if doc.Truncated {
+				ui.Row().Style(s.Width(s.Fill), s.Height(24), s.Padding(0, 12), s.Gap(8),
+					s.Align(s.Center), s.Background(colChromeHover)).Children(func() {
+					ui.Text(fmt.Sprintf("Read-only preview · file truncated (%s on disk)", formatBytes(doc.DiskSize))).
+						Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true)).
+						Label("truncated-banner")
 				})
 			}
-			if showMinimap {
-				var editorW float32
-				if el0, ok := a.editorEls[g.ID]; ok {
-					editorW = el0.Bounds().W
-				}
-				a.minimapStateFor(g).width = minimapWidthForEditor(editorW)
-				ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Gap(4)).Children(func() {
-					editorColumn()
-					a.minimapView(g, doc, st)
-				})
-			} else {
-				editorColumn()
+			st := a.stateForTab(g, fileGroupTab(doc.Rel))
+			if st == nil {
+				st = doc.State
 			}
-			if pos, selLen, ok := a.takePendingGotoSelect(g, doc.Rel); ok {
-				st.GoTo(pos)
-				if selLen > 0 && doc.Buffer != nil {
-					start := st.Cursor()
-					end := min(start+selLen, doc.Buffer.Len())
-					if end > start {
-						st.Select(start, end)
+			ctrl := a.stickyFor(g.ID)
+			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+				var el ui.Element
+				mount := func() {
+					el = editor.View(st).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
+					attachEditorSmoothScroll(el, st, a.zoomBy, func() { ctrl.publish(a); a.repaintMinimapForState(st) })
+					a.editorEls[g.ID] = el
+					switch groupIndex(a.layout, g.ID) {
+					case 0:
+						a.editorEl = el
+					case 1:
+						a.editorEl2 = el
 					}
 				}
-			}
-			if a.pendingScroll != nil {
-				if line, ok := a.pendingScroll[doc.Rel]; ok {
-					delete(a.pendingScroll, doc.Rel)
-					st.ScrollTo(line)
+				showMinimap := a.effectiveEditorMinimap() && doc.Buffer != nil && minimapBuildVisible(doc.Buffer.LineCount(), a.minimapStateFor(g).lastHeight)
+				// While the strip shows it carries the scrollbar at its
+				// right edge, so the editor's native bars (which would sit
+				// between editor and strip) are hidden; restored otherwise.
+				// Sync defers its Refresh frame-post and dedupes repeats,
+				// so this build never feeds back through st.Refresh().
+				a.syncMinimapNoScrollbars(g, st, showMinimap)
+				// The sticky overlay is absolute inside the editor's own
+				// column: spanning the row would paint its opaque rows
+				// over the minimap's top, flickering it while scrolling.
+				editorColumn := func() {
+					a.bindStickyTopBarGuards(st)
+					ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
+						mount()
+						a.stickyOverlay(ctrl, st, doc)
+					})
 				}
-			}
-			if first || g.focusPending {
-				if !doc.Transient && a.focusedGroupPeek().ID == g.ID {
-					el.Focus()
+				if showMinimap {
+					var editorW float32
+					if el0, ok := a.editorEls[g.ID]; ok {
+						editorW = el0.Bounds().W
+					}
+					a.minimapStateFor(g).width = minimapWidthForEditor(editorW)
+					ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Gap(4)).Children(func() {
+						editorColumn()
+						a.minimapView(g, doc, st)
+					})
+				} else {
+					editorColumn()
 				}
-				g.focusPending = false
-			}
-		})
+				if pos, selLen, ok := a.takePendingGotoSelect(g, doc.Rel); ok {
+					a.applyPendingGoto(st, doc, pos, selLen, false)
+				}
+				if a.pendingScroll != nil {
+					if line, ok := a.pendingScroll[doc.Rel]; ok {
+						delete(a.pendingScroll, doc.Rel)
+						st.ScrollTo(line)
+					}
+				}
+				if first || g.focusPending {
+					if !doc.Transient && a.focusedGroupPeek().ID == g.ID {
+						el.Focus()
+					}
+					g.focusPending = false
+				}
+			})
+		}
+		if a.searchPreviewGroupID != 0 && g.ID == a.searchPreviewGroupID {
+			ui.DynamicOn(func() string { return doc.Rel }, func(string) {
+				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), stylePaneContentSwitchMotion).Children(body)
+			})
+			return
+		}
+		body()
 	})
 }
 

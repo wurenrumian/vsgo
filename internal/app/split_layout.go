@@ -122,9 +122,16 @@ type editorGroup struct {
 	shownRel string
 	// focusPending asks the next editor mount to take keyboard focus.
 	focusPending bool
+	// enterPending fades/slides a freshly split pane in on its first mount.
+	enterPending bool
+	enterDX      float32
+	enterDY      float32
 	// minimap caches aggregated rows + drag state for this group's strip.
 	minimap *minimapCache
 	Ver     *ui.Signal[int]
+	// tabVer drives only the tab strip (tab list, title, tooltip, preview
+	// styling) so repainting preview state does not remount the content.
+	tabVer *ui.Signal[int]
 }
 
 func newEditorGroup(id int, active, preview *ui.Signal[string]) *editorGroup {
@@ -146,12 +153,23 @@ func newEditorGroup(id int, active, preview *ui.Signal[string]) *editorGroup {
 		Loading:         map[string]bool{},
 		DiffGen:         map[string]int{},
 		Ver:             ui.NewSignal(0),
+		tabVer:          ui.NewSignal(0),
 	}
 }
 
 func (g *editorGroup) bump() {
-	if g != nil && g.Ver != nil {
+	if g == nil {
+		return
+	}
+	if g.Ver != nil {
 		g.Ver.Update(func(v int) int { return v + 1 })
+	}
+	g.bumpTabs()
+}
+
+func (g *editorGroup) bumpTabs() {
+	if g != nil && g.tabVer != nil {
+		g.tabVer.Update(func(v int) int { return v + 1 })
 	}
 }
 
@@ -287,6 +305,10 @@ type splitNode struct {
 	First  *splitNode
 	Second *splitNode
 	Group  *editorGroup
+	// entering marks a branch born from a split action: its ratio opens
+	// from enterFrom (0 when fresh is First, 100 when fresh is Second).
+	entering  bool
+	enterFrom float32
 }
 
 func newSplitBranch(axis string, ratio *ui.Signal[float32], first, second *splitNode) *splitNode {
@@ -388,8 +410,23 @@ func insertGroup(root *splitNode, targetID int, fresh *editorGroup, axis string,
 		return root, false
 	}
 	branch := newSplitBranch(axis, nil, node, freshNode(fresh))
+	branch.entering = true
+	branch.enterFrom = 100
 	if before {
 		branch.First, branch.Second = freshNode(fresh), node
+		branch.enterFrom = 0
+	}
+	fresh.enterPending = true
+	if axis == splitAxisColumn {
+		fresh.enterDY = 10
+		if before {
+			fresh.enterDY = -10
+		}
+	} else {
+		fresh.enterDX = 14
+		if before {
+			fresh.enterDX = -14
+		}
 	}
 	if root == node {
 		return branch, true
@@ -464,7 +501,7 @@ func moveTab(from, to *editorGroup, tabID string) bool {
 
 // groupLayoutSnapshot serializes one group's tabs for sessions and
 // project bundles. Cursors/scrolls are filled by the caller.
-func groupLayoutSnapshot(g *editorGroup, focused bool, cursor func(*editorGroup, string) *settings.FileCursor, scroll func(*editorGroup, string) int, transient func(string) bool) *settings.GroupSnapshot {
+func groupLayoutSnapshot(g *editorGroup, focused bool, cursor func(*editorGroup, string) *settings.FileCursor, scroll func(*editorGroup, string) int, transient func(string) bool, previewDiffID string) *settings.GroupSnapshot {
 	if g == nil {
 		return nil
 	}
@@ -477,6 +514,8 @@ func groupLayoutSnapshot(g *editorGroup, focused bool, cursor func(*editorGroup,
 			if transient != nil {
 				ts.Transient = transient(t.Rel)
 			}
+		} else if (t.Kind == tabDiff || t.Kind == tabCommitDiff) && t.ID == previewDiffID {
+			ts.Transient = true
 		}
 		gs.Tabs = append(gs.Tabs, ts)
 	}

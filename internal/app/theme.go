@@ -124,10 +124,18 @@ func vscodeDarkTheme(fontSize int) *ui.Theme {
 		Focus:           s.RGBA(76, 125, 168, 0.6),
 		FocusRingWidth:  2,
 		FocusRingOffset: 1,
-		Scrollbar:       s.RGBA(255, 255, 255, 0.35),
-		Radius:          radiusControl,
-		FontSize:        float32(effectiveWindowFontSize(fontSize)),
-		Spacing:         4,
+		Scrollbar:       s.RGBA(255, 255, 255, 0.20),
+		ScrollbarWidth:  8,
+		ScrollbarStyle: ui.ScrollbarStyle{
+			TrackWidth: 14, ThumbWidth: 8, Radius: 4, MinLength: 40,
+			Thumb:  s.RGBA(255, 255, 255, 0.20),
+			Hover:  s.RGBA(255, 255, 255, 0.38),
+			Active: s.RGBA(255, 255, 255, 0.55),
+		},
+		TooltipDelay: tooltipShowDelay,
+		Radius:       radiusControl,
+		FontSize:     float32(effectiveWindowFontSize(fontSize)),
+		Spacing:      4,
 	}
 }
 
@@ -153,10 +161,18 @@ func vscodeLightTheme(fontSize int) *ui.Theme {
 		Focus:           s.RGBA(61, 111, 168, 0.55),
 		FocusRingWidth:  2,
 		FocusRingOffset: 1,
-		Scrollbar:       s.RGBA(0, 0, 0, 0.32),
-		Radius:          radiusControl,
-		FontSize:        float32(effectiveWindowFontSize(fontSize)),
-		Spacing:         4,
+		Scrollbar:       s.RGBA(0, 0, 0, 0.18),
+		ScrollbarWidth:  8,
+		ScrollbarStyle: ui.ScrollbarStyle{
+			TrackWidth: 14, ThumbWidth: 8, Radius: 4, MinLength: 40,
+			Thumb:  s.RGBA(0, 0, 0, 0.18),
+			Hover:  s.RGBA(0, 0, 0, 0.34),
+			Active: s.RGBA(0, 0, 0, 0.50),
+		},
+		TooltipDelay: tooltipShowDelay,
+		Radius:       radiusControl,
+		FontSize:     float32(effectiveWindowFontSize(fontSize)),
+		Spacing:      4,
 	}
 }
 

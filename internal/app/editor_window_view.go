@@ -1,10 +1,12 @@
 package app
 
 import (
+	"path/filepath"
+	"slices"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
-	"path/filepath"
 )
 
 // editorWindowView is the editor window's chrome: a 32px tab strip over
@@ -24,6 +26,8 @@ func (a *App) editorWindowView(ew *editorWindow) {
 	c.SetMenuPresentation(ui.PopoverMenus)
 	a.applyTheme(c)
 	a.watchWindowButtonsTheme(c)
+	c.SetTooltipStyle(styleTooltipMotion)
+	installAnimatedToasts()
 	if z := a.settings.Zoom; z != 0 {
 		c.SetZoom(z)
 	} else {
@@ -59,14 +63,13 @@ func (a *App) editorWindowView(ew *editorWindow) {
 		}), s.Gap(8), s.Align(s.Center), s.Background(colFrameBG), ui.Animate(motionTheme)).Children(func() {
 			ui.ScrollView().Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.Height(28)).Children(func() {
 				ui.Row().Style(s.Gap(6), s.Align(s.Center)).Role(ui.RoleTabList).Label("Open Editors").Children(func() {
-					ui.Dynamic(func() {
+					ui.For(func() []*editorWindowTab {
 						if ew.ver != nil {
 							_ = ew.ver.Get()
 						}
-						active := ew.activeTab()
-						for _, t := range ew.tabs {
-							a.editorWindowTabChip(ew, t, active != nil && t.rel == active.rel)
-						}
+						return slices.Clone(ew.tabs)
+					}, func(t *editorWindowTab) string { return t.rel }, func(t *editorWindowTab) {
+						a.editorWindowTabChip(ew, t)
 					})
 				})
 			})
@@ -104,12 +107,29 @@ func (a *App) editorWindowView(ew *editorWindow) {
 
 // editorWindowTabChip draws one editor-window tab: icon, name, dirty
 // dot and a close button. The active chip sits on the editor background.
-func (a *App) editorWindowTabChip(ew *editorWindow, t *editorWindowTab, active bool) {
-	bg := s.Transparent
-	if active {
-		bg = colEditorBG
+func (a *App) editorWindowTabChip(ew *editorWindow, t *editorWindowTab) {
+	active := func() bool {
+		if ew.ver != nil {
+			_ = ew.ver.Get()
+		}
+		cur := ew.activeTab()
+		return cur != nil && cur.rel == t.rel
 	}
-	chip := ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 10), s.Gap(6), s.Align(s.Center), s.Radius(radiusTab), s.Cursor(s.CursorPointer), s.Background(bg))
+	hover := ui.NewSignal(false)
+	chip := ui.Row().Style(
+		s.Height(28), s.Padding(0, 4, 0, 10), s.Gap(6), s.Align(s.Center),
+		s.Radius(radiusTab), s.Cursor(s.CursorPointer), s.Overflow(s.Clip),
+		s.Background(func() s.Color {
+			if active() {
+				return colEditorBG
+			}
+			if hover.Get() {
+				return colChromeHover
+			}
+			return s.Transparent
+		}),
+		styleTabChipMotion)
+	chip.OnHover(func(in bool) { hover.Set(in) })
 	chip.OnPointer(func(ev ui.PointerEvent) { a.editorWindowTabPointer(ew, t, ev) })
 	chip.Children(func() {
 		a.fileIcon(filepath.Base(t.rel))
@@ -120,7 +140,10 @@ func (a *App) editorWindowTabChip(ew *editorWindow, t *editorWindowTab, active b
 				_ = st.Version()
 				return doc.Buffer.Modified()
 			}, func() {
-				ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(colChromeMuted))
+				ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(colChromeMuted),
+					ui.Animate(motionPop),
+					s.Enter(s.Opacity(0), s.Scale(0.4)),
+					s.Exit(s.Opacity(0), s.Scale(0.4)))
 			})
 		}
 		closeBtn := ui.Button("×").Style(
@@ -128,7 +151,7 @@ func (a *App) editorWindowTabChip(ew *editorWindow, t *editorWindowTab, active b
 			s.Radius(radiusControl), s.Background(s.Transparent),
 			s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
 			s.TextColor(colChromeMuted), s.FontSize(14), s.Cursor(s.CursorPointer),
-			s.Justify(s.Center), s.Align(s.Center)).FocusRing(false)
+			s.Justify(s.Center), s.Align(s.Center), ui.Animate(motionMicro)).FocusRing(false)
 		closeBtn.Label("Close " + filepath.Base(t.rel)).Tooltip("Close " + filepath.Base(t.rel)).
 			OnClick(func() { a.closeEditorWindowTab(ew, t.rel) }).
 			OnPointer(func(ev ui.PointerEvent) {

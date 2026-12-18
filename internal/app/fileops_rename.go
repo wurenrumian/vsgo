@@ -342,6 +342,9 @@ func (a *App) rekeyRelReferences(oldRoot, newRoot string) {
 			if g.Active != nil && g.Active.Peek() == t.ID {
 				g.Active.Set(ntTab.ID)
 			}
+			if a.previewDiffID == t.ID {
+				a.previewDiffID = ntTab.ID
+			}
 			if st := g.States[t.Rel]; st != nil {
 				if st.Label == t.Rel {
 					st.Label = nt

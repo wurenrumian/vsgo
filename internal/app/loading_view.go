@@ -16,7 +16,15 @@ type paneAction struct {
 // loadingPane is the shared in-sidebar loading state: muted text on
 // the pane padding, no border or divider (AGENTS.md hard rule 3).
 func loadingPane(text string) {
-	ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(6)).Role(ui.RoleStatus).Label(text).Children(func() {
+	ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(6), styleViewSwitchMotion).Role(ui.RoleStatus).Label(text).Children(func() {
+		loadingLine(text)
+	})
+}
+
+// loadingLine pairs a small spinner with a muted status line.
+func loadingLine(text string) {
+	ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
+		ui.Spinner().Style(s.Width(14), s.Height(14))
 		ui.Text(text).Style(mutedText, s.SingleLine(true))
 	})
 }
