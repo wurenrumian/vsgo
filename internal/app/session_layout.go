@@ -309,6 +309,8 @@ func (a *App) restoreGroupDiffs() {
 				if g.Conflicts[t.ID] == nil {
 					a.ensureConflictView(g, t)
 				}
+			case tabGitGraph:
+				a.refreshGitGraph()
 			}
 		}
 	})
@@ -329,7 +331,8 @@ func sessionLayoutRels(root *settings.LayoutSnapshot) []string {
 				if ts.Rel == "" || seen[ts.Rel] {
 					continue
 				}
-				if groupTabKindFromSnapshot(ts.Kind) == tabCommitDiff {
+				kind := groupTabKindFromSnapshot(ts.Kind)
+				if kind == tabCommitDiff || kind == tabGitGraph {
 					continue
 				}
 				seen[ts.Rel] = true

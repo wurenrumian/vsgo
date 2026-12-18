@@ -147,6 +147,7 @@ func (a *App) coldActivate(b *projectBundle) {
 	if a.gitState.commitsHasMore != nil {
 		a.gitState.commitsHasMore.Set(false)
 	}
+	a.resetGitGraphState()
 	a.gitState.hunks.Set(nil)
 	a.gitState.blameRel.Set("")
 	a.gitState.blameLines.Set(nil)
@@ -642,6 +643,7 @@ func (a *App) resetToWelcome() {
 	if a.gitState.commitsHasMore != nil {
 		a.gitState.commitsHasMore.Set(false)
 	}
+	a.resetGitGraphState()
 	a.gitState.hunks.Set(nil)
 	a.closeCommitStat()
 	if a.activeBundle != nil {

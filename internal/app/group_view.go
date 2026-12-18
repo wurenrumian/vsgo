@@ -58,6 +58,7 @@ func (a *App) editorPaneFocus(g *editorGroup) s.Attr {
 			}
 			return s.Transparent
 		}),
+		ui.Animate(motionMicro),
 	)
 }
 
@@ -121,6 +122,8 @@ func (a *App) groupContent(g *editorGroup) {
 		a.groupDiffView(g, t)
 	case tabConflictDiff:
 		a.groupConflictView(g, t)
+	case tabGitGraph:
+		a.groupGitGraphView(g)
 	default:
 		if doc == nil {
 			a.groupEmptyPlaceholder(g)
@@ -283,14 +286,14 @@ func (a *App) groupDiffView(g *editorGroup, t groupTab) {
 						return ""
 					}
 					return fmt.Sprintf("+%d", add)
-				}).Style(s.FontSize(11), s.TextColor(colorAdded), s.NoShrink(true))
+				}).Style(s.FontSize(11), s.TextColor(colorAdded), s.NoShrink(true)).ContentTransition(motionContentNumeric)
 				ui.Text(func() string {
 					_, del := ds.Stats()
 					if del == 0 {
 						return ""
 					}
 					return fmt.Sprintf("-%d", del)
-				}).Style(s.FontSize(11), s.TextColor(colorDeleted), s.NoShrink(true))
+				}).Style(s.FontSize(11), s.TextColor(colorDeleted), s.NoShrink(true)).ContentTransition(motionContentNumeric)
 			}
 			ui.Box().Style(s.Grow(1))
 			if ds != nil {

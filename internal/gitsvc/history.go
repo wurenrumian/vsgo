@@ -10,19 +10,37 @@ import (
 	"time"
 )
 
+// GitRefKind classifies a commit decoration from `git log --decorate=full`.
+type GitRefKind int
+
+const (
+	RefBranch GitRefKind = iota
+	RefHead
+	RefRemote
+	RefTag
+	RefDetached
+)
+
+// GitRef is one branch, remote, tag, or HEAD pointer attached to a commit.
+type GitRef struct {
+	Kind GitRefKind
+	Name string
+}
+
 type LogCommit struct {
 	Hash    string // full hash
 	Short   string // git's abbreviated hash
 	Author  string
 	Date    string   // %ad with --date=short: YYYY-MM-DD
 	Parents []string // full parent hashes, newest first
+	Refs    []GitRef // decorations attached to this commit (HEAD, branches, remotes, tags)
 	Subject string
 }
 
 // logFormat: NUL record end, %1f field separator (absent from messages/refs).
-// Parents come before the subject, which stays last so a separator inside
-// a commit message cannot shift fields.
-const logFormat = "%H%x1f%h%x1f%an%x1f%ad%x1f%P%x1f%s"
+// Parents and decorations share field 5 via %1e so subject stays last and a
+// %1f inside a commit message cannot shift fields.
+const logFormat = "%H%x1f%h%x1f%an%x1f%ad%x1f%P%x1e%D%x1f%s"
 
 // Log returns newest n commits (all refs if allBranches); unborn HEAD = empty.
 func (s *Service) Log(ctx context.Context, n int, allBranches bool) ([]LogCommit, error) {
@@ -33,7 +51,7 @@ func (s *Service) Log(ctx context.Context, n int, allBranches bool) ([]LogCommit
 		return nil, err
 	}
 	args := []string{"log", "-z", "-n", strconv.Itoa(n),
-		"--no-color", "--date=short", "--format=" + logFormat}
+		"--no-color", "--date=short", "--date-order", "--decorate=full", "--format=" + logFormat}
 	if allBranches {
 		args = append(args, "--all")
 	}
@@ -100,12 +118,69 @@ func parseLog(out []byte) []LogCommit {
 		if len(f) < 6 || f[0] == "" {
 			continue
 		}
+		parentsRaw, refsRaw, _ := strings.Cut(f[4], "\x1e")
 		commits = append(commits, LogCommit{
 			Hash: f[0], Short: f[1], Author: f[2], Date: f[3],
-			Parents: strings.Fields(f[4]), Subject: f[5],
+			Parents: strings.Fields(parentsRaw),
+			Refs:    parseLogRefs(refsRaw),
+			Subject: f[5],
 		})
 	}
 	return commits
+}
+
+// parseLogRefs decodes git's `--decorate=full` `%D` decoration list into
+// structured refs without relying on slash heuristics for branch names.
+func parseLogRefs(raw string) []GitRef {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil
+	}
+	var refs []GitRef
+	for _, part := range strings.Split(raw, ",") {
+		p := strings.TrimSpace(part)
+		if p == "" {
+			continue
+		}
+		switch {
+		case strings.HasPrefix(p, "HEAD -> "):
+			target := strings.TrimSpace(strings.TrimPrefix(p, "HEAD -> "))
+			target = strings.TrimPrefix(target, "refs/heads/")
+			refs = append(refs, GitRef{Kind: RefHead, Name: target})
+		case p == "HEAD":
+			refs = append(refs, GitRef{Kind: RefDetached, Name: "HEAD"})
+		case strings.HasPrefix(p, "tag: "):
+			name := strings.TrimSpace(strings.TrimPrefix(p, "tag: "))
+			name = strings.TrimPrefix(name, "refs/tags/")
+			if name != "" {
+				refs = append(refs, GitRef{Kind: RefTag, Name: name})
+			}
+		case strings.HasPrefix(p, "refs/heads/"):
+			name := strings.TrimPrefix(p, "refs/heads/")
+			if name != "" {
+				refs = append(refs, GitRef{Kind: RefBranch, Name: name})
+			}
+		case strings.HasPrefix(p, "refs/remotes/"):
+			name := strings.TrimPrefix(p, "refs/remotes/")
+			if name == "" || strings.HasSuffix(name, "/HEAD") {
+				continue
+			}
+			refs = append(refs, GitRef{Kind: RefRemote, Name: name})
+		case strings.HasPrefix(p, "refs/tags/"):
+			name := strings.TrimPrefix(p, "refs/tags/")
+			if name != "" {
+				refs = append(refs, GitRef{Kind: RefTag, Name: name})
+			}
+		case strings.HasPrefix(p, "refs/stash"):
+			continue
+		default:
+			if strings.HasSuffix(p, "/HEAD") {
+				continue
+			}
+			refs = append(refs, GitRef{Kind: RefBranch, Name: p})
+		}
+	}
+	return refs
 }
 
 // ShowStat returns `git show --stat` for rev.

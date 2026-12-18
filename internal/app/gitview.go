@@ -58,9 +58,10 @@ func (a *App) gitView() {
 	changesOf := func() []string { groups(); return mChanges }
 	untrackedOf := func() []string { groups(); return mUntracked }
 
-	ui.Column().Style(fill, s.Padding(8), s.Gap(8)).Role(ui.RoleRegion).Label("Source Control").Children(func() {
+	ui.Column().Style(fill, s.Padding(8), s.Gap(8), styleViewSwitchMotion).Role(ui.RoleRegion).Label("Source Control").Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Padding(8, 12, 4)).Children(func() {
 			ui.Text(locales.PanelSourceControl()).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+			a.scmIconAction(iconGitGraph, locales.ScmOpenGitGraph(), func() { a.openGitGraph() })
 			a.scmIconAction(iconRefresh, locales.ScmRefreshGitStatus(), func() { a.refreshGit() })
 		})
 		a.sidebarOfflineBanner()
@@ -76,7 +77,7 @@ func (a *App) gitView() {
 				s.Grow(1), s.MinWidth(0), s.Height(24), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText),
-				s.Justify(s.Start), s.SingleLine(true), s.Cursor(s.CursorPointer),
+				s.Justify(s.Start), s.SingleLine(true), s.Cursor(s.CursorPointer), ui.Animate(motionMicro),
 			).Disabled(func() bool { return a.gitState.busy.Get() != "" }).
 				OnClick(func() { a.toggleBranchPanel() })
 			ui.Text(func() string {
@@ -182,7 +183,10 @@ func (a *App) gitView() {
 				}, func() {
 					emptyPane(locales.PanelNoChanges())
 				})
-				ui.Text(locales.PanelCommits()).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Padding(8, 4, 2))
+				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(8, 4, 2)).Children(func() {
+					ui.Text(locales.PanelCommits()).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+					a.scmIconAction(iconGitGraph, locales.ScmOpenGitGraph(), func() { a.openGitGraph() })
+				})
 				a.gitCommitList()
 				ui.Show(func() bool { return len(a.submoduleItems()) > 0 }, func() {
 					ui.Text(func() string {
@@ -303,7 +307,7 @@ func (a *App) scmActionHeight(label string, onClick func(), height float32) {
 	ui.Button(label).Style(
 		s.Height(height), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0),
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-		s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), s.NoShrink(true),
+		s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), s.NoShrink(true), ui.Animate(motionMicro),
 	).Disabled(func() bool { return a.gitState.busy.Get() != "" }).
 		OnClick(onClick)
 }
@@ -314,7 +318,7 @@ func (a *App) scmRowAction(glyph, tip string, onClick func()) {
 	ui.Button(glyph).Style(
 		s.Width(20), s.Height(18), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0),
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-		s.FontSize(12), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), s.NoShrink(true),
+		s.FontSize(12), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), s.NoShrink(true), ui.Animate(motionMicro),
 	).Label(tip).Tooltip(tip).FocusRing(false).
 		Disabled(func() bool { return a.gitState.busy.Get() != "" }).
 		OnClick(onClick)
@@ -325,7 +329,7 @@ func (a *App) scmIconAction(icon *ui.SVG, tip string, onClick func()) {
 	el := ui.Button("").Style(
 		s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0),
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-		s.Cursor(s.CursorPointer), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true),
+		s.Cursor(s.CursorPointer), s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true), ui.Animate(motionMicro),
 	)
 	el.Children(func() {
 		ui.Icon(icon).Style(s.Width(16), s.Height(16), s.TextColor(colChromeMuted))
@@ -504,6 +508,9 @@ func (a *App) gitCommitList() {
 				if i := r.Index(); i >= 0 && i < len(model.graph) {
 					gitGraphCell(model.graph[i], model.lanes)
 				}
+				if len(c.Refs) > 0 {
+					gitRefPill(c.Refs[0], true)
+				}
 				ui.Text(c.Short).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
 				ui.Text(c.Subject).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 			})
@@ -658,7 +665,7 @@ func (a *App) gitWorktreeList() {
 // local branches first (as git prints them), remote-tracking refs
 func (a *App) branchList() {
 	ui.Column().Style(s.Width(s.Fill), s.Padding(4), s.Gap(1),
-		s.Background(colInputBG), s.Radius(radiusControl)).Children(func() {
+		s.Background(colInputBG), s.Radius(radiusControl), styleCollapseVertMotion).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(4), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
 			ui.Text("Branches").Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 			a.scmAction(locales.ScmNewBranch(), func() { a.newBranch("") })
@@ -729,6 +736,7 @@ func (a *App) selectBranch(b gitsvc.Branch) {
 func (a *App) commitStatOverlay() {
 	ui.Show(func() bool { return a.commitStatVisible() }, func() {
 		ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(40),
+			styleBackdropMotion,
 			s.Padding(72, 24, 0), s.Justify(s.Center)).Children(func() {
 			ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
 				s.Background(s.Transparent)).OnClick(func() { a.closeCommitStat() })
@@ -738,6 +746,7 @@ func (a *App) commitStatOverlay() {
 				}), s.Padding(14, 16), s.Gap(8),
 				s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
 				s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}),
+				styleDialogCardMotion,
 				s.Height(func() float32 {
 					h := 168 + float32(len(a.gitState.commitFiles.Get()))*24
 					if h > 440 {

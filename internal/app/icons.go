@@ -77,4 +77,10 @@ var (
 	iconSplit = iconSVG(
 		`<rect x="3" y="4.5" width="18" height="15" rx="2" fill="none" ` + inkRound + `/>` +
 			`<path d="M12 4.5v15" fill="none" ` + inkRound + `/>`)
+	iconGitGraph = iconSVG(
+		`<circle cx="6.5" cy="5.5" r="2.3" fill="none" ` + inkRound + `/>` +
+			`<circle cx="6.5" cy="18.5" r="2.3" fill="#000"/>` +
+			`<circle cx="17.5" cy="12" r="2.3" fill="#000"/>` +
+			`<path d="M6.5 7.8v8.4" ` + inkRound + `/>` +
+			`<path d="M8.8 5.5h4.2a4.5 4.5 0 0 1 4.5 4.2M17.5 14.3a4.2 4.2 0 0 1-4.2 4.2H8.8" fill="none" ` + inkRound + `/>`)
 )

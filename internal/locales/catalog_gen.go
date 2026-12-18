@@ -490,6 +490,18 @@ func (msgs Messages) CommandGitBlame() string {
 	return Catalog.Format(msgs.locale, "command_git_blame", nil)
 }
 
+// CommandGitOpenGraph says "Git: Open Graph"
+// in the language the app shows.
+func CommandGitOpenGraph() string {
+	return i18n.Say(func(l string) string { return In(l).CommandGitOpenGraph() })
+}
+
+// CommandGitOpenGraph says "Git: Open Graph"
+// in the language of msgs.
+func (msgs Messages) CommandGitOpenGraph() string {
+	return Catalog.Format(msgs.locale, "command_git_open_graph", nil)
+}
+
 // CommandGitUndoLastCommit says "Git: Undo Last Commit (Soft)"
 // in the language the app shows.
 func CommandGitUndoLastCommit() string {
@@ -5648,6 +5660,18 @@ func ToastGitRemoteBranchNoLocal(branch string) string {
 // in the language of msgs.
 func (msgs Messages) ToastGitRemoteBranchNoLocal(branch string) string {
 	return Catalog.Format(msgs.locale, "toast_git_remote_branch_no_local", map[string]any{"branch": branch})
+}
+
+// ScmOpenGitGraph says "Open Git Graph"
+// in the language the app shows.
+func ScmOpenGitGraph() string {
+	return i18n.Say(func(l string) string { return In(l).ScmOpenGitGraph() })
+}
+
+// ScmOpenGitGraph says "Open Git Graph"
+// in the language of msgs.
+func (msgs Messages) ScmOpenGitGraph() string {
+	return Catalog.Format(msgs.locale, "scm_open_git_graph", nil)
 }
 
 // ScmRefreshGitStatus says "Refresh git status"

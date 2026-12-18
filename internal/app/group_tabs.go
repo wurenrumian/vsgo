@@ -102,7 +102,11 @@ func (a *App) tabStripScroll(st *ui.ScrollState, ev ui.ScrollEvent) bool {
 	if to == from {
 		return false
 	}
-	st.ScrollTo(to, st.Y())
+	if ev.Precise {
+		st.ScrollTo(to, st.Y())
+	} else {
+		st.ScrollTo(to, st.Y(), motionScrollAnim)
+	}
 	return true
 }
 
@@ -157,7 +161,8 @@ func (a *App) scrollActiveTabIntoView(g *editorGroup) {
 	}
 	a.postRun(func() {
 		if el := a.tabChips[gid][tid]; el.Valid() {
-			el.ScrollIntoView(ui.ScrollIntoViewOptions{})
+			anim := motionScrollAnim
+			el.ScrollIntoView(ui.ScrollIntoViewOptions{Animation: &anim})
 		}
 	})
 }
@@ -194,25 +199,44 @@ func (a *App) groupTabChip(g *editorGroup, t groupTab) {
 	isPreview := t.Kind == tabMDPreview
 	active := g.Active.Peek() == t.ID
 	closeEntry := func() { a.closeTabInGroup(g, t.ID) }
-	chip := ui.Row().Style(s.Height(28), s.Padding(0, 6, 0, 12), s.Gap(4), s.Align(s.Center), s.Radius(radiusTab), s.Cursor(s.CursorPointer), s.Background(func() s.Color {
-		if !active {
-			return s.Transparent
-		}
-		if a.groupCount() > 1 && a.focusedGroupID.Get() != g.ID {
-			return colSidebarBG
-		}
-		return colEditorBG
-	}))
+	chip := ui.Row().Style(s.Height(28), s.Padding(0, 6, 0, 12), s.Gap(4), s.Align(s.Center), s.Radius(radiusTab), s.Cursor(s.CursorPointer),
+		s.Background(func() s.Color {
+			if !active {
+				return s.Transparent
+			}
+			if a.groupCount() > 1 && a.focusedGroupID.Get() != g.ID {
+				return colSidebarBG
+			}
+			return colEditorBG
+		}),
+		ui.Animate(motionMicro))
+	if !active {
+		chip.Style(s.Hover(s.Background(colChromeHover)))
+	}
 	pointer := func(ev ui.PointerEvent) { a.tabChipPointer(g, t, ev) }
 	chip.OnPointer(pointer)
 	var titleEl ui.Element
 	chip.ContextMenu(func(m *ui.Menu) {
 		a.groupTabMenu(m, g, t, doc)
 	}).Children(func() {
+		if active {
+			ui.Box().Style(
+				s.Position(s.Absolute), s.Left(8), s.Right(8), s.Bottom(0), s.Height(2), s.Radius(1),
+				s.Background(func() s.Color {
+					if a.groupCount() > 1 && a.focusedGroupID.Get() != g.ID {
+						return colChromeMuted
+					}
+					return s.Palette.Accent
+				}),
+				ui.Animate(motionIndicator(tabIndicatorMatch{groupID: g.ID})),
+			).AccessHidden(true)
+		}
 		if t.Kind == tabFile || t.Kind == tabMDPreview {
 			if doc != nil {
 				a.fileIcon(doc.Name()).OnPointer(pointer)
 			}
+		} else if t.Kind == tabGitGraph {
+			ui.Icon(iconGitGraph).Style(s.Width(14), s.Height(14), s.TextColor(s.Palette.Accent)).OnPointer(pointer)
 		} else {
 			ui.Text("±").Style(s.Width(14), s.FontSize(12), s.TextAlign(s.Center), s.TextColor(colChromeMuted))
 		}
@@ -240,7 +264,7 @@ func (a *App) groupTabChip(g *editorGroup, t groupTab) {
 					return colTabActiveText
 				}
 				return colTabInactive
-			})).FocusRing(false).Role(ui.RoleTab).AccessSelected(func() bool { return g.Active.Get() == t.ID }).Tooltip(a.groupTabTooltip(t, doc, isPreview)).OnClick(func() {
+			}), ui.Animate(motionMicro)).FocusRing(false).Role(ui.RoleTab).AccessSelected(func() bool { return g.Active.Get() == t.ID }).Tooltip(a.groupTabTooltip(t, doc, isPreview)).OnClick(func() {
 			a.activateTabInGroup(g, t.ID)
 		})
 		title.OnPointer(pointer)
@@ -250,12 +274,15 @@ func (a *App) groupTabChip(g *editorGroup, t groupTab) {
 				_ = doc.State.Version() // follow edits
 				return doc.Buffer.Modified()
 			}, func() {
-				ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(colChromeMuted)).OnPointer(pointer)
+				ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(colChromeMuted),
+					ui.Animate(motionPop),
+					s.Enter(s.Opacity(0), s.Scale(0.4)),
+					s.Exit(s.Opacity(0), s.Scale(0.4))).OnPointer(pointer)
 			})
 		}
 		ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 			s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-			s.FontSize(13), s.TextColor(colChromeMuted)).Label("Close " + tabDisplayName(t, a.docNameForTab)).Tooltip("Close " + tabDisplayName(t, a.docNameForTab)).OnClick(closeEntry).
+			s.FontSize(13), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).Label("Close " + tabDisplayName(t, a.docNameForTab)).Tooltip("Close " + tabDisplayName(t, a.docNameForTab)).OnClick(closeEntry).
 			OnPointer(func(ev ui.PointerEvent) {
 				if ev.Kind == ui.PointerPress && ev.Button == 2 {
 					closeEntry()
@@ -353,6 +380,8 @@ func (a *App) groupTabTooltip(t groupTab, doc *buffers.Doc, isPreview bool) stri
 		return "3-way conflict: " + t.Rel
 	case tabMDPreview:
 		return t.Rel + " (preview)"
+	case tabGitGraph:
+		return "Git Graph"
 	default:
 		if doc != nil {
 			return tabTooltip(doc, isPreview)

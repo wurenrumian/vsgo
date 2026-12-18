@@ -26,6 +26,7 @@ const (
 	tabCommitDiff
 	tabMDPreview
 	tabConflictDiff
+	tabGitGraph
 )
 
 func (k groupTabKind) snapshotKind() string {
@@ -38,6 +39,8 @@ func (k groupTabKind) snapshotKind() string {
 		return "mdPreview"
 	case tabConflictDiff:
 		return "conflictDiff"
+	case tabGitGraph:
+		return "gitGraph"
 	default:
 		return "file"
 	}
@@ -53,6 +56,8 @@ func groupTabKindFromSnapshot(kind string) groupTabKind {
 		return tabMDPreview
 	case "conflictDiff":
 		return tabConflictDiff
+	case "gitGraph":
+		return tabGitGraph
 	default:
 		return tabFile
 	}
@@ -89,6 +94,10 @@ func markdownPreviewGroupTab(rel string) groupTab {
 
 func conflictGroupTab(rel string) groupTab {
 	return groupTab{ID: "conflict:" + rel, Kind: tabConflictDiff, Rel: rel}
+}
+
+func gitGraphGroupTab() groupTab {
+	return groupTab{ID: "git-graph", Kind: tabGitGraph, Rel: "Git Graph"}
 }
 
 // editorGroup is one leaf of the split tree: its tabs, active tab and
@@ -492,6 +501,8 @@ func tabIDFromSnapshot(ts settings.TabSnapshot) string {
 		return markdownPreviewGroupTab(ts.Rel).ID
 	case tabConflictDiff:
 		return conflictGroupTab(ts.Rel).ID
+	case tabGitGraph:
+		return gitGraphGroupTab().ID
 	default:
 		return fileGroupTab(ts.Rel).ID
 	}
@@ -510,6 +521,8 @@ func tabFromSnapshot(ts settings.TabSnapshot) groupTab {
 		return markdownPreviewGroupTab(ts.Rel)
 	case tabConflictDiff:
 		return conflictGroupTab(ts.Rel)
+	case tabGitGraph:
+		return gitGraphGroupTab()
 	default:
 		return fileGroupTab(ts.Rel)
 	}
@@ -517,6 +530,9 @@ func tabFromSnapshot(ts settings.TabSnapshot) groupTab {
 
 // tabDisplayName is the short tab label; doc names win when available.
 func tabDisplayName(t groupTab, name func(string) string) string {
+	if t.Kind == tabGitGraph {
+		return "Git Graph"
+	}
 	n := name(t.Rel)
 	if n == "" {
 		n = t.Rel

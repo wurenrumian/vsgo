@@ -52,4 +52,39 @@ func TestLogAllBranches(t *testing.T) {
 			t.Errorf("--all log missing %q (subjects %v)", want, every)
 		}
 	}
+	// HEAD commit should carry a structured RefHead decoration for main.
+	foundHead := false
+	for _, c := range all {
+		for _, r := range c.Refs {
+			if r.Kind == RefHead && r.Name == "main" {
+				foundHead = true
+			}
+		}
+	}
+	if !foundHead {
+		t.Fatalf("expected RefHead(main) in log commits: %+v", all)
+	}
+}
+
+func TestParseLogRefs(t *testing.T) {
+	raw := "HEAD -> refs/heads/feat/sub, tag: refs/tags/v1.7.0, refs/remotes/origin/main, refs/remotes/origin/HEAD, refs/heads/dev"
+	got := parseLogRefs(raw)
+	want := []GitRef{
+		{Kind: RefHead, Name: "feat/sub"},
+		{Kind: RefTag, Name: "v1.7.0"},
+		{Kind: RefRemote, Name: "origin/main"},
+		{Kind: RefBranch, Name: "dev"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("parseLogRefs = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("ref[%d] = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	det := parseLogRefs("HEAD")
+	if len(det) != 1 || det[0] != (GitRef{Kind: RefDetached, Name: "HEAD"}) {
+		t.Fatalf("detached HEAD = %+v", det)
+	}
 }

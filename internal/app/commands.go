@@ -158,6 +158,8 @@ func (a *App) buildCommandList() []Command {
 			}},
 		{ID: "git.blame", Title: locales.CommandGitBlame(), Category: "Git",
 			Run: func() { a.blameCurrentFile() }},
+		{ID: "git.openGraph", Title: locales.CommandGitOpenGraph(), Category: "Git",
+			Run: func() { a.openGitGraph() }},
 		{ID: "git.undoLastCommit", Title: locales.CommandGitUndoLastCommit(), Category: "Git",
 			Run: func() { a.gitUndoLastCommit() }},
 		{ID: "git.updateSubmodules", Title: locales.CommandGitUpdateSubmodules(), Category: "Git",
