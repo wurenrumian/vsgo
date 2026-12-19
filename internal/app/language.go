@@ -62,8 +62,7 @@ func (a *App) applyStoredLanguage(d *buffers.Doc) {
 	}
 }
 
-// setLanguageOverride records (id != "") or clears (id == "") the
-// override for rel, persists the session, and — for an open doc —
+// setLanguageOverride sets or clears the language override for rel.
 func (a *App) setLanguageOverride(rel, id string) {
 	if rel == "" {
 		return

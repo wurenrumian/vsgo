@@ -43,7 +43,7 @@ func newWindowOrchestratorWithHub(hub *runtimeHub) *windowOrchestrator {
 	return o
 }
 
-// ensureRegistered returns a's entry, creating it (and making
+// ensureRegistered returns a's window entry, registering it if needed.
 func (o *windowOrchestrator) ensureRegistered(a *App) *windowEntry {
 	if e := o.entryForApp(a); e != nil {
 		return e
@@ -135,7 +135,7 @@ func (o *windowOrchestrator) apps() []*App {
 
 func (o *windowOrchestrator) len() int { return len(o.entries) }
 
-// active returns the active window's App (the last opened, focused
+// active returns the active window's App.
 func (o *windowOrchestrator) active() *App {
 	if e := o.entry(o.activeID); e != nil {
 		return e.app
@@ -158,7 +158,7 @@ func (o *windowOrchestrator) activate(id int) bool {
 	return true
 }
 
-// activeEntry returns the active entry (falling back to the last
+// activeEntry returns the active window entry.
 func (o *windowOrchestrator) activeEntry() *windowEntry {
 	if e := o.entry(o.activeID); e != nil {
 		return e
@@ -211,8 +211,7 @@ func windowStateKeyForSlot(slot string) string {
 	return slot
 }
 
-// defaultOpenNativeWindow creates the real native window with the
-// same options as main.go's first window. Headless (ui.Tester
+// defaultOpenNativeWindow creates a native window matching main.go options.
 func defaultOpenNativeWindow(a *App, id int) *mygo.Window {
 	if !mygo.App.IsReady() {
 		return nil
@@ -599,8 +598,7 @@ func (o *windowOrchestrator) removeEntry(id int) bool {
 	return false
 }
 
-// closeWindow closes entry id: natively when it has a window (the
-// close runs confirmCloseFor and, if allowed, OnClosed removes
+// closeWindow closes window entry id natively when present.
 func (o *windowOrchestrator) closeWindow(id int) bool {
 	e := o.entry(id)
 	if e == nil {

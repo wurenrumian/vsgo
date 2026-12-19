@@ -398,7 +398,7 @@ const (
 	editorGroupGap = 8
 )
 
-// activityBar is the narrow icon strip on the far left (classic
+// activityBar renders the left activity bar.
 func (a *App) activityBar() {
 	ui.Column().Style(s.Height(s.Fill), s.Padding(activityCardInset)).Children(func() {
 		ui.Column().Style(s.Width(activityCardWidth), s.Height(s.Fill), s.Background(colActivityBG),
@@ -704,7 +704,7 @@ func quitNeedsExtraConfirm(confirmBeforeQuit bool, dirtyCount int) bool {
 	return confirmBeforeQuit && dirtyCount == 0
 }
 
-// wireQuitConfirm registers the window-close veto once (from View
+// wireQuitConfirm registers the window-close confirmation hook once.
 func (a *App) wireQuitConfirm() {
 	if a.quitWired {
 		return

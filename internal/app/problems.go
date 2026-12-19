@@ -35,7 +35,7 @@ type problemRow struct {
 	Item   problemItem
 }
 
-// problemGroups collects diagnostics from every open doc, sorted by
+// problemGroups collects diagnostics from all open documents, sorted by path.
 func (a *App) problemGroups() []problemGroup {
 	if a.bufs == nil {
 		return nil
@@ -386,8 +386,7 @@ func (a *App) problemFilterButton(st *problemFilterState, label, value string) {
 		OnClick(func() { st.sig.Set(value) })
 }
 
-// jumpToProblem permanently opens the diagnostic's file and lands the
-// caret on it — the same landing jumpToLocation uses (openRel plus
+// jumpToProblem opens the diagnostic's file and moves the caret to it.
 func (a *App) jumpToProblem(it problemItem) {
 	pos := it.Pos
 	a.openRelAsync(it.Rel, &pos, false, true)

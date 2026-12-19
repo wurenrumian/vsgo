@@ -42,8 +42,7 @@ type localWatcher struct {
 	done    chan struct{} // closed after the loop closes w
 }
 
-// startLocalWatcher builds the watcher for a local project and
-// starts its event loop on ctx (the openProject lifecycle ctx
+// startLocalWatcher starts an fsnotify watcher scoped to ctx.
 func (a *App) startLocalWatcher(ctx context.Context, lt *transport.Local, proj *workspace.Project, bufs *buffers.Manager, bundle *projectBundle) *localWatcher {
 	w, err := fsnotify.NewWatcher()
 	if err != nil {
@@ -434,8 +433,7 @@ func (lw *localWatcher) flushWithCreated(ctx context.Context, dirs, files, creat
 			}
 		}
 	}
-	// watchedFiles: build the LSP change set here, on the
-	// watcher goroutine (the Stat is IO, off the UI thread, like
+	// Build LSP watched-file changes on the watcher goroutine (Stat is IO).
 	var watched []lsp.WatchedFile
 	if len(files) > 0 {
 		rels := make([]string, 0, len(files))

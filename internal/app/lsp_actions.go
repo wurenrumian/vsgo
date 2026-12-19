@@ -118,8 +118,7 @@ func insertSpacesForDoc(d *buffers.Doc) bool {
 	return true
 }
 
-// wholeDocRange is the LSP range covering all of d (start of the
-// last line as the end), in server encoding units — column 0 is
+// wholeDocRange returns the LSP range spanning the entire document.
 func wholeDocRange(d *buffers.Doc) lsp.Range {
 	last := d.Snapshot().LineCount() - 1
 	if last < 0 {
@@ -158,8 +157,7 @@ func (a *App) FixAllActive() {
 	a.codeActionActive("source.fixAll", locales.CommandEditorActionFixAll())
 }
 
-// codeActionActive requests the given code-action kind for the
-// active doc and applies the first matching action's edits. The
+// codeActionActive requests and applies the first matching code action for the active doc.
 func (a *App) codeActionActive(kind, title string) {
 	if a.lspBlocked() {
 		return

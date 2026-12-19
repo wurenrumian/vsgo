@@ -532,7 +532,7 @@ func jsonBoolRaw(v bool) json.RawMessage {
 	return json.RawMessage("false")
 }
 
-// panelEffectiveRaw is the in-force encoding of a key (folder value
+// panelEffectiveRaw returns the effective JSON encoding of key.
 func (a *App) panelEffectiveRaw(key string) json.RawMessage {
 	switch key {
 	case "themeMode":

@@ -191,7 +191,7 @@ func (a *App) sshConfigFile() string {
 	return p
 }
 
-// resolveSSHHostAlias resolves host (an ssh_config alias or a literal
+// resolveSSHHostAlias resolves host against ssh_config.
 func (a *App) resolveSSHHostAlias(host string) (transport.SSHConfigHost, bool) {
 	path := a.sshConfigFile()
 	if path == "" {
@@ -259,7 +259,7 @@ func (a *App) connectSSH() {
 	a.dialPanelSSH(cfg, host)
 }
 
-// dialPanelSSH connects for the panel flow (connectSSH and trust
+// dialPanelSSH dials cfg for the SSH connect/trust flow.
 func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 	a.showSSHForm()
 	prevState := a.remoteState.Peek()
@@ -362,8 +362,7 @@ func (a *App) knownHostsFileFor(cfg transport.SSHConfig) (string, error) {
 	return transport.DefaultKnownHostsPath()
 }
 
-// trustSSHHostKey handles "Trust & Remember" (replace=false) and
-// "Replace & Trust" (replace=true): write (after removing
+// trustSSHHostKey records (or replaces) the pending SSH host key.
 func (a *App) trustSSHHostKey(replace bool) {
 	cfg := a.sshPendingCfg
 	originalHost := a.sshPendingHost
@@ -446,8 +445,7 @@ func sshDialIdentity(cfg transport.SSHConfig) string {
 		"|" + cfg.IdentityFile + "|" + cfg.Root + "|" + hex.EncodeToString(pw[:])[:12]
 }
 
-// dialSSHHandled connects in the background and runs onSuccess on the
-// UI thread with the opened transport (shared by the connect panel
+// dialSSHHandled dials cfg in the background and invokes callbacks on the UI thread.
 func (a *App) dialSSHHandled(cfg transport.SSHConfig, onSuccess func(transport.Transport), onError func(error)) {
 	a.dialSeq++
 	seq := a.dialSeq

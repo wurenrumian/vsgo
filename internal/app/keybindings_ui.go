@@ -12,8 +12,6 @@ import (
 	"vsgo/internal/locales"
 )
 
-// settings panel's chrome (scrim click-outside closes, global Esc
-
 // iconWarning is the conflict marker: a triangle with "!" in the
 // same 1.8-stroke line set as icons.go.
 var (
@@ -93,8 +91,7 @@ func (a *App) kbRecSig(cmdID string) *ui.Signal[ui.KeyShortcut] {
 	return sig
 }
 
-// buildKbRows derives every registry command's page row from the
-// current model snapshot, in registry order. Conflict lookup is by
+// buildKbRows builds keyboard shortcut rows for all registry commands.
 func (a *App) buildKbRows() []kbCommandRow {
 	conflicts := map[string]*keybindingConflict{}
 	for _, c := range a.keybindingConflicts() {
@@ -154,8 +151,7 @@ func (a *App) buildKbRows() []kbCommandRow {
 	return rows
 }
 
-// command with its effective chord derived from the B2 model the
-// same way kbCommandRow derives an app row's. DefaultParts is the
+// editorKbRow holds one framework editor command and its effective chord.
 type editorKbRow struct {
 	Cmd          editor.Command
 	Name         string // framework name, e.g. "toggleSoftWrap"
@@ -241,7 +237,7 @@ func editorDefaultSecondPart(cmd editor.Command) (chordPart, bool) {
 	return chordPart{}, false
 }
 
-// editorRecordingParts is the full chord a first-key recording on
+// editorRecordingParts returns the recorded chord for an editor command row.
 func editorRecordingParts(row editorKbRow, first chordPart) []chordPart {
 	parts := []chordPart{first}
 	if len(row.Parts) == 2 {
@@ -827,8 +823,7 @@ func (a *App) kbRowEl(row kbCommandRow, uni kbUnifiedRow) {
 	})
 }
 
-// kbEditorRowEl renders one Editor-group row, isomorphic to
-// kbRowEl: title + canonical editor.* ID, the first-key recorder,
+// kbEditorRowEl renders one framework editor shortcut row.
 func (a *App) kbEditorRowEl(row editorKbRow, uni kbUnifiedRow) {
 	a.kbRowShell(row.ID, func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(1)).Children(func() {

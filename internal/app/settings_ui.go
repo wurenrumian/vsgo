@@ -219,7 +219,7 @@ func (a *App) reloadSettingsIfChanged() {
 	a.panelBump()
 }
 
-// panelWriteScoped writes one key in a scope; failures toast (never
+// panelWriteScoped persists one setting key in scope and toasts on failure.
 func (a *App) panelWriteScoped(key string, raw json.RawMessage, scope string) error {
 	var err error
 	if scope == panelScopeFolder {
@@ -280,7 +280,7 @@ func (a *App) panelReset(row settingsRow, scope string) {
 	a.panelUndoToast(locales.ToastSettingsReset(row.Title, key), undo)
 }
 
-// panelUndoToast shows an action toast (framework ToastAction
+// panelUndoToast displays a toast with an undo action.
 func (a *App) panelUndoToast(msg string, undo func()) {
 	if a.viewCtx != nil {
 		a.viewCtx.ToastAction(msg, locales.ToastUndo(), undo)
@@ -330,7 +330,7 @@ func (a *App) toggleWordWrapSetting() {
 	a.panelBump()
 }
 
-// setSidebarVisible keeps its historical signature (manual sidebar
+// setSidebarVisible updates sidebar visibility as a manual toggle.
 func (a *App) setSidebarVisible(visible bool) {
 	a.noteManualSidebar()
 	if err := a.setUserPref("sidebarHidden", jsonBoolRaw(!visible)); err != nil {

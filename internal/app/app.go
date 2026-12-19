@@ -147,9 +147,9 @@ type App struct {
 	errorSeq          int
 	opDiag            opDiagState
 	serverText        *ui.Signal[string]
-	// lspStates is the last OnServerState per spec name ("running" /
+	// lspStates tracks the last OnServerState per spec ("running"/"failed").
 	lspStates *ui.Signal[map[string]string]
-	// "user@host" identity (user-typed alias/host), deliberately
+	// remoteHost keeps "user@host" separate from serverText.
 	remoteHost         *ui.Signal[string]
 	remoteState        *ui.Signal[string]
 	remoteDialTarget   *ui.Signal[string]
@@ -213,13 +213,13 @@ type App struct {
 	settingsQuery   *ui.Signal[string]
 	settingsInputEl ui.Element
 	sidebarVisible  *ui.Signal[bool]
-	// marks a sidebar the narrow rule hid; it is never persisted to
+	// sidebarAutoHidden is transient and never persisted to SidebarHidden.
 	sidebarAutoHidden bool
 	sidebarWasNarrow  bool
 
 	toastLastMsg string
 	toastLastAt  time.Time
-	// Command registry cache (commands.go): built once per App on
+	// Command registry cache built once per App.
 	cmdCache          []Command
 	cmdByID           map[string]Command
 	saveChainInFlight map[*buffers.Doc]bool
@@ -655,8 +655,7 @@ func narrowBand(width int) int {
 	}
 }
 
-// narrowSidebarDecision is the narrow-window rule:
-// - Entering narrow (<900) with the sidebar visible hides it and
+// narrowSidebarDecision applies the narrow-window auto-hide/restore rule.
 func narrowSidebarDecision(width int, wasNarrow, autoHidden, visible bool) (nextVisible, nextAutoHidden bool) {
 	switch {
 	case width < 900 && !wasNarrow:
@@ -671,7 +670,7 @@ func narrowSidebarDecision(width int, wasNarrow, autoHidden, visible bool) (next
 	}
 }
 
-// applyNarrowSidebar folds the decision for a new window width into
+// applyNarrowSidebar applies narrowSidebarDecision to sidebarVisible without persisting it.
 func (a *App) applyNarrowSidebar(width int) {
 	visible := a.sidebarVisible.Peek()
 	nextVisible, nextAutoHidden := narrowSidebarDecision(width, a.sidebarWasNarrow, a.sidebarAutoHidden, visible)

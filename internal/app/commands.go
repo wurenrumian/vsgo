@@ -49,8 +49,7 @@ func (a *App) commandKeyText(id string) string {
 	return c.KeybindingText()
 }
 
-// commandList is the registry: every user action that already has a
-// handler, under its VS Code command ID. DefaultMods/DefaultKey are
+// commandList returns the cached command registry for this App.
 func (a *App) commandList() []Command {
 	if a.cmdCache == nil {
 		a.cmdCache = a.buildCommandList()
@@ -418,7 +417,7 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.openCrashLogFolder() }},
 		{ID: "help.checkForUpdates", Title: locales.CommandHelpCheckForUpdates(), Category: "Help",
 			Run: func() { a.checkForUpdatesNow() }},
-		// B1 gap-fill: these chords were registered in View without
+		// Navigation chords registered here so they appear in the palette and keybindings.
 		{ID: "workbench.action.navigateBack", Title: locales.CommandWorkbenchActionNavigateBack(), Category: "Editor", DefaultMods: ui.Alt, DefaultKey: ui.KeyLeft,
 			Run: func() { a.jumpBy(-1) }},
 		{ID: "workbench.action.navigateForward", Title: locales.CommandWorkbenchActionNavigateForward(), Category: "Editor", DefaultMods: ui.Alt, DefaultKey: ui.KeyRight,
@@ -572,8 +571,7 @@ func (a *App) revealActivity(id string) {
 	a.setActivity(id)
 }
 
-// saveAllDocs saves every modified open doc through saveDoc (the
-// per-doc path: LSP DidSave, git/search refresh). Nil bufs (no
+// saveAllDocs saves every modified open doc through saveDoc.
 func (a *App) saveAllDocs() {
 	if a.bufs == nil {
 		return
@@ -608,8 +606,7 @@ func commandPickItem(c Command) pickItem {
 	}
 }
 
-// pickItemsFromCommands adapts the registry to picker rows: the
-// keybinding rides along for the row's right-aligned hint, and the
+// pickItemsFromCommands converts registry commands into picker rows.
 func pickItemsFromCommands(cmds []Command) []pickItem {
 	items := make([]pickItem, 0, len(cmds))
 	for _, c := range cmds {
@@ -703,7 +700,7 @@ type escShortcut struct {
 	Run   func()
 }
 
-// escShortcutOccupancy lists the global Escape registrations, in
+// escShortcutOccupancy lists global Escape shortcut handlers in priority order.
 func (a *App) escShortcutOccupancy() []escShortcut {
 	return []escShortcut{
 		{Owner: "settingsPanel", Mods: 0, Key: ui.KeyEscape, Run: func() {

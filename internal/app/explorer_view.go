@@ -473,7 +473,7 @@ func (a *App) fileTree() {
 		},
 		func(n workspace.Node, r ui.TreeRow) {
 			a.cacheTreeRowEl(n.Rel, r.Element())
-			// The menu hangs on a full-width row container (not the
+			// Attach the context menu to the full-width row container.
 			row := ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Padding(0, 4, 0, 0))
 			row.ContextMenu(func(m *ui.Menu) {
 				a.fileContextMenu(m, n)
@@ -525,7 +525,7 @@ func (a *App) fileTree() {
 				}
 			})
 			if n.IsDir {
-				// the row lands on the list's row node (the
+				// Clear mouse-activate when clicking the row node.
 				r.Element().OnClick(func() {
 					a.treeMouseActivate = false
 					if pressMulti {

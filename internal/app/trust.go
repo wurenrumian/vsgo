@@ -96,7 +96,7 @@ func applyBundleLSPDisabled(b *projectBundle) {
 	b.lspm.SetDisabled(!b.trusted || lspDisabledUnderTest())
 }
 
-// bundleTrustedOf reports a bundle's trust state (nil bundle: true
+// bundleTrustedOf reports whether b is trusted (nil counts as trusted).
 func bundleTrustedOf(b *projectBundle) bool {
 	return b == nil || b.trusted
 }
@@ -167,8 +167,7 @@ func (a *App) trustBundle(b *projectBundle) {
 	a.saveSettingsSoon()
 }
 
-// restrictBundle flips a bundle back to restricted: deletes the
-// mark, stops its language servers for real (StopServers —
+// restrictBundle marks b restricted and stops its language servers.
 func (a *App) restrictBundle(b *projectBundle) {
 	if b == nil || b.destroyed {
 		return

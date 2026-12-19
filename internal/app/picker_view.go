@@ -23,7 +23,7 @@ func (a *App) pickerPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(50),
 		styleBackdropMotion,
 		s.Padding(72, 24, 0), s.Justify(s.Center)).Children(func() {
-		// pattern): a transparent full-area layer under the
+		// Transparent backdrop catches clicks outside the picker.
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
 			s.Background(s.Transparent)).OnClick(func() { a.closePicker() })
 		ui.Column().Style(

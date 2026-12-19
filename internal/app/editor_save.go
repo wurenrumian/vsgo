@@ -417,7 +417,7 @@ func (a *App) startSaveChain(bundle *projectBundle, d *buffers.Doc, steps []save
 			if len(edits) == 0 {
 				continue
 			}
-			// Apply on the UI thread and wait for it before the
+			// Apply on the UI thread and wait before returning.
 			done := make(chan bool, 1)
 			a.postRun(func() {
 				if aborted.Load() || !a.bundleIsActive(bundle) || d.Buffer.Version() != ver {

@@ -396,7 +396,7 @@ func (a *App) deliverSearch(gen int, out []byte, err error, dirty []searchHit, d
 	return true
 }
 
-// annotateHits fills the highlight range of rg rows (dirty rows already
+// annotateHits computes highlight ranges for search hits.
 func annotateHits(hits []searchHit, m *searchMatcher) {
 	if m == nil {
 		return

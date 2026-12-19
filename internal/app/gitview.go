@@ -14,9 +14,7 @@ import (
 	"vsgo/internal/locales"
 )
 
-// gitView is the classic VS Code Source Control panel: branch row,
-// commit box with a fetch/pull/push footer, then Staged / Changes /
-// Untracked groups,
+// gitView renders the Source Control sidebar panel.
 func (a *App) gitView() {
 	// one pass over st.Files fills all four groups and sorts each;
 	var memoStatus *gitsvc.Status
@@ -35,7 +33,7 @@ func (a *App) gitView() {
 		for p, f := range st.Files {
 			switch {
 			case f.Conflict:
-				// Priority: conflict > staged/worktree — a
+				// Priority: conflict > staged/worktree.
 				mConflicts = append(mConflicts, p)
 			case f.Untracked:
 				mUntracked = append(mUntracked, p)
@@ -206,8 +204,7 @@ func (a *App) gitView() {
 					}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Padding(8, 4, 2))
 					a.gitWorktreeList()
 				})
-				// Hunks of the selected file (unstaged only;
-				// untracked and conflicted files never reach
+				// Hunks of the selected unstaged file.
 				ui.Show(func() bool { return len(a.gitState.hunks.Get()) > 0 }, func() {
 					ui.Column().Style(s.Gap(2), s.Padding(0, 4)).Children(func() {
 						ui.Text(func() string {
@@ -319,8 +316,7 @@ func (a *App) scmActionHeight(label string, onClick func(), height float32) {
 		OnClick(onClick)
 }
 
-// scmRowAction is a compact per-row SCM button (+ stage, -
-// unstage, discard): the verb sits on the file it acts on, with
+// scmRowAction renders a compact per-row SCM action button.
 func (a *App) scmRowAction(glyph, tip string, onClick func()) {
 	ui.Button(glyph).Style(
 		s.Width(20), s.Height(18), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0),
@@ -427,7 +423,7 @@ func (a *App) gitChangeList(items func() []string, group string, cap int) {
 				a.loadFileHunks(rel)
 				openRowDiff(rel)
 			})
-			// Height(22) matches RowHeight below: without it the
+			// Height(22) matches the virtualized RowHeight below.
 			row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(22)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			row.ContextMenu(func(m *ui.Menu) {
 				styleMenu(m)
@@ -505,7 +501,7 @@ func (a *App) gitCommitList() {
 		func(c gitsvc.LogCommit) string { return c.Hash },
 		func(c gitsvc.LogCommit, r ui.ListRow) {
 			a.armRowReclick(r.Element(), nil, func() bool { return a.gitState.commitSel.Peek() == c.Hash }, func() { a.showCommitStat(c.Hash) })
-			// Height(24) matches RowHeight below: without it the
+			// Height(24) matches the virtualized RowHeight below.
 			row := ui.Row().Style(s.Width(s.Fill), s.Height(a.listRowHeight(24)), s.Gap(6), s.Padding(0, 8), s.Align(s.Center))
 			if r.Index() == 0 {
 				row.ContextMenu(func(m *ui.Menu) {
@@ -726,8 +722,7 @@ func (a *App) branchList() {
 	})
 }
 
-// selectBranch checks out a local branch; a remote-tracking ref is
-// only switched to through its same-named local branch (checking out
+// selectBranch checks out a local branch (or warns for remote-tracking refs).
 func (a *App) selectBranch(b gitsvc.Branch) {
 	if b.Current {
 		a.gitState.branchPanel.Set(false)

@@ -3,6 +3,22 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 格式，版本号见
 `mygo.json` 的 `version`。
 
+## [2.0.1] - 2026-12-19
+
+### 修复
+
+- **远程保存后关闭与退出状态机闭环**：新增 `pendingSaves` / `pendingQuit` 状态跟踪，仅在对应项目活跃、文档未变、写盘成功且仍 clean 时续接关标签或多文档退出；失败、冲突、取消或保存中继续编辑均清理待续状态并保留文档。
+- **EOL 切换收敛统一保存链**：显式执行保存冲突检查、远程后台异步写入、不触发 LSP format/organize-imports；失败或取消自动回滚原 EOL。
+- **保存状态 UI 失效与 dirty dot 回归**：新增 per-doc `saveRevs` 信号并在保存、Reload、Save As 与外部重载后刷新主窗标签、preview 斜体、卫星编辑器窗与单文件窗，关闭文档时回收，补齐 `Unsaved <file>` 无障碍标签。
+- **设置页行控件右溢**：将设置行控件列从固定 `Width(220)` 改为 `MinWidth(220)` + `NoShrink(true)`，修复「重置」与主题分段控件并排时中文「浅色」戳出悬停灰底、英文 `Light` 被裁成 `Lig` 的问题。
+- **搜索文件头误折叠**：修复 `search.sel` watcher 误折叠文件头的问题，单击展开并跳首命中、双击折叠无误跳、chevron 单独切换折叠。
+
+### 优化
+
+- **搜索与设置体验**：搜索面板工具条新增「全部折叠 / 全部展开」按钮；拉开暗/亮两套主题下设置行悬停底色与控件底色对比层级（零边框）。
+- **低风险内存优化**：`buffers.Doc.savedText` 替换为 40 字节 SHA-256 指纹（`savedHash`/`savedLen`），消除打开文本文件的整份副本与保存时额外的 `buf.String()` 拷贝；非图片二进制预览不再常驻原始 `ImageData`；关标签释放 `docSyms`/`docSymsRequested`，切走项目清空 `mermaidCache`。
+- **工程卫生与发布门禁**：新增纯标准库 `tools/releasecheck` 校验 Release 精确资产、`SHA256SUMS-*` 与更新清单，`publish` 改为等待 `package-macos`（仅显式 `allow_partial=true` 才允许省略）；拆分超线文件 `git_diff_actions.go`（全仓手写 Go 文件 `≤ 888` 行），收拢 `searchHeaderClick` 状态机并补纯单测；对齐 `docs/ARCHITECTURE.md` 与 `docs/CONTRACTS.md`（`SchemaVersion = 4`），修复 `internal/app/` 内 115 处历史截断注释。
+
 ## [2.0.0] - 2026-12-18
 
 ### 新增

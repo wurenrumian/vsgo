@@ -98,8 +98,9 @@ func clampBottomPanelHeight(v float32) float32 {
 	return v
 }
 
-// Settings: Prefs -> settings.json, State -> state.json (v4); schemaVersion
-// stamped per save. Pre-v4 single files still load (first save splits).
+// Settings: Prefs -> settings.json, State -> state.json (v3+); schemaVersion
+// stamped per save (v4 adds Session.Layout + Settings.Windows). Pre-v3 single
+// files still load (first save splits).
 type Settings struct {
 	SchemaVersion int `json:"schemaVersion"` // 0 in old files = v1; always CURRENT on save
 

@@ -100,7 +100,7 @@ func pressNear(q, p ui.Point) bool {
 	return dx*dx+dy*dy <= pressPinSlop*pressPinSlop
 }
 
-// pressLandedOn reports whether rel is the currently active doc —
+// pressLandedOn reports whether rel is the currently active document.
 func (a *App) pressLandedOn(rel string) bool {
 	d := a.activeDoc()
 	return d != nil && d.Rel == rel

@@ -466,8 +466,7 @@ func (a *App) deleteRemoteBranch(b gitsvc.Branch) {
 	})
 }
 
-// gitStageAll stages every change under the project root (the SCM
-// Changes header "+" action). Trust-gated and busy-guarded by gitOp,
+// gitStageAll stages every change under the project root.
 func (a *App) gitStageAll() {
 	a.gitOp("Staging all", func(ctx context.Context, git *gitsvc.Service) error {
 		return git.StageAll(ctx)
@@ -548,8 +547,7 @@ func (a *App) gitStashOp(busy string, fn func(context.Context, *gitsvc.Service) 
 	})
 }
 
-// gitStashPick lists the stashes in the background and opens the
-// entry picker for act; an empty stash toasts "No stashes" (the
+// gitStashPick loads stashes in the background and opens the stash picker.
 func (a *App) gitStashPick(act func(gitsvc.StashEntry)) {
 	if a.git == nil {
 		return
@@ -612,8 +610,7 @@ func (a *App) loadBranches() {
 	})
 }
 
-// gitCtx is the context for background git subprocesses: the
-// project lifecycle ctx (cancelled on project switch/teardown),
+// gitCtx returns the project lifecycle context for git subprocesses.
 func (a *App) gitCtx() context.Context {
 	if a.lspCtx != nil {
 		return a.lspCtx

@@ -302,8 +302,7 @@ func themeModeIcon(mode string) *ui.SVG {
 	}
 }
 
-// themeButtonTip is the theme buttons' tooltip for one state: the
-// mode line (themeModeTip, which already names the current
+// themeButtonTip builds the tooltip for a theme toggle button.
 func themeButtonTip(mode string, darkNow, folderOverride bool) string {
 	tip := themeModeTip(mode, darkNow)
 	if folderOverride {

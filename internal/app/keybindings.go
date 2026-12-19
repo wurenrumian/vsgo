@@ -277,8 +277,7 @@ func (a *App) validCommandIDs() map[string]bool {
 	return valid
 }
 
-// reloadKeybindings re-reads keybindings.json and re-applies it:
-// the new app single-chord rows (a "-cmd" row is itself an
+// reloadKeybindings re-reads and re-applies keybindings.json.
 func (a *App) reloadKeybindings() {
 	m, err := loadKeybindingModel(keybindingsPath(), a.validCommandIDs())
 	if err != nil {
@@ -387,7 +386,7 @@ func partsEqual(a, b []chordPart) bool {
 	return true
 }
 
-// reservedEditorBindings are the built-in editor reservations from
+// reservedEditorBindings returns built-in editor shortcut reservations.
 func reservedEditorBindings(goos string) []editor.Binding {
 	out := []editor.Binding{{Mods: ui.Cmd, Key: ui.KeyP, Command: editor.NoCommand},
 		{Mods: 0, Key: ui.KeyF8, Command: editor.NoCommand},
@@ -398,8 +397,7 @@ func reservedEditorBindings(goos string) []editor.Binding {
 	return out
 }
 
-// translateEditorModel converts editor-class rows into the
-// State.Bindings overlay (pure; goos only selects the Alt+Z
+// translateEditorModel converts editor keybinding rows into State.Bindings.
 func translateEditorModel(rows []keybindingRow, goos string) []editor.Binding {
 	defaults := editor.DefaultBindings()
 	hasDefault := func(cmd editor.Command, parts []chordPart) bool {
@@ -539,8 +537,7 @@ func writeKeybindingRaws(path string, rows []json.RawMessage) error {
 	return ikeybindings.WriteRaws(path, rows)
 }
 
-// resolveKeybindingTarget canonicalizes a write-back target ID:
-// framework editor commands become "editor.<name>" (the
+// resolveKeybindingTarget canonicalizes a command ID for keybindings.json write-back.
 func (a *App) resolveKeybindingTarget(cmdID string) (canonical string, isEditor bool, err error) {
 	cmdID = strings.TrimSpace(cmdID)
 	if cmdID == "" || strings.HasPrefix(cmdID, "-") {
@@ -555,8 +552,7 @@ func (a *App) resolveKeybindingTarget(cmdID string) (canonical string, isEditor 
 	return "", false, fmt.Errorf("unknown command %q", cmdID)
 }
 
-// rowBelongsTo reports whether a classified row is a user row of
-// the canonical target: recognized app/editor rows (including
+// rowBelongsTo reports whether row targets canonical.
 func rowBelongsTo(row keybindingRow, canonical string) bool {
 	if row.Class == kbClassUnrecognized {
 		return false

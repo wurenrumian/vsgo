@@ -44,9 +44,9 @@
 
 ## 2. `internal/settings`：设置存储与合并
 
-- v3 文件拆分：`settings.json` = Prefs 键 + `schemaVersion`；同目录 `state.json` = State 键
-  （`Settings` 的 Prefs/State 分组即此划分）。`SchemaVersion = 3`；保存时恒盖当前版本
-  （盖章点在写路径，不信内存值）。
+- v3/v4 文件拆分与版本：`settings.json` = Prefs 键 + `schemaVersion`；同目录 `state.json` = State 键
+  （`Settings` 的 Prefs/State 分组即此划分）。`SchemaVersion = 4`（v3 完成文件拆分，v4 新增
+  `Session.Layout + Settings.Windows`）；保存时恒盖当前版本（盖章点在写路径，不信内存值）。
 - `Load` 兼容：无 `schemaVersion` = v1；v2 单文件（State 键内嵌于 `settings.json`）完整加载，
   首次保存完成拆分；比本构建更新的版本容忍加载（已知字段归一化，未知字段丢弃），
   内存值归一为当前版本。任一分区缺失/损坏仅该分区回落默认，不拖累另一分区。

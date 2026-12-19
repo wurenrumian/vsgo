@@ -74,7 +74,7 @@ func (a *App) parkBundle(b *projectBundle) {
 	a.saveSessionSoon()
 	b.snap = a.captureSnapshot()
 	a.plainToBundle(b)
-	// Parked bundles never dial in the background: cancel the
+	// Parked bundles never dial in the background.
 	a.cancelAutoReconnect(b, false)
 	if sshT, ok := b.t.(*transport.SSH); ok {
 		sshT.PauseKeepAlive()
@@ -282,7 +282,7 @@ func (a *App) activateByIndex(i int) {
 	a.activateShortcut(caps[i])
 }
 
-// activateSSHStub dials a stub's saved SSH descriptor and, on
+// activateSSHStub dials a stub bundle's saved SSH config and invokes after on success.
 func (a *App) activateSSHStub(b *projectBundle, after func(*projectBundle)) {
 	cfg := transport.SSHConfig{
 		Host: b.desc.Host, User: b.desc.User, Port: b.desc.Port,
@@ -329,8 +329,7 @@ func (a *App) activateSSHStub(b *projectBundle, after func(*projectBundle)) {
 	})
 }
 
-// destroyBundle tears a bundle down completely: ctx cancel,
-// watcher close, LSP close, transport close, list removal and
+// destroyBundle tears down a bundle and releases its resources.
 func (a *App) destroyBundle(b *projectBundle) bool {
 	return a.destroyBundleMode(b, true)
 }
@@ -674,8 +673,7 @@ func (a *App) promoteEditorRoot() {
 	a.pinProjectShortcut(b.desc)
 }
 
-// openProjectLocal opens a local directory (used by the folder dialog and
-// the VSGO_PROJECT env var for smoke runs). Switching only parks the
+// openProjectLocal opens a local project directory, parking the previous bundle.
 func (a *App) openProjectLocal(dir string) {
 	if a.isEditorOnly() {
 		rootAbs := ""

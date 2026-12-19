@@ -145,8 +145,7 @@ func runeWordBounds(rs []rune, start, end int) bool {
 	return true
 }
 
-// matchBufferContent finds the query in an in-memory buffer text,
-// returning one hit per matching line with 1-based line numbers and
+// matchBufferContent finds query hits in text with 1-based line numbers.
 func matchBufferContent(rel, text string, m *searchMatcher, limit int) []searchHit {
 	if m == nil || m.query == "" || limit <= 0 {
 		return nil
@@ -336,7 +335,7 @@ func regexReplaceTextLFMode(text string, re *regexp.Regexp, with string, expand 
 	return strings.Join(lines, "\n"), total
 }
 
-// replaceRegexInBuffer replaces all (per-line) regex matches in d as
+// replaceRegexInBuffer replaces all per-line regex matches in d.
 func replaceRegexInBuffer(d *buffers.Doc, re *regexp.Regexp, with string) int {
 	return replaceMatchesInBuffer(d, re, with, true)
 }

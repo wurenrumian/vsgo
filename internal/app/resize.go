@@ -43,7 +43,7 @@ func clampBottomPanelHeight(v float32) float32 {
 	return v
 }
 
-// setSidebarWidth stores w clamped (load, reload and watcher paths
+// setSidebarWidth clamps and stores the sidebar width.
 func (a *App) setSidebarWidth(w float32) {
 	if a.sidebarW != nil {
 		a.sidebarW.Set(clampSidebarWidth(w))

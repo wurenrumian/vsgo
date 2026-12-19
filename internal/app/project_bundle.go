@@ -61,8 +61,7 @@ type projectBundle struct {
 	attachMissingOnly bool
 	editorRoot        bool // synthetic file-parent root of an editor-only window; never persisted as a project
 
-	// versioned by baseHeadRev so a HEAD move invalidates them.
-	// prewarm reads it off the UI thread. Park does NOT bump it —
+	// baseCache is invalidated by baseHeadRev; park leaves it intact.
 	baseMu       sync.Mutex
 	baseCache    map[string]remoteBaseEntry
 	baseHeadRev  string
@@ -222,7 +221,7 @@ func bundleDisplayName(b *projectBundle) string {
 	return b.desc.Label()
 }
 
-// bundleIsRemote reports whether the bundle is an SSH session: by
+// bundleIsRemote reports whether b represents an SSH session.
 func (a *App) bundleIsRemote(b *projectBundle) bool {
 	if b.desc.Kind == "ssh" || b.remoteCfg.Host != "" {
 		return true
@@ -300,7 +299,7 @@ func (a *App) bundleTooltip(b *projectBundle) string {
 	return bundleDisplayName(b) + "\n" + a.bundlePathLabel(b) + "\n" + status
 }
 
-// bundleByKey finds a live-or-stub bundle by session key. The
+// bundleByKey returns the live or stub bundle with the given session key.
 func (a *App) bundleByKey(key string) *projectBundle {
 	for _, b := range a.bundles {
 		if b.key == key || sessionKeyForDesc(b.desc) == key {
@@ -503,8 +502,7 @@ func closeLSPDetached(m *lsp.Manager) {
 	bg.Go(m.Close)
 }
 
-// rebuildBundleTransport swaps a remote bundle's transport and
-// services in place (remoteReconnect): the old transport/LSP/
+// rebuildBundleTransport replaces a remote bundle's transport and services in place.
 func (a *App) rebuildBundleTransport(b *projectBundle, t transport.Transport) {
 	if b.watcher != nil {
 		closeLocalWatcher(b.watcher)

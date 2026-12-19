@@ -20,8 +20,7 @@ import (
 	"vsgo/internal/lsp"
 )
 
-// pickItem is one picker row: a file, an LSP location, a symbol, a
-// line, a command (commands mode), or a recent project (recent
+// pickItem represents one row in the quick-open/command picker.
 type pickItem struct {
 	ID          string
 	Title       string
@@ -137,7 +136,7 @@ func (a *App) endPickerLoad(ticket bg.Ticket) {
 	}
 }
 
-// pickerShowLoading reports the loading empty-state: a load is in
+// pickerShowLoading reports whether the picker should show its loading state.
 func (a *App) pickerShowLoading() bool {
 	if !a.pickerLoading.Get() {
 		return false
@@ -270,8 +269,7 @@ func (a *App) openLocationPicker(locs []lsp.Location, references bool) {
 	a.focusPickerInput()
 }
 
-// openStashPicker shows the stash entries ("stash" mode): one row
-// stale callback must not fire into the new project).
+// openStashPicker opens the picker in stash mode for entries.
 func (a *App) openStashPicker(entries []gitsvc.StashEntry, act func(gitsvc.StashEntry)) {
 	a.gitState.stashEntries = entries
 	a.gitState.stashItems = stashPickItems(entries)
@@ -400,7 +398,7 @@ func (a *App) openCommandsPicker() {
 	a.focusPickerInput()
 }
 
-// persisted recents as pickable rows, most recent first. The
+// openRecentPicker opens the picker listing recent projects.
 func (a *App) openRecentPicker() {
 	if a.pickerShowsMode("recent") {
 		a.closePicker()
@@ -434,7 +432,7 @@ func (a *App) openAddProjectPicker() {
 	a.focusPickerInput()
 }
 
-// pickItemsFromRecents adapts settings.Recent to picker rows in
+// pickItemsFromRecents converts recent projects into picker rows.
 func pickItemsFromRecents(recents []RecentProject) []pickItem {
 	items := make([]pickItem, 0, len(recents))
 	for i := range recents {
@@ -468,8 +466,7 @@ func pickItemsFromRecents(recents []RecentProject) []pickItem {
 	return items
 }
 
-// pickerModeAndQuery resolves the effective mode: in files mode a
-// leading ">" means commands, "@" the active document's symbols and
+// pickerModeAndQuery derives the effective mode and query from prefix sigils (>, @, :).
 func pickerModeAndQuery(mode, query string) (string, string) {
 	if mode != "files" || query == "" {
 		return mode, query
@@ -485,7 +482,7 @@ func pickerModeAndQuery(mode, query string) (string, string) {
 	return mode, query
 }
 
-// pickerEffectiveMode is pickerModeAndQuery's mode for bindings that
+// pickerEffectiveMode returns the effective mode for the current picker state.
 func (a *App) pickerEffectiveMode() string {
 	mode, _ := pickerModeAndQuery(a.pickerMode.Get(), a.pickerQuery.Get())
 	return mode
@@ -805,8 +802,7 @@ func isBoundary(prev, c rune) bool {
 	return unicode.IsUpper(c) && unicode.IsLower(prev)
 }
 
-// openLinePicker opens the picker in ":" line mode (the same mode a
-// leading ":" in the files picker switches to): typing a number and
+// openLinePicker opens the picker in go-to-line (":") mode.
 func (a *App) openLinePicker() {
 	if a.activeDoc() == nil {
 		return

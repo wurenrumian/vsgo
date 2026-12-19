@@ -121,8 +121,7 @@ func (a *App) resetRemoteSession() {
 	a.closeRemoteFolderBrowser()
 }
 
-// markRemoteConnected publishes a successful SSH session: the label is
-// the host as the user typed it (alias or literal), the user comes from
+// markRemoteConnected records a connected SSH session's host and state.
 func (a *App) markRemoteConnected(cfg transport.SSHConfig, label string, t transport.Transport) {
 	user := cfg.User
 	if u, ok := t.(interface{ User() string }); ok && u.User() != "" {
@@ -355,8 +354,7 @@ func (a *App) prefillSSHPanel(cfg transport.SSHConfig, label string) {
 	a.sshPass.Set("")
 }
 
-// openFolder is the context-aware Open Folder entry (title bar,
-// welcome page, workbench.action.files.openFolder): a window is
+// openFolder opens the local or remote folder picker for the active context.
 func (a *App) openFolder() {
 	if a.remoteHost != nil && a.remoteHost.Peek() != "" {
 		a.showRemoteFolderBrowser()
@@ -485,8 +483,7 @@ func (a *App) remoteFolderTarget(selected string) (string, bool) {
 	return path.Join(root, rel), true
 }
 
-// isAbsoluteRemotePath recognizes POSIX absolutes (a real SSH
-// root) and host-OS absolutes (a fake transport in tests), plus a
+// isAbsoluteRemotePath reports whether p is a POSIX, host-OS, or home-relative absolute path.
 func isAbsoluteRemotePath(p string) bool {
 	return path.IsAbs(p) || filepath.IsAbs(p) || strings.HasPrefix(p, "~/") || p == "~"
 }

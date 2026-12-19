@@ -64,8 +64,7 @@ func normalizeAppIcon(id string) string {
 	return defaultAppIconID
 }
 
-// appIconBytes returns the PNG bytes for a candidate ID (unknown
-// IDs resolve to the default); nil only if an embedded file is
+// appIconBytes returns PNG bytes for id (unknown IDs fall back to default).
 func appIconBytes(id string) []byte {
 	id = normalizeAppIcon(id)
 	for _, c := range appIconCandidates {
@@ -100,8 +99,7 @@ func decodedAppIcon(id string) ui.ImageSource {
 	return src
 }
 
-// effectiveAppIcon is the icon in force: user-level only (no
-// folder override — the window icon is application appearance,
+// effectiveAppIcon returns the normalized user-level app icon.
 func (a *App) effectiveAppIcon() string {
 	return normalizeAppIcon(a.settings.AppIcon)
 }
@@ -135,8 +133,7 @@ var applyAppIconToWindows = func(png []byte) {
 	}
 }
 
-// applyAppIcon makes the effective icon live: brand spots via the
-// signal, native windows via applyAppIconToWindows. Called on
+// applyAppIcon updates the icon signal and applies it to native windows.
 func (a *App) applyAppIcon() {
 	id := a.effectiveAppIcon()
 	if sig := a.appIconSignal(); sig.Peek() != id {

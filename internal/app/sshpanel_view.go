@@ -16,7 +16,7 @@ import (
 	"vsgo/internal/transport"
 )
 
-// sshpanel_view.go: SSH overlay rendering (sshPanel card, saved-hosts
+// sshPanel renders the SSH connect/trust overlay.
 func (a *App) sshPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(50),
 		styleBackdropMotion,

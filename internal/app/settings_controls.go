@@ -348,7 +348,7 @@ func formatNumberValue(v float64, f settingsField) string {
 	return strconv.FormatFloat(v, 'g', -1, 64)
 }
 
-// panelNumberControl is the "− N +" stepper (the established
+// styleStepperButton styles the compact stepper buttons in settings rows.
 var styleStepperButton = s.Of(
 	s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 	s.Background(s.Transparent), s.FontSize(15), s.TextColor(colChromeText),

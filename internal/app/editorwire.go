@@ -350,7 +350,7 @@ func (a *App) toggleSoftWrap(d *buffers.Doc) {
 	a.toggleWordWrap()
 }
 
-// toggleWordWrap is the Alt+Z / menu / palette flip with no doc in
+// toggleWordWrap flips the word-wrap setting.
 func (a *App) toggleWordWrap() {
 	a.toggleWordWrapSetting()
 }
@@ -532,8 +532,7 @@ func (a *App) toggleTabPreview(rel string) {
 	a.saveSessionSoon()
 }
 
-// rule 1): an existing clean preview is closed and its slot reused;
-// a dirty preview is pinned and kept instead (rule 6 below). A
+// openPreviewRel reuses a clean preview slot, or pins a dirty preview first.
 func (a *App) openPreviewRel(rel string, pos *editor.Pos) *buffers.Doc {
 	if a.bufs == nil {
 		return nil
@@ -640,8 +639,7 @@ func (a *App) gotoDefinition(d *buffers.Doc, offset int) {
 	})
 }
 
-// navigationKind selects one of the LSP symbol navigation requests;
-// dispatch, guards and result handling are shared with
+// navigationKind selects an LSP symbol navigation request.
 type navigationKind int
 
 const (
@@ -792,7 +790,7 @@ func (a *App) gotoLocation(d *buffers.Doc, loc lsp.Location) {
 	}
 }
 
-// openExternalAbs opens (or focuses) the read-only external doc at
+// openExternalAbs opens or focuses a read-only external document.
 func (a *App) openExternalAbs(abs string) *buffers.Doc {
 	if a.bufs == nil || a.proj == nil || a.proj.T == nil {
 		return nil

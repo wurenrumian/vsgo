@@ -236,8 +236,7 @@ func (a *App) effectiveTabSize() int {
 	return a.settings.EditorTabSize
 }
 
-// effectiveEditorFontSize is the user editor font size in force:
-// 0 meaning the framework default (13). User-level only (no folder
+// effectiveEditorFontSize returns the user-level editor font size (0 = default).
 func (a *App) effectiveEditorFontSize() int {
 	return a.settings.EditorFontSize
 }

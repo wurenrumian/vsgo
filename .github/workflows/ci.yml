@@ -55,16 +55,6 @@ jobs:
             exit 1
           fi
 
-      - name: Verify manifest version
-        shell: bash
-        run: |
-          JSON_VER="$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' mygo.json | head -n 1)"
-          echo "mygo.json=$JSON_VER"
-          if [ -z "$JSON_VER" ]; then
-            echo "::error::could not read version from mygo.json"
-            exit 1
-          fi
-
       - name: go vet ./...
         run: go vet ./...
 

@@ -91,8 +91,7 @@ type lspBundleSnapshot struct {
 	folderRawAt time.Time
 }
 
-// refreshLSPBundleSnapshot records b's trusted/folder/transport for
-// background readers. UI thread only (materialize, folder-pref
+// refreshLSPBundleSnapshot snapshots bundle state for background LSP readers (UI thread only).
 func (a *App) refreshLSPBundleSnapshot(b *projectBundle) {
 	if b == nil {
 		return
@@ -130,8 +129,7 @@ func (a *App) invalidateLSPFolderCache(b *projectBundle) {
 	a.settingsUserRawMu.Unlock()
 }
 
-// prefsHash hashes the Prefs partition of s (canonical: Go maps
-// marshal with sorted keys). Used to tell Prefs-only saves from
+// prefsHash returns a canonical SHA-256 hash of s's Prefs partition.
 func prefsHash(s Settings) [sha256.Size]byte {
 	prefs, _ := partitionSettingsMaps(s)
 	data, _ := json.Marshal(prefs)
@@ -157,8 +155,7 @@ func (a *App) refreshLSPUserSnapshot() {
 	a.settingsUserRawMu.Unlock()
 }
 
-// markPrefsNotified advances the last-notified Prefs hash to the
-// current a.settings Prefs without notifying servers (external-edit
+// markPrefsNotified records the current Prefs hash without notifying servers.
 func (a *App) markPrefsNotified() {
 	h := prefsHash(a.settings)
 	a.settingsUserRawMu.Lock()
@@ -166,8 +163,7 @@ func (a *App) markPrefsNotified() {
 	a.settingsUserRawMu.Unlock()
 }
 
-// prefsChangedSinceNotified reports (and records) whether the
-// current Prefs differ from the last notified hash. UI thread (reads
+// prefsChangedSinceNotified reports and records whether Prefs changed since last notify.
 func (a *App) prefsChangedSinceNotified() bool {
 	h := prefsHash(a.settings)
 	a.settingsUserRawMu.Lock()
@@ -177,12 +173,12 @@ func (a *App) prefsChangedSinceNotified() bool {
 	return changed
 }
 
-// lspUserSnapshot returns the user raw/decoded snapshot maps. The
+// lspUserSnapshot returns the cached user raw/decoded settings maps.
 func (a *App) lspUserSnapshot() (map[string]json.RawMessage, map[string]any) {
 	a.settingsUserRawMu.RLock()
 	defer a.settingsUserRawMu.RUnlock()
 	if a.lspUserConfig == nil {
-		// Bare App literal (tests) that never refreshed: build from
+		// Fallback for test App literals that never populated the snapshot.
 		raw := settingsJSONMap(a.settings)
 		decoded := make(map[string]any, len(raw))
 		for k, v := range raw {
@@ -196,8 +192,7 @@ func (a *App) lspUserSnapshot() (map[string]json.RawMessage, map[string]any) {
 	return a.settingsUserRaw, a.lspUserConfig
 }
 
-// folderSettingsCached returns the folder raw map for snap,
-// re-reading through t (captured under settingsUserRawMu by the
+// folderSettingsCached returns the cached folder settings map, loading via t when stale.
 func (a *App) folderSettingsCached(snap *lspBundleSnapshot, t transport.Transport) map[string]json.RawMessage {
 	a.settingsUserRawMu.RLock()
 	if snap.folderRaw != nil && time.Since(snap.folderRawAt) < lspFolderCacheTTL {

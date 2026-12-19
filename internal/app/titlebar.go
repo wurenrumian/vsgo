@@ -283,7 +283,7 @@ func (a *App) closeProjectsPanel() {
 	a.focusActiveEditor()
 }
 
-// projectsPanel is the narrow-window project list card (the picker
+// projectsPanel renders the narrow-window project switcher overlay.
 func (a *App) projectsPanel() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(50),
 		styleBackdropMotion,
@@ -480,8 +480,7 @@ func (a *App) titleTrustButton() {
 	el.Label(locales.TitlebarTrust()).Tooltip(locales.TitlebarTrustTip()).OnClick(func() { a.trustActiveProject() })
 }
 
-// openLocalFolder is the pre-existing local folder dialog (the
-// escape hatch from a remote session, via the "File: Open Local
+// openLocalFolder opens the local folder dialog.
 func (a *App) openLocalFolder() {
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true, Title: "Open project folder"})
 	if err != nil || len(paths) == 0 {

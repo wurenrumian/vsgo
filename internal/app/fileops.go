@@ -316,8 +316,7 @@ func joinRel(dir, name string) (string, error) {
 	return transport.CleanRel(joined)
 }
 
-// treeTargetDir is the directory a toolbar "New File/Folder" lands in:
-// the selected tree folder, the folder of the selected file, or the
+// treeTargetDir returns the target directory for New File/Folder actions.
 func (a *App) treeTargetDir() string {
 	sel := a.effectiveTreeAnchor()
 	if sel == "" || a.proj == nil {
@@ -507,8 +506,7 @@ func (a *App) saveAs() {
 	a.saveAsFor(d)
 }
 
-// saveAsFor is saveAs for an explicit doc (the save-conflict
-// dialog's Save As branch names its doc, which during Save All
+// saveAsFor runs Save As for the given explicit document.
 func (a *App) saveAsFor(d *buffers.Doc) {
 	if d == nil || d.External() || d.IsImage || d.IsBinary || a.proj == nil || a.proj.T == nil {
 		return

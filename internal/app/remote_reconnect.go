@@ -35,7 +35,7 @@ func (a *App) reconnectDelay(attempt int) time.Duration {
 	return autoReconnectDelayForAttempt(attempt)
 }
 
-// noteRemoteConnectionLost is the detected-loss entry (refreshGit's
+// noteRemoteConnectionLost marks b disconnected after a detected transport failure.
 func (a *App) noteRemoteConnectionLost(b *projectBundle) {
 	a.remoteState.Set(remoteStateDisconnected)
 	if b != nil {
@@ -69,7 +69,7 @@ func (a *App) onRemoteTransportDisconnected(b *projectBundle, err error) {
 	}
 }
 
-// startAutoReconnect begins a fresh backoff chain for b (budget
+// startAutoReconnect starts a bounded exponential-backoff reconnect loop for b.
 func (a *App) startAutoReconnect(b *projectBundle) {
 	if b == nil || b.destroyed || !b.autoLost || !a.bundleIsActive(b) {
 		return
@@ -136,7 +136,7 @@ func (a *App) autoReconnectChainLive(b *projectBundle, gen int) bool {
 		a.bundleIsActive(b) && !a.remoteHadPassword && a.remoteCfg.Host != ""
 }
 
-// cancelAutoReconnect invalidates b's chain: generation bump (stale
+// cancelAutoReconnect stops b's reconnect loop and optionally clears lost state.
 func (a *App) cancelAutoReconnect(b *projectBundle, clearLost bool) {
 	if b == nil {
 		return

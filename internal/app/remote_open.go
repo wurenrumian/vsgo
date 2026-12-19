@@ -89,7 +89,7 @@ func (a *App) closeRemoteFolderBrowser() {
 	a.remoteBrowseAbs.Set("")
 }
 
-// loadRemoteBrowseDir lists rel (relative to the current project
+// loadRemoteBrowseDir lists entries for rel in the remote folder browser.
 func (a *App) loadRemoteBrowseDir(rel string) {
 	if a.proj == nil || a.proj.T == nil {
 		return
@@ -170,7 +170,7 @@ func (a *App) confirmRemoteFolderBrowser() {
 	a.switchRemoteFolder(a.remoteBrowse.path.Peek())
 }
 
-// remoteFolderBrowserView is the floating card (sshPanel/picker
+// remoteFolderBrowserView renders the remote folder browser overlay.
 func (a *App) remoteFolderBrowserView() {
 	ui.Row().Style(s.Position(s.Absolute), s.Top(36), s.Left(0), s.Right(0), s.ZIndex(50),
 		styleBackdropMotion,

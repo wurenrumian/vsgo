@@ -56,7 +56,7 @@ func (a *App) currentSessionKey() string {
 	return a.projectKey
 }
 
-// restoreLastProject reopens the project left open at quit (locally
+// restoreLastProject reopens the project saved from the previous session.
 func (a *App) restoreLastProject() {
 	if a.restoredLast {
 		return
@@ -239,7 +239,7 @@ func preloadSessionFiles(ctx context.Context, bufs *buffers.Manager, rels []stri
 	return out
 }
 
-// saveSessionSoon snapshots the current session (open files, active
+// saveSessionSoon persists the current project session snapshot.
 func (a *App) saveSessionSoon() {
 	if a.activeBundle != nil && a.activeBundle.editorRoot {
 		return // synthetic root has no persisted session

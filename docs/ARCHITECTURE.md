@@ -91,7 +91,7 @@ Windows 安装器通过 `packaging/windows/installer.nsh`（`mygo.json` 的
 
 ### 2.5 `internal/bg` 与 `internal/procutil`
 
-- `bg`：`bg.Go(fn)` 是全仓唯一的后台协程入口。每个任务带 panic 恢复：
+- `bg`：`bg.Go(fn)`/`bg.AfterFunc` 是全仓有限后台任务的统一入口（计入 `bg.Running()`；长生命周期循环如 `pollExternal` 与 fsnotify watcher 走普通 `go`，避免计数永不归零）。每个任务带 panic 恢复：
   恢复值经 `SetPanicHandler`（main 一次性注入）落崩溃日志；handler 自身再 panic
   时被吞掉，日志路径不得反噬进程。任务不得直接碰 UI（见 §3）。
 - `procutil`：Windows 下用 `CREATE_NO_WINDOW` + `HideWindow` 启动子进程；
@@ -131,8 +131,11 @@ Windows 安装器通过 `packaging/windows/installer.nsh`（`mygo.json` 的
 
 - **UI 线程**：唯一允许构建视图、写信号、碰窗口状态的线程。MyGo 的构建与事件
   回调都在此运行。
-- **`bg.Go` 工作线程**：所有 IO 与等待（文件读写、git、LSP RPC、SSH 拨号、目录列举）
-  都在 `bg.Go` 里执行，结果经 `postRun` 投递回 UI 线程后才改信号/视图。
+- **`bg.Go` 工作线程与长生命周期协程**：有限后台任务（文件读写、git、LSP RPC、SSH 拨号、目录列举等）
+  在 `bg.Go` 里执行，结果经 `postRun` 投递回 UI 线程后才改信号/视图；长生命周期轮询/监听循环
+  （如 `pollExternal`、fsnotify watcher）走普通 `go` 并绑定 bundle/root `ctx`。
+  远程 `Transport` IO 严禁在 UI 线程同步阻塞；本机同步 IO 仅保留少量短小路径（如本地 `saveDocPlain`、
+  本地冲突检查/重载、启动或显式菜单动作中的本地 `Stat`/`Read`）。
   工作线程内禁止直接调用 UI API。
 - **`postRun` 封送**：`App.postRun`（`app.go`）把闭包排到 UI 线程执行；
   无窗口上下文时按既有降级语义处理。所有跨线程回写必须经它。
@@ -187,10 +190,11 @@ Windows 安装器通过 `packaging/windows/installer.nsh`（`mygo.json` 的
   为空、`go vet ./...`、`go tool mygo vet .`、`go tool mygo i18n check -generated`、
   `go tool staticcheck ./...`；Ubuntu 跑 `go test -race ./...`，Windows 跑普通全量测试；
   Linux 上另有 darwin/arm64 交叉编译检查（无 macOS runner）。
-- **发布门禁**（`release.yml` 的 verify job）：打 tag 或 `workflow_dispatch` 传 `tag` 时先过
+- **发布门禁**（`release.yml` 的 verify/publish job）：打 tag 或 `workflow_dispatch` 传 `tag` 时先过
   gofmt/vet/mygo vet/staticcheck/`go test -race` 全套，verify 只建 draft Release；
-  `build-all`/`setup-windows` 上传核心产物后由 `publish` 校验非空并转正，macOS 打包在
-  `macos-14` 上独立运行。
+  `build-all`/`setup-windows`/`package-macos`（`macos-latest`）上传产物后由 `publish`
+  调 `tools/releasecheck` 校验精确文件名、非零 size、`SHA256SUMS` 与签名 update manifest 引用并转正；
+  仅显式 `workflow_dispatch` `allow_partial=true` 才允许省略 macOS `.dmg`/`.pkg` 并在 Release 说明标注。
 
 本地提交前最小自检：
 
