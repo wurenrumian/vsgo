@@ -612,7 +612,6 @@ func (a *App) fileTree() {
 		})
 	tree.SelectionColor(colSelection)
 	tree.MoveAnimation(motionListMove)
-	tree.RowStyle(styleTreeRowMotion)
 	a.treeEl = tree
 	tree.Style(s.Grow(1), s.Width(s.Fill), s.Padding(2, 6), s.Cursor(s.CursorPointer)).
 		RowHeight(a.listRowHeight(26)).
@@ -672,6 +671,8 @@ func (a *App) fileTree() {
 			a.treeMouseActivate = false
 			a.openRelAsync(n.Rel, nil, false, false)
 		})
+	// Prefix resets the row style, so apply the motion after it.
+	tree.RowStyle(styleTreeRowMotion)
 	tree.OnKey(func(k ui.KeyEvent) bool {
 		switch k.Key {
 		case ui.KeyC:

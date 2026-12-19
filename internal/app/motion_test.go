@@ -458,13 +458,23 @@ func TestMotionTreeExpandAnimates(t *testing.T) {
 	if err := tt.Click("src"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	early, ok := tt.Find("top.go")
+	if !ok {
+		t.Fatal("top.go not mounted right after expanding src")
+	}
 	if !tt.Animating() {
 		t.Fatal("expanding a file tree folder did not animate")
 	}
 	settleMotion(t, tt)
 	if !treeFolderExpanded(a, "src") || !tt.HasExactText("top.go") {
 		t.Fatalf("src should be expanded; open=%v texts=%q", a.treeOpen.PeekKeys(), tt.Texts())
+	}
+	settled, ok := tt.Find("top.go")
+	if !ok {
+		t.Fatal("top.go missing after settling")
+	}
+	if early.Y >= settled.Y-0.5 {
+		t.Fatalf("entering tree row did not expand in place: earlyY=%.2f settledY=%.2f", early.Y, settled.Y)
 	}
 	if err := tt.Click("src"); err != nil {
 		t.Fatal(err)
