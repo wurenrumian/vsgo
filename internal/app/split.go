@@ -437,6 +437,79 @@ func (a *App) markdownPreviewOpenMode(rel string) string {
 	return "tab"
 }
 
+// markdownSidePreviewGroup returns the group holding rel's preview tab
+// when another group keeps the source open beside it, else nil.
+func (a *App) markdownSidePreviewGroup(rel string) *editorGroup {
+	if a.markdownPreviewOpenMode(rel) != "side" {
+		return nil
+	}
+	var out *editorGroup
+	walkGroups(a.layout, func(g *editorGroup) {
+		if t, ok := g.activeTab(); ok && t.Kind == tabMDPreview && t.Rel == rel {
+			out = g
+		}
+	})
+	return out
+}
+
+// startGroupRetract begins collapsing g out of its parent split before
+// done prunes it; false when no visible split branch can animate it.
+func (a *App) startGroupRetract(g *editorGroup, done func()) bool {
+	if g == nil || a.layout == nil || done == nil || a.groupCount() < 2 || a.narrowGroups() {
+		return false
+	}
+	branch := findParentBranch(a.layout, g.ID)
+	if branch == nil {
+		return false
+	}
+	if branch.retract != nil {
+		return true
+	}
+	content, ok := a.groupContents[g.ID]
+	if !ok || !content.Valid() {
+		return false
+	}
+	b := content.Bounds()
+	extent := b.W
+	if branch.Axis == splitAxisColumn {
+		extent = b.H
+		if bar, ok := a.groupTabBars[g.ID]; ok && bar.Valid() {
+			extent += bar.Bounds().H
+		}
+	}
+	if extent <= 0 {
+		return false
+	}
+	second := branch.Second != nil && branch.Second.Group == g
+	branch.retract = &splitRetract{groupID: g.ID, second: second, extent: extent + editorGroupGap, done: done}
+	if a.focusedGroupPeek() == g {
+		groups := a.leafGroups()
+		idx := 0
+		for i, grp := range groups {
+			if grp == g {
+				idx = i
+				break
+			}
+		}
+		rest := make([]*editorGroup, 0, len(groups)-1)
+		for _, grp := range groups {
+			if grp != g {
+				rest = append(rest, grp)
+			}
+		}
+		if len(rest) > 0 {
+			if idx >= len(rest) {
+				idx = len(rest) - 1
+			}
+			if a.focusedGroupID != nil {
+				a.focusedGroupID.Set(rest[idx].ID)
+			}
+		}
+	}
+	a.bumpLayoutVersion()
+	return true
+}
+
 // closeMarkdownPreviewFor closes rel's visible preview in any mode;
 // a side preview's emptied group is pruned so no blank pane remains.
 func (a *App) closeMarkdownPreviewFor(rel string) {
@@ -444,8 +517,32 @@ func (a *App) closeMarkdownPreviewFor(rel string) {
 		a.setMarkdownPreview(false)
 		return
 	}
+	if g := a.markdownSidePreviewGroup(rel); g != nil && len(g.Tabs) == 1 {
+		if a.startGroupRetract(g, func() { a.closeSidePreviewGroupNow(g, rel) }) {
+			return
+		}
+	}
+	a.closeMarkdownPreviewNow(rel)
+}
+
+func (a *App) closeMarkdownPreviewNow(rel string) {
 	a.closeMarkdownPreviewTab(rel)
 	a.pruneEmptyGroups()
+}
+
+// closeSidePreviewGroupNow finishes a retracted side preview without
+// touching a preview the user may have reopened in another group meanwhile.
+func (a *App) closeSidePreviewGroupNow(g *editorGroup, rel string) {
+	if g == nil || findEditorGroup(a.layout, g.ID) == nil {
+		return
+	}
+	if g.Preview.Peek() == rel {
+		g.Preview.Set("")
+	}
+	g.removeTab(markdownPreviewGroupTab(rel).ID)
+	if !a.pruneEmptyGroups() {
+		a.groupTabsChanged()
+	}
 }
 
 // openMarkdownPreviewMode opens rel's preview in mode (pane|tab|side)

@@ -80,6 +80,54 @@ func TestMarkdownPreviewToSideNonMarkdownRefused(t *testing.T) {
 	}
 }
 
+// Switching modes from an open side preview leaves the newly opened
+// mode alive while the old side pane retracts.
+func TestMarkdownPreviewSideSwitchToTabRetainsNewPreview(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	settleMotion(t, tt)
+	a.openRel("note.md", nil, false)
+	settleMotion(t, tt)
+	a.openMarkdownPreviewToSide()
+	settleMotion(t, tt)
+	a.applyMarkdownPreviewModeChoice("tab")
+	tt.Frame()
+	if !tt.Animating() {
+		t.Fatal("switching from side preview did not retract the side pane")
+	}
+	settleMotion(t, tt)
+	if n := a.groupCount(); n != 1 {
+		t.Fatalf("groups after mode switch = %d, want 1", n)
+	}
+	if got := a.markdownPreviewOpenMode("note.md"); got != "tab" {
+		t.Fatalf("preview mode after switch = %q, want tab", got)
+	}
+	if !tt.HasText("HelloTitle") {
+		t.Fatalf("new tab preview missing after retract; texts=%q", tt.Texts())
+	}
+}
+
+// Closing a side preview by its tab button retracts the pane too.
+func TestMarkdownPreviewSideTabCloseRetracts(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	settleMotion(t, tt)
+	a.openRel("note.md", nil, false)
+	settleMotion(t, tt)
+	a.openMarkdownPreviewToSide()
+	settleMotion(t, tt)
+	right := a.groupAt(1)
+	a.closeTabInGroup(right, markdownPreviewGroupTab("note.md").ID)
+	tt.Frame()
+	if !tt.Animating() {
+		t.Fatal("closing the preview tab did not retract the side pane")
+	}
+	settleMotion(t, tt)
+	if n := a.groupCount(); n != 1 {
+		t.Fatalf("groups after closing preview tab = %d, want 1", n)
+	}
+}
+
 // With groups already present, side preview opens in the focused
 // group instead of splitting again.
 func TestMarkdownPreviewToSideExistingSplit(t *testing.T) {

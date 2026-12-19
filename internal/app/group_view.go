@@ -20,6 +20,10 @@ func (a *App) renderSplit(n *splitNode) {
 		a.groupView(n.Group)
 		return
 	}
+	if n.retract != nil {
+		a.renderRetractingSplit(n)
+		return
+	}
 	ratio := n.Ratio
 	if ratio == nil {
 		ratio = ui.NewSignal[float32](50)
@@ -64,6 +68,85 @@ func (a *App) editorPaneFocus(g *editorGroup) s.Attr {
 		}),
 		ui.Animate(motionMicro),
 	)
+}
+
+// renderRetractingSplit lays a closing side pane out at an animated span
+// shrinking to zero, then runs the deferred close once it settles.
+func (a *App) renderRetractingSplit(n *splitNode) {
+	ra := n.retract
+	if ra.anim == nil {
+		anim := ui.NewAnimated(ra.extent, motionSplitClose)
+		ra.anim = anim
+		ui.Watch(anim.Settled, func(rest, _ bool) {
+			if !ra.started || !rest || n.retract != ra {
+				return
+			}
+			n.retract = nil
+			if ra.done != nil {
+				a.postRun(ra.done)
+			}
+		})
+		ra.started = true
+		anim.Set(0)
+		if anim.Peek() == 0 {
+			n.retract = nil
+			if ra.done != nil {
+				a.postRun(ra.done)
+			}
+			return
+		}
+	}
+	anim := ra.anim
+	gap := float32(editorGroupGap)
+	closing, survivor := n.First, n.Second
+	if ra.second {
+		closing, survivor = n.Second, n.First
+	}
+	sizeAttr := func(v float32) s.Attr {
+		if n.Axis == splitAxisColumn {
+			return s.Of(s.Height(v), s.NoShrink(true))
+		}
+		return s.Of(s.Width(v), s.NoShrink(true))
+	}
+	gapBox := func() {
+		ui.Box().Style(s.Dynamic(func() s.Attr {
+			v := anim.Get()
+			return sizeAttr(min(gap, max(v, 0)))
+		}))
+	}
+	closingBox := func() {
+		ui.Box().Style(s.Overflow(s.Clip), s.MinWidth(0), s.MinHeight(0), s.Dynamic(func() s.Attr {
+			v := anim.Get()
+			return sizeAttr(max(v-gap, 0))
+		})).Children(func() { a.renderSplit(closing) })
+	}
+	renderRow := func() {
+		if n.Axis == splitAxisColumn {
+			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+				a.renderSplit(survivor)
+				if ra.second {
+					gapBox()
+					closingBox()
+				} else {
+					closingBox()
+					gapBox()
+				}
+			})
+			return
+		}
+		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+			if ra.second {
+				a.renderSplit(survivor)
+				gapBox()
+				closingBox()
+			} else {
+				closingBox()
+				gapBox()
+				a.renderSplit(survivor)
+			}
+		})
+	}
+	renderRow()
 }
 
 // animateSplitOpen drives a freshly created branch's displayed share from

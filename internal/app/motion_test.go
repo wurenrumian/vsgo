@@ -80,6 +80,51 @@ func TestMotionSplitOpenAnimates(t *testing.T) {
 	}
 }
 
+func TestMotionMarkdownPreviewSideCloseAnimates(t *testing.T) {
+	dir := writeViewsFixture(t)
+	a, tt := openViewsApp(t, dir)
+	settleMotion(t, tt)
+	a.openRel("note.md", nil, false)
+	settleMotion(t, tt)
+	a.openMarkdownPreviewToSide()
+	settleMotion(t, tt)
+	if a.groupCount() != 2 {
+		t.Fatalf("groups after side preview = %d, want 2", a.groupCount())
+	}
+	right := a.groupAt(1)
+	start, ok := a.groupContents[right.ID]
+	if !ok || !start.Valid() {
+		t.Fatal("side preview content not mounted")
+	}
+	startW := start.Bounds().W
+	if startW <= 0 {
+		t.Fatalf("side preview width = %v, want > 0", startW)
+	}
+	a.closeMarkdownPreviewFor("note.md")
+	tt.Frame()
+	if !tt.Animating() {
+		t.Fatal("closing the side preview did not animate")
+	}
+	tt.Advance(70 * time.Millisecond)
+	if a.groupCount() != 2 {
+		t.Fatalf("side preview closed before the retract finished: groups=%d", a.groupCount())
+	}
+	mid, ok := a.groupContents[right.ID]
+	if !ok || !mid.Valid() {
+		t.Fatal("retracting preview content unmounted mid-animation")
+	}
+	if midW := mid.Bounds().W; midW >= startW || midW <= 0 {
+		t.Fatalf("retracting preview width = %v, want between 0 and %v", midW, startW)
+	}
+	settleMotion(t, tt)
+	if a.groupCount() != 1 {
+		t.Fatalf("groups after retract = %d, want 1", a.groupCount())
+	}
+	if got := a.focusedGroupPeek().activeRel(); got != "note.md" {
+		t.Fatalf("focused file after retract = %q, want note.md", got)
+	}
+}
+
 func TestMotionMarkdownPreviewSwitchesWithoutPaneFlash(t *testing.T) {
 	dir := writeViewsFixture(t)
 	a, tt := openViewsApp(t, dir)

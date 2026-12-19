@@ -309,6 +309,18 @@ type splitNode struct {
 	// from enterFrom (0 when fresh is First, 100 when fresh is Second).
 	entering  bool
 	enterFrom float32
+	// retract marks an emptied side pane closing with a width collapse
+	// before its leaf is pruned.
+	retract *splitRetract
+}
+
+type splitRetract struct {
+	groupID int
+	second  bool // the closing leaf is Second (else First)
+	extent  float32
+	anim    *ui.Animated
+	started bool
+	done    func()
 }
 
 func newSplitBranch(axis string, ratio *ui.Signal[float32], first, second *splitNode) *splitNode {
@@ -455,6 +467,23 @@ func replaceGroupNode(n *splitNode, id int, replacement *splitNode) bool {
 }
 
 func freshNode(g *editorGroup) *splitNode { return &splitNode{Group: g} }
+
+// findParentBranch returns the branch directly holding leaf id.
+func findParentBranch(n *splitNode, id int) *splitNode {
+	if n == nil || n.Group != nil {
+		return nil
+	}
+	if n.First != nil && n.First.Group != nil && n.First.Group.ID == id {
+		return n
+	}
+	if n.Second != nil && n.Second.Group != nil && n.Second.Group.ID == id {
+		return n
+	}
+	if p := findParentBranch(n.First, id); p != nil {
+		return p
+	}
+	return findParentBranch(n.Second, id)
+}
 
 // removeGroupNode removes a leaf and collapses its parent branch to the
 // surviving child.

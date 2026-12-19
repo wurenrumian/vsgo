@@ -228,6 +228,19 @@ func (a *App) closeTabInGroup(g *editorGroup, id string) {
 	if a.tabDrag != nil && a.tabDrag.From == g.ID && a.tabDrag.Tab.ID == id {
 		a.cancelTabDrag()
 	}
+	if t.Kind == tabMDPreview && len(g.Tabs) == 1 && a.markdownSidePreviewGroup(t.Rel) == g {
+		if a.startGroupRetract(g, func() {
+			if _, ok := g.findTab(id); ok {
+				g.removeTab(id)
+			}
+			if a.pruneEmptyGroups() {
+				return
+			}
+			a.groupTabsChanged()
+		}) {
+			return
+		}
+	}
 	if t.Kind == tabFile && a.relTabCount(t.Rel) == 1 {
 		a.CloseDoc(t.Rel)
 		return
@@ -426,6 +439,18 @@ func (a *App) pruneEmptyGroupsMode(persist bool) bool {
 // closeGroup removes g atomically: every last-reference dirty doc must
 // be confirmed first, and any cancel keeps the whole group (D-11).
 func (a *App) closeGroup(g *editorGroup) {
+	if g == nil || a.layout == nil {
+		return
+	}
+	if len(g.Tabs) == 1 && g.Tabs[0].Kind == tabMDPreview && a.markdownSidePreviewGroup(g.Tabs[0].Rel) == g {
+		if a.startGroupRetract(g, func() { a.closeGroupNow(g) }) {
+			return
+		}
+	}
+	a.closeGroupNow(g)
+}
+
+func (a *App) closeGroupNow(g *editorGroup) {
 	if g == nil || a.layout == nil {
 		return
 	}

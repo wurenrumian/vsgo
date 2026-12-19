@@ -133,6 +133,7 @@ var (
 	motionTooltipFade = ui.Animation{Duration: motionFast, Ease: ui.EaseOut}
 	motionListMove    = ui.Animation{Duration: motionBase, Ease: motionEaseOut}
 	motionSplitOpen   = ui.Animation{Duration: motionSlow, Ease: ui.EaseOut}
+	motionSplitClose  = ui.Animation{Duration: 140 * time.Millisecond, Ease: motionEaseIn}
 	motionPaneOpen    = &ui.Transition{
 		Animation: ui.Animation{Duration: motionSlow, Ease: ui.EaseOut},
 		Opacity:   true,
