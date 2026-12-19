@@ -115,7 +115,7 @@ func TestSearchHeaderDoubleClickFoldsWithoutJumping(t *testing.T) {
 	tt.Advance(250 * time.Millisecond)
 	if !a.search.collapsed["alpha.go"] {
 		t.Fatalf("double-clicking header did not collapse alpha.go (r=%+v sel=%q press=%q suppress=%q)",
-			r, a.search.sel.Peek(), a.search.headerPressRel, a.search.headerSuppressRel)
+			r, a.search.sel.Peek(), a.search.headerClick.pressRel, a.search.headerClick.suppressRel)
 	}
 	if d := a.activeDoc(); d != nil && d.Rel == "alpha.go" {
 		t.Fatal("double-clicking header unexpectedly opened alpha.go")

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
-	"time"
 	"unicode/utf8"
 
 	s "github.com/egoist/mygo/style"
@@ -18,50 +17,43 @@ import (
 
 // searchState is the Search view's state: query/options
 type searchState struct {
-	query             *ui.Signal[string]
-	results           *ui.Signal[[]searchHit]
-	sel               *ui.Signal[string]
-	ran               *ui.Signal[bool]
-	running           *ui.Signal[bool]
-	matchCase         *ui.Signal[bool]
-	word              *ui.Signal[bool]
-	regex             *ui.Signal[bool]
-	replace           *ui.Signal[string]
-	gen               int
-	include           *ui.Signal[string]
-	exclude           *ui.Signal[string]
-	capped            *ui.Signal[bool]
-	timer             *bg.Timer
-	focus             bool // plain: consume on next searchView build
-	focusReplace      bool // plain: focus replace input on next searchView build
-	inputEl           ui.Element
-	inputField        *ui.TextInputElement
-	replaceField      *ui.TextInputElement
-	listEl            ui.Element
-	collapsed         map[string]bool
-	cancel            context.CancelFunc
-	replaceRunning    *ui.Signal[bool]
-	replaceProgress   *ui.Signal[int]
-	errSig            *ui.Signal[string]
-	preview           *ui.Signal[replacePreviewPlan]
-	previewTimer      *bg.Timer
-	previewGen        int
-	histIdx           int
-	histDraft         string
-	histNav           bool
-	replaceCancel     context.CancelFunc
-	replaceGen        int
-	foldVer           *ui.Signal[int]
-	rowsMemo          *ui.Memo[[]searchRow]
-	headerClickTimer  *bg.Timer
-	headerClickRel    string
-	headerPressAt     time.Time
-	headerPressRel    string
-	headerSuppressRel string
-	headerSuppressAt  time.Time
+	query           *ui.Signal[string]
+	results         *ui.Signal[[]searchHit]
+	sel             *ui.Signal[string]
+	ran             *ui.Signal[bool]
+	running         *ui.Signal[bool]
+	matchCase       *ui.Signal[bool]
+	word            *ui.Signal[bool]
+	regex           *ui.Signal[bool]
+	replace         *ui.Signal[string]
+	gen             int
+	include         *ui.Signal[string]
+	exclude         *ui.Signal[string]
+	capped          *ui.Signal[bool]
+	timer           *bg.Timer
+	focus           bool // plain: consume on next searchView build
+	focusReplace    bool // plain: focus replace input on next searchView build
+	inputEl         ui.Element
+	inputField      *ui.TextInputElement
+	replaceField    *ui.TextInputElement
+	listEl          ui.Element
+	collapsed       map[string]bool
+	cancel          context.CancelFunc
+	replaceRunning  *ui.Signal[bool]
+	replaceProgress *ui.Signal[int]
+	errSig          *ui.Signal[string]
+	preview         *ui.Signal[replacePreviewPlan]
+	previewTimer    *bg.Timer
+	previewGen      int
+	histIdx         int
+	histDraft       string
+	histNav         bool
+	replaceCancel   context.CancelFunc
+	replaceGen      int
+	foldVer         *ui.Signal[int]
+	rowsMemo        *ui.Memo[[]searchRow]
+	headerClick     searchHeaderClick
 }
-
-var searchHeaderDblClickDelay = 220 * time.Millisecond
 
 // searchView is the VS Code Search panel: query box + result list.
 func (a *App) searchView() {
@@ -238,20 +230,14 @@ func (a *App) searchView() {
 						if ev.Kind != ui.PointerPress || ev.Button != 0 {
 							return
 						}
-						if a.search.headerSuppressRel == row.Rel && time.Since(a.search.headerSuppressAt) < 150*time.Millisecond {
-							return
-						}
-						if ev.Clicks >= 2 {
-							a.cancelPendingSearchHeaderClick()
-							a.search.headerSuppressRel = row.Rel
-							a.search.headerSuppressAt = time.Now()
-							a.toggleSearchFileFold(row.Rel)
-							return
-						}
-						a.search.headerPressRel = row.Rel
-						a.search.headerPressAt = time.Now()
-						a.search.sel.Set(row.ID)
-						a.scheduleSearchHeaderJump(row.Rel)
+						a.search.headerClick.postFn = a.postRun
+						a.search.headerClick.onRowPress(
+							row.Rel,
+							ev.Clicks,
+							func() { a.search.sel.Set(row.ID) },
+							func() { a.toggleSearchFileFold(row.Rel) },
+							func() { a.jumpToFirstSearchHit(row.Rel) },
+						)
 					})
 					headerRow.Children(func() {
 						chev := ui.Button("").Style(s.Width(20), s.Height(20), s.Padding(0), s.Radius(radiusControl),
@@ -269,13 +255,11 @@ func (a *App) searchView() {
 							}).
 							OnPointer(func(ev ui.PointerEvent) {
 								if ev.Kind == ui.PointerPress && ev.Button == 0 {
-									a.search.headerSuppressRel = row.Rel
-									a.search.headerSuppressAt = time.Now()
-									a.cancelPendingSearchHeaderClick()
+									a.search.headerClick.onChevronPress(row.Rel)
 								}
 							}).
 							OnClick(func() {
-								a.cancelPendingSearchHeaderClick()
+								a.search.headerClick.cancel()
 								a.toggleSearchFileFold(row.Rel)
 							})
 						chev.Children(func() {
@@ -404,42 +388,11 @@ func (a *App) searchView() {
 // briefly so a double-click folds cleanly without jumping.
 func (a *App) activateSearchRow(row searchRow) {
 	if row.Header {
-		if a.search.headerSuppressRel == row.Rel && time.Since(a.search.headerSuppressAt) < 150*time.Millisecond {
-			a.search.headerSuppressRel = ""
-			return
-		}
-		if a.search.headerPressRel == row.Rel && time.Since(a.search.headerPressAt) < 500*time.Millisecond {
-			a.search.headerPressRel = ""
-			a.scheduleSearchHeaderJump(row.Rel)
-			return
-		}
-		a.jumpToFirstSearchHit(row.Rel)
+		a.search.headerClick.postFn = a.postRun
+		a.search.headerClick.onActivate(row.Rel, func() { a.jumpToFirstSearchHit(row.Rel) })
 		return
 	}
 	a.openSearchHit(row)
-}
-
-func (a *App) cancelPendingSearchHeaderClick() {
-	if a.search.headerClickTimer != nil {
-		a.search.headerClickTimer.Stop()
-		a.search.headerClickTimer = nil
-	}
-	a.search.headerClickRel = ""
-}
-
-func (a *App) scheduleSearchHeaderJump(rel string) {
-	a.cancelPendingSearchHeaderClick()
-	a.search.headerClickRel = rel
-	a.search.headerClickTimer = bg.AfterFunc(searchHeaderDblClickDelay, func() {
-		a.postRun(func() {
-			if a.search.headerClickRel != rel {
-				return
-			}
-			a.search.headerClickTimer = nil
-			a.search.headerClickRel = ""
-			a.jumpToFirstSearchHit(rel)
-		})
-	})
 }
 
 func (a *App) toggleSearchFileFold(rel string) {
@@ -474,7 +427,7 @@ func (a *App) allSearchFilesCollapsed() bool {
 }
 
 func (a *App) toggleCollapseAllSearchFiles() {
-	a.cancelPendingSearchHeaderClick()
+	a.search.headerClick.cancel()
 	hits := a.search.results.Peek()
 	if len(hits) == 0 {
 		return
