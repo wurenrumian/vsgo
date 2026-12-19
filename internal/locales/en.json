@@ -849,5 +849,7 @@
   "editorCmd_previousHunk": "Go to Previous Hunk",
   "editorCmd_revertHunk": "Revert Hunk",
   "editorCmd_toggleSoftWrap": "Toggle Word Wrap",
-  "editorCmd_toggleLineNumbers": "Toggle Line Numbers"
+  "editorCmd_toggleLineNumbers": "Toggle Line Numbers",
+  "search_collapse_all": "Collapse All",
+  "search_expand_all": "Expand All"
 }

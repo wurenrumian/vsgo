@@ -10233,3 +10233,27 @@ func EditorCmdToggleLineNumbers() string {
 func (msgs Messages) EditorCmdToggleLineNumbers() string {
 	return Catalog.Format(msgs.locale, "editorCmd_toggleLineNumbers", nil)
 }
+
+// SearchCollapseAll says "Collapse All"
+// in the language the app shows.
+func SearchCollapseAll() string {
+	return i18n.Say(func(l string) string { return In(l).SearchCollapseAll() })
+}
+
+// SearchCollapseAll says "Collapse All"
+// in the language of msgs.
+func (msgs Messages) SearchCollapseAll() string {
+	return Catalog.Format(msgs.locale, "search_collapse_all", nil)
+}
+
+// SearchExpandAll says "Expand All"
+// in the language the app shows.
+func SearchExpandAll() string {
+	return i18n.Say(func(l string) string { return In(l).SearchExpandAll() })
+}
+
+// SearchExpandAll says "Expand All"
+// in the language of msgs.
+func (msgs Messages) SearchExpandAll() string {
+	return Catalog.Format(msgs.locale, "search_expand_all", nil)
+}

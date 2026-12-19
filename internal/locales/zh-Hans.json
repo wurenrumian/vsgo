@@ -849,5 +849,7 @@
   "editorCmd_previousHunk": "转到上一个更改块",
   "editorCmd_revertHunk": "还原更改块",
   "editorCmd_toggleSoftWrap": "切换自动换行",
-  "editorCmd_toggleLineNumbers": "切换行号显示"
+  "editorCmd_toggleLineNumbers": "切换行号显示",
+  "search_collapse_all": "全部折叠",
+  "search_expand_all": "全部展开"
 }

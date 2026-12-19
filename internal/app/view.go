@@ -317,8 +317,6 @@ func (a *App) View() {
 				continue
 			}
 			if row.Header {
-				a.search.collapsed[row.Rel] = !a.search.collapsed[row.Rel]
-				a.search.foldVer.Update(func(v int) int { return v + 1 })
 				return
 			}
 			a.openSearchHit(row)

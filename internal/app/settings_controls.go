@@ -19,7 +19,7 @@ func (a *App) panelControlEl(row settingsRow, scope string, overridden bool) {
 		return
 	}
 	if row.ManualKeybindings {
-		ui.Button(locales.SettingsOpenEllipsis()).Style(styleBoxButton).Label("Keyboard Shortcuts…").
+		ui.Button(locales.SettingsOpenEllipsis()).Style(styleSettingsButton).Label("Keyboard Shortcuts…").
 			OnClick(func() { a.openKeybindingsPage() })
 		return
 	}
@@ -67,12 +67,12 @@ func (a *App) panelUpdateControl(row settingsRow) {
 			return locales.SettingsUpdateChecking()
 		}
 		return locales.SettingsUpdateCheckNow()
-	}).Style(styleBoxButton).Label(locales.SettingsUpdateCheckNow()).
+	}).Style(styleSettingsButton).Label(locales.SettingsUpdateCheckNow()).
 		Disabled(func() bool { return a.updateCheckingSig().Get() })
 	btn.OnClick(func() { a.checkForUpdatesNow() })
 }
 func (a *App) panelSearchHistoryControl() {
-	btn := ui.Button(locales.SettingsClearSearchHistory()).Style(styleBoxButton).
+	btn := ui.Button(locales.SettingsClearSearchHistory()).Style(styleSettingsButton).
 		Label(locales.SettingsRowSearchHistory())
 	if len(a.settings.SearchHistory) == 0 {
 		btn.Disabled(true)
@@ -136,7 +136,7 @@ func (a *App) panelThemeControl(row settingsRow, scope string, overridden bool) 
 		}
 		return "system"
 	}
-	ui.Row().Style(s.Height(28), s.Padding(2), s.Gap(2), s.Radius(radiusControl), s.Background(colButtonHover), s.NoShrink(true)).Children(func() {
+	ui.Row().Style(s.Height(28), s.Padding(2), s.Gap(2), s.Radius(radiusControl), s.Background(colSettingsTrackBG), s.NoShrink(true)).Children(func() {
 		for _, ch := range choices {
 			ch := ch
 			btn := ui.Button("").Style(
@@ -287,7 +287,7 @@ func (a *App) panelEnumControl(row settingsRow, scope string, overridden bool) {
 	if overridden {
 		trigger = trigger.Disabled(true).Tooltip(locales.SettingsOverriddenTooltip())
 	}
-	trigger.Style(styleBoxButton, s.Width(220), s.Height(28), s.Radius(radiusControl), s.FontSize(13), s.Justify(s.SpaceBetween))
+	trigger.Style(styleSettingsButton, s.Width(220), s.Height(28), s.Radius(radiusControl), s.FontSize(13), s.Justify(s.SpaceBetween))
 	trigger.Children(func() {
 		if key == "appIcon" {
 			panelAppIconThumb(normalizeAppIcon(sig.Peek()))
@@ -352,7 +352,7 @@ func formatNumberValue(v float64, f settingsField) string {
 var styleStepperButton = s.Of(
 	s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 	s.Background(s.Transparent), s.FontSize(15), s.TextColor(colChromeText),
-	s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
+	s.Hover(s.Background(colSettingsControlHover)), s.Pressed(s.Background(colChromePressed)),
 	ui.Animate(motionMicro),
 )
 
@@ -392,7 +392,7 @@ func (a *App) panelNumberControl(row settingsRow, scope string, overridden bool)
 		label = formatNumberValue(raw, f)
 	}
 	ui.Row().Style(s.Height(28), s.Padding(0, 4), s.Gap(2), s.Align(s.Center),
-		s.Background(colInputBG), s.Radius(radiusControl)).Children(func() {
+		s.Background(colSettingsControlBG), s.Radius(radiusControl)).Children(func() {
 		dec := ui.Button("-").Style(styleStepperButton, s.Width(30)).
 			Label(row.Title + " decrease").
 			Tooltip("Decrease").OnClick(func() { apply(-1) })
@@ -412,7 +412,7 @@ func (a *App) panelNumberControl(row settingsRow, scope string, overridden bool)
 // existing zoom levels (zoom.go); the level text is live-bound.
 func (a *App) panelZoomControl() {
 	ui.Row().Style(s.Height(28), s.Padding(0, 4), s.Gap(2), s.Align(s.Center),
-		s.Background(colInputBG), s.Radius(radiusControl)).Children(func() {
+		s.Background(colSettingsControlBG), s.Radius(radiusControl)).Children(func() {
 		ui.Button("-").Style(styleStepperButton, s.Width(30)).
 			Label("Window: Zoom decrease").Tooltip("Zoom out").
 			OnClick(func() { a.zoomBy(-1); a.panelBump() })
@@ -456,7 +456,7 @@ func (a *App) panelTextControl(row settingsRow, scope string, overridden bool) {
 		}
 	})
 	el := input.Style(s.Width(220), s.Height(28), s.Radius(radiusControl),
-		s.BorderWidth(0), s.Background(colInputBG))
+		s.BorderWidth(0), s.Background(colSettingsControlBG))
 	el.OnFocusLeave(commit)
 	if overridden {
 		el.Disabled(true).Tooltip(locales.SettingsOverriddenTooltip())
@@ -493,7 +493,7 @@ func (a *App) panelListControl(row settingsRow, scope string, overridden bool) {
 		}
 	})
 	el := input.Style(s.Width(220), s.Height(28), s.Radius(radiusControl),
-		s.BorderWidth(0), s.Background(colInputBG))
+		s.BorderWidth(0), s.Background(colSettingsControlBG))
 	el.OnFocusLeave(commit)
 	if overridden {
 		el.Disabled(true).Tooltip(locales.SettingsOverriddenTooltip())
@@ -602,7 +602,8 @@ func (a *App) panelFontFamilyControl(row settingsRow, scope string, overridden b
 		if overridden {
 			sel.Disabled(true).Tooltip(locales.SettingsOverriddenTooltip())
 		}
-		sel.Style(s.Width(220), s.Height(28), s.Radius(radiusControl))
+		sel.Style(s.Width(220), s.Height(28), s.Radius(radiusControl),
+			s.Background(colSettingsControlBG), s.Hover(s.Background(colSettingsControlHover)))
 		input := ui.TextInput(fallbackSig)
 		input.Placeholder(locales.SettingsFontFamilyFallback())
 		input.Label(row.Title + " fallback fonts")
@@ -615,7 +616,7 @@ func (a *App) panelFontFamilyControl(row settingsRow, scope string, overridden b
 			}
 		})
 		el := input.Style(s.Width(220), s.Height(28), s.Radius(radiusControl),
-			s.BorderWidth(0), s.Background(colInputBG))
+			s.BorderWidth(0), s.Background(colSettingsControlBG))
 		el.OnFocusLeave(commitFallback)
 		if overridden {
 			el.Disabled(true)

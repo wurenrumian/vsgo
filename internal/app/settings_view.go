@@ -508,10 +508,10 @@ func (a *App) panelSearchResultsEl(filtered []settingsRow) {
 }
 
 // settingsRowEl lays out one row: a flexible text column (title, key,
-// hint, modified dot) and a fixed 220-wide control column. Narrow
-// windows stack the control under the text. The Reset/Inherit action
-// (panelReset) is reserved to the left of the control and revealed on
-// row hover.
+// hint, modified dot) and a right-aligned control column (min width
+// 220 so wide controls with Reset/Inherit expand left instead of
+// overflowing the row hover background). Narrow windows stack the
+// control under the text.
 func (a *App) settingsRowEl(row settingsRow, scope string) {
 	overridden := scope == panelScopeUser && !row.ManualZoom && !row.ManualKeybindings && !row.ManualUpdate && a.folderHas(row.Key())
 	hint := row.Hint()
@@ -549,18 +549,18 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 	}
 	controls := func(colWidth float32) {
 		ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
-			ui.Column().Style(s.Width(colWidth), s.Align(s.End)).Children(func() {
+			ui.Column().Style(s.MinWidth(colWidth), s.Align(s.End), s.NoShrink(true)).Children(func() {
 				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.NoShrink(true)).Children(func() {
 					switch {
 					case row.ManualZoom && scope == panelScopeUser:
-						ui.Button(locales.SettingsReset()).Style(styleBoxButton, s.Height(28), s.Radius(radiusControl), reveal).Label(row.Title + " reset").
+						ui.Button(locales.SettingsReset()).Style(styleSettingsButton, reveal).Label(row.Title + " reset").
 							Tooltip(locales.SettingsResetZoomTooltip()).OnClick(func() { a.panelReset(row, scope) })
 					case scope == panelScopeFolder && a.folderHas(row.Key()):
-						ui.Button(locales.SettingsInherit()).Style(styleBoxButton, s.Height(28), s.Radius(radiusControl), reveal).Label(row.Title + " inherit").
+						ui.Button(locales.SettingsInherit()).Style(styleSettingsButton, reveal).Label(row.Title + " inherit").
 							Tooltip(locales.SettingsInheritTooltip()).
 							OnClick(func() { a.panelReset(row, scope) })
 					case scope == panelScopeUser && !row.ManualKeybindings && !row.ManualUpdate && !a.isPrefDefault(row.Key()):
-						ui.Button(locales.SettingsReset()).Style(styleBoxButton, s.Height(28), s.Radius(radiusControl), reveal).Label(row.Title + " reset").
+						ui.Button(locales.SettingsReset()).Style(styleSettingsButton, reveal).Label(row.Title + " reset").
 							Tooltip(locales.SettingsResetTooltip()).OnClick(func() { a.panelReset(row, scope) })
 					}
 					a.panelControlEl(row, scope, overridden)
@@ -570,7 +570,7 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 	}
 	if a.windowNarrow() {
 		rowEl := ui.Column().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(6),
-			s.Radius(radiusControl), s.Hover(s.Background(colChromeHover)), ui.Animate(motionMicro))
+			s.Radius(radiusControl), s.Hover(s.Background(colSettingsRowHover)), ui.Animate(motionMicro))
 		rowEl.OnHover(func(in bool) { hoverSig.Set(in) })
 		rowEl.Children(func() {
 			textCol()
@@ -579,7 +579,7 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 		return
 	}
 	rowEl := ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center),
-		s.Radius(radiusControl), s.Hover(s.Background(colChromeHover)), ui.Animate(motionMicro))
+		s.Radius(radiusControl), s.Hover(s.Background(colSettingsRowHover)), ui.Animate(motionMicro))
 	rowEl.OnHover(func(in bool) { hoverSig.Set(in) })
 	rowEl.Children(func() {
 		textCol()

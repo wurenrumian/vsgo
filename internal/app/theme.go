@@ -29,8 +29,14 @@ var (
 	colChromePressed = s.LightDark(s.RGBA(0, 0, 0, 0.14), s.RGBA(255, 255, 255, 0.16))
 	colButtonBG      = s.LightDark(s.Hex("#f3f3f3"), s.Hex("#3c3c3c"))
 	colButtonHover   = s.LightDark(s.Hex("#e5e5e5"), s.Hex("#505050"))
-	colError         = s.LightDark(s.Hex("#cd3131"), s.Hex("#f44747"))
-	colWarning       = s.LightDark(s.Hex("#bf8803"), s.Hex("#e6c419"))
+	// Settings row hover sits close to colOverlayBG so controls (inputs,
+	// steppers, selects, buttons) always keep a distinct raised surface.
+	colSettingsRowHover     = s.LightDark(s.RGBA(0, 0, 0, 0.045), s.RGBA(255, 255, 255, 0.045))
+	colSettingsControlBG    = s.LightDark(s.Hex("#ffffff"), s.Hex("#3d3d42"))
+	colSettingsControlHover = s.LightDark(s.Hex("#f5f5f5"), s.Hex("#4c4c52"))
+	colSettingsTrackBG      = s.LightDark(s.Hex("#e0e0e4"), s.Hex("#38383d"))
+	colError                = s.LightDark(s.Hex("#cd3131"), s.Hex("#f44747"))
+	colWarning              = s.LightDark(s.Hex("#bf8803"), s.Hex("#e6c419"))
 )
 
 // Corner-radius scale. The layout and keyboard model stay classic
@@ -55,6 +61,15 @@ var styleBoxButton = s.Of(
 	s.Background(colButtonHover),
 	s.FontSize(13), s.TextColor(colChromeText),
 	s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
+	ui.Animate(motionMicro),
+)
+
+// Raised control button for settings rows so it stays distinct on row hover.
+var styleSettingsButton = s.Of(
+	s.Height(28), s.Padding(0, 12), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+	s.Background(colSettingsControlBG),
+	s.FontSize(13), s.TextColor(colChromeText),
+	s.Hover(s.Background(colSettingsControlHover)), s.Pressed(s.Background(colChromePressed)),
 	ui.Animate(motionMicro),
 )
 
