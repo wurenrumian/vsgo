@@ -3,6 +3,12 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 格式，版本号见
 `mygo.json` 的 `version`。
 
+## [2.0.3] - 2026-12-19
+
+### 修复
+
+- **资源管理器树行展开动画恢复**：`Tree.Prefix` 会重置行样式，之前 `RowStyle(styleTreeRowMotion)` 设在 `Prefix` 之前会被覆盖，导致文件夹展开时新行高度折叠/淡入动画丢失；现将行样式移到 `Prefix` 之后应用，并强化回归测试断言新行在展开过程中的真实位置变化。
+
 ## [2.0.2] - 2026-12-19
 
 ### 修复
