@@ -111,6 +111,7 @@ func (a *App) parkBundle(b *projectBundle) {
 	}
 	a.closeRemoteFolderBrowser()
 	a.closeSSHBrowser()
+	a.mermaidCache = nil
 }
 
 // coldActivate is the pre-bundle openProject reset half: residual

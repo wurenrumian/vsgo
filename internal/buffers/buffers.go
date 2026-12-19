@@ -5,6 +5,7 @@ package buffers
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"path"
@@ -107,7 +108,7 @@ type Doc struct {
 
 	// IsImage: read-only preview; ImageData holds bytes, Buffer empty.
 	IsImage   bool
-	IsBinary  bool // read-only non-image binary preview; bytes in ImageData
+	IsBinary  bool // read-only non-image binary preview; raw bytes are not retained
 	ImageData []byte
 	// Truncated: large-file preview (first MaxPreviewSize bytes only);
 	// read-only, never saved or polled.
@@ -118,9 +119,10 @@ type Doc struct {
 
 	encoding docEncoding
 
-	// savedText: decoded text as last read/written — the CheckSaveConflict
-	// baseline (live buffer always differs when dirty, so it cannot serve).
-	savedText string
+	// savedHash/savedLen fingerprint the last read or written content for
+	// conflict and binary-reload checks without retaining a duplicate copy.
+	savedHash [sha256.Size]byte
+	savedLen  int
 
 	uri string
 
@@ -376,8 +378,15 @@ func (m *Manager) openFromBytes(key, abs string, data []byte, size int64, modtim
 		}
 	}
 	var previewBytes []byte
-	if isImg || isBin {
+	var savedHash [sha256.Size]byte
+	var savedLen int
+	if isImg {
 		previewBytes = data
+		savedHash, savedLen = bytesDigest(data)
+	} else if isBin {
+		savedHash, savedLen = bytesDigest(data)
+	} else {
+		savedHash, savedLen = stringDigest(text)
 	}
 	buf := editor.NewBuffer(text)
 	buf.SetLanguage(SyntaxLanguageForText(langPath, text))
@@ -397,7 +406,8 @@ func (m *Manager) openFromBytes(key, abs string, data []byte, size int64, modtim
 		IsBinary:  isBin,
 		ImageData: previewBytes,
 		encoding:  meta,
-		savedText: text,
+		savedHash: savedHash,
+		savedLen:  savedLen,
 	}
 	m.mu.Lock()
 	if existing, ok := m.docs[key]; ok {
@@ -547,12 +557,14 @@ func (m *Manager) SaveContext(ctx context.Context, d *Doc) error {
 	if err := m.t.Write(ctx, rel, encodeText(buf.String(), enc)); err != nil {
 		return err
 	}
+	hash, n := bytesDigest(buf.Bytes())
 	if d.Buffer.Version() == ver {
 		d.Buffer.MarkSaved()
 	}
 	info, statErr := m.t.Stat(ctx, rel)
 	m.mu.Lock()
-	d.savedText = buf.String()
+	d.savedHash = hash
+	d.savedLen = n
 	if statErr == nil {
 		d.DiskSize = info.Size
 		d.DiskMod = info.ModTime
@@ -601,6 +613,7 @@ func (m *Manager) SaveAs(d *Doc, newRel string) error {
 	if err := m.t.Write(context.Background(), newRel, encodeText(buf.String(), enc)); err != nil {
 		return err
 	}
+	hash, n := bytesDigest(buf.Bytes())
 	info, statErr := m.t.Stat(context.Background(), newRel)
 	uri := m.t.RelURI(newRel)
 	m.mu.Lock()
@@ -620,7 +633,8 @@ func (m *Manager) SaveAs(d *Doc, newRel string) error {
 	d.uri = uri
 	d.State.Label = newRel
 	d.Buffer.MarkSaved()
-	d.savedText = buf.String()
+	d.savedHash = hash
+	d.savedLen = n
 	if statErr == nil {
 		d.DiskSize = info.Size
 		d.DiskMod = info.ModTime

@@ -3,8 +3,10 @@ package buffers
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"strings"
 
@@ -58,10 +60,38 @@ func (m *Manager) FetchExternalCtx(ctx context.Context, d *Doc) (ExternalSnapsho
 	return ExternalSnapshot{Info: info, Data: data}, true
 }
 
+func bytesDigest(b []byte) ([sha256.Size]byte, int) {
+	return sha256.Sum256(b), len(b)
+}
+
+func stringDigest(s string) ([sha256.Size]byte, int) {
+	h := sha256.New()
+	_, _ = io.WriteString(h, s)
+	var sum [sha256.Size]byte
+	h.Sum(sum[:0])
+	return sum, len(s)
+}
+
+func digestMatches(sum [sha256.Size]byte, n int, s string) bool {
+	if len(s) != n {
+		return false
+	}
+	got, _ := stringDigest(s)
+	return got == sum
+}
+
+func bytesDigestMatches(sum [sha256.Size]byte, n int, b []byte) bool {
+	if len(b) != n {
+		return false
+	}
+	got, _ := bytesDigest(b)
+	return got == sum
+}
+
 // ApplyExternal judges a fetched snapshot. UI thread (Buffer.Reset).
 func (m *Manager) ApplyExternal(d *Doc, snap ExternalSnapshot) ReloadResult {
 	m.mu.RLock()
-	isExt, isImg, isBin, truncated, enc, imageData := d.External(), d.IsImage, d.IsBinary, d.Truncated, d.encoding, d.ImageData
+	isExt, isImg, isBin, truncated, enc, imageData, savedHash, savedLen := d.External(), d.IsImage, d.IsBinary, d.Truncated, d.encoding, d.ImageData, d.savedHash, d.savedLen
 	m.mu.RUnlock()
 	if isExt {
 		return ReloadNone
@@ -70,7 +100,7 @@ func (m *Manager) ApplyExternal(d *Doc, snap ExternalSnapshot) ReloadResult {
 		return ReloadNone
 	}
 	info, data := snap.Info, snap.Data
-	if isImg || isBin {
+	if isImg {
 		if bytes.Equal(data, imageData) {
 			m.mu.Lock()
 			d.DiskSize = info.Size
@@ -78,8 +108,30 @@ func (m *Manager) ApplyExternal(d *Doc, snap ExternalSnapshot) ReloadResult {
 			m.mu.Unlock()
 			return ReloadNone
 		}
+		hash, n := bytesDigest(data)
 		m.mu.Lock()
 		d.ImageData = data
+		d.savedHash = hash
+		d.savedLen = n
+		d.DiskSize = info.Size
+		d.DiskMod = info.ModTime
+		d.Conflict = false
+		m.mu.Unlock()
+		return Reloaded
+	}
+	if isBin {
+		if bytesDigestMatches(savedHash, savedLen, data) {
+			m.mu.Lock()
+			d.DiskSize = info.Size
+			d.DiskMod = info.ModTime
+			m.mu.Unlock()
+			return ReloadNone
+		}
+		hash, n := bytesDigest(data)
+		m.mu.Lock()
+		d.ImageData = nil
+		d.savedHash = hash
+		d.savedLen = n
 		d.DiskSize = info.Size
 		d.DiskMod = info.ModTime
 		d.Conflict = false
@@ -142,11 +194,13 @@ func (m *Manager) CheckExternal(d *Doc) ReloadResult {
 
 // applyReloaded lands a fresh decode (Reset, adopt coding, refresh baseline). UI thread.
 func (m *Manager) applyReloaded(d *Doc, info transport.Info, text string, meta docEncoding) {
+	hash, n := stringDigest(text)
 	d.Buffer.Reset(text)
 	d.Buffer.MarkSaved()
 	m.mu.Lock()
 	d.encoding = meta
-	d.savedText = text
+	d.savedHash = hash
+	d.savedLen = n
 	d.DiskSize = info.Size
 	d.DiskMod = info.ModTime
 	d.Conflict = false
@@ -173,7 +227,7 @@ func (m *Manager) CheckSaveConflict(d *Doc) SaveConflict {
 // safe to call off the UI thread (all IO is Transport IO).
 func (m *Manager) CheckSaveConflictContext(ctx context.Context, d *Doc) SaveConflict {
 	m.mu.RLock()
-	rel, diskSize, diskMod, savedText, isExt, isImg, isBin, truncated := d.Rel, d.DiskSize, d.DiskMod, d.savedText, d.External(), d.IsImage, d.IsBinary, d.Truncated
+	rel, diskSize, diskMod, savedHash, savedLen, isExt, isImg, isBin, truncated := d.Rel, d.DiskSize, d.DiskMod, d.savedHash, d.savedLen, d.External(), d.IsImage, d.IsBinary, d.Truncated
 	m.mu.RUnlock()
 	if isExt || isImg || isBin || truncated {
 		return SaveOK
@@ -205,7 +259,7 @@ func (m *Manager) CheckSaveConflictContext(ctx context.Context, d *Doc) SaveConf
 		return SaveChanged
 	}
 	text, _, ok := decodeText(data)
-	if !ok || text != savedText {
+	if !ok || !digestMatches(savedHash, savedLen, text) {
 		return SaveChanged
 	}
 	m.mu.Lock()

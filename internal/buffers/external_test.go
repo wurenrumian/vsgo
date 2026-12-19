@@ -156,3 +156,39 @@ func TestExternalNeverPolled(t *testing.T) {
 		t.Errorf("buffer = %q, want still v1", d.Buffer.String())
 	}
 }
+
+func TestBinaryDocDoesNotRetainRawBytes(t *testing.T) {
+	dir := t.TempDir()
+	raw := []byte{0x00, 0x01, 0x02, 0x03, 0xff}
+	if err := os.WriteFile(filepath.Join(dir, "blob.bin"), raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(lt)
+	d, err := m.Open("blob.bin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !d.IsBinary {
+		t.Fatal("expected IsBinary = true")
+	}
+	if d.ImageData != nil {
+		t.Fatalf("binary doc retained %d raw bytes, want nil", len(d.ImageData))
+	}
+	if got := m.ApplyExternal(d, ExternalSnapshot{Data: raw}); got != ReloadNone {
+		t.Fatalf("ApplyExternal(same) = %v, want ReloadNone", got)
+	}
+	changed := []byte{0x00, 0x01, 0x02, 0x03, 0xfe}
+	if got := m.ApplyExternal(d, ExternalSnapshot{Data: changed}); got != Reloaded {
+		t.Fatalf("ApplyExternal(changed) = %v, want Reloaded", got)
+	}
+	if d.ImageData != nil {
+		t.Fatalf("binary doc retained %d raw bytes after reload, want nil", len(d.ImageData))
+	}
+	if got := m.ApplyExternal(d, ExternalSnapshot{Data: changed}); got != ReloadNone {
+		t.Fatalf("ApplyExternal(same after reload) = %v, want ReloadNone", got)
+	}
+}

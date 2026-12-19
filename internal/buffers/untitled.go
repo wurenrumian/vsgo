@@ -16,11 +16,13 @@ func (m *Manager) NewUntitled() *Doc {
 		if _, taken := m.docs[key]; !taken {
 			buf := editor.NewBuffer("")
 			buf.SetLanguage(editor.LanguageFor("untitled"))
+			hash, n := stringDigest("")
 			d := &Doc{
 				Rel:       key,
 				Buffer:    buf,
 				State:     &editor.State{Buffer: buf, Label: untitledName(key)},
-				savedText: "",
+				savedHash: hash,
+				savedLen:  n,
 			}
 			if m.docs == nil {
 				m.docs = map[string]*Doc{}

@@ -89,6 +89,7 @@ func (a *App) closeDocNoConfirm(rel string) {
 		a.previewRel = ""
 	}
 	a.evictImageCacheRel(rel)
+	a.evictDocSymbols(rel)
 	a.removeEditorWindowTab(rel)
 	a.removeRelTabs(rel)
 	a.tabs.Set(a.bufs.Docs())
