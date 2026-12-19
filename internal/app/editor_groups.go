@@ -444,9 +444,10 @@ func (a *App) closeGroup(g *editorGroup) {
 		}
 		switch confirmClose(a, d) {
 		case closeSave:
-			if !a.saveDoc(d) || d.Buffer.Modified() {
+			if !a.saveDocWithOptions(d, saveOptions{intent: saveIntentCloseTab}) || d.Buffer.Modified() {
 				return
 			}
+			a.clearPendingSave(d, false)
 		case closeDiscard:
 		default:
 			return

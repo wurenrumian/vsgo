@@ -37,18 +37,18 @@ func (a *App) CloseDoc(rel string) {
 	if d.Buffer.Modified() {
 		switch confirmClose(a, d) {
 		case closeSave:
-			if !a.saveDoc(d) {
+			if !a.saveDocWithOptions(d, saveOptions{intent: saveIntentCloseTab}) {
 				return
 			}
 			// SaveGone reload resolution already closed the doc.
 			if _, open := a.bufs.Get(rel); !open {
 				return
 			}
-			// An async save chain returns true before writing;
-			// closing now would abort it, so stay open until clean.
+			// An async save (remote or LSP chain) closes the tab in settlePendingSave.
 			if d.Buffer.Modified() {
 				return
 			}
+			a.clearPendingSave(d, false)
 		case closeDiscard:
 		default:
 			return
@@ -78,6 +78,7 @@ func (a *App) closeDocNoConfirm(rel string) {
 	}
 	if d, ok := a.bufs.Get(rel); ok {
 		a.forEachEditorState(d, a.forgetLSPState)
+		a.deleteDocSaveRev(d)
 	}
 	if a.lspm != nil {
 		a.lspm.Untrack(a.bufsPathURI(rel))

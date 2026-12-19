@@ -615,6 +615,7 @@ func (a *App) finishSaveAsToDoc(d *buffers.Doc, target string) {
 		a.toastMsg(err.Error())
 		return
 	}
+	a.bumpDocSaveRev(d)
 	delete(a.langOverrides, oldRel)
 	d.SetLangOverride("")
 	d.Buffer.SetLanguage(buffers.SyntaxLanguageFor(target))

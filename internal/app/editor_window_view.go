@@ -136,14 +136,18 @@ func (a *App) editorWindowTabChip(ew *editorWindow, t *editorWindowTab) {
 		ui.Text(filepath.Base(t.rel)).Style(s.FontSize(13), s.SingleLine(true), s.NoShrink(true))
 		if t.state != nil && t.doc != nil {
 			st, doc := t.state, t.doc
+			saveRev := a.ensureDocSaveRev(doc)
 			ui.Show(func() bool {
 				_ = st.Version()
+				if saveRev != nil {
+					_ = saveRev.Get()
+				}
 				return doc.Buffer.Modified()
 			}, func() {
 				ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(colChromeMuted),
 					ui.Animate(motionPop),
 					s.Enter(s.Opacity(0), s.Scale(0.4)),
-					s.Exit(s.Opacity(0), s.Scale(0.4)))
+					s.Exit(s.Opacity(0), s.Scale(0.4))).Label("Unsaved " + filepath.Base(t.rel))
 			})
 		}
 		closeBtn := ui.Button("×").Style(

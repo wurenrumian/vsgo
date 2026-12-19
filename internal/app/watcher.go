@@ -480,6 +480,7 @@ func (lw *localWatcher) flushWithCreated(ctx context.Context, dirs, files, creat
 		for _, p := range pend {
 			switch bufs.ApplyExternal(p.doc, p.snap) {
 			case buffers.Reloaded, buffers.ReloadConflict:
+				a.bumpDocSaveRev(p.doc)
 				a.rootsVersion.Update(func(v int) int { return v + 1 })
 				a.notifyTabs()
 				if p.doc.IsImage {
@@ -698,6 +699,7 @@ func (a *App) pollExternalRound(ctx context.Context, bufs *buffers.Manager, bund
 			}
 			switch bufs.ApplyExternal(doc, snap) {
 			case buffers.Reloaded, buffers.ReloadConflict:
+				a.bumpDocSaveRev(doc)
 				a.rootsVersion.Update(func(v int) int { return v + 1 })
 				a.notifyTabs()
 				if doc.IsImage {

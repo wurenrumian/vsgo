@@ -66,6 +66,9 @@ func (a *App) editorOnlyView(c *ui.Context) {
 			b := bar.Get()
 			return s.Of(s.Height(32), s.Width(s.Fill), s.Padding(0, max(b.Right, 8), 0, 8))
 		}), s.Gap(8), s.Align(s.Center), s.Background(colTitleBG)).Children(func() {
+			if d := a.activeDoc(); d != nil {
+				a.ensureDocSaveRev(d)
+			}
 			ui.Show(func() bool { return a.focusedDocModified() }, func() {
 				ui.Text("●").Style(s.FontSize(10), s.TextColor(colorModified), s.NoShrink(true))
 			})
@@ -92,7 +95,16 @@ func (a *App) focusedDocModified() bool {
 		return false
 	}
 	d, ok := a.bufs.Get(rel)
-	return ok && d.Buffer.Modified()
+	if !ok {
+		return false
+	}
+	if d.State != nil {
+		_ = d.State.Version()
+	}
+	if rev := a.docSaveRev(d); rev != nil {
+		_ = rev.Get()
+	}
+	return d.Buffer.Modified()
 }
 
 // normalizeLaunchFiles keeps absolute local files, cleaned and

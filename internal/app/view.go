@@ -765,12 +765,16 @@ func (a *App) confirmQuit() bool {
 	dirty := a.dirtyDocs()
 	if len(dirty) > 0 {
 		for _, d := range dirty {
+			if a.saveChainInFlight[d] && a.pendingSaveIntent(d) == saveIntentQuit {
+				return false
+			}
 			if !a.confirmQuitDoc(d) {
 				return false
 			}
 		}
 		return true
 	}
+	a.pendingQuit = false
 	if !quitNeedsExtraConfirm(a.settings.ConfirmBeforeQuit, 0) {
 		return true
 	}
@@ -787,6 +791,7 @@ func (a *App) confirmQuitDoc(d *buffers.Doc) bool {
 	case closeDiscard:
 		return true
 	default:
+		a.pendingQuit = false
 		return false
 	}
 }
@@ -797,10 +802,17 @@ func (a *App) saveDirtyDocForQuit(d *buffers.Doc) bool {
 	}
 	if a.bufs != nil {
 		if cur, ok := a.bufs.Get(d.Rel); ok && cur == d {
-			if !a.saveDoc(d) {
+			a.pendingQuit = true
+			if !a.saveDocWithOptions(d, saveOptions{intent: saveIntentQuit}) {
+				a.pendingQuit = false
 				return false
 			}
-			return !d.Buffer.Modified()
+			if !d.Buffer.Modified() {
+				a.clearPendingSave(d, false)
+				return true
+			}
+			// Async save accepted: leave pendingQuit set so completion resumes quit.
+			return false
 		}
 	}
 	for _, b := range a.bundles {

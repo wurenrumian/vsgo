@@ -433,10 +433,15 @@ func (a *App) changeLanguageMode() {
 }
 
 // toggleActiveEOL flips the active doc's line ending; a clean doc is
-// written back at once, a dirty one picks it up on the next save.
+// written back through the unified save chain (conflict-checked, async
+// on remote transports, no LSP format steps), a dirty one picks it up on
+// the next save.
 func (a *App) toggleActiveEOL() {
 	d := a.activeDoc()
 	if d == nil || d.IsImage || d.IsBinary || d.External() {
+		return
+	}
+	if !d.Buffer.Modified() && a.saveChainInFlight[d] {
 		return
 	}
 	prev := d.EOL()
@@ -445,9 +450,18 @@ func (a *App) toggleActiveEOL() {
 		next = buffers.EOLLF
 	}
 	d.SetEOL(next)
-	if !d.Buffer.Modified() && !a.saveDocPlain(d) {
-		d.SetEOL(prev) // saveDocPlain already toasted the failure
-		return
+	if !d.Buffer.Modified() {
+		rollback := func() {
+			if d.EOL() == next {
+				d.SetEOL(prev)
+				a.notifyTabs()
+				a.saveSessionSoon()
+			}
+		}
+		if !a.saveDocWithOptions(d, saveOptions{checkClean: true, skipChain: true, onAbort: rollback}) {
+			rollback()
+			return
+		}
 	}
 	a.notifyTabs()
 	a.saveSessionSoon()

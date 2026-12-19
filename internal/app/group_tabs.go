@@ -220,6 +220,9 @@ func (a *App) groupTabChip(g *editorGroup, t groupTab) {
 	chip.OnHover(func(in bool) { hover.Set(in) })
 	pointer := func(ev ui.PointerEvent) { a.tabChipPointer(g, t, ev) }
 	chip.OnPointer(pointer)
+	if t.Kind == tabFile && doc != nil {
+		a.ensureDocSaveRev(doc)
+	}
 	var titleEl ui.Element
 	chip.ContextMenu(func(m *ui.Menu) {
 		a.groupTabMenu(m, g, t, doc)
@@ -256,6 +259,9 @@ func (a *App) groupTabChip(g *editorGroup, t groupTab) {
 				}
 				if t.Kind == tabFile && doc != nil {
 					_ = doc.State.Version()
+					if rev := a.docSaveRev(doc); rev != nil {
+						_ = rev.Get()
+					}
 					return doc.Transient && !doc.Buffer.Modified()
 				}
 				return false
@@ -276,12 +282,15 @@ func (a *App) groupTabChip(g *editorGroup, t groupTab) {
 		if t.Kind == tabFile && doc != nil {
 			ui.Show(func() bool {
 				_ = doc.State.Version() // follow edits
+				if rev := a.docSaveRev(doc); rev != nil {
+					_ = rev.Get() // follow save/reload without bumping text version
+				}
 				return doc.Buffer.Modified()
 			}, func() {
 				ui.Box().Style(s.Width(8), s.Height(8), s.Radius(4), s.Background(colChromeMuted),
 					ui.Animate(motionPop),
 					s.Enter(s.Opacity(0), s.Scale(0.4)),
-					s.Exit(s.Opacity(0), s.Scale(0.4))).OnPointer(pointer)
+					s.Exit(s.Opacity(0), s.Scale(0.4))).Label("Unsaved " + tabDisplayName(t, a.docNameForTab)).OnPointer(pointer)
 			})
 		}
 		ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),

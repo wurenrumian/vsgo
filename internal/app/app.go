@@ -223,6 +223,10 @@ type App struct {
 	cmdCache          []Command
 	cmdByID           map[string]Command
 	saveChainInFlight map[*buffers.Doc]bool
+	pendingSaves      map[*buffers.Doc]*pendingSave
+	pendingQuit       bool
+	quitTriggerFn     func() // test seam; nil closes the owning native window
+	saveRevs          map[*buffers.Doc]*ui.Signal[int]
 
 	settings        Settings
 	settingsFile    string

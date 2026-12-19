@@ -5,6 +5,9 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
 	"vsgo/internal/bg"
 	"vsgo/internal/buffers"
 	"vsgo/internal/locales"
@@ -31,14 +34,207 @@ type saveChainStep struct {
 	kind string
 }
 
-// saveDoc saves d through the guarded entry: a dirty doc whose
+type saveIntent uint8
+
+const (
+	saveIntentNone saveIntent = iota
+	saveIntentCloseTab
+	saveIntentQuit
+)
+
+type pendingSave struct {
+	intent  saveIntent
+	onAbort func()
+}
+
+type saveOptions struct {
+	force      bool
+	checkClean bool       // conflict-check even when !d.Buffer.Modified() (EOL-only save)
+	skipChain  bool       // skip LSP format/organizeImports/fixAll steps
+	intent     saveIntent // follow-up action after a successful clean save
+	onAbort    func()     // rollback hook on error/cancel/saveAs (not reload or success)
+}
+
+// ensureDocSaveRev returns d's saved-revision signal, creating it outside reactive bindings.
+func (a *App) ensureDocSaveRev(d *buffers.Doc) *ui.Signal[int] {
+	if d == nil {
+		return nil
+	}
+	if a.saveRevs == nil {
+		a.saveRevs = map[*buffers.Doc]*ui.Signal[int]{}
+	}
+	sig := a.saveRevs[d]
+	if sig == nil {
+		sig = ui.NewSignal(0)
+		a.saveRevs[d] = sig
+	}
+	return sig
+}
+
+// docSaveRev looks up d's saved-revision signal without allocating inside a binding.
+func (a *App) docSaveRev(d *buffers.Doc) *ui.Signal[int] {
+	if d == nil || a.saveRevs == nil {
+		return nil
+	}
+	return a.saveRevs[d]
+}
+
+func (a *App) bumpDocSaveRev(d *buffers.Doc) {
+	if d == nil || a.saveRevs == nil {
+		return
+	}
+	if sig := a.saveRevs[d]; sig != nil {
+		sig.Update(func(v int) int { return v + 1 })
+	}
+}
+
+func (a *App) deleteDocSaveRev(d *buffers.Doc) {
+	if d == nil || a.saveRevs == nil {
+		return
+	}
+	delete(a.saveRevs, d)
+}
+
+func (a *App) pendingSaveIntent(d *buffers.Doc) saveIntent {
+	if d == nil || a.pendingSaves == nil {
+		return saveIntentNone
+	}
+	if ps := a.pendingSaves[d]; ps != nil {
+		return ps.intent
+	}
+	return saveIntentNone
+}
+
+func (a *App) recordPendingSave(d *buffers.Doc, intent saveIntent, onAbort func()) {
+	if d == nil || (intent == saveIntentNone && onAbort == nil) {
+		return
+	}
+	if a.pendingSaves == nil {
+		a.pendingSaves = map[*buffers.Doc]*pendingSave{}
+	}
+	ps := a.pendingSaves[d]
+	if ps == nil {
+		ps = &pendingSave{}
+		a.pendingSaves[d] = ps
+	}
+	if intent > ps.intent {
+		ps.intent = intent
+	}
+	if onAbort != nil {
+		if ps.onAbort == nil {
+			ps.onAbort = onAbort
+		} else {
+			prev := ps.onAbort
+			ps.onAbort = func() {
+				prev()
+				onAbort()
+			}
+		}
+	}
+}
+
+func (a *App) clearPendingSave(d *buffers.Doc, runAbort bool) {
+	if d == nil || a.pendingSaves == nil {
+		return
+	}
+	ps := a.pendingSaves[d]
+	delete(a.pendingSaves, d)
+	if ps == nil {
+		return
+	}
+	if ps.intent == saveIntentQuit {
+		a.pendingQuit = false
+	}
+	if runAbort && ps.onAbort != nil {
+		ps.onAbort()
+	}
+}
+
+func (a *App) settlePendingSave(bundle *projectBundle, owner *buffers.Manager, rel string, d *buffers.Doc, wroteOK bool) {
+	if d == nil || a.pendingSaves == nil {
+		return
+	}
+	ps := a.pendingSaves[d]
+	delete(a.pendingSaves, d)
+	if ps == nil {
+		return
+	}
+	if !a.bundleIsActive(bundle) || !a.docStillOpen(owner, rel, d) {
+		if ps.intent == saveIntentQuit {
+			a.pendingQuit = false
+		}
+		return
+	}
+	if !wroteOK {
+		if ps.intent == saveIntentQuit {
+			a.pendingQuit = false
+		}
+		if ps.onAbort != nil {
+			ps.onAbort()
+		}
+		return
+	}
+	if d.Buffer.Modified() {
+		// Edits typed while the save was in flight keep the doc open and abort quit.
+		if ps.intent == saveIntentQuit {
+			a.pendingQuit = false
+		}
+		return
+	}
+	switch ps.intent {
+	case saveIntentCloseTab:
+		a.closeDocNow(d.Rel)
+		a.pushClosed(d.Rel)
+	case saveIntentQuit:
+		if a.pendingQuit {
+			a.continueQuitAfterSave()
+		}
+	}
+}
+
+func (a *App) continueQuitAfterSave() {
+	if !a.pendingQuit {
+		return
+	}
+	if len(a.dirtyDocs()) > 0 {
+		if a.confirmQuit() {
+			a.pendingQuit = false
+			a.triggerWindowClose()
+		}
+		return
+	}
+	a.pendingQuit = false
+	a.triggerWindowClose()
+}
+
+func (a *App) triggerWindowClose() {
+	if a.quitTriggerFn != nil {
+		a.quitTriggerFn()
+		return
+	}
+	if a.orchestrator != nil {
+		if e := a.orchestrator.entryForApp(a); e != nil && e.win != nil {
+			e.win.Close()
+			return
+		}
+	}
+	if wins := mygo.Windows(); len(wins) == 1 {
+		wins[0].Close()
+	}
+}
+
+// saveDoc saves d through the guarded entry.
 func (a *App) saveDoc(d *buffers.Doc) bool {
-	return a.saveDocMode(d, false)
+	return a.saveDocWithOptions(d, saveOptions{})
 }
 
 // saveDocMode is saveDoc with the guard optionally forced off:
-// the Overwrite resolution and the Save-As-to-same-name landing
+// the Overwrite resolution and the Save-As-to-same-name landing.
 func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
+	return a.saveDocWithOptions(d, saveOptions{force: force})
+}
+
+func (a *App) saveDocWithOptions(d *buffers.Doc, opts saveOptions) bool {
 	if d.External() {
 		a.toastMsg(locales.ToastExternalFileReadonly())
 		return false
@@ -55,13 +251,16 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 		a.toastMsg(locales.ToastTruncatedReadonly())
 		return false
 	}
-	steps := a.saveChainSteps(d)
+	var steps []saveChainStep
+	if !opts.skipChain {
+		steps = a.saveChainSteps(d)
+	}
 	// Remote transports pay a network round trip for every Stat/Read/
 	// Write: the whole save (conflict guard included) runs off the UI.
 	if a.saveIsRemote() {
-		return a.saveDocRemote(d, force, steps)
+		return a.saveDocRemoteOpts(d, opts, steps)
 	}
-	if !force && a.bufs != nil && d.Buffer.Modified() {
+	if !opts.force && a.bufs != nil && (d.Buffer.Modified() || opts.checkClean) {
 		if kind := a.bufs.CheckSaveConflict(d); kind != buffers.SaveOK {
 			msg := locales.DialogSaveConflictChanged(d.DisplayPath())
 			if kind == buffers.SaveGone {
@@ -69,37 +268,58 @@ func (a *App) saveDocMode(d *buffers.Doc, force bool) bool {
 			}
 			switch a.askSaveConflict(msg) {
 			case saveConflictOverwrite:
-				return a.saveDocMode(d, true)
+				opts.force = true
+				return a.saveDocWithOptions(d, opts)
 			case saveConflictReload:
 				if kind == buffers.SaveGone {
-					// Nothing to reload: close the tab
-					// LSP untrack, tabs/session refresh).
+					// Nothing to reload: close the tab.
+					a.clearPendingSave(d, false)
 					a.closeDocNow(d.Rel)
 					a.pushClosed(d.Rel)
 					return true
 				}
 				if err := a.bufs.Reload(d); err != nil {
 					a.toastError(locales.ToastSaveError(err.Error()))
+					a.clearPendingSave(d, false)
 					return false
 				}
+				a.clearPendingSave(d, false)
+				a.bumpDocSaveRev(d)
 				a.rootsVersion.Update(func(v int) int { return v + 1 })
 				a.refreshGitSoon()
 				return true
 			case saveConflictSaveAs:
+				a.clearPendingSave(d, true)
+				if opts.onAbort != nil {
+					opts.onAbort()
+				}
 				a.saveAsFor(d)
 				return false // resolved elsewhere; a batch stops here
 			default: // Cancel / Esc / dismissed: abort, stay dirty
+				a.clearPendingSave(d, true)
+				if opts.onAbort != nil {
+					opts.onAbort()
+				}
 				return false
 			}
 		}
 	}
 	if len(steps) == 0 {
-		return a.saveDocPlain(d)
+		ok := a.saveDocPlain(d)
+		if !ok {
+			a.clearPendingSave(d, true)
+			if opts.onAbort != nil {
+				opts.onAbort()
+			}
+			return false
+		}
+		return true
 	}
+	a.recordPendingSave(d, opts.intent, opts.onAbort)
 	if a.saveChainInFlight[d] {
 		return true
 	}
-	a.startSaveChain(a.activeBundle, d, steps, force)
+	a.startSaveChain(a.activeBundle, d, steps, opts.force)
 	return true
 }
 
@@ -150,10 +370,12 @@ func (a *App) startSaveChain(bundle *projectBundle, d *buffers.Doc, steps []save
 					owner = bundle.bufs
 				}
 				if owner == nil {
+					a.clearPendingSave(d, false)
 					return
 				}
-				// Closed mid-chain: never write a doc that is no
+				// Closed mid-chain: never write a doc that is no longer open.
 				if cur, open := owner.Get(d.Rel); !open || cur != d {
+					a.clearPendingSave(d, false)
 					return
 				}
 				a.settleDocSave(bundle, owner, d, force)
@@ -226,7 +448,7 @@ func (a *App) startSaveChain(bundle *projectBundle, d *buffers.Doc, steps []save
 // remote transports the guard+write is delegated back off the UI thread.
 func (a *App) settleDocSave(bundle *projectBundle, owner *buffers.Manager, d *buffers.Doc, force bool) {
 	if a.bundleIsActive(bundle) && a.saveIsRemote() {
-		a.saveDocRemote(d, force, nil)
+		a.saveDocRemoteOpts(d, saveOptions{force: true}, nil)
 		return
 	}
 	if !force && a.bundleIsActive(bundle) && d.Buffer.Modified() {
@@ -239,35 +461,44 @@ func (a *App) settleDocSave(bundle *projectBundle, owner *buffers.Manager, d *bu
 			case saveConflictOverwrite:
 			case saveConflictReload:
 				if kind == buffers.SaveGone {
+					a.clearPendingSave(d, false)
 					a.closeDocNow(d.Rel)
 					a.pushClosed(d.Rel)
 					return
 				}
 				if err := owner.Reload(d); err != nil {
 					a.toastError(locales.ToastSaveError(err.Error()))
+					a.clearPendingSave(d, false)
 					return
 				}
+				a.clearPendingSave(d, false)
+				a.bumpDocSaveRev(d)
 				a.rootsVersion.Update(func(v int) int { return v + 1 })
 				a.refreshGitSoon()
 				return
 			case saveConflictSaveAs:
+				a.clearPendingSave(d, true)
 				a.saveAsFor(d)
 				return
 			default: // Cancel: stay dirty, write nothing
+				a.clearPendingSave(d, true)
 				return
 			}
 		}
 	}
 	if a.bundleIsActive(bundle) {
-		a.saveDocPlain(d)
+		ok := a.saveDocPlain(d)
+		a.settlePendingSave(bundle, owner, d.Rel, d, ok)
 	} else {
+		a.clearPendingSave(d, false)
 		a.saveDocBundlePlain(bundle, d)
 	}
 }
 
 // afterSaveHooks runs the post-write UI refresh shared by local and
-// remote saves (LSP DidSave, symbols, git and search).
+// remote saves (save-rev signal, LSP DidSave, symbols, git and search).
 func (a *App) afterSaveHooks(d *buffers.Doc) {
+	a.bumpDocSaveRev(d)
 	if a.lspm != nil {
 		a.lspm.DidSave(d.URI())
 	}
