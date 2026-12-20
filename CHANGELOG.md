@@ -3,6 +3,20 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 格式，版本号见
 `mygo.json` 的 `version`。
 
+## [2.1.0] - 2026-12-20
+
+### 优化
+
+- **搜索与快速打开热路径提速**：`findLiteral` 预折叠 query 并增加 ASCII 零分配快扫与 Unicode 流式匹配；`matchBufferContent` 改为行迭代免 `strings.Split`；脏缓冲扫描移入后台线程（UI 线程仅取 `Snapshot()`）；流式搜索在入队时一次性标注命中区间，不再每 80ms 重扫累计列表；新增 `picker_fuzzy.go` 的 `fuzzyMatcher` 预计算 query rune 并走 ASCII 快路径。
+- **远程项目主路径异步化**：SCM `openDiff`/`openDiffPreview`/`openDiffAtLine`、编辑器窗跳转、Markdown 相对链接与远端新建文件统一异步预拉后再落地（`preloadDocThen` 前移 ticket 取消在途请求）；重连 `redialRemoteVariant` 在后台 `prefetchRemoteRestore` 后再提交 bundle 重建与文档恢复；远程 `.vsgo/settings.json` 写入改为按 bundle 串行后台队列；`applyEditsThen` 后台预拉未打开的远程目标文件。
+
+### 修复
+
+- **资源管理器文件夹收回动画与箭头同步**：收回文件夹时，子列表收起期间保持 `treeViewOpen` 行挂载并播放折叠动画；左侧箭头旋转改为结合 `treeCollapseVer` 与 `treeOpen.Has(rel)`，点击收回的同一帧即同步从 `90°` 转回 `0°`，不再等子列表收完才转。同步新增 `treeViewNodeAt` 对齐 `arrow.OnClick` 索引，避免上方折叠中点错行。
+- **远程设置与保存链可靠性加固**：`folderPrefTail` 按 `projectBundle` 隔离并在 `bg.Go` 顶层 `defer close(next)`、等待前序时响应 `ctx.Done()`；`writeFolderPrefs` 透传解析错误（不再因手改错类型字段把内存 `a.folder` 清零）；`applyEditsThenGuard` 在 `saveStepTimeout` 超时或文档版本变更后丢弃迟到的远程预拉编辑。
+- **LSP 与 Git Graph 稳定性修复**：`lsp.Manager.rootMarkerExists` 改用管理器 `lifeCtx` 且仅对 `os.ErrNotExist` 写负缓存，避免瞬时 SSH 超时/抖动中毒 30s；`gitGraphWideCell` 改为监听 `commitListModel.rev`，修复同 hash 同条数但车道几何变化时不重绘；移除 `writeSettingsPartitionsData` 外层重复的 3 次重试。
+- **防御性加固**：`Local.Rename` / `SSH.Rename` 补齐 `CleanRel` 校验（拒绝空串、`.`、逃逸与绝对路径）；macOS `trash` 命令补 `--`；`tree_drag.go` 本地 `Stat` 改用 `a.gitCtx()`。
+
 ## [2.0.3] - 2026-12-19
 
 ### 修复
