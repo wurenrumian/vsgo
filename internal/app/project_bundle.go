@@ -30,15 +30,16 @@ type projectBundle struct {
 	desc RecentProject
 	name string // RootAbs of the (last) transport; "" while stub
 
-	t       transport.Transport
-	proj    *workspace.Project
-	bufs    *buffers.Manager
-	git     *gitsvc.Service
-	lspm    *lsp.Manager
-	ctx     context.Context
-	cancel  context.CancelFunc
-	watcher *localWatcher
-	folder  folderPrefs
+	t              transport.Transport
+	proj           *workspace.Project
+	bufs           *buffers.Manager
+	git            *gitsvc.Service
+	lspm           *lsp.Manager
+	ctx            context.Context
+	cancel         context.CancelFunc
+	watcher        *localWatcher
+	folder         folderPrefs
+	folderPrefTail chan struct{}
 
 	remoteCfg         transport.SSHConfig
 	remoteLabel       string

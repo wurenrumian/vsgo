@@ -381,7 +381,7 @@ func (a *App) promptNewFile(dir string) {
 					if dir != "." {
 						a.treeOpen.Add(dir)
 					}
-					a.openRel(rel, nil, false)
+					a.openRelAsync(rel, nil, false, false)
 				})
 			})
 			return

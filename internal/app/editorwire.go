@@ -758,12 +758,14 @@ func (a *App) jumpToLocationInEditorWindow(ew *editorWindow, loc lsp.Location) b
 	if !ok {
 		return false
 	}
-	t := a.openInEditorWindow(rel, nil)
-	if t == nil || t.doc == nil {
-		return false
-	}
-	a.activeEditorWindow = ew
-	a.gotoLocation(t.doc, loc)
+	a.preloadDocThen(rel, func() {
+		t := a.openInEditorWindow(rel, nil)
+		if t == nil || t.doc == nil {
+			return
+		}
+		a.activeEditorWindow = ew
+		a.gotoLocation(t.doc, loc)
+	})
 	return true
 }
 

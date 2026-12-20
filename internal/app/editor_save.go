@@ -420,12 +420,14 @@ func (a *App) startSaveChain(bundle *projectBundle, d *buffers.Doc, steps []save
 			// Apply on the UI thread and wait before returning.
 			done := make(chan bool, 1)
 			a.postRun(func() {
-				if aborted.Load() || !a.bundleIsActive(bundle) || d.Buffer.Version() != ver {
+				stillValid := func() bool {
+					return !aborted.Load() && d.Buffer.Version() == ver
+				}
+				if !a.bundleIsActive(bundle) || !stillValid() {
 					done <- false
 					return
 				}
-				a.applyEdits(edits)
-				done <- true
+				a.applyEditsThenGuard(edits, stillValid, func() { done <- true })
 			})
 			select {
 			case ok := <-done:

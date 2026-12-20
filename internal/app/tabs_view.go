@@ -600,7 +600,7 @@ func (a *App) handleMarkdownLink(doc *buffers.Doc, scrollAnchor func(string) boo
 	}
 	if rel, ok := markdownRelativeRel(doc.Rel, dest); ok {
 		a.pushCurrent()
-		a.openRel(rel, nil, false)
+		a.openRelAsync(rel, nil, false, false)
 	}
 }
 

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -14,6 +13,8 @@ import (
 
 	"github.com/egoist/mygo/ui/editor"
 
+	"vsgo/internal/bg"
+	"vsgo/internal/locales"
 	isettings "vsgo/internal/settings"
 	"vsgo/internal/transport"
 )
@@ -164,31 +165,6 @@ func settingsFileModTime(path string) time.Time { return isettings.FileModTime(p
 
 // folderPrefs aliases isettings.FolderPrefs directly (no manual mirror).
 type folderPrefs = isettings.FolderPrefs
-
-// loadFolderPrefs reads .vsgo/settings.json through the project's own transport.
-func loadFolderPrefs(t transport.Transport) folderPrefs {
-	return loadFolderPrefsCtx(context.Background(), t)
-}
-
-func loadFolderPrefsCtx(ctx context.Context, t transport.Transport) folderPrefs {
-	if t == nil {
-		return folderPrefs{}
-	}
-	data, err := t.Read(ctx, folderSettingsRel)
-	if err != nil {
-		return folderPrefs{}
-	}
-	fp, err := parseFolderPrefs(data)
-	if err != nil {
-		return folderPrefs{}
-	}
-	return fp
-}
-
-// parseFolderPrefs delegates directly to isettings.ParseFolderPrefs.
-func parseFolderPrefs(data []byte) (folderPrefs, error) {
-	return isettings.ParseFolderPrefs(data)
-}
 
 // effectiveThemeMode is the theme in force: the folder's override when
 // it set one, else the user's choice.
@@ -812,29 +788,47 @@ func (a *App) mutateFolderPref(key string, raw json.RawMessage, clear bool) erro
 	}
 	t := a.proj.T
 	ctx := a.gitCtx()
-	m, err := readFolderSettingsMapCtx(ctx, t)
-	if err != nil {
-		return err
+	if isLocalTransport(t) {
+		fp, err := writeFolderPrefs(ctx, t, key, raw, clear)
+		if err != nil {
+			return err
+		}
+		a.applyFolderPrefs(fp, key)
+		return nil
 	}
-	if clear {
-		delete(m, key)
-	} else {
-		m[key] = append(json.RawMessage(nil), raw...)
+	bundle := a.activeBundle
+	var prev chan struct{}
+	next := make(chan struct{})
+	if bundle != nil {
+		prev = bundle.folderPrefTail
+		bundle.folderPrefTail = next
 	}
-	data, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := t.MkdirAll(path.Dir(folderSettingsRel)); err != nil {
-		return err
-	}
-	if err := t.Write(ctx, folderSettingsRel, data); err != nil {
-		return err
-	}
-	a.folder = loadFolderPrefsCtx(ctx, t)
-	a.refreshLSPBundleSnapshot(a.activeBundle)
-	a.invalidateLSPFolderCache(a.activeBundle)
-	a.applySettingsKey(key)
+	bg.Go(func() {
+		defer close(next)
+		if prev != nil {
+			select {
+			case <-prev:
+			case <-ctx.Done():
+				return
+			}
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		fp, err := writeFolderPrefs(ctx, t, key, raw, clear)
+		a.postRun(func() {
+			if ctx.Err() != nil || !a.bundleTransportActive(bundle, t) {
+				return
+			}
+			if err == nil {
+				a.applyFolderPrefs(fp, key)
+			} else {
+				a.toastError(locales.ToastSettingsError(key, err.Error()))
+			}
+			a.panelSyncSignals()
+			a.panelBump()
+		})
+	})
 	return nil
 }
 

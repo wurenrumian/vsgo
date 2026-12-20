@@ -1,12 +1,15 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"path"
 	"path/filepath"
 	"strings"
 	"time"
 
+	"vsgo/internal/bg"
+	"vsgo/internal/buffers"
 	"vsgo/internal/locales"
 	"vsgo/internal/settings"
 	"vsgo/internal/transport"
@@ -278,13 +281,85 @@ func (a *App) captureRemoteDocs() []remoteDocSnapshot {
 	return out
 }
 
+type remoteRestoreFetch struct {
+	have      bool
+	recreated bool
+	data      []byte
+	info      transport.Info
+	errMsg    string
+	isErr     bool
+}
+
+// prefetchRemoteRestore reads and, when needed, recreates reconnect
+// documents off the UI thread; restoreRemoteDocsFrom applies the result.
+func prefetchRemoteRestore(ctx context.Context, t transport.Transport, docs []remoteDocSnapshot) []remoteRestoreFetch {
+	out := make([]remoteRestoreFetch, len(docs))
+	if t == nil || len(docs) == 0 {
+		return out
+	}
+	bufs := buffers.NewManager(t)
+	for i, s := range docs {
+		if s.Untitled {
+			continue
+		}
+		if ctx.Err() != nil {
+			return out
+		}
+		data, info, err := bufs.FetchFile(ctx, s.Rel)
+		if err == nil {
+			if ctx.Err() != nil {
+				return out
+			}
+			out[i] = remoteRestoreFetch{have: true, data: data, info: info}
+			continue
+		}
+		if ctx.Err() != nil {
+			return out
+		}
+		if !s.Modified {
+			continue // clean doc, deleted on host: nothing to lose
+		}
+		// Dirty doc deleted on the host while offline: recreate it first.
+		if werr := t.Write(ctx, s.Rel, []byte(s.Text)); werr != nil {
+			if ctx.Err() != nil {
+				return out
+			}
+			out[i] = remoteRestoreFetch{
+				errMsg: locales.ToastRemoteDocDeletedRecreateFailed(s.Rel, werr.Error()),
+				isErr:  true,
+			}
+			continue
+		}
+		data, info, err = bufs.FetchFile(ctx, s.Rel)
+		if err != nil {
+			if ctx.Err() != nil {
+				return out
+			}
+			out[i] = remoteRestoreFetch{
+				errMsg: locales.ToastRemoteDocDeletedReopenFailed(s.Rel, err.Error()),
+				isErr:  true,
+			}
+			continue
+		}
+		if ctx.Err() != nil {
+			return out
+		}
+		out[i] = remoteRestoreFetch{have: true, recreated: true, data: data, info: info}
+	}
+	return out
+}
+
 // restoreRemoteDocs reopens the captured tabs on the reconnected transport.
 func (a *App) restoreRemoteDocs(docs []remoteDocSnapshot, active string) {
+	a.restoreRemoteDocsFrom(docs, active, nil)
+}
+
+func (a *App) restoreRemoteDocsFrom(docs []remoteDocSnapshot, active string, fetches []remoteRestoreFetch) {
 	if a.bufs == nil {
 		return
 	}
 	activeKey := active
-	for _, s := range docs {
+	for i, s := range docs {
 		if s.Untitled {
 			d := a.bufs.NewUntitled()
 			if s.Text != "" {
@@ -298,21 +373,48 @@ func (a *App) restoreRemoteDocs(docs []remoteDocSnapshot, active string) {
 		}
 		recreated := false
 		if _, ok := a.bufs.Get(s.Rel); !ok {
-			if _, err := a.bufs.Open(s.Rel); err != nil {
-				if !s.Modified {
-					continue // clean doc, deleted on host: nothing to lose
-				}
-				// Dirty doc deleted on the host while offline:
-				if werr := a.bufs.Transport().Write(a.gitCtx(), s.Rel, []byte(s.Text)); werr != nil {
-					a.toastError(locales.ToastRemoteDocDeletedRecreateFailed(s.Rel, werr.Error()))
-					continue
-				}
+			if fetches == nil {
 				if _, err := a.bufs.Open(s.Rel); err != nil {
-					a.toastError(locales.ToastRemoteDocDeletedReopenFailed(s.Rel, err.Error()))
+					if !s.Modified {
+						continue // clean doc, deleted on host: nothing to lose
+					}
+					if werr := a.bufs.Transport().Write(a.gitCtx(), s.Rel, []byte(s.Text)); werr != nil {
+						a.toastError(locales.ToastRemoteDocDeletedRecreateFailed(s.Rel, werr.Error()))
+						continue
+					}
+					if _, err := a.bufs.Open(s.Rel); err != nil {
+						a.toastError(locales.ToastRemoteDocDeletedReopenFailed(s.Rel, err.Error()))
+						continue
+					}
+					recreated = true
+					a.toastMsg(locales.ToastRemoteDocDeletedRecreated(s.Rel))
+				}
+			} else {
+				var f remoteRestoreFetch
+				if i < len(fetches) {
+					f = fetches[i]
+				}
+				if f.errMsg != "" {
+					if f.isErr {
+						a.toastError(f.errMsg)
+					} else {
+						a.toastMsg(f.errMsg)
+					}
 					continue
 				}
-				recreated = true
-				a.toastMsg(locales.ToastRemoteDocDeletedRecreated(s.Rel))
+				if !f.have {
+					continue
+				}
+				if _, err := a.bufs.OpenPreloaded(s.Rel, f.data, f.info); err != nil {
+					if f.recreated {
+						a.toastError(locales.ToastRemoteDocDeletedReopenFailed(s.Rel, err.Error()))
+					}
+					continue
+				}
+				recreated = f.recreated
+				if recreated {
+					a.toastMsg(locales.ToastRemoteDocDeletedRecreated(s.Rel))
+				}
 			}
 		}
 		d, ok := a.bufs.Get(s.Rel)
@@ -381,74 +483,106 @@ func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []
 			a.remoteState.Set(remoteStateConnected) // old session never went away
 			return
 		}
+		var layout *settings.LayoutSnapshot
+		preserveTarget := (*projectBundle)(nil)
 		if preserveDirty {
 			if docs == nil {
 				// Capture AFTER the dial succeeded, on the UI
 				docs, active = a.captureRemoteDocs(), a.activeRel.Peek()
 			}
-			layout := a.captureLayoutSnapshot()
-			if b := a.activeBundle; b != nil {
-				// swap in place, documents/snapshots survive.
-				a.rebuildBundleTransport(b, t)
-				a.restoreRemoteDocs(docs, active)
-				if layout != nil {
-					a.applySessionLayout(settings.Session{Layout: layout})
+			layout = a.captureLayoutSnapshot()
+			preserveTarget = a.activeBundle
+		}
+		apply := func(fetches []remoteRestoreFetch) {
+			if preserveDirty {
+				if b := a.activeBundle; b != nil {
+					// swap in place, documents/snapshots survive.
+					a.rebuildBundleTransport(b, t)
+					a.restoreRemoteDocsFrom(docs, active, fetches)
+					if layout != nil {
+						a.applySessionLayout(settings.Session{Layout: layout})
+					}
+					var rels []string
+					for _, s := range docs {
+						rels = append(rels, s.Rel)
+					}
+					a.prewarmBundleBase(b, rels)
+					a.recountDiagnostics()
+					a.prefetchTree(b.ctx, b.proj)
+					if a.gitState != nil && a.gitState.loading != nil {
+						a.gitState.loading.Set(true)
+					}
+					a.refreshGit()
+					a.markRemoteConnected(cfg, label, t)
+					a.serverText.Set("SSH " + a.remoteHost.Peek())
+					a.recordOpenProjects()
+					if successToast != nil {
+						a.toastMsg(successToast(a.remoteHost.Peek()))
+					}
+					return
 				}
-				var rels []string
-				for _, s := range docs {
-					rels = append(rels, s.Rel)
+			}
+			oldB := a.activeBundle
+			var nb *projectBundle
+			conn := t
+			if existing := a.bundleByKey(projectKeyFor(t)); existing != nil {
+				// Target root already resident (switch to "." or a
+				// subfolder): reuse its services and documents. Rebuilding
+				// its transport would discard resident docs, so keep it
+				// and close the redundant dialed connection.
+				usedDial := false
+				if !existing.built {
+					a.materializeBundle(existing, t)
+					usedDial = true
 				}
-				a.prewarmBundleBase(b, rels)
-				a.recountDiagnostics()
-				a.prefetchTree(b.ctx, b.proj)
-				if a.gitState != nil && a.gitState.loading != nil {
-					a.gitState.loading.Set(true)
+				nb = existing
+				a.activateBundle(nb)
+				if !usedDial {
+					_ = t.Close()
+					conn = existing.t // nil while disconnected: let auto-reconnect run
 				}
-				a.refreshGit()
-				a.markRemoteConnected(cfg, label, t)
-				a.serverText.Set("SSH " + a.remoteHost.Peek())
-				a.recordOpenProjects()
-				if successToast != nil {
-					a.toastMsg(successToast(a.remoteHost.Peek()))
-				}
-				return
+			} else {
+				nb = a.buildBundle(t, descForTransport(t))
+				a.activateBundle(nb)
+				a.enforceBundleLimit()
+			}
+			if oldB != nil && oldB != nb {
+				a.destroyBundle(oldB)
+			}
+			a.restoreRemoteDocsFrom(docs, active, fetches)
+			if conn != nil {
+				a.markRemoteConnected(cfg, label, conn)
+			}
+			a.serverText.Set("SSH " + a.remoteHost.Peek())
+			if successToast != nil {
+				a.toastMsg(successToast(a.remoteHost.Peek()))
 			}
 		}
-		oldB := a.activeBundle
-		var nb *projectBundle
-		conn := t
-		if existing := a.bundleByKey(projectKeyFor(t)); existing != nil {
-			// Target root already resident (switch to "." or a
-			// subfolder): reuse its services and documents. Rebuilding
-			// its transport would discard resident docs, so keep it
-			// and close the redundant dialed connection.
-			usedDial := false
-			if !existing.built {
-				a.materializeBundle(existing, t)
-				usedDial = true
-			}
-			nb = existing
-			a.activateBundle(nb)
-			if !usedDial {
-				_ = t.Close()
-				conn = existing.t // nil while disconnected: let auto-reconnect run
-			}
-		} else {
-			nb = a.buildBundle(t, descForTransport(t))
-			a.activateBundle(nb)
-			a.enforceBundleLimit()
+		if len(docs) > 0 && !isLocalTransport(t) {
+			ctx := a.gitCtx()
+			dialSeq := a.dialSeq
+			bg.Go(func() {
+				fetches := prefetchRemoteRestore(ctx, t, docs)
+				a.postRun(func() {
+					if ctx.Err() != nil || (guard != nil && !guard()) {
+						_ = t.Close()
+						return
+					}
+					if preserveTarget != nil {
+						if a.activeBundle != preserveTarget || preserveTarget.destroyed {
+							_ = t.Close()
+							return
+						}
+					} else if a.dialSeq != dialSeq {
+						_ = t.Close()
+						return
+					}
+					apply(fetches)
+				})
+			})
+			return
 		}
-		if oldB != nil && oldB != nb {
-			a.destroyBundle(oldB)
-		}
-		a.restoreRemoteDocs(docs, active)
-		if conn != nil {
-			a.markRemoteConnected(cfg, label, conn)
-		}
-		a.serverText.Set("SSH " + a.remoteHost.Peek())
-		if successToast != nil {
-			a.toastMsg(successToast(a.remoteHost.Peek()))
-		}
+		apply(nil)
 	}, func(err error) {
 		if onFailure != nil {
 			onFailure(err)

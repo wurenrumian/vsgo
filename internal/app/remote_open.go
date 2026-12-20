@@ -457,6 +457,7 @@ func (a *App) preloadAndJump(loc lsp.Location, pin bool) {
 // runs then on the UI thread once the doc is installed. Local or
 // already-open docs run then synchronously.
 func (a *App) preloadDocThen(rel string, then func()) {
+	ticket := a.remoteOpenGen.Next()
 	if a.bufs == nil || a.proj == nil || a.proj.T == nil || !a.saveIsRemote() {
 		then()
 		return
@@ -468,7 +469,6 @@ func (a *App) preloadDocThen(rel string, then func()) {
 	bundle := a.activeBundle
 	bufs := a.bufs
 	ctx := a.gitCtx()
-	ticket := a.remoteOpenGen.Next()
 	bg.Go(func() {
 		data, info, err := fetchRemoteFileWithBase(ctx, bundle, bufs, rel)
 		a.postRun(func() {

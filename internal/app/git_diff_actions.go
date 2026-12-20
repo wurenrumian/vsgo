@@ -20,19 +20,28 @@ func (a *App) OpenDiff() {
 }
 
 // openDiff opens the HEAD diff of rel as a tab in the focused group.
-func (a *App) openDiff(rel string) {
+func (a *App) openDiff(rel string) { a.openDiffThen(rel, nil) }
+
+// openDiffThen preloads a remote doc off the UI thread before landing
+// the diff tab, then runs after on that landing.
+func (a *App) openDiffThen(rel string, after func()) {
 	if rel == "" {
 		return
 	}
-	d := a.openRel(rel, nil, false)
-	if d == nil {
-		return
-	}
-	g := a.focusedGroupPeek()
-	if g == nil {
-		return
-	}
-	a.openDiffTab(g, diffGroupTab(rel), false)
+	a.preloadDocThen(rel, func() {
+		d := a.openRel(rel, nil, false)
+		if d == nil {
+			return
+		}
+		g := a.focusedGroupPeek()
+		if g == nil {
+			return
+		}
+		a.openDiffTab(g, diffGroupTab(rel), false)
+		if after != nil {
+			after()
+		}
+	})
 }
 
 // openDiffPreview opens rel's file preview and working-tree diff preview
@@ -41,14 +50,16 @@ func (a *App) openDiffPreview(rel string) {
 	if rel == "" {
 		return
 	}
-	if a.openPreviewRel(rel, nil) == nil {
-		return
-	}
-	g := a.focusedGroupPeek()
-	if g == nil {
-		return
-	}
-	a.openDiffTab(g, diffGroupTab(rel), true)
+	a.preloadDocThen(rel, func() {
+		if a.openPreviewRel(rel, nil) == nil {
+			return
+		}
+		g := a.focusedGroupPeek()
+		if g == nil {
+			return
+		}
+		a.openDiffTab(g, diffGroupTab(rel), true)
+	})
 }
 
 func (a *App) isPreviewDiffTab(t groupTab) bool {
@@ -225,20 +236,21 @@ func (a *App) openDiffAtLine(rel string, newLine1 int) {
 	if rel == "" {
 		return
 	}
-	a.openDiff(rel)
-	g := a.focusedGroupPeek()
-	if g == nil {
-		return
-	}
-	t := diffGroupTab(rel)
-	if ds := g.Diffs[t.ID]; ds != nil {
-		a.jumpDiffToLine(g, t.ID, ds, newLine1)
-		return
-	}
-	if g.PendingHunkLine == nil {
-		g.PendingHunkLine = map[string]int{}
-	}
-	g.PendingHunkLine[t.ID] = newLine1
+	a.openDiffThen(rel, func() {
+		g := a.focusedGroupPeek()
+		if g == nil {
+			return
+		}
+		t := diffGroupTab(rel)
+		if ds := g.Diffs[t.ID]; ds != nil {
+			a.jumpDiffToLine(g, t.ID, ds, newLine1)
+			return
+		}
+		if g.PendingHunkLine == nil {
+			g.PendingHunkLine = map[string]int{}
+		}
+		g.PendingHunkLine[t.ID] = newLine1
+	})
 }
 
 func (a *App) jumpDiffToLine(g *editorGroup, tabID string, ds *editor.DiffState, newLine1 int) {

@@ -13,13 +13,99 @@ import (
 	"vsgo/internal/buffers"
 	"vsgo/internal/locales"
 	"vsgo/internal/lsp"
+	"vsgo/internal/transport"
 
 	"github.com/egoist/mygo/ui/editor"
 )
 
 // applyEdits applies WorkspaceEdit-style edits (format, rename) to the
 // open buffers, one undo step per file. Must run on the UI thread.
-func (a *App) applyEdits(edits []lsp.Edit) {
+func (a *App) applyEdits(edits []lsp.Edit) { a.applyEditsThen(edits, nil) }
+
+// applyEditsThen preloads unopened remote targets off the UI thread
+// before applying edits and calling after once they landed.
+func (a *App) applyEditsThen(edits []lsp.Edit, after func()) {
+	a.applyEditsThenGuard(edits, nil, after)
+}
+
+func (a *App) applyEditsThenGuard(edits []lsp.Edit, stillValid func() bool, after func()) {
+	finish := func() {
+		if after != nil {
+			after()
+		}
+	}
+	if len(edits) == 0 || a.proj == nil || a.proj.T == nil || a.bufs == nil || !a.saveIsRemote() {
+		a.applyEditsNow(edits)
+		finish()
+		return
+	}
+	t := a.proj.T
+	bufs := a.bufs
+	bundle := a.activeBundle
+	var missing []string
+	seen := map[string]bool{}
+	for _, e := range edits {
+		rel, ok := t.URIToRel(e.URI)
+		if !ok {
+			continue
+		}
+		if _, open := bufs.Get(rel); open || seen[rel] {
+			continue
+		}
+		seen[rel] = true
+		missing = append(missing, rel)
+	}
+	if len(missing) == 0 {
+		a.applyEditsNow(edits)
+		finish()
+		return
+	}
+	ctx := a.gitCtx()
+	bg.Go(func() {
+		type fetched struct {
+			rel  string
+			data []byte
+			info transport.Info
+			err  error
+		}
+		got := make([]fetched, len(missing))
+		for i, rel := range missing {
+			if ctx.Err() != nil {
+				break
+			}
+			data, info, err := fetchRemoteFileWithBase(ctx, bundle, bufs, rel)
+			got[i] = fetched{rel: rel, data: data, info: info, err: err}
+		}
+		a.postRun(func() {
+			if ctx.Err() != nil || !a.bundleIsActive(bundle) || a.bufs != bufs || a.proj == nil || a.proj.T != t || (stillValid != nil && !stillValid()) {
+				finish()
+				return
+			}
+			for _, f := range got {
+				if f.err != nil {
+					if !errors.Is(f.err, buffers.ErrTooLarge) {
+						a.toastError(f.err.Error())
+					}
+					continue
+				}
+				_, _ = bufs.OpenPreloaded(f.rel, f.data, f.info)
+			}
+			filtered := make([]lsp.Edit, 0, len(edits))
+			for _, e := range edits {
+				if rel, ok := t.URIToRel(e.URI); ok {
+					if _, open := bufs.Get(rel); !open {
+						continue
+					}
+				}
+				filtered = append(filtered, e)
+			}
+			a.applyEditsNow(filtered)
+			finish()
+		})
+	})
+}
+
+func (a *App) applyEditsNow(edits []lsp.Edit) {
 	byURI := map[string][]lsp.Edit{}
 	var order []string
 	for _, e := range edits {

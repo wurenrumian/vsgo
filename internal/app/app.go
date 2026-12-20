@@ -118,6 +118,10 @@ type App struct {
 	treeRenameRel     *ui.Signal[string]
 	treeRenameInput   *ui.Signal[string]
 	treeOpen          *ui.Set[string]
+	treeViewOpen      *ui.Set[string]
+	treeCollapsing    map[string]time.Time
+	treeCollapseVer   *ui.Signal[int]
+	treeCollapseLoop  *ui.FrameLoop
 	rootsVersion      *ui.Signal[int]
 	tabs              *ui.Signal[[]*buffers.Doc]
 	activeRel         *ui.Signal[string]
@@ -336,6 +340,9 @@ func newApp(hub *runtimeHub) *App {
 		treeRenameRel:   ui.NewSignal(""),
 		treeRenameInput: ui.NewSignal(""),
 		treeOpen:        ui.NewSet[string](),
+		treeViewOpen:    ui.NewSet[string](),
+		treeCollapsing:  map[string]time.Time{},
+		treeCollapseVer: ui.NewSignal(0),
 		projectName:     ui.NewSignal(""),
 		rootsVersion:    ui.NewSignal(0),
 		tabs:            ui.NewSignalFunc([]*buffers.Doc(nil), func(a, b []*buffers.Doc) bool { return slices.Equal(a, b) }),
