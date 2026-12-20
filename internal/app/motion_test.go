@@ -1,6 +1,9 @@
 package app
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -8,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"vsgo/internal/locales"
+	"vsgo/internal/transport"
 )
 
 func TestMotionTokens(t *testing.T) {
@@ -486,6 +490,138 @@ func TestMotionTreeExpandAnimates(t *testing.T) {
 	settleMotion(t, tt)
 	if treeFolderExpanded(a, "src") {
 		t.Fatal("src should be collapsed")
+	}
+}
+
+func TestMotionTreeLargeCollapseAnimatesChildrenOut(t *testing.T) {
+	dir := tempDirRetry(t)
+	big := filepath.Join(dir, "big")
+	if err := os.MkdirAll(big, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 80 {
+		if err := os.WriteFile(filepath.Join(big, fmt.Sprintf("f%03d.txt", i)), []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := range 12 {
+		if err := os.WriteFile(filepath.Join(dir, fmt.Sprintf("z%02d.txt", i)), []byte("x\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.OpenProjectSoon(lt)
+	tt := ui.NewTester(a.View, 1200, 800)
+	t.Cleanup(tt.Close)
+	tt.Advance(200 * time.Millisecond)
+	waitTreePrefetched(t, tt, a)
+	settleMotion(t, tt)
+	if err := tt.Click("big"); err != nil {
+		t.Fatal(err)
+	}
+	settleMotion(t, tt)
+	full, ok := tt.Find("f005.txt")
+	if !ok || full.H <= 1 {
+		t.Fatalf("f005.txt before collapse = %+v ok=%v", full, ok)
+	}
+	if err := tt.Click("big"); err != nil {
+		t.Fatal(err)
+	}
+	if a.treeOpen.PeekHas("big") {
+		t.Fatal("big should be collapsed logically at once")
+	}
+	if !tt.Animating() {
+		t.Fatal("collapsing a file tree folder did not animate")
+	}
+	tt.Advance(32 * time.Millisecond)
+	mid, ok := tt.Find("f005.txt")
+	if !ok {
+		t.Fatal("collapsing child row vanished instead of folding out")
+	}
+	if mid.Y >= full.Y-0.5 {
+		t.Fatalf("collapsing child row did not move up: fullY=%.2f midY=%.2f", full.Y, mid.Y)
+	}
+	settleMotion(t, tt)
+	if _, ok := tt.Find("f005.txt"); ok || tt.HasExactText("f005.txt") {
+		t.Fatal("collapsed child row still present after animation")
+	}
+	if got := len(a.visibleTreeNodes()); got == 0 || tt.HasExactText("f000.txt") {
+		t.Fatalf("collapsed subtree rows still visible; nodes=%d texts=%q", got, tt.Texts())
+	}
+	if !tt.HasExactText("z05.txt") {
+		t.Fatal("row below the collapsed folder missing after animation")
+	}
+	if len(a.treeCollapsing) != 0 {
+		t.Fatalf("collapse animation state stuck: %v", a.treeCollapsing)
+	}
+}
+
+func TestMotionTreeChevronRotatesWithCollapse(t *testing.T) {
+	a, tt := openTreeApp(t)
+	waitTreePrefetched(t, tt, a)
+	settleMotion(t, tt)
+	if err := tt.Click("src"); err != nil {
+		t.Fatal(err)
+	}
+	settleMotion(t, tt)
+	rect, ok := tt.Find("src")
+	if !ok {
+		t.Fatal("src row not found")
+	}
+	// Sample the 16px chevron box left of the folder icon.
+	sample := func() []uint8 {
+		img := tt.Image()
+		x0, x1 := max(int(rect.X)+8, img.Bounds().Min.X), min(int(rect.X)+24, img.Bounds().Max.X)
+		y0, y1 := max(int(rect.Y), img.Bounds().Min.Y), min(int(rect.Y+rect.H), img.Bounds().Max.Y)
+		var out []uint8
+		for y := y0; y < y1; y++ {
+			for x := x0; x < x1; x++ {
+				r, g, b, al := img.At(x, y).RGBA()
+				out = append(out, uint8(r>>8), uint8(g>>8), uint8(b>>8), uint8(al>>8))
+			}
+		}
+		return out
+	}
+	openPixels := sample()
+	if err := tt.Click("src"); err != nil {
+		t.Fatal(err)
+	}
+	if a.treeOpen.PeekHas("src") {
+		t.Fatal("src should be collapsed logically at once")
+	}
+	tt.Advance(48 * time.Millisecond)
+	if !a.treeViewOpen.PeekHas("src") {
+		t.Fatal("expected src to remain in treeViewOpen mid-collapse")
+	}
+	// treeViewNodeAt must keep matching ui.Tree's rows while children animate out.
+	viewNodes := a.visibleTreeNodesFor(a.treeViewOpen)
+	if len(viewNodes) <= len(a.visibleTreeNodes()) {
+		t.Fatalf("expected collapsing children in treeViewOpen: view=%d logical=%d", len(viewNodes), len(a.visibleTreeNodes()))
+	}
+	for i, want := range viewNodes {
+		got, ok := a.treeViewNodeAt(i)
+		if !ok || got.Rel != want.Rel {
+			t.Fatalf("treeViewNodeAt(%d) = (%+v, %v), want %q", i, got, ok, want.Rel)
+		}
+	}
+	midPixels := sample()
+	diff := 0
+	for i := range openPixels {
+		if openPixels[i] != midPixels[i] {
+			diff++
+		}
+	}
+	if diff == 0 {
+		t.Fatal("chevron did not start rotating while folder list was still collapsing")
+	}
+	settleMotion(t, tt)
+	if u := tt.Untracked(); len(u) > 0 {
+		t.Fatalf("untracked signal reads: %+v", u)
 	}
 }
 

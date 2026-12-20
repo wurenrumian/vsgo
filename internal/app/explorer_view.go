@@ -3,6 +3,7 @@ package app
 import (
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -13,22 +14,6 @@ import (
 	"vsgo/internal/locales"
 	"vsgo/internal/workspace"
 )
-
-// collapseTree clears every expanded folder (Explorer "Collapse").
-func (a *App) collapseTree() {
-	a.treeOpen.Clear()
-	a.pruneTreeMulti()
-	a.saveSessionSoon()
-}
-
-// toggleTreeFolder flips a folder's expansion with every side effect the
-// tree needs: selection pruning, watchers for newly shown dirs, session.
-func (a *App) toggleTreeFolder(rel string) {
-	a.treeOpen.Toggle(rel)
-	a.pruneTreeMulti()
-	a.syncWatches()
-	a.saveSessionSoon()
-}
 
 // refreshExplorer re-reads the whole tree from disk and refreshes git
 func (a *App) refreshExplorer() {
@@ -110,6 +95,10 @@ func (a *App) autoRevealRel(rel string) {
 // visibleTreeNodes is the flattened rows the tree shows now: compacted
 // roots with expanded folders opened, in display order.
 func (a *App) visibleTreeNodes() []workspace.Node {
+	return a.visibleTreeNodesFor(a.treeOpen)
+}
+
+func (a *App) visibleTreeNodesFor(open *ui.Set[string]) []workspace.Node {
 	if a.proj == nil || a.treeRootOpen == nil || !a.treeRootOpen.Peek() {
 		return nil
 	}
@@ -118,13 +107,26 @@ func (a *App) visibleTreeNodes() []workspace.Node {
 	walk = func(nodes []workspace.Node) {
 		for _, n := range compactTreeNodes(nodes, a.cachedTreeChildren) {
 			out = append(out, n)
-			if n.IsDir && a.treeOpen != nil && a.treeOpen.PeekHas(n.Rel) {
+			if n.IsDir && open != nil && open.PeekHas(n.Rel) {
 				walk(a.cachedTreeChildren(n.Rel))
 			}
 		}
 	}
 	walk(a.proj.Roots())
 	return out
+}
+
+// treeViewNodeAt returns the node at ui.Tree row index idx, walking
+// treeViewOpen so indices stay aligned while a folder plays its collapse.
+func (a *App) treeViewNodeAt(idx int) (workspace.Node, bool) {
+	if idx < 0 {
+		return workspace.Node{}, false
+	}
+	nodes := a.visibleTreeNodesFor(a.treeViewOpen)
+	if idx >= len(nodes) {
+		return workspace.Node{}, false
+	}
+	return nodes[idx], true
 }
 
 // visibleTreeIndex is rel's row in visibleTreeNodes, or -1.
@@ -449,6 +451,14 @@ func treeRowLabel(n workspace.Node, depth int) (string, string) {
 }
 
 func (a *App) fileTree() {
+	a.syncTreeViewOpen(a.treeOpen.PeekKeys())
+	ui.WatchFunc(func() []string {
+		keys := a.treeOpen.Keys()
+		slices.Sort(keys)
+		return keys
+	}, func(keys, _ []string) {
+		a.syncTreeViewOpen(keys)
+	}, slices.Equal)
 	roots := func() []workspace.Node {
 		a.rootsVersion.Get()
 		if a.proj == nil || !a.treeRootOpen.Get() {
@@ -473,6 +483,13 @@ func (a *App) fileTree() {
 		},
 		func(n workspace.Node, r ui.TreeRow) {
 			a.cacheTreeRowEl(n.Rel, r.Element())
+			r.Element().Style(s.Dynamic(func() s.Attr {
+				a.treeCollapseVer.Get()
+				if a.treeRowCollapsing(n.Rel) {
+					return styleTreeRowCollapsing
+				}
+				return styleTreeRowMotion
+			}))
 			// Attach the context menu to the full-width row container.
 			row := ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center), s.Padding(0, 4, 0, 0))
 			row.ContextMenu(func(m *ui.Menu) {
@@ -617,7 +634,7 @@ func (a *App) fileTree() {
 		RowHeight(a.listRowHeight(26)).
 		Select(a.treeSel).
 		SelectMany(a.treeMulti).
-		Expanded(a.treeOpen).
+		Expanded(a.treeViewOpen).
 		Prefix(func(r ui.TreeRow) {
 			depth := r.Depth()
 			ui.Row().Style(s.NoShrink(true), s.Gap(2), s.Align(s.Center), s.Padding(0, 4, 0, 2)).Children(func() {
@@ -632,10 +649,11 @@ func (a *App) fileTree() {
 					// Last OnClick wins over the framework arrow toggle so the
 					// tree side effects always run; each click toggles once.
 					arrow.OnClick(func() {
-						r.Toggle()
-						a.pruneTreeMulti()
-						a.syncWatches()
-						a.saveSessionSoon()
+						rel := ""
+						if node, ok := a.treeViewNodeAt(r.Index()); ok {
+							rel = node.Rel
+						}
+						a.toggleTreeFolder(rel)
 					})
 				}
 				arrow.Style(s.Width(16), s.Height(16), s.NoShrink(true)).Children(func() {
@@ -648,6 +666,12 @@ func (a *App) fileTree() {
 						s.Width(12), s.Height(12), s.TextColor(colChromeMuted),
 						s.Dynamic(func() s.Attr {
 							if r.Expanded() {
+								if a.treeCollapseVer != nil {
+									a.treeCollapseVer.Get()
+								}
+								if node, ok := a.treeViewNodeAt(r.Index()); ok && a.treeOpen != nil && !a.treeOpen.Has(node.Rel) {
+									return s.Rotate(0)
+								}
 								return s.Rotate(90)
 							}
 							return s.Rotate(0)
@@ -672,7 +696,6 @@ func (a *App) fileTree() {
 			a.openRelAsync(n.Rel, nil, false, false)
 		})
 	// Prefix resets the row style, so apply the motion after it.
-	tree.RowStyle(styleTreeRowMotion)
 	tree.OnKey(func(k ui.KeyEvent) bool {
 		switch k.Key {
 		case ui.KeyC:
@@ -712,6 +735,8 @@ func (a *App) fileTree() {
 				a.deleteSelected()
 				return true
 			}
+		case ui.KeyLeft, ui.KeyRight:
+			return a.treeArrowKey(k)
 		case ui.KeyEscape:
 			if a.treeDrag != nil && a.treeDrag.Active {
 				a.cancelTreeDrag()

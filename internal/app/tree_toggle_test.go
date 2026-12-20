@@ -19,7 +19,7 @@ func TestTreeFolderRowClickToggles(t *testing.T) {
 		if err := tt.Click(label); err != nil {
 			t.Fatalf("click %q: %v; texts=%q", label, err, tt.Texts())
 		}
-		tt.Advance(80 * time.Millisecond)
+		tt.Advance(220 * time.Millisecond)
 	}
 
 	// 1. Clicking the folder name expands it and selects the row.

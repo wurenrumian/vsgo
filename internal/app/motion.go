@@ -245,6 +245,10 @@ var (
 		s.Enter(s.Collapse(true), s.Opacity(0)),
 		s.Exit(s.Collapse(true), s.Opacity(0)),
 	)
+	styleTreeRowCollapsing = s.Of(
+		ui.Animate(motionCollapseFast),
+		s.Collapse(true), s.Opacity(0),
+	)
 	styleTabChipMotion = s.Of(
 		ui.Animate(motionTabChip),
 		s.Enter(s.Opacity(0), s.Y(2)),

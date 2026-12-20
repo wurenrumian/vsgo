@@ -137,7 +137,7 @@ func TestExplorerToolbar(t *testing.T) {
 	if err := tt.Click("Collapse All Folders"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Advance(100 * time.Millisecond)
+	settleMotion(t, tt)
 	if tt.HasText("deep.go") {
 		t.Fatalf("deep.go still shown after Collapse; texts=%q", tt.Texts())
 	}
