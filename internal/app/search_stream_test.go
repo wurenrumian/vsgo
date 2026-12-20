@@ -125,6 +125,26 @@ func TestStreamRgHitsPartialBeforeEOFAndFinal(t *testing.T) {
 	}
 }
 
+func TestStreamRgHitsAnnotatedFields(t *testing.T) {
+	m, err := newSearchMatcher(searchOptions{Query: "deep"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var batches [][]searchHit
+	hits, capped := streamRgHitsAnnotated(context.Background(),
+		strings.NewReader("a.go:1:prefix Deep tail\nb.go:2:no hit\n"), 10, time.Hour, m,
+		func(s []searchHit) { batches = append(batches, s) })
+	if capped || len(hits) != 2 {
+		t.Fatalf("capped=%v hits=%+v, want 2 uncapped", capped, hits)
+	}
+	if hits[0].Col != 7 || hits[0].Len != 4 || hits[1].Col != 0 || hits[1].Len != 0 {
+		t.Fatalf("annotated hits = %+v, want col 7 len 4 then none", hits)
+	}
+	if len(batches) == 0 || batches[len(batches)-1][0].Len != 4 {
+		t.Fatalf("emit snapshot lost annotation: %+v", batches)
+	}
+}
+
 func TestStreamRgHitsCap(t *testing.T) {
 	var batches [][]searchHit
 	hits, capped := streamRgHits(context.Background(), strings.NewReader("a.go:1:1\nb.go:2:2\nc.go:3:3\nd.go:4:4\n"), 3, time.Hour, func(s []searchHit) {

@@ -9,7 +9,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"unicode"
 
 	"github.com/egoist/mygo/ui/editor"
 
@@ -603,9 +602,12 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 		}
 		pos := editor.Pos{Line: line - 1, Col: col}
 		if owner != nil {
-			if t := a.openInEditorWindow(it.Rel, &pos); t != nil && t.state != nil {
-				t.state.GoTo(pos)
-			}
+			rel := it.Rel
+			a.preloadDocThen(rel, func() {
+				if t := a.openInEditorWindow(rel, &pos); t != nil && t.state != nil {
+					t.state.GoTo(pos)
+				}
+			})
 			return
 		}
 		if pin {
@@ -683,8 +685,9 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 	}
 	if it.Rel != "" {
 		if owner != nil {
-			a.openInEditorWindow(it.Rel, nil)
+			rel := it.Rel
 			a.closePicker()
+			a.preloadDocThen(rel, func() { a.openInEditorWindow(rel, nil) })
 			return
 		}
 		a.closePicker()
@@ -728,16 +731,17 @@ func filterPickItems(all []pickItem, query string) []pickItem {
 		copy(out, all)
 		return out
 	}
+	fuzzy := newFuzzyMatcher(query)
 	type scored struct {
 		it    pickItem
 		score int
 	}
 	var hits []scored
 	for _, it := range all {
-		if sc, ok := fuzzyScore(it.Title, query); ok {
+		if sc, ok := fuzzy.score(it.Title); ok {
 			hits = append(hits, scored{it, sc})
 		} else if it.Search != "" {
-			if sc, ok := fuzzyScore(it.Search, query); ok {
+			if sc, ok := fuzzy.score(it.Search); ok {
 				hits = append(hits, scored{it, sc})
 			}
 		}
@@ -748,58 +752,6 @@ func filterPickItems(all []pickItem, query string) []pickItem {
 		out[i] = h.it
 	}
 	return out
-}
-
-// fuzzyScore scores query as a case-insensitive subsequence of text:
-// matches at the start, after separators/camel bumps, and consecutive
-func fuzzyScore(text, query string) (int, bool) {
-	tr := []rune(text)
-	qr := []rune(query)
-	if len(qr) == 0 {
-		return 0, true
-	}
-	score := 0
-	ti := 0
-	prev := -2
-	for _, q := range qr {
-		ql := unicode.ToLower(q)
-		found := false
-		for ti < len(tr) {
-			c := tr[ti]
-			if unicode.ToLower(c) == ql {
-				pts := 1
-				switch {
-				case ti == 0:
-					pts += 8
-				case ti == prev+1:
-					pts += 5
-				case isBoundary(tr[ti-1], c):
-					pts += 4
-				}
-				if c == q {
-					pts++
-				}
-				score += pts*16 - ti
-				prev = ti
-				ti++
-				found = true
-				break
-			}
-			ti++
-		}
-		if !found {
-			return 0, false
-		}
-	}
-	score -= len(tr) - len(qr)
-	return score, true
-}
-
-func isBoundary(prev, c rune) bool {
-	if prev == '/' || prev == '\\' || prev == '_' || prev == '-' || prev == '.' || prev == ' ' {
-		return true
-	}
-	return unicode.IsUpper(c) && unicode.IsLower(prev)
 }
 
 // openLinePicker opens the picker in go-to-line (":") mode.

@@ -55,6 +55,13 @@ func parseRgLine(line string) (searchHit, bool) {
 // new hits arrived, and once finally. It returns the accumulated
 // hits and whether the limit stopped the read.
 func streamRgHits(ctx context.Context, r io.Reader, limit int, interval time.Duration, emit func([]searchHit)) ([]searchHit, bool) {
+	return streamRgHitsAnnotated(ctx, r, limit, interval, nil, emit)
+}
+
+// streamRgHitsAnnotated is streamRgHits that computes each new hit's
+// highlight span once before storing it, so repeated snapshots never
+// re-annotate the cumulative hit list.
+func streamRgHitsAnnotated(ctx context.Context, r io.Reader, limit int, interval time.Duration, m *searchMatcher, emit func([]searchHit)) ([]searchHit, bool) {
 	if limit <= 0 {
 		return nil, false
 	}
@@ -113,6 +120,11 @@ func streamRgHits(ctx context.Context, r io.Reader, limit int, interval time.Dur
 		}
 		if line != "" {
 			if hit, ok := parseRgLine(strings.TrimRight(line, "\r\n")); ok {
+				if m != nil && hit.Len == 0 {
+					if s, e, found := m.find(hit.Text); found {
+						hit.Col, hit.Len = s, e-s
+					}
+				}
 				mu.Lock()
 				hits = append(hits, hit)
 				dirty = true

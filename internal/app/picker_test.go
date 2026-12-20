@@ -3,11 +3,76 @@ package app
 import (
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 
 	"vsgo/internal/transport"
 )
+
+func fuzzyScoreReference(text, query string) (int, bool) {
+	tr := []rune(text)
+	qr := []rune(query)
+	if len(qr) == 0 {
+		return 0, true
+	}
+	score := 0
+	ti := 0
+	prev := -2
+	for _, q := range qr {
+		ql := unicode.ToLower(q)
+		found := false
+		for ti < len(tr) {
+			c := tr[ti]
+			if unicode.ToLower(c) == ql {
+				pts := 1
+				switch {
+				case ti == 0:
+					pts += 8
+				case ti == prev+1:
+					pts += 5
+				case isBoundary(tr[ti-1], c):
+					pts += 4
+				}
+				if c == q {
+					pts++
+				}
+				score += pts*16 - ti
+				prev = ti
+				ti++
+				found = true
+				break
+			}
+			ti++
+		}
+		if !found {
+			return 0, false
+		}
+	}
+	score -= len(tr) - len(qr)
+	return score, true
+}
+
+func TestFuzzyScoreMatchesReference(t *testing.T) {
+	cases := [][2]string{
+		{"src/components/Button.tsx", "btn"},
+		{"src/components/Button.tsx", "BTN"},
+		{"internal/AppState.go", "as"},
+		{"日本語のファイル.go", "ファ"},
+		{"αβγδ", "ΒΔ"},
+		{"mixed café path", "CAF"},
+		{"abc", "abcd"},
+		{"", ""},
+		{"x", ""},
+	}
+	for _, tc := range cases {
+		gs, gok := fuzzyScore(tc[0], tc[1])
+		rs, rok := fuzzyScoreReference(tc[0], tc[1])
+		if gs != rs || gok != rok {
+			t.Errorf("fuzzyScore(%q, %q) = %d/%v, want %d/%v", tc[0], tc[1], gs, gok, rs, rok)
+		}
+	}
+}
 
 func TestFuzzyScore(t *testing.T) {
 	if _, ok := fuzzyScore("src/components/Button.tsx", "btn"); !ok {

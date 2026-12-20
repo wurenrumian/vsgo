@@ -1,11 +1,12 @@
 package app
 
 import (
-	"fmt"
 	"path"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 	"vsgo/internal/buffers"
 
 	"github.com/egoist/mygo/ui/editor"
@@ -13,11 +14,13 @@ import (
 
 // searchMatcher applies one search's literal/case/word/regex semantics
 type searchMatcher struct {
-	query   string
-	ci      bool
-	word    bool
-	literal bool
-	re      *regexp.Regexp
+	query    string
+	ci       bool
+	word     bool
+	literal  bool
+	re       *regexp.Regexp
+	folded   []rune
+	asciiQry bool
 }
 
 // newSearchMatcher compiles the line matcher. A bad regex returns the
@@ -34,8 +37,37 @@ func newSearchMatcher(o searchOptions) (*searchMatcher, error) {
 			return nil, err
 		}
 		m.re = re
+		return m, nil
+	}
+	if m.ci && o.Query != "" {
+		qr := []rune(o.Query)
+		m.folded = make([]rune, len(qr))
+		ascii := true
+		for i, r := range qr {
+			if r >= utf8.RuneSelf {
+				ascii = false
+			}
+			m.folded[i] = unicode.ToLower(r)
+		}
+		m.asciiQry = ascii
 	}
 	return m, nil
+}
+
+func isASCIIString(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= utf8.RuneSelf {
+			return false
+		}
+	}
+	return true
+}
+
+func lowerASCII(b byte) byte {
+	if b >= 'A' && b <= 'Z' {
+		return b + ('a' - 'A')
+	}
+	return b
 }
 
 // find returns the first match in line as [start, end) bytes.
@@ -90,29 +122,58 @@ func (m *searchMatcher) findLiteral(line string) (int, int, bool) {
 		}
 		return 0, 0, false
 	}
-	lr, qr := []rune(line), []rune(m.query)
-	offsets := make([]int, len(lr)+1)
-	at := 0
-	for i, r := range lr {
-		offsets[i] = at
-		at += len(string(r))
+	if len(m.folded) == 0 {
+		return 0, 0, false
 	}
-	offsets[len(lr)] = at
-	for i := 0; i+len(qr) <= len(lr); i++ {
+	if m.asciiQry && isASCIIString(line) {
+		return m.findLiteralASCIIFold(line)
+	}
+	return m.findLiteralFold(line)
+}
+
+func (m *searchMatcher) findLiteralASCIIFold(line string) (int, int, bool) {
+	q := m.query
+	n := len(q)
+	for i := 0; i+n <= len(line); i++ {
 		match := true
-		for k := range qr {
-			if unicode.ToLower(lr[i+k]) != unicode.ToLower(qr[k]) {
+		for k := 0; k < n; k++ {
+			if lowerASCII(line[i+k]) != lowerASCII(q[k]) {
 				match = false
 				break
 			}
 		}
-		if !match {
-			continue
+		if match && (!m.word || byteWordBounds(line, i, i+n)) {
+			return i, i + n, true
 		}
-		if m.word && !runeWordBounds(lr, i, i+len(qr)) {
-			continue
+	}
+	return 0, 0, false
+}
+
+func (m *searchMatcher) findLiteralFold(line string) (int, int, bool) {
+	qn := len(m.folded)
+	for start := 0; start < len(line); {
+		pos := start
+		match := true
+		for k := 0; k < qn; k++ {
+			if pos >= len(line) {
+				match = false
+				break
+			}
+			r, size := utf8.DecodeRuneInString(line[pos:])
+			if unicode.ToLower(r) != m.folded[k] {
+				match = false
+				break
+			}
+			pos += size
 		}
-		return offsets[i], offsets[i+len(qr)], true
+		if match && (!m.word || byteWordBounds(line, start, pos)) {
+			return start, pos, true
+		}
+		_, size := utf8.DecodeRuneInString(line[start:])
+		if size == 0 {
+			break
+		}
+		start += size
 	}
 	return 0, 0, false
 }
@@ -122,25 +183,16 @@ func isSearchWordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || u
 // byteWordBounds reports whether [start, end) sits on word boundaries.
 func byteWordBounds(s string, start, end int) bool {
 	if start > 0 {
-		if r, _ := lastRuneOf(s[:start]); isSearchWordRune(r) {
+		r, _ := utf8.DecodeLastRuneInString(s[:start])
+		if isSearchWordRune(r) {
 			return false
 		}
 	}
 	if end < len(s) {
-		if r, _ := firstRuneOf(s[end:]); isSearchWordRune(r) {
+		r, _ := utf8.DecodeRuneInString(s[end:])
+		if isSearchWordRune(r) {
 			return false
 		}
-	}
-	return true
-}
-
-// runeWordBounds is byteWordBounds over runes.
-func runeWordBounds(rs []rune, start, end int) bool {
-	if start > 0 && isSearchWordRune(rs[start-1]) {
-		return false
-	}
-	if end < len(rs) && isSearchWordRune(rs[end]) {
-		return false
 	}
 	return true
 }
@@ -151,30 +203,42 @@ func matchBufferContent(rel, text string, m *searchMatcher, limit int) []searchH
 		return nil
 	}
 	var hits []searchHit
-	for i, line := range strings.Split(text, "\n") {
-		line = strings.TrimSuffix(line, "\r")
-		s, e, ok := m.find(line)
-		if !ok {
-			continue
+	lineNo := 0
+	for start := 0; start <= len(text); {
+		lineNo++
+		end, more := len(text), false
+		if i := strings.IndexByte(text[start:], '\n'); i >= 0 {
+			end = start + i
+			more = true
 		}
-		lead := 0
-		for lead < len(line) && (line[lead] == ' ' || line[lead] == '\t') {
-			lead++
+		line := text[start:end]
+		if len(line) > 0 && line[len(line)-1] == '\r' {
+			line = line[:len(line)-1]
 		}
-		row, col, n := trimSearchLine(line, s, e)
-		hits = append(hits, searchHit{
-			ID:    fmt.Sprintf("%s:%d:%s", rel, i+1, row),
-			Rel:   rel,
-			Line:  i + 1,
-			Text:  row,
-			Lead:  lead,
-			Col:   col,
-			Len:   n,
-			Dirty: true,
-		})
-		if len(hits) >= limit {
+		if s, e, ok := m.find(line); ok {
+			lead := 0
+			for lead < len(line) && (line[lead] == ' ' || line[lead] == '\t') {
+				lead++
+			}
+			row, col, n := trimSearchLine(line, s, e)
+			hits = append(hits, searchHit{
+				ID:    rel + ":" + strconv.Itoa(lineNo) + ":" + row,
+				Rel:   rel,
+				Line:  lineNo,
+				Text:  row,
+				Lead:  lead,
+				Col:   col,
+				Len:   n,
+				Dirty: true,
+			})
+			if len(hits) >= limit {
+				break
+			}
+		}
+		if !more {
 			break
 		}
+		start = end + 1
 	}
 	return hits
 }

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
@@ -46,6 +47,99 @@ func TestSearchMatcherLiteralCaseWordRegex(t *testing.T) {
 	reWord, _ := newSearchMatcher(searchOptions{Query: `Deep`, Regex: true, Word: true})
 	if _, _, ok := reWord.find("Deeply"); ok {
 		t.Fatal("regex whole-word match must not hit Deeply")
+	}
+}
+
+// findLiteralReference is the pre-fast-path matcher used to lock the
+// folded literal semantics (byte offsets, word bounds, Unicode lower).
+func findLiteralReference(query, line string, ci, word bool) (int, int, bool) {
+	if !ci {
+		for at := 0; at <= len(line); {
+			i := strings.Index(line[at:], query)
+			if i < 0 {
+				return 0, 0, false
+			}
+			s, e := at+i, at+i+len(query)
+			if !word || byteWordBounds(line, s, e) {
+				return s, e, true
+			}
+			at = s + 1
+		}
+		return 0, 0, false
+	}
+	lr, qr := []rune(line), []rune(query)
+	offsets := make([]int, len(lr)+1)
+	at := 0
+	for i, r := range lr {
+		offsets[i] = at
+		at += len(string(r))
+	}
+	offsets[len(lr)] = at
+	for i := 0; i+len(qr) <= len(lr); i++ {
+		match := true
+		for k := range qr {
+			if unicode.ToLower(lr[i+k]) != unicode.ToLower(qr[k]) {
+				match = false
+				break
+			}
+		}
+		if !match {
+			continue
+		}
+		if word && !runeWordBoundsRef(lr, i, i+len(qr)) {
+			continue
+		}
+		return offsets[i], offsets[i+len(qr)], true
+	}
+	return 0, 0, false
+}
+
+func runeWordBoundsRef(rs []rune, start, end int) bool {
+	if start > 0 && isSearchWordRune(rs[start-1]) {
+		return false
+	}
+	if end < len(rs) && isSearchWordRune(rs[end]) {
+		return false
+	}
+	return true
+}
+
+func TestSearchMatcherLiteralFoldedMatchesReference(t *testing.T) {
+	cases := []struct {
+		query, line string
+		ci, word    bool
+	}{
+		{"deep", "func Deep() {}", true, false},
+		{"deep", "func Deep() {}", true, true},
+		{"deep", "Deeply deep deep", true, true},
+		{"aa", "aaaa", true, false},
+		{"café", "xx CAFÉ yy", true, false},
+		{"café", "xx CAFÉ yy", true, true},
+		{"αβ", "x ΑΒγ y", true, false},
+		{"ΑΒ", "x αβγ y", true, true},
+		{"你好", "前 你好 后", true, false},
+		{"Deep", "deep DEEP", false, false},
+		{"x", "xx", true, true},
+	}
+	for _, tc := range cases {
+		m, err := newSearchMatcher(searchOptions{Query: tc.query, MatchCase: !tc.ci, Word: tc.word})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ws, we, wok := m.find(tc.line)
+		rs, re, rok := findLiteralReference(tc.query, tc.line, tc.ci, tc.word)
+		if ws != rs || we != re || wok != rok {
+			t.Errorf("find(%q, %q, ci=%v word=%v) = %d..%d/%v, want %d..%d/%v",
+				tc.query, tc.line, tc.ci, tc.word, ws, we, wok, rs, re, rok)
+		}
+	}
+}
+
+func TestMatchBufferContentCRLFAndAnnotate(t *testing.T) {
+	m, _ := newSearchMatcher(searchOptions{Query: "deep"})
+	hits := matchBufferContent("f.go", "x\r\n  Deep\r\ntail", m, 10)
+	if len(hits) != 1 || hits[0].Line != 2 || hits[0].Text != "Deep" || hits[0].Col != 0 || hits[0].Len != 4 {
+		t.Fatalf("hits = %+v, want one CRLF hit at col 0 len 4", hits)
 	}
 }
 

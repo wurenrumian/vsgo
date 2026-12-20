@@ -11,6 +11,7 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 )
 
 // searchHit is one rg result row.
@@ -287,7 +288,7 @@ func (a *App) runSearch(gen int) {
 	}
 	a.setSearchError(nil)
 	m, _ := newSearchMatcher(o)
-	dirtyRels, dirtyHits := a.dirtySearchData(o, m)
+	dirtyRels, dirtySrcs := a.captureDirtySearch(o)
 	args := buildSearchArgs(o, dirtyRels)
 	a.search.running.Set(true)
 	t := a.proj.T
@@ -300,6 +301,7 @@ func (a *App) runSearch(gen int) {
 	start := time.Now()
 	bg.Go(func() {
 		defer cancel()
+		dirtyHits := scanDirtySearch(ctx, dirtySrcs, m)
 		var firstAt time.Time
 		firstDur := func() time.Duration {
 			if firstAt.IsZero() {
@@ -334,7 +336,7 @@ func (a *App) runSearch(gen int) {
 				a.publishStreamingSearch(gen, bundle, cancelled, start, fd, hits, capped, false)
 			})
 		}
-		rgHits, cappedStream := streamRgHits(ctx, stdout, searchMaxHits+1, searchStreamInterval, emit)
+		rgHits, cappedStream := streamRgHitsAnnotated(ctx, stdout, searchMaxHits+1, searchStreamInterval, m, emit)
 		if cappedStream {
 			procCancel()
 		}
@@ -429,13 +431,25 @@ func searchErrorDetail(err error) string {
 	return msg
 }
 
+type dirtySearchSource struct {
+	rel  string
+	snap editor.Snapshot
+}
+
 // dirtySearchData returns the dirty buffers' rels (excluded from rg)
 func (a *App) dirtySearchData(o searchOptions, m *searchMatcher) ([]string, []searchHit) {
+	rels, srcs := a.captureDirtySearch(o)
+	return rels, scanDirtySearch(context.Background(), srcs, m)
+}
+
+// captureDirtySearch snapshots dirty buffer text handles on the UI
+// thread; matching runs off it via scanDirtySearch.
+func (a *App) captureDirtySearch(o searchOptions) ([]string, []dirtySearchSource) {
 	if a.bufs == nil {
 		return nil, nil
 	}
 	var rels []string
-	var hits []searchHit
+	var srcs []dirtySearchSource
 	for _, d := range a.bufs.Docs() {
 		if d.External() || d.Untitled() {
 			continue // external and untitled docs stay out of the in-memory search scan
@@ -444,13 +458,27 @@ func (a *App) dirtySearchData(o searchOptions, m *searchMatcher) ([]string, []se
 			continue
 		}
 		rels = append(rels, d.Rel)
-		if m == nil || !matchFileFilters(d.Rel, o.Includes, o.Excludes) {
+		if !matchFileFilters(d.Rel, o.Includes, o.Excludes) {
 			continue
 		}
-		hits = append(hits, matchBufferContent(d.Rel, d.Buffer.String(), m, searchMaxHits+1)...)
+		srcs = append(srcs, dirtySearchSource{rel: d.Rel, snap: d.Buffer.Snapshot()})
 	}
 	sort.Strings(rels)
-	return rels, hits
+	return rels, srcs
+}
+
+func scanDirtySearch(ctx context.Context, srcs []dirtySearchSource, m *searchMatcher) []searchHit {
+	if m == nil || len(srcs) == 0 {
+		return nil
+	}
+	var hits []searchHit
+	for _, src := range srcs {
+		if ctx.Err() != nil {
+			break
+		}
+		hits = append(hits, matchBufferContent(src.rel, src.snap.String(), m, searchMaxHits+1)...)
+	}
+	return hits
 }
 
 // processExitCode extracts the numeric exit status from exec.ExitError or ssh.ExitError.
