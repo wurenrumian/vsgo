@@ -473,7 +473,7 @@ var recycleBin = func(ctx context.Context, abs string, isDir bool) error {
 		return nil
 	case "darwin":
 		if _, err := exec.LookPath("trash"); err == nil {
-			out, err := exec.CommandContext(ctx, "trash", abs).CombinedOutput()
+			out, err := exec.CommandContext(ctx, "trash", "--", abs).CombinedOutput()
 			if err != nil {
 				return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
 			}

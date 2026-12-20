@@ -2,6 +2,8 @@ package lsp
 
 import (
 	"context"
+	"errors"
+	"os"
 	"path"
 	"sort"
 	"time"
@@ -194,7 +196,14 @@ func (m *Manager) rootMarkerExists(candidate string) bool {
 		return ent.exists
 	}
 	m.rootStatMu.Unlock()
-	_, err := m.t.Stat(context.Background(), candidate)
+	ctx := m.lifeCtx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	_, err := m.t.Stat(ctx, candidate)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
 	exists := err == nil
 	m.rootStatMu.Lock()
 	if m.rootStats == nil {

@@ -1,7 +1,6 @@
 package app
 
 import (
-	"context"
 	"path"
 	"strings"
 
@@ -216,7 +215,7 @@ func (a *App) validateTreeMove(src workspace.Node, dirRel string) (string, bool)
 		if err != nil {
 			return err.Error(), false
 		}
-		if _, err := a.proj.T.Stat(context.Background(), newRel); err == nil {
+		if _, err := a.proj.T.Stat(a.gitCtx(), newRel); err == nil {
 			return locales.ToastNameAlreadyExistsInFolder(path.Base(src.Rel)), false
 		}
 	}

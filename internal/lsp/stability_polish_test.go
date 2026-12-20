@@ -3,11 +3,15 @@ package lsp
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"os"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/transport"
 )
 
 func TestParseCompletionTriggersAndMatch(t *testing.T) {
@@ -144,5 +148,60 @@ func TestNormalizeURIPathFoldRespectsTransportOS(t *testing.T) {
 	}
 	if got := normalizeURIPathFold("file:///C:/Users/Alice/Main.go", true); got != "c:/users/alice/main.go" {
 		t.Fatalf("fold=true did not fold case: %q", got)
+	}
+}
+
+type rootStatTestTransport struct {
+	transport.Transport
+	statFn func(ctx context.Context, rel string) (transport.Info, error)
+}
+
+func (t *rootStatTestTransport) Stat(ctx context.Context, rel string) (transport.Info, error) {
+	return t.statFn(ctx, rel)
+}
+
+func TestRootMarkerExistsSkipsTransientErrorsAndUsesLifeCtx(t *testing.T) {
+	base := newS2Transport(s2Script{})
+	transient := errors.New("ssh timeout")
+	var gotErr error
+	var gotCtx context.Context
+	var calls int
+	tr := &rootStatTestTransport{
+		Transport: base,
+		statFn: func(ctx context.Context, rel string) (transport.Info, error) {
+			calls++
+			gotCtx = ctx
+			return transport.Info{}, gotErr
+		},
+	}
+	mgr := NewManager(tr)
+	defer mgr.Close()
+
+	gotErr = transient
+	if mgr.rootMarkerExists("go.mod") {
+		t.Fatal("rootMarkerExists returned true on transient error")
+	}
+	if gotCtx == nil || gotCtx != mgr.lifeCtx {
+		t.Fatalf("Stat ctx = %v, want manager lifeCtx", gotCtx)
+	}
+	mgr.rootStatMu.Lock()
+	_, cached := mgr.rootStats["go.mod"]
+	mgr.rootStatMu.Unlock()
+	if cached {
+		t.Fatal("transient Stat error poisoned rootStats cache")
+	}
+
+	gotErr = os.ErrNotExist
+	if mgr.rootMarkerExists("go.mod") {
+		t.Fatal("rootMarkerExists returned true on ErrNotExist")
+	}
+	if calls != 2 {
+		t.Fatalf("calls = %d, want 2 (transient must not cache)", calls)
+	}
+	if mgr.rootMarkerExists("go.mod") {
+		t.Fatal("rootMarkerExists returned true on cached ErrNotExist")
+	}
+	if calls != 2 {
+		t.Fatalf("calls = %d, want 2 (ErrNotExist should be cached)", calls)
 	}
 }

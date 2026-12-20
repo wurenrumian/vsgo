@@ -269,10 +269,18 @@ func (s *SSH) Remove(ctx context.Context, rel string) error {
 }
 
 func (s *SSH) Rename(oldRel, newRel string) error {
+	oldClean, err := CleanRel(oldRel)
+	if err != nil || oldClean == "." || oldClean == "" {
+		return fmt.Errorf("rename: refusing to rename invalid or root path %q", oldRel)
+	}
+	newClean, err := CleanRel(newRel)
+	if err != nil || newClean == "." || newClean == "" {
+		return fmt.Errorf("rename: refusing to rename to invalid or root path %q", newRel)
+	}
 	if s.closed.Load() {
 		return errClosed
 	}
-	return s.renameOver(s.RelToAbs(oldRel), s.RelToAbs(newRel))
+	return s.renameOver(path.Join(s.root, oldClean), path.Join(s.root, newClean))
 }
 
 func shellQuote(s string) string {

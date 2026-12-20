@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -242,7 +243,7 @@ func (t *s2Transport) List(ctx context.Context, rel string) ([]transport.DirEntr
 	return nil, fmt.Errorf("nope")
 }
 func (t *s2Transport) Stat(ctx context.Context, rel string) (transport.Info, error) {
-	return transport.Info{}, fmt.Errorf("not exist")
+	return transport.Info{}, os.ErrNotExist
 }
 func (t *s2Transport) Read(ctx context.Context, rel string) ([]byte, error) {
 	return nil, fmt.Errorf("nope")

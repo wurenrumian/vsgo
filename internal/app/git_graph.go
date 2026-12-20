@@ -2,6 +2,7 @@ package app
 
 import (
 	"slices"
+	"sync/atomic"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -25,12 +26,15 @@ func sameLogCommits(x, y []gitsvc.LogCommit) bool {
 	return true
 }
 
+var commitListModelSeq atomic.Uint64
+
 // commitListModel is the memoized COMMITS / Git Graph input: the log and its
 // derived lane geometry, recomputed only when the log changes.
 type commitListModel struct {
 	commits []gitsvc.LogCommit
 	graph   []gitGraphRow
 	lanes   int
+	rev     uint64
 }
 
 func buildCommitListModel(commits []gitsvc.LogCommit) commitListModel {
@@ -44,7 +48,12 @@ func buildCommitListModel(commits []gitsvc.LogCommit) commitListModel {
 	if lanes > 8 {
 		lanes = 8
 	}
-	return commitListModel{commits: commits, graph: graph, lanes: lanes}
+	return commitListModel{
+		commits: commits,
+		graph:   graph,
+		lanes:   lanes,
+		rev:     commitListModelSeq.Add(1),
+	}
 }
 
 // gitGraphSeg is one half-row directed segment from lane From to lane To,
@@ -277,7 +286,7 @@ func gitGraphWideCell(hash string, rowH float32, sel *ui.Signal[string], modelSi
 	if sel != nil {
 		ui.Watch(func() string { return sel.Get() }, func(_, _ string) { cell.Repaint() })
 	}
-	ui.Watch(func() int { return len(modelSig().graph) }, func(_, _ int) { cell.Repaint() })
+	ui.Watch(func() uint64 { return modelSig().rev }, func(_, _ uint64) { cell.Repaint() })
 }
 
 // drawGitGraphStyled paints rounded-corner lane curves (Winc lane_edge style),

@@ -2,7 +2,6 @@ package app
 
 import (
 	"encoding/json"
-	"time"
 
 	isettings "vsgo/internal/settings"
 )
@@ -14,17 +13,7 @@ func partitionSettingsMaps(s Settings) (prefs, state map[string]json.RawMessage)
 }
 
 func writeSettingsPartitionsData(path string, prefs, state map[string]json.RawMessage) ([]byte, error) {
-	var err error
-	for attempt := 0; attempt < 3; attempt++ {
-		if attempt > 0 {
-			time.Sleep(time.Duration(attempt) * 20 * time.Millisecond)
-		}
-		var data []byte
-		if data, err = isettings.WritePartitionsData(path, prefs, state); err == nil {
-			return data, nil
-		}
-	}
-	return nil, err
+	return isettings.WritePartitionsData(path, prefs, state)
 }
 
 func settingsFromPartitionMaps(prefs, state map[string]json.RawMessage) Settings {

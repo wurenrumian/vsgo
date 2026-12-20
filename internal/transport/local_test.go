@@ -185,3 +185,35 @@ func TestLocalRemoveRefusesRootAndEscapes(t *testing.T) {
 		t.Errorf("keep.txt still present after real Remove (stat err=%v)", err)
 	}
 }
+
+func TestLocalRenameRefusesRootAndEscapes(t *testing.T) {
+	dir := t.TempDir()
+	lt, err := NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, pair := range [][2]string{
+		{"", "b.txt"},
+		{".", "b.txt"},
+		{"../escape", "b.txt"},
+		{"/abs", "b.txt"},
+		{"a.txt", ""},
+		{"a.txt", "."},
+		{"a.txt", "../escape"},
+		{"a.txt", "/abs"},
+	} {
+		if err := lt.Rename(pair[0], pair[1]); err == nil {
+			t.Errorf("Rename(%q, %q) = nil, want refusal error", pair[0], pair[1])
+		}
+	}
+	if err := lt.Rename("a.txt", "b.txt"); err != nil {
+		t.Fatalf("Rename(a.txt, b.txt): %v", err)
+	}
+	data, err := lt.Read(context.Background(), "b.txt")
+	if err != nil || string(data) != "a" {
+		t.Fatalf("b.txt = %q err=%v, want a", data, err)
+	}
+}

@@ -232,7 +232,18 @@ func (l *Local) Remove(ctx context.Context, rel string) error {
 }
 
 func (l *Local) Rename(oldRel, newRel string) error {
-	return os.Rename(l.RelToAbs(oldRel), l.RelToAbs(newRel))
+	oldClean, err := CleanRel(oldRel)
+	if err != nil || oldClean == "." || oldClean == "" {
+		return fmt.Errorf("rename: refusing to rename invalid or root path %q", oldRel)
+	}
+	newClean, err := CleanRel(newRel)
+	if err != nil || newClean == "." || newClean == "" {
+		return fmt.Errorf("rename: refusing to rename to invalid or root path %q", newRel)
+	}
+	return os.Rename(
+		filepath.Join(l.root, filepath.FromSlash(oldClean)),
+		filepath.Join(l.root, filepath.FromSlash(newClean)),
+	)
 }
 
 // isGitCommand reports whether name's base is git or git.exe (any case, either separator).
