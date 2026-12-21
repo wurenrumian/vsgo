@@ -423,6 +423,77 @@ func TestCrossWindowReopenPickerListsLastDoc(t *testing.T) {
 	a.Orchestrator().closeWindow(secondEntryID(t, a, dst))
 }
 
+func TestCrossWindowReopenRemoteDoesNotBlockUI(t *testing.T) {
+	tempSettingsFile(t)
+	dir := writeCrossWindowFixture(t)
+	a := New()
+	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1200, 800)
+	tt.Advance(150 * time.Millisecond)
+	dst, dt := secondWindow(t, a)
+
+	ltDst, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := &remoteIOTestGate{rel: "big.txt"}
+	gate.arm()
+	dst.openProject(&remoteIOTestTransport{Transport: ltDst, gate: gate})
+	dt.Advance(150 * time.Millisecond)
+	if dst.activeBundle == nil {
+		t.Fatal("target did not open the project")
+	}
+	key := dst.activeBundle.key
+
+	ltSrc, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := a.buildBundle(ltSrc, descForTransport(ltSrc))
+	if !a.activateBundle(b) {
+		t.Fatal("source bundle did not activate")
+	}
+	d := a.openRel("big.txt", nil, false)
+	if d == nil || d.State == nil {
+		t.Fatal("source big.txt did not open")
+	}
+	d.State.GoTo(editor.Pos{Line: 40, Col: 2})
+	d.State.ScrollTo(35)
+	tt.Advance(150 * time.Millisecond)
+
+	g := a.focusedGroupPeek()
+	returned := make(chan bool, 1)
+	go func() { returned <- a.reopenTabInWindow(dst, g, fileGroupTab("big.txt")) }()
+	select {
+	case ok := <-returned:
+		if !ok {
+			t.Fatal("reopenTabInWindow refused remote move")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("reopenTabInWindow blocked on target remote Read")
+	}
+	waitEntered(t, gate.entered, "cross-window remote reopen read")
+	if _, open := dst.bufs.Get("big.txt"); open {
+		t.Fatal("target opened big.txt synchronously before the read finished")
+	}
+	if _, open := a.bufs.Get("big.txt"); !open {
+		t.Fatal("source tab detached before the target read finished")
+	}
+	close(gate.release)
+	if !pollUntil(dt, func() bool {
+		td, open := dst.bufs.Get("big.txt")
+		if !open || td.State == nil || td.State.CursorPos().Line != 40 {
+			return false
+		}
+		_, stillOpen := a.bufs.Get("big.txt")
+		return !stillOpen && dst.bundleByKey(key) != nil
+	}) {
+		t.Fatalf("remote reopen did not settle: targetDocs=%v", dst.bufs.Docs())
+	}
+	tt.Advance(50 * time.Millisecond)
+	a.Orchestrator().closeWindow(secondEntryID(t, a, dst))
+}
+
 func TestCrossWindowReopenPickerListsOwningWindow(t *testing.T) {
 	tempSettingsFile(t)
 	dir := writeCrossWindowFixture(t)

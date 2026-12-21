@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/lsp"
 	"vsgo/internal/transport"
@@ -325,6 +326,90 @@ func TestWriteFolderPrefsReturnsParseError(t *testing.T) {
 	}
 	if _, err := writeFolderPrefs(context.Background(), lt, "editorSoftWrap", json.RawMessage("true"), false); err == nil {
 		t.Fatal("writeFolderPrefs returned nil error for malformed typed field")
+	}
+}
+
+type remoteWriteGateTransport struct {
+	transport.Transport
+	gate *remoteIOTestGate
+}
+
+func (t *remoteWriteGateTransport) Write(ctx context.Context, rel string, data []byte) error {
+	if err := t.gate.block(ctx, rel); err != nil {
+		return err
+	}
+	return t.Transport.Write(ctx, rel, data)
+}
+
+func TestRemoteSaveAsDoesNotBlockUI(t *testing.T) {
+	dir := tempDirRetry(t)
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("orig\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gate := &remoteIOTestGate{rel: "sub/copy.txt"}
+	gate.arm()
+	wrapped := &remoteWriteGateTransport{Transport: lt, gate: gate}
+	_ = tempSettingsFile(t)
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.OpenProjectSoon(wrapped)
+	tt := ui.NewTester(a.View, 1200, 800)
+	tt.Advance(200 * time.Millisecond)
+	if !pollUntil(tt, func() bool { return a.bufs != nil }) {
+		t.Fatal("project never opened")
+	}
+	d := a.openRel("a.txt", nil, false)
+	if d == nil {
+		t.Fatal("openRel a.txt returned nil")
+	}
+	d.Buffer.Edit(editor.Edit{Start: len("orig\n"), End: len("orig\n"), Text: "extra\n"})
+
+	done := make(chan struct{})
+	go func() {
+		a.saveAsToDoc(d, "sub/copy.txt")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("saveAsToDoc blocked the UI caller on remote Stat")
+	}
+	if !pollUntil(tt, func() bool {
+		select {
+		case <-gate.entered:
+			return true
+		default:
+			return false
+		}
+	}) {
+		t.Fatal("remote Save As write never started")
+	}
+	if d.Rel != "a.txt" {
+		t.Fatalf("doc re-keyed to %q while write still blocked", d.Rel)
+	}
+	if _, open := a.bufs.Get("sub/copy.txt"); open {
+		t.Fatal("Save As target opened before the remote write finished")
+	}
+	if !d.Buffer.Modified() {
+		t.Fatal("doc marked clean while remote Save As write is in flight")
+	}
+	close(gate.release)
+	if !pollUntil(tt, func() bool {
+		cur, ok := a.bufs.Get("sub/copy.txt")
+		return ok && cur == d && d.Rel == "sub/copy.txt" && !d.Buffer.Modified()
+	}) {
+		t.Fatalf("remote Save As did not settle: rel=%q modified=%v", d.Rel, d.Buffer.Modified())
+	}
+	if _, open := a.bufs.Get("a.txt"); open {
+		t.Fatal("old rel still open after Save As re-key")
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "sub", "copy.txt"))
+	if err != nil || string(data) != "orig\nextra\n" {
+		t.Fatalf("saved target = %q err=%v, want orig+extra", data, err)
 	}
 }
 

@@ -574,49 +574,87 @@ func (m *Manager) SaveContext(ctx context.Context, d *Doc) error {
 	return nil
 }
 
-// SaveAs re-keys d to newRel in place (order preserved, old file
-// untouched); a target another open doc owns is refused.
-func (m *Manager) SaveAs(d *Doc, newRel string) error {
+// SaveAsWrite carries the written snapshot and target stat before the
+// manager re-keys the doc on the UI thread.
+type SaveAsWrite struct {
+	hash    [sha256.Size]byte
+	n       int
+	info    transport.Info
+	hasInfo bool
+}
+
+// saveAsTarget validates doc state and the cleaned target path.
+func (m *Manager) saveAsTarget(d *Doc, newRel string) (oldRel string, enc docEncoding, clean string, err error) {
 	m.mu.RLock()
-	oldRel, enc, isExt, isImg, isBin, truncated := d.Rel, d.encoding, d.External(), d.IsImage, d.IsBinary, d.Truncated
+	oldRel, enc = d.Rel, d.encoding
+	isExt, isImg, isBin, truncated := d.External(), d.IsImage, d.IsBinary, d.Truncated
 	m.mu.RUnlock()
 	if isExt {
-		return ErrExternalReadonly
+		return "", docEncoding{}, "", ErrExternalReadonly
 	}
 	if isImg || isBin {
-		return ErrImageReadOnly
+		return "", docEncoding{}, "", ErrImageReadOnly
 	}
 	if truncated {
-		return ErrTruncatedReadOnly
+		return "", docEncoding{}, "", ErrTruncatedReadOnly
 	}
-	newRel, err := transport.CleanRel(newRel)
+	clean, err = transport.CleanRel(newRel)
 	if err != nil {
-		return err
+		return "", docEncoding{}, "", err
 	}
-	if IsUntitledKey(newRel) {
-		return fmt.Errorf("%s: untitled keys are not file paths", newRel)
+	if IsUntitledKey(clean) {
+		return "", docEncoding{}, "", fmt.Errorf("%s: untitled keys are not file paths", clean)
 	}
-	if newRel == oldRel {
-		return m.Save(d)
+	return oldRel, enc, clean, nil
+}
+
+// WriteAsContext writes d's snapshot to newRel off the UI thread without
+// re-keying the opened doc; pair with FinishSaveAs on the UI thread.
+func (m *Manager) WriteAsContext(ctx context.Context, d *Doc, newRel string) (SaveAsWrite, error) {
+	oldRel, enc, clean, err := m.saveAsTarget(d, newRel)
+	if err != nil {
+		return SaveAsWrite{}, err
 	}
 	m.mu.RLock()
-	_, taken := m.docs[newRel]
+	cur, open := m.docs[oldRel]
+	_, taken := m.docs[clean]
 	m.mu.RUnlock()
+	if !open || cur != d {
+		return SaveAsWrite{}, fmt.Errorf("%s is no longer open", oldRel)
+	}
+	if clean == oldRel {
+		return SaveAsWrite{}, fmt.Errorf("%s: save as target is the current path", clean)
+	}
 	if taken {
-		return fmt.Errorf("%s is already open", newRel)
+		return SaveAsWrite{}, fmt.Errorf("%s is already open", clean)
 	}
 	snap := d.Buffer.Snapshot()
 	var buf bytes.Buffer
 	if _, err := snap.WriteTo(&buf); err != nil {
-		return err
+		return SaveAsWrite{}, err
 	}
-	if err := m.t.Write(context.Background(), newRel, encodeText(buf.String(), enc)); err != nil {
-		return err
+	if err := m.t.Write(ctx, clean, encodeText(buf.String(), enc)); err != nil {
+		return SaveAsWrite{}, err
 	}
 	hash, n := bytesDigest(buf.Bytes())
-	info, statErr := m.t.Stat(context.Background(), newRel)
-	uri := m.t.RelURI(newRel)
+	info, statErr := m.t.Stat(ctx, clean)
+	return SaveAsWrite{hash: hash, n: n, info: info, hasInfo: statErr == nil}, nil
+}
+
+// FinishSaveAs re-keys d to newRel in place (order preserved, old file
+// untouched) using the bytes already written by WriteAsContext.
+func (m *Manager) FinishSaveAs(d *Doc, newRel string, w SaveAsWrite) error {
+	newRel, err := transport.CleanRel(newRel)
+	if err != nil {
+		return err
+	}
 	m.mu.Lock()
+	oldRel := d.Rel
+	cur, open := m.docs[oldRel]
+	if !open || cur != d {
+		m.mu.Unlock()
+		return fmt.Errorf("%s is no longer open", oldRel)
+	}
 	if _, taken := m.docs[newRel]; taken {
 		m.mu.Unlock()
 		return fmt.Errorf("%s is already open", newRel)
@@ -629,19 +667,39 @@ func (m *Manager) SaveAs(d *Doc, newRel string) error {
 			break
 		}
 	}
+	uri := m.t.RelURI(newRel)
 	d.Rel = newRel
 	d.uri = uri
-	d.State.Label = newRel
+	if d.State != nil {
+		d.State.Label = newRel
+	}
 	d.Buffer.MarkSaved()
-	d.savedHash = hash
-	d.savedLen = n
-	if statErr == nil {
-		d.DiskSize = info.Size
-		d.DiskMod = info.ModTime
+	d.savedHash = w.hash
+	d.savedLen = w.n
+	if w.hasInfo {
+		d.DiskSize = w.info.Size
+		d.DiskMod = w.info.ModTime
 	}
 	d.Conflict = false
 	m.mu.Unlock()
 	return nil
+}
+
+// SaveAs re-keys d to newRel in place (order preserved, old file
+// untouched); a target another open doc owns is refused.
+func (m *Manager) SaveAs(d *Doc, newRel string) error {
+	oldRel, _, clean, err := m.saveAsTarget(d, newRel)
+	if err != nil {
+		return err
+	}
+	if clean == oldRel {
+		return m.Save(d)
+	}
+	w, err := m.WriteAsContext(context.Background(), d, clean)
+	if err != nil {
+		return err
+	}
+	return m.FinishSaveAs(d, clean, w)
 }
 
 // SaveAll saves modified docs, first error wins; external docs skipped.

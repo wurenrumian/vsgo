@@ -572,16 +572,17 @@ func (a *App) saveAsToDoc(d *buffers.Doc, target string) {
 	if _, isLocal := a.proj.T.(*transport.Local); !isLocal {
 		t := a.proj.T
 		bundle := a.activeBundle
+		bufs := a.bufs
 		bg.Go(func() {
 			_, statErr := t.Stat(ctx, target)
 			a.postRun(func() {
-				if !a.bundleIsActive(bundle) || ctx.Err() != nil {
+				if !a.bundleIsActive(bundle) || ctx.Err() != nil || a.bufs != bufs || a.proj == nil || a.proj.T != t {
 					return
 				}
 				if statErr == nil && !a.confirmCloseRemote(locales.DialogOverwriteConfirm(target), locales.DialogOverwrite()) {
 					return
 				}
-				a.finishSaveAsToDoc(d, target)
+				a.writeRemoteSaveAs(d, target, bundle, t, bufs, ctx)
 			})
 		})
 		return
@@ -613,6 +614,51 @@ func (a *App) finishSaveAsToDoc(d *buffers.Doc, target string) {
 		a.toastMsg(err.Error())
 		return
 	}
+	a.afterSaveAsToDoc(d, oldRel, target)
+}
+
+// writeRemoteSaveAs creates the target directory, writes the buffer and
+// re-keys the doc off the UI thread, then finishes the UI wiring.
+func (a *App) writeRemoteSaveAs(d *buffers.Doc, target string, bundle *projectBundle, t transport.Transport, bufs *buffers.Manager, ctx context.Context) {
+	oldRel := d.Rel
+	oldURI := d.URI()
+	lspm := a.lspm
+	bg.Go(func() {
+		if p := path.Dir(target); p != "." {
+			if err := t.MkdirAll(p); err != nil {
+				a.postRun(func() {
+					if a.bundleIsActive(bundle) && a.bufs == bufs && ctx.Err() == nil {
+						a.toastMsg(err.Error())
+					}
+				})
+				return
+			}
+		}
+		w, err := bufs.WriteAsContext(ctx, d, target)
+		a.postRun(func() {
+			if !a.bundleIsActive(bundle) || a.bufs != bufs || ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				a.toastMsg(err.Error())
+				return
+			}
+			if lspm != nil {
+				lspm.Untrack(oldURI)
+			}
+			if err := bufs.FinishSaveAs(d, target, w); err != nil {
+				if lspm != nil {
+					lspm.Track(d)
+				}
+				a.toastMsg(err.Error())
+				return
+			}
+			a.afterSaveAsToDoc(d, oldRel, target)
+		})
+	})
+}
+
+func (a *App) afterSaveAsToDoc(d *buffers.Doc, oldRel, target string) {
 	a.bumpDocSaveRev(d)
 	delete(a.langOverrides, oldRel)
 	d.SetLangOverride("")

@@ -231,17 +231,25 @@ func (a *App) reopenTabInWindow(target *App, g *editorGroup, t groupTab) bool {
 	}
 	name := a.docNameForTab(t.Rel)
 
+	finish := func() {
+		if a.orchestrator != nil {
+			a.orchestrator.activateSlot(target.slotID())
+		}
+		a.toastMsg(locales.ToastReopenedInWindow(name, moveWindowTitle(target)))
+	}
 	switch mode {
 	case tabMoveExisting:
 		target.activateBundleByKey(bundle.key)
 		pos := snap.Cursor
-		td := target.openRel(t.Rel, &pos, false)
-		if td == nil {
-			a.toastMsg(locales.ToastCouldNotOpenInTargetWindow(t.Rel))
-			return false
-		}
-		target.applyTabViewSnapshot(t.Rel, snap)
-		a.detachTabForMove(g, t)
+		target.openRelAsyncThen(t.Rel, &pos, false, false, func(td *buffers.Doc) {
+			if td == nil {
+				a.toastMsg(locales.ToastCouldNotOpenInTargetWindow(t.Rel))
+				return
+			}
+			target.applyTabViewSnapshot(t.Rel, snap)
+			a.detachTabForMove(g, t)
+			finish()
+		})
 	case tabMoveTransfer:
 		a.detachTabForMove(g, t)
 		a.flushSessionAndSettings()
@@ -255,17 +263,15 @@ func (a *App) reopenTabInWindow(target *App, g *editorGroup, t groupTab) bool {
 			return false
 		}
 		pos := snap.Cursor
-		td := target.openRel(t.Rel, &pos, false)
-		if td == nil {
-			target.toastMsg(locales.ToastCouldNotOpenPath(t.Rel))
-			return false
-		}
-		target.applyTabViewSnapshot(t.Rel, snap)
+		target.openRelAsyncThen(t.Rel, &pos, false, false, func(td *buffers.Doc) {
+			if td == nil {
+				target.toastMsg(locales.ToastCouldNotOpenPath(t.Rel))
+				return
+			}
+			target.applyTabViewSnapshot(t.Rel, snap)
+			finish()
+		})
 	}
-	if a.orchestrator != nil {
-		a.orchestrator.activateSlot(target.slotID())
-	}
-	a.toastMsg(locales.ToastReopenedInWindow(name, moveWindowTitle(target)))
 	return true
 }
 
