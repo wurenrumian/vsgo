@@ -34,12 +34,12 @@ func (r kbUnifiedRow) conflicted() bool {
 
 func (r kbUnifiedRow) conflictTooltip() string {
 	if len(r.ConflictTitles) >= 2 {
-		return "Conflict: multiple commands share this chord: " + strings.Join(r.ConflictTitles, ", ")
+		return locales.KeybindingsConflictMulti(strings.Join(r.ConflictTitles, ", "))
 	}
 	if r.Conflict != nil {
 		return kbConflictTooltip(r.Conflict)
 	}
-	return "Conflict: multiple commands share this chord"
+	return locales.KeybindingsConflictShare()
 }
 
 func kbUnifiedRows(appRows []kbCommandRow, edRows []editorKbRow) []kbUnifiedRow {
@@ -47,7 +47,7 @@ func kbUnifiedRows(appRows []kbCommandRow, edRows []editorKbRow) []kbUnifiedRow 
 	for _, r := range appRows {
 		cat := r.Cmd.Category
 		if cat == "" {
-			cat = "General"
+			cat = locales.SettingsCategoryGeneral()
 		}
 		rows = append(rows, kbUnifiedRow{
 			ID: r.Cmd.ID, Title: r.Cmd.Title, Category: cat, Source: r.Source,
@@ -290,7 +290,7 @@ func (a *App) kbOverrideIDs() []string {
 func (a *App) kbHasOverrides() bool { return len(a.kbOverrideIDs()) > 0 }
 
 func (a *App) kbResetAll() {
-	if !confirmAction(a, "Remove every custom keyboard shortcut from keybindings.json? Commands return to their default shortcuts.", "Reset All") {
+	if !confirmAction(a, locales.KeybindingsResetAllConfirm(), locales.KeybindingsResetAllOk()) {
 		return
 	}
 	for _, id := range a.kbOverrideIDs() {
@@ -353,7 +353,7 @@ func (a *App) kbCellActionsEl(act kbCellActions) {
 		if showReset {
 			ui.Button("").Style(styleKbCellIconBtn).FocusRing(false).
 				Label(act.title + " reset").
-				Tooltip("Remove this command's rows from keybindings.json").
+				Tooltip(locales.KeybindingsResetRowTip()).
 				Children(func() {
 					ui.Icon(iconKbReset).Style(s.Width(13), s.Height(13))
 				}).
@@ -362,7 +362,7 @@ func (a *App) kbCellActionsEl(act kbCellActions) {
 		if showRemove {
 			ui.Button("").Style(styleKbCellIconBtn).FocusRing(false).
 				Label(act.title + " remove").
-				Tooltip("Remove this shortcut").
+				Tooltip(locales.KeybindingsRemoveRowTip()).
 				Children(func() {
 					ui.Icon(iconKbRemove).Style(s.Width(13), s.Height(13))
 				}).

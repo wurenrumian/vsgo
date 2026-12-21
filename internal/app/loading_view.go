@@ -5,6 +5,8 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"vsgo/internal/locales"
 )
 
 // paneAction is one optional button under an empty pane's text.
@@ -51,8 +53,8 @@ func offlineBanner(text string, retry func()) {
 		ui.Text("⚠").Style(s.FontSize(13), s.TextColor(colWarning), s.NoShrink(true))
 		ui.Text(text).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).Role(ui.RoleAlert)
 		if retry != nil {
-			ui.Button("Retry").Style(styleBoxButton, s.Height(24), s.Padding(0, 10), s.NoShrink(true)).
-				FocusRing(false).Tooltip("Reconnect to the remote host").OnClick(retry)
+			ui.Button(locales.RemoteRetry()).Style(styleBoxButton, s.Height(24), s.Padding(0, 10), s.NoShrink(true)).
+				FocusRing(false).Tooltip(locales.RemoteRetryTooltip()).OnClick(retry)
 		}
 	})
 }
@@ -71,9 +73,9 @@ func (a *App) remoteDisconnectedVisible() bool {
 func (a *App) sidebarOfflineBanner() {
 	ui.Show(func() bool { return a.remoteDisconnectedVisible() }, func() {
 		host := a.remoteHost.Peek()
-		text := "Disconnected"
+		text := locales.RemoteDisconnected()
 		if host != "" {
-			text = "Disconnected from " + host
+			text = locales.ToastDisconnectedFrom(host)
 		}
 		offlineBanner(text, func() { a.remoteReconnect() })
 	})

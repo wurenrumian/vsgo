@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/buffers"
+	"vsgo/internal/locales"
 )
 
 // renderSplit draws a split tree: leaves are groups, branches use the
@@ -221,7 +222,7 @@ func (a *App) groupContent(g *editorGroup) {
 			return
 		}
 		ui.Column().Style(editorPane, a.editorPaneFocus(g), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-			ui.Text("No file selected in this pane.").Style(mutedText)
+			ui.Text(locales.PaneNoFileSelected()).Style(mutedText)
 		})
 		return
 	}
@@ -258,7 +259,7 @@ func (a *App) groupContent(g *editorGroup) {
 
 func (a *App) groupEmptyPlaceholder(g *editorGroup) {
 	ui.Column().Style(editorPane, a.editorPaneFocus(g), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-		ui.Text("No file selected in this pane.").Style(mutedText)
+		ui.Text(locales.PaneNoFileSelected()).Style(mutedText)
 	})
 }
 
@@ -275,7 +276,7 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 					img.Label("image-preview")
 					img.Style(s.Width(s.Fill), s.Height(s.Fill))
 				} else {
-					ui.Text("Cannot display this image (unsupported format)").Style(s.FontSize(13), s.TextColor(colChromeMuted))
+					ui.Text(locales.PaneImageUnsupported()).Style(s.FontSize(13), s.TextColor(colChromeMuted))
 					ui.Text(doc.DisplayPath()).Style(mutedText)
 				}
 			})
@@ -286,9 +287,9 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 		ui.Column().Style(editorPane, a.editorPaneFocus(g)).Children(func() {
 			a.breadcrumbs(doc.Rel)
 			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Padding(16), s.Cursor(s.CursorDefault), s.Gap(6)).Children(func() {
-				ui.Text("Binary file").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+				ui.Text(locales.PaneBinaryFile()).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText))
 				ui.Text(doc.DisplayPath()).Style(mutedText)
-				ui.Text(fmt.Sprintf("%s · preview not available for this format", formatBytes(doc.DiskSize))).Style(mutedText)
+				ui.Text(locales.PaneBinaryPreviewUnavailable(formatBytes(doc.DiskSize))).Style(mutedText)
 			})
 		})
 		return
@@ -387,7 +388,7 @@ func (a *App) groupDiffView(g *editorGroup, t groupTab) {
 	ds := g.Diffs[t.ID]
 	ui.Column().Style(editorPane, a.editorPaneFocus(g)).Children(func() {
 		ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(6), s.Background(colEditorBG)).Children(func() {
-			flatButton("← Editor", func() {
+			flatButton(locales.BackToEditor(), func() {
 				if ft, ok := g.fileTab(t.Rel); ok {
 					a.activateTabInGroup(g, ft.ID)
 					return
@@ -436,7 +437,7 @@ func (a *App) groupDiffView(g *editorGroup, t groupTab) {
 					).FocusRing(false).Tooltip(tip).OnClick(fn)
 				}
 				ui.Show(func() bool { return len(ds.Hunks()) > 0 }, func() {
-					diffToolBtn("↑", "Previous Change", false, func() { a.stepDiffHunk(g, t.ID, ds, -1) })
+					diffToolBtn("↑", locales.DiffPreviousChange(), false, func() { a.stepDiffHunk(g, t.ID, ds, -1) })
 					ui.Text(func() string {
 						n := len(ds.Hunks())
 						if idx, ok := g.DiffHunkIdx[t.ID]; ok && idx >= 0 && idx < n {
@@ -444,13 +445,13 @@ func (a *App) groupDiffView(g *editorGroup, t groupTab) {
 						}
 						return fmt.Sprintf("%d", n)
 					}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
-					diffToolBtn("↓", "Next Change", false, func() { a.stepDiffHunk(g, t.ID, ds, 1) })
+					diffToolBtn("↓", locales.DiffNextChange(), false, func() { a.stepDiffHunk(g, t.ID, ds, 1) })
 				})
-				layoutLabel := "Unified"
+				layoutLabel := locales.DiffLayoutUnified()
 				if ds.Layout == editor.DiffUnified {
-					layoutLabel = "Split"
+					layoutLabel = locales.DiffLayoutSplit()
 				}
-				diffToolBtn(layoutLabel, "Toggle Split / Unified Diff", ds.Layout == editor.DiffUnified, func() {
+				diffToolBtn(layoutLabel, locales.DiffToggleLayoutTip(), ds.Layout == editor.DiffUnified, func() {
 					if ds.Layout == editor.DiffUnified {
 						ds.Layout = editor.DiffSplit
 					} else {
@@ -458,11 +459,11 @@ func (a *App) groupDiffView(g *editorGroup, t groupTab) {
 					}
 					g.bump()
 				})
-				ctxLabel := "Expand"
+				ctxLabel := locales.DiffExpand()
 				if ds.ExpandUnchanged {
-					ctxLabel = "Collapse"
+					ctxLabel = locales.DiffCollapse()
 				}
-				diffToolBtn(ctxLabel, "Expand or Collapse Unchanged Context", ds.ExpandUnchanged, func() {
+				diffToolBtn(ctxLabel, locales.DiffToggleContextTip(), ds.ExpandUnchanged, func() {
 					if ds.ExpandUnchanged {
 						ds.CollapseAll()
 					} else {
@@ -470,7 +471,7 @@ func (a *App) groupDiffView(g *editorGroup, t groupTab) {
 					}
 					g.bump()
 				})
-				diffToolBtn("Wrap", "Toggle Word Wrap in Diff", ds.Wrap, func() {
+				diffToolBtn(locales.DiffWrap(), locales.DiffWrapTip(), ds.Wrap, func() {
 					ds.Wrap = !ds.Wrap
 					g.bump()
 				})
@@ -479,7 +480,7 @@ func (a *App) groupDiffView(g *editorGroup, t groupTab) {
 		if ds == nil {
 			a.ensureGroupDiff(g, t)
 			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Text("Loading diff…").Style(mutedText)
+				ui.Text(locales.PaneLoadingDiff()).Style(mutedText)
 			})
 			return
 		}

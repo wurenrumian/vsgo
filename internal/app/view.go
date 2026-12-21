@@ -1,7 +1,6 @@
 package app
 
 import (
-	"fmt"
 	"slices"
 	"strings"
 
@@ -403,9 +402,9 @@ func (a *App) activityBar() {
 	ui.Column().Style(s.Height(s.Fill), s.Padding(activityCardInset)).Children(func() {
 		ui.Column().Style(s.Width(activityCardWidth), s.Height(s.Fill), s.Background(colActivityBG),
 			s.Radius(radiusCard), s.Padding(8, 4, 8, 4), s.Align(s.Center), s.Gap(4)).Role(ui.RoleNavigation).Label("Activity Bar").Children(func() {
-			a.activityButton("explorer", iconFiles, "Explorer")
-			a.activityButton("search", iconSearch, "Search")
-			a.activityButton("git", iconBranch, "Source Control")
+			a.activityButton("explorer", iconFiles, locales.ActivityExplorer())
+			a.activityButton("search", iconSearch, locales.ActivitySearch())
+			a.activityButton("git", iconBranch, locales.ActivitySourceControl())
 			ui.Box().Style(s.Grow(1))
 			a.settingsRailButton()
 			a.themeToggleButton()
@@ -478,7 +477,7 @@ func (a *App) settingsRailButton() {
 	el.Children(func() {
 		ui.Icon(iconSliders).Style(s.Width(24), s.Height(24), s.TextColor(s.Hex("#a8a8a8")))
 	})
-	el.Label("Settings").Tooltip(fmt.Sprintf("Settings (%s)", a.commandKeyText("workbench.action.openSettings"))).OnClick(func() { a.openSettings() })
+	el.Label(locales.ActivitySettings()).Tooltip(locales.ActivitySettingsTooltip(a.commandKeyText("workbench.action.openSettings"))).OnClick(func() { a.openSettings() })
 }
 
 func (a *App) mainArea() {
@@ -776,7 +775,7 @@ func (a *App) confirmQuit() bool {
 	if !quitNeedsExtraConfirm(a.settings.ConfirmBeforeQuit, 0) {
 		return true
 	}
-	return a.confirmCloseRemote("Quit vsgo?", "Quit")
+	return a.confirmCloseRemote(locales.DialogQuitConfirm(), locales.DialogQuit())
 }
 
 func (a *App) confirmQuitDoc(d *buffers.Doc) bool {

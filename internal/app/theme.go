@@ -306,7 +306,7 @@ func themeModeIcon(mode string) *ui.SVG {
 func themeButtonTip(mode string, darkNow, folderOverride bool) string {
 	tip := themeModeTip(mode, darkNow)
 	if folderOverride {
-		tip += " (folder override; Toggle writes the folder setting)"
+		tip += locales.ThemeTipFolderOverride()
 	}
 	return tip
 }
@@ -359,15 +359,14 @@ func nextThemeMode(mode string, darkNow bool) string {
 func themeModeTip(mode string, darkNow bool) string {
 	switch mode {
 	case "dark":
-		return "Theme: Dark — click to switch"
+		return locales.ThemeTipDark()
 	case "light":
-		return "Theme: Light — click to switch"
+		return locales.ThemeTipLight()
 	default:
-		now := "Light"
 		if darkNow {
-			now = "Dark"
+			return locales.ThemeTipSystemDark()
 		}
-		return "Theme: Follow System (" + now + ") — click to force a theme"
+		return locales.ThemeTipSystemLight()
 	}
 }
 

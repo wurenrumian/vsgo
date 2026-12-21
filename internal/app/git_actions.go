@@ -252,6 +252,52 @@ func gitOpName(busy string) string {
 	}
 }
 
+// gitBusyLabel localizes the SCM busy label; gitOp's internal op names
+// stay stable English so diag names and network policy keep matching.
+func gitBusyLabel(busy string) string {
+	switch busy {
+	case "Fetching":
+		return locales.GitBusyFetching()
+	case "Pulling":
+		return locales.GitBusyPulling()
+	case "Pushing":
+		return locales.GitBusyPushing()
+	case "Committing":
+		return locales.GitBusyCommitting()
+	case "Undoing commit":
+		return locales.GitBusyUndoingCommit()
+	case "Updating submodule":
+		return locales.GitBusyUpdatingSubmodule()
+	case "Updating submodules":
+		return locales.GitBusyUpdatingSubmodules()
+	case "Adding worktree":
+		return locales.GitBusyAddingWorktree()
+	case "Removing worktree":
+		return locales.GitBusyRemovingWorktree()
+	case "Switching":
+		return locales.GitBusySwitching()
+	case "Creating branch":
+		return locales.GitBusyCreatingBranch()
+	case "Deleting branch":
+		return locales.GitBusyDeletingBranch()
+	case "Deleting remote branch":
+		return locales.GitBusyDeletingRemoteBranch()
+	case "Staging all":
+		return locales.GitBusyStagingAll()
+	case "Unstaging all":
+		return locales.GitBusyUnstagingAll()
+	case "Stashing":
+		return locales.GitBusyStashing()
+	case "Applying stash":
+		return locales.GitBusyApplyingStash()
+	case "Popping stash":
+		return locales.GitBusyPoppingStash()
+	case "Dropping stash":
+		return locales.GitBusyDroppingStash()
+	}
+	return busy
+}
+
 // gitOp runs one mutating git operation off the UI thread: busy names
 func (a *App) gitOp(busy string, fn func(context.Context, *gitsvc.Service) error, done func()) {
 	if a.gitWriteBlocked() {

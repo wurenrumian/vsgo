@@ -4,6 +4,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/locales"
 )
 
 // groupConflictView draws one three-way conflict tab: read-only Ours /
@@ -12,26 +14,26 @@ func (a *App) groupConflictView(g *editorGroup, t groupTab) {
 	vs := g.Conflicts[t.ID]
 	ui.Column().Style(editorPane, a.editorPaneFocus(g)).Children(func() {
 		ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
-			flatButton("← Editor", func() {
+			flatButton(locales.BackToEditor(), func() {
 				if ft, ok := g.fileTab(t.Rel); ok {
 					a.activateTabInGroup(g, ft.ID)
 					return
 				}
 				a.closeTabInGroup(g, t.ID)
 			})
-			ui.Text(a.docNameForTab(t.Rel) + " (3-way conflict)").Style(mutedText)
+			ui.Text(locales.ConflictTabTitle(a.docNameForTab(t.Rel))).Style(mutedText)
 		})
 		if vs == nil {
 			a.ensureConflictView(g, t)
 			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				loadingLine("Loading conflict…")
+				loadingLine(locales.ConflictLoading())
 			})
 			return
 		}
 		ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Gap(0)).Children(func() {
-			a.conflictPane("Ours (:2:)", vs.ours, "No Ours stage (:2:) - deleted or added on their side")
-			a.conflictPane("Base (:1:)", vs.base, "No Base stage (:1:) - added on both sides")
-			a.conflictPane("Theirs (:3:)", vs.theirs, "No Theirs stage (:3:) - deleted or added on our side")
+			a.conflictPane(locales.ConflictPaneOurs(), vs.ours, locales.ConflictMissingOurs())
+			a.conflictPane(locales.ConflictPaneBase(), vs.base, locales.ConflictMissingBase())
+			a.conflictPane(locales.ConflictPaneTheirs(), vs.theirs, locales.ConflictMissingTheirs())
 		})
 	})
 }

@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"vsgo/internal/locales"
 	isettings "vsgo/internal/settings"
 	"vsgo/internal/transport"
 )
@@ -550,7 +551,7 @@ func confirmAllQuitApps(apps []*App) bool {
 	}
 	for _, app := range apps {
 		if quitNeedsExtraConfirm(app.settings.ConfirmBeforeQuit, 0) {
-			return app.confirmCloseRemote("Quit vsgo?", "Quit")
+			return app.confirmCloseRemote(locales.DialogQuitConfirm(), locales.DialogQuit())
 		}
 	}
 	return true

@@ -176,15 +176,15 @@ func (a *App) remoteFolderBrowserView() {
 		styleBackdropMotion,
 		s.Padding(14, 24, 0), s.Justify(s.Center)).Children(func() {
 		ui.Column().Style(s.Width(500), s.Padding(10), s.Gap(8), s.Background(colOverlayBG), s.Radius(radiusCard), s.Overflow(s.Clip), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}), styleDialogCardMotion).OverlayShortcut(0, ui.KeyEscape, func() { a.closeRemoteFolderBrowser() }).Children(func() {
-			ui.Text("Open Remote Folder").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
+			ui.Text(locales.RemoteBrowserTitle()).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
 			ui.Text(func() string {
 				if p := a.remoteBrowse.path.Get(); p != "." {
-					return "Folder: " + p
+					return locales.FolderLabel(p)
 				}
-				return "Folder: ."
+				return locales.FolderLabel(".")
 			}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
 			ui.Show(func() bool { return a.remoteBrowse.loading.Get() }, func() {
-				loadingLine("Loading…")
+				loadingLine(locales.PickerLoading())
 			})
 			ui.Show(func() bool { return a.remoteBrowse.err.Get() != "" }, func() {
 				ui.Text(a.remoteBrowse.err).Style(s.FontSize(12), s.TextColor(colError))
@@ -211,7 +211,7 @@ func (a *App) remoteFolderBrowserView() {
 					ui.Show(func() bool {
 						return !a.remoteBrowse.loading.Get() && a.remoteBrowse.err.Get() == "" && len(a.remoteBrowse.entries.Get()) == 0
 					}, func() {
-						ui.Text("No subfolders here.").Style(mutedText)
+						ui.Text(locales.RemoteBrowserNoSubfolders()).Style(mutedText)
 					})
 				})
 			})
@@ -229,9 +229,9 @@ func (a *App) remoteFolderBrowserView() {
 			ui.Row().Style(s.Gap(8)).Children(func() {
 				ui.PrimaryButton(func() string {
 					if a.remoteState.Get() == remoteStateConnected {
-						return "Open This Folder"
+						return locales.RemoteBrowserOpenThis()
 					}
-					return "Reconnect"
+					return locales.RemoteReconnect()
 				}).Style(s.Height(28), s.Radius(radiusControl), s.Padding(0, 12), s.Cursor(s.CursorPointer)).OnClick(func() {
 					if a.remoteState.Peek() == remoteStateConnected {
 						a.confirmRemoteFolderBrowser()
@@ -240,7 +240,7 @@ func (a *App) remoteFolderBrowserView() {
 					a.closeRemoteFolderBrowser()
 					a.remoteReconnect()
 				})
-				ui.Button("Cancel").Style(styleBoxButton, s.Height(28)).OnClick(func() { a.closeRemoteFolderBrowser() })
+				ui.Button(locales.DialogCancel()).Style(styleBoxButton, s.Height(28)).OnClick(func() { a.closeRemoteFolderBrowser() })
 			})
 		})
 	})

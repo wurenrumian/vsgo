@@ -43,11 +43,11 @@ const (
 func (src kbRowSource) label() string {
 	switch src {
 	case kbSrcUser:
-		return "User"
+		return locales.KeybindingsSourcePillUser()
 	case kbSrcUnbound:
-		return "Unbound"
+		return locales.KeybindingsUnbound()
 	default:
-		return "Default"
+		return locales.KeybindingsSourcePillDefault()
 	}
 }
 
@@ -144,7 +144,7 @@ func (a *App) buildKbRows() []kbCommandRow {
 			row.Placeholder = cmd.KeybindingText() // default chord, greyed by the pill
 		}
 		if row.Placeholder == "" {
-			row.Placeholder = "Record shortcut"
+			row.Placeholder = locales.KeybindingsRecordShortcut()
 		}
 		rows = append(rows, row)
 	}
@@ -220,7 +220,7 @@ func (a *App) buildEditorKbRows() []editorKbRow {
 			row.Placeholder = chordDisplay(row.DefaultParts)
 		}
 		if row.Placeholder == "" {
-			row.Placeholder = "Record shortcut"
+			row.Placeholder = locales.KeybindingsRecordShortcut()
 		}
 		rows = append(rows, row)
 	}
@@ -419,14 +419,14 @@ func (a *App) closeKeybindingsPage() {
 func kbConflictTooltip(c *keybindingConflict) string {
 	var sb strings.Builder
 	if c.Kind == conflictTrue {
-		sb.WriteString("Conflict: multiple commands share this chord; whichever registered last wins.")
+		sb.WriteString(locales.KeybindingsConflictTrueTip())
 	} else {
-		sb.WriteString("Conflict: while the editor is focused the editor binding wins; elsewhere this command does.")
+		sb.WriteString(locales.KeybindingsConflictEditorTip())
 	}
 	for _, p := range c.Parties {
 		name := p.ID
 		if p.Remove {
-			name += " (unbind)"
+			name += locales.KeybindingsUnbindSuffix()
 		}
 		fmt.Fprintf(&sb, "\n%s · %s", name, p.Source)
 	}
@@ -644,7 +644,7 @@ func (a *App) keybindingsCard() {
 				s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
 				s.Hover(s.Background(colChromeHover)), s.FontSize(14), s.TextColor(colChromeMuted),
 				s.Justify(s.Center), s.Align(s.Center), ui.Animate(motionMicro)).
-				FocusRing(false).Label("Close Keyboard Shortcuts").Tooltip("Close Keyboard Shortcuts").OnClick(func() { a.closeKeybindingsPage() })
+				FocusRing(false).Label(locales.KeybindingsCloseTooltip()).Tooltip(locales.KeybindingsCloseTooltip()).OnClick(func() { a.closeKeybindingsPage() })
 		})
 		ui.Row().Style(s.Width(s.Fill), s.Padding(0, 4), s.Gap(8), s.Align(s.Center)).Children(func() {
 			seg := ui.Segmented(a.kbViewSig(), locales.KeybindingsViewByCommand(), locales.KeybindingsViewByKey())
@@ -717,11 +717,11 @@ func (a *App) keybindingsCard() {
 				c := a.kbCountsCached()
 				label := locales.KeybindingsConflictsCount(strconv.Itoa(c.Conflicts))
 				btn := ui.Button(label).Style(styleBoxButton, s.Height(28), s.Padding(0, 10), s.FontSize(12)).
-					Label(label).Tooltip("Show only conflicting shortcuts").
+					Label(label).Tooltip(locales.KeybindingsConflictsTip()).
 					OnClick(func() { a.kbOnlyConflictsSig().Set(!a.kbOnlyConflictsSig().Peek()) })
 				if on {
 					btn.Style(s.Background(colChromePressed), s.TextColor(colChromeText))
-					btn.Tooltip("Show all shortcuts")
+					btn.Tooltip(locales.KeybindingsAllTip())
 				}
 				if c.Conflicts == 0 {
 					btn.Disabled(true)
@@ -730,10 +730,10 @@ func (a *App) keybindingsCard() {
 			ui.Row().Style(s.Grow(1))
 			kbPath := keybindingsPath()
 			openJSON := ui.Button(locales.KeybindingsOpenJson()).Style(styleBoxButton, s.Height(28)).
-				Label("Open keybindings.json").
+				Label(locales.KeybindingsOpenJsonTooltip()).
 				Tooltip(func() string {
 					if kbPath == "" {
-						return "keybindings.json unavailable"
+						return locales.KeybindingsJsonUnavailable()
 					}
 					return kbPath
 				}).
@@ -744,14 +744,14 @@ func (a *App) keybindingsCard() {
 			ui.Dynamic(func() {
 				_ = a.kbReloadVer.Get()
 				btn := ui.Button(locales.KeybindingsResetAll()).Style(styleBoxButton, s.Height(28)).
-					Label("Reset All").Tooltip("Remove every custom shortcut from keybindings.json").
+					Label("Reset All").Tooltip(locales.KeybindingsResetTip()).
 					OnClick(func() { a.kbResetAll() })
 				if !a.kbHasOverrides() {
 					btn.Disabled(true)
 				}
 			})
 			ui.Button(locales.KeybindingsClose()).Style(styleBoxButton, s.Height(28)).
-				Label("Close").Tooltip("Close Keyboard Shortcuts").
+				Label("Close").Tooltip(locales.KeybindingsCloseTooltip()).
 				OnClick(func() { a.closeKeybindingsPage() })
 		})
 		ui.Dynamic(func() {
@@ -847,10 +847,10 @@ func (a *App) kbEditorRowEl(row editorKbRow, uni kbUnifiedRow) {
 func kbSourceTooltip(src kbRowSource) string {
 	switch src {
 	case kbSrcUser:
-		return "Customized in keybindings.json"
+		return locales.KeybindingsSourceUser()
 	case kbSrcUnbound:
-		return "Removed in keybindings.json; the default chord is off"
+		return locales.KeybindingsSourceUnbound()
 	default:
-		return "Default chord"
+		return locales.KeybindingsSourceDefault()
 	}
 }

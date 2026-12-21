@@ -149,7 +149,7 @@ func (a *App) panelScopeHintEl(grow bool) {
 	el := ui.Text(func() string {
 		if a.panelScopeBound() == panelScopeFolder {
 			if !a.activeTrusted() {
-				return "Folder settings locked (untrusted project)"
+				return locales.SettingsFolderLockedHint()
 			}
 			return ".vsgo/settings.json"
 		}
@@ -321,7 +321,7 @@ func (a *App) panelContentHeaderEl(st *settingsPanelState) {
 		ui.Button("×").Style(s.Width(28), s.Height(28), s.Padding(0), s.Radius(radiusControl),
 			s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
 			s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).
-			FocusRing(false).Label("Close Settings").Tooltip("Close Settings").OnClick(func() { a.closeSettings() })
+			FocusRing(false).Label(locales.SettingsClose()).Tooltip(locales.SettingsClose()).OnClick(func() { a.closeSettings() })
 	})
 }
 

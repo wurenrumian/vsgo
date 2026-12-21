@@ -503,9 +503,9 @@ func (a *App) panelFolderScopeDisabled() bool {
 
 func (a *App) panelFolderScopeTooltip() string {
 	if a.proj == nil {
-		return "Folder scope: open a project to edit folder settings"
+		return locales.SettingsFolderScopeOpenProject()
 	}
-	return "Folder scope: locked — project not trusted, folder settings are not applied"
+	return locales.SettingsFolderScopeLocked()
 }
 
 // panelHeaderTitle is the content column's title: search wins, then

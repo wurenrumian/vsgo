@@ -165,7 +165,7 @@ func (a *App) exportErrors() {
 	if home, err := os.UserHomeDir(); err == nil && home != "" {
 		defaultPath = filepath.Join(home, name)
 	}
-	path, err := saveErrorDialog(mygo.SaveDialogOptions{Title: "Export Errors", DefaultPath: defaultPath})
+	path, err := saveErrorDialog(mygo.SaveDialogOptions{Title: locales.ErrorsExportTitle(), DefaultPath: defaultPath})
 	if err != nil || path == "" {
 		return
 	}
@@ -194,7 +194,7 @@ func (a *App) copyAllErrors() {
 // errorsPanel is the VS Code-style bottom panel: header with a Clear
 func (a *App) errorsPanel() {
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Background(colSidebarBG),
-		s.Radius(radiusCard), s.Overflow(s.Clip), stylePanelFadeMotion).Role(ui.RoleRegion).Label("Errors").Children(func() {
+		s.Radius(radiusCard), s.Overflow(s.Clip), stylePanelFadeMotion).Role(ui.RoleRegion).Label(locales.BottomTabErrors()).Children(func() {
 		ui.Row().Style(s.Height(28), s.Padding(0, 4, 0, 12), s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Text(locales.PanelErrors()).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText))
 			ui.Text(func() string {
@@ -204,30 +204,30 @@ func (a *App) errorsPanel() {
 				return ""
 			}).Style(s.FontSize(11), s.TextColor(colChromeMuted)).ContentTransition(motionContentNumeric)
 			ui.Box().Style(s.Grow(1))
-			ui.Button("Copy All").Style(s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+			ui.Button(locales.ErrorsCopyAll()).Style(s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(12), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).
-				Tooltip("Copy all recorded errors to the clipboard").
+				Tooltip(locales.ErrorsTooltipCopyAll()).
 				OnClick(func() { a.copyAllErrors() })
-			ui.Button("Export…").Style(s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+			ui.Button(locales.ErrorsExport()).Style(s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(12), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).
-				Tooltip("Export all recorded errors to a text file").
+				Tooltip(locales.ErrorsTooltipExport()).
 				OnClick(func() { a.exportErrors() })
-			ui.Button("Logs").Style(s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+			ui.Button(locales.ErrorsLogs()).Style(s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(12), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).
-				Tooltip("Open the crash log folder").
+				Tooltip(locales.ErrorsTooltipLogs()).
 				OnClick(func() { a.openCrashLogFolder() })
-			ui.Button("Clear").Style(s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+			ui.Button(locales.ErrorsClear()).Style(s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(12), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).
-				Tooltip("Clear the recorded error history").
+				Tooltip(locales.ErrorsTooltipClear()).
 				OnClick(func() { a.clearErrors() })
 			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-				s.FontSize(13), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).Label("Close Errors").
-				Tooltip("Close Errors").
+				s.FontSize(13), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).Label(locales.ErrorsClose()).
+				Tooltip(locales.ErrorsClose()).
 				OnClick(func() { a.showErrors.Set(false) })
 		})
 		ui.Show(func() bool {
@@ -241,10 +241,10 @@ func (a *App) errorsPanel() {
 				ui.Row().Style(s.Gap(8), s.Padding(0, 8), s.Align(s.Center)).Tooltip(e.Msg).Children(func() {
 					ui.Text(e.At.Format("15:04")).Style(s.FontSize(12), s.TextColor(colError), s.SingleLine(true))
 					ui.Text(e.Msg).Style(s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-					ui.Button("Copy").Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+					ui.Button(locales.ErrorsCopy()).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 						s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 						s.FontSize(11), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).
-						Tooltip("Copy this error").
+						Tooltip(locales.ErrorsTooltipCopy()).
 						OnClick(func() { a.copyErrorEntry(e) })
 				})
 			})

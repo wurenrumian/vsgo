@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"vsgo/internal/locales"
 	"vsgo/internal/settings"
 )
 
@@ -599,7 +600,7 @@ func tabFromSnapshot(ts settings.TabSnapshot) groupTab {
 // tabDisplayName is the short tab label; doc names win when available.
 func tabDisplayName(t groupTab, name func(string) string) string {
 	if t.Kind == tabGitGraph {
-		return "Git Graph"
+		return locales.GitGraphTitle()
 	}
 	n := name(t.Rel)
 	if n == "" {

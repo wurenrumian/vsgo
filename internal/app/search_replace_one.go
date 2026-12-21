@@ -18,10 +18,10 @@ import (
 // searchHitReplaceButton is the per-match Replace affordance.
 func (a *App) searchHitReplaceButton(id string) {
 	ui.Show(func() bool { return a.search.replace.Get() != "" }, func() {
-		ui.Button("Replace").Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
+		ui.Button(locales.DialogReplace()).Style(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 			s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 			s.FontSize(11), s.TextColor(colChromeMuted)).
-			Tooltip("Replace this match").
+			Tooltip(locales.SearchReplaceOneTooltip()).
 			OnClick(func() { a.ReplaceSearchHit(id) })
 	})
 }

@@ -7,6 +7,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/locales"
 )
 
 // editorWindowView is the editor window's chrome: a 32px tab strip over
@@ -73,7 +75,7 @@ func (a *App) editorWindowView(ew *editorWindow) {
 					})
 				})
 			})
-			flatButton("Return", func() { a.closeEditorWindow(ew, true) })
+			flatButton(locales.WindowReturn(), func() { a.closeEditorWindow(ew, true) })
 		})
 		ui.Show(func() bool { return a.renameOpen.Get() && a.renameOwner == ew }, func() {
 			a.renamePanel()
@@ -86,7 +88,7 @@ func (a *App) editorWindowView(ew *editorWindow) {
 					}
 					t := ew.activeTab()
 					if t == nil || t.state == nil {
-						ui.Text("File no longer open").Style(mutedText)
+						ui.Text(locales.FileNoLongerOpen()).Style(mutedText)
 						return
 					}
 					el := editor.View(t.state).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
@@ -156,7 +158,8 @@ func (a *App) editorWindowTabChip(ew *editorWindow, t *editorWindowTab) {
 			s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
 			s.TextColor(colChromeMuted), s.FontSize(14), s.Cursor(s.CursorPointer),
 			s.Justify(s.Center), s.Align(s.Center), ui.Animate(motionMicro)).FocusRing(false)
-		closeBtn.Label("Close " + filepath.Base(t.rel)).Tooltip("Close " + filepath.Base(t.rel)).
+		closeName := locales.TabCloseNamed(filepath.Base(t.rel))
+		closeBtn.Label(closeName).Tooltip(closeName).
 			OnClick(func() { a.closeEditorWindowTab(ew, t.rel) }).
 			OnPointer(func(ev ui.PointerEvent) {
 				if ev.Kind == ui.PointerPress && ev.Button == 2 {

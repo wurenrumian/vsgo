@@ -70,11 +70,11 @@ func (a *App) copyText(text string) {
 func osRevealMenuLabel(goos string) string {
 	switch goos {
 	case "windows":
-		return "Reveal in File Explorer"
+		return locales.FileopsRevealExplorer()
 	case "darwin":
-		return "Reveal in Finder"
+		return locales.FileopsRevealFinder()
 	default:
-		return "Open Containing Folder"
+		return locales.FileopsRevealContaining()
 	}
 }
 
@@ -339,11 +339,11 @@ func newInPromptTitle(kind, dir string) string {
 	if dir == "" || dir == "." {
 		return kind
 	}
-	return kind + " in " + strings.TrimSuffix(dir, "/") + "/"
+	return locales.FileopsNewInTitle(kind, strings.TrimSuffix(dir, "/")+"/")
 }
 
 func (a *App) promptNewFile(dir string) {
-	a.openPrompt(newInPromptTitle("New File", dir), "", func(name string) {
+	a.openPrompt(newInPromptTitle(locales.ExplorerNewFile(), dir), "", func(name string) {
 		if name == "" || a.proj == nil || a.proj.T == nil {
 			return
 		}
@@ -409,7 +409,7 @@ func (a *App) promptNewFile(dir string) {
 }
 
 func (a *App) promptNewFolder(dir string) {
-	a.openPrompt(newInPromptTitle("New Folder", dir), "", func(name string) {
+	a.openPrompt(newInPromptTitle(locales.ExplorerNewFolder(), dir), "", func(name string) {
 		if name == "" || a.proj == nil || a.proj.T == nil {
 			return
 		}
@@ -491,8 +491,8 @@ func (a *App) promptPanel() {
 			}
 			return false
 		})
-		ui.Button("OK").Style(styleBoxButton).OnClick(func() { a.submitPrompt() })
-		ui.Button("Cancel").Style(styleBoxButton).OnClick(func() { a.cancelPrompt() })
+		ui.Button(locales.DialogOk()).Style(styleBoxButton).OnClick(func() { a.submitPrompt() })
+		ui.Button(locales.DialogCancel()).Style(styleBoxButton).OnClick(func() { a.cancelPrompt() })
 	})
 }
 
@@ -541,7 +541,7 @@ func (a *App) pickSaveAs(initialAbs string) (string, bool) {
 	if a.saveAsDialog != nil {
 		return a.saveAsDialog(initialAbs)
 	}
-	p, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Title: "Save As", DefaultPath: initialAbs})
+	p, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Title: locales.FileopsSaveAsTitle(), DefaultPath: initialAbs})
 	if err != nil {
 		return "", false
 	}

@@ -272,12 +272,12 @@ func (a *App) reopenTabInWindow(target *App, g *editorGroup, t groupTab) bool {
 // --- window picker (Reopen Tab in Window… command / tab menu) ---
 
 func moveWindowTitle(app *App) string {
-	return "Window " + app.slotID()
+	return locales.MoveWindowTitle(app.slotID())
 }
 
 func moveWindowSub(app *App) string {
 	if app == nil {
-		return "Closed window"
+		return locales.MoveWindowClosed()
 	}
 	if app.activeBundle != nil {
 		return bundleDisplayName(app.activeBundle)
@@ -287,7 +287,7 @@ func moveWindowSub(app *App) string {
 			return n
 		}
 	}
-	return "No project open"
+	return locales.MoveWindowNoProject()
 }
 
 // moveTabWindowItems lists only windows compatible with reopening

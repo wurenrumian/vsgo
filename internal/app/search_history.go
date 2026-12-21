@@ -1,13 +1,13 @@
 package app
 
 import (
-	"fmt"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"vsgo/internal/bg"
+	"vsgo/internal/locales"
 	isettings "vsgo/internal/settings"
 )
 
@@ -54,7 +54,7 @@ func (a *App) setSearchError(err error) {
 		a.search.errSig.Set("")
 		return
 	}
-	a.search.errSig.Set(fmt.Sprintf("Invalid regex: %s", err.Error()))
+	a.search.errSig.Set(locales.SearchInvalidRegex(err.Error()))
 }
 
 func (a *App) recordSearchHistory(q string) {

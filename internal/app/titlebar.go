@@ -26,7 +26,7 @@ func (a *App) themeToggleButton() {
 		}).Style(s.Width(24), s.Height(24), s.TextColor(s.Hex("#a8a8a8"))).
 			ContentTransition(motionContentIcon)
 	})
-	el.Label("Toggle Theme").Tooltip(func() string {
+	el.Label(locales.TitlebarThemeToggle()).Tooltip(func() string {
 		return themeButtonTip(a.effectiveThemeModeBound(), a.effectiveDarkBound(), a.folderHas("themeMode"))
 	}).OnClick(func() { a.cycleThemeSetting() })
 }
@@ -275,7 +275,7 @@ func (a *App) projectFoldCapsule() {
 			})
 		})
 	})
-	el.Label(label).Tooltip("Open Projects").OnClick(func() { a.projectsOpen.Set(true) })
+	el.Label(label).Tooltip(locales.TitlebarOpenProjects()).OnClick(func() { a.projectsOpen.Set(true) })
 }
 
 func (a *App) closeProjectsPanel() {
@@ -482,7 +482,7 @@ func (a *App) titleTrustButton() {
 
 // openLocalFolder opens the local folder dialog.
 func (a *App) openLocalFolder() {
-	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true, Title: "Open project folder"})
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Directory: true, Title: locales.TitlebarOpenProjectFolderTitle()})
 	if err != nil || len(paths) == 0 {
 		return
 	}

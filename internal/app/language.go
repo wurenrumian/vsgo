@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/buffers"
+	"vsgo/internal/locales"
 	"vsgo/internal/lsp"
 )
 
@@ -41,7 +42,7 @@ func syntaxLanguageForID(id string) *editor.Language {
 // syntax language's Name when known, else the ID itself.
 func languageDisplayName(id string) string {
 	if id == "" || id == "plaintext" {
-		return "Plain Text"
+		return locales.LanguagePlainText()
 	}
 	if l := syntaxLanguageForID(id); l != nil {
 		return l.Name
@@ -114,7 +115,7 @@ func (a *App) languagePickItems() []pickItem {
 	rel := a.langTargetRel
 	items := []pickItem{{
 		ID:      "lang:auto",
-		Title:   "Auto Detect",
+		Title:   locales.LanguageAutoDetect(),
 		Sub:     a.languageMenuLabel(rel),
 		LangRel: rel,
 		LangID:  "",
@@ -162,7 +163,7 @@ func (a *App) languagePickItems() []pickItem {
 	}
 	items = append(items, pickItem{
 		ID:      "lang:plaintext",
-		Title:   "Plain Text",
+		Title:   locales.LanguagePlainText(),
 		Sub:     "plaintext",
 		Search:  "plaintext txt text",
 		LangRel: rel,

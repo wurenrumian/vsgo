@@ -4,6 +4,8 @@ import (
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
+
+	"vsgo/internal/locales"
 )
 
 var (
@@ -132,38 +134,38 @@ func renderEditorFindBar(bar ui.Element, f *editor.FindBar, bindings func() []ed
 		return toggleOpenFindBar(f, bs, k.Mods, k.Key, k.Repeat)
 	}).Children(func() {
 		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Cursor(s.CursorDefault)).Children(func() {
-			in := f.QueryInput(ui.TextInput(f.Query()).Placeholder("Find"))
-			in.Label("Find").Style(s.Dynamic(func() s.Attr {
+			in := f.QueryInput(ui.TextInput(f.Query()).Placeholder(locales.FindPlaceholder()))
+			in.Label(locales.FindPlaceholder()).Style(s.Dynamic(func() s.Attr {
 				if f.Invalid().Get() {
 					return s.Of(editorPartFieldStyle, s.BorderWidth(1), s.BorderColor(s.Palette.Danger))
 				}
 				return editorPartFieldStyle
 			}))
 			ui.Show(func() bool { return size.Get() > 0 }, func() {
-				toggle(f.CaseSensitive(), "Aa", "Match case")
-				toggle(f.WholeWord(), "ab", "Match whole word")
-				toggle(f.Regexp(), ".*", "Use regular expression")
-				toggle(f.InSelection(), "[ ]", "Find in selection")
+				toggle(f.CaseSensitive(), "Aa", locales.FindMatchCase())
+				toggle(f.WholeWord(), "ab", locales.FindWholeWord())
+				toggle(f.Regexp(), ".*", locales.FindRegex())
+				toggle(f.InSelection(), "[ ]", locales.FindInSelection())
 			})
 			ui.Show(func() bool { return size.Get() > 1 }, func() {
 				ui.Text(f.Status()).Unselectable().Style(editorPartStatusStyle).Role(ui.RoleStatus)
 			})
 			ui.Show(func() bool { return size.Get() > 0 }, func() {
-				button("↑", "Previous match", f.Previous)
-				button("↓", "Next match", f.Next)
+				button("↑", locales.FindPrevious(), f.Previous)
+				button("↓", locales.FindNext(), f.Next)
 			})
 			if f.CanReplace() {
 				r := f.Replacing()
-				button("⇄", "Replace", func() { r.Set(!r.Peek()) })
+				button("⇄", locales.DialogReplace(), func() { r.Set(!r.Peek()) })
 			}
-			button("✕", "Close", func() { closeFindBar(f) })
+			button("✕", locales.MenuClose(), func() { closeFindBar(f) })
 		})
 		ui.Show(f.Replacing(), func() {
 			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Cursor(s.CursorDefault), styleCollapseVertMotion).Children(func() {
-				f.ReplacementInput(ui.TextInput(f.Replacement()).Placeholder("Replace")).Label("Replace").Style(editorPartFieldStyle)
+				f.ReplacementInput(ui.TextInput(f.Replacement()).Placeholder(locales.FindReplacePlaceholder())).Label(locales.DialogReplace()).Style(editorPartFieldStyle)
 				ui.Show(func() bool { return size.Get() > 0 }, func() {
-					button("Replace", "Replace", f.Replace)
-					button("Replace all", "Replace all", f.ReplaceAll)
+					button(locales.DialogReplace(), locales.DialogReplace(), f.Replace)
+					button(locales.FindReplaceAll(), locales.FindReplaceAll(), f.ReplaceAll)
 				})
 			})
 		})
@@ -173,7 +175,7 @@ func renderEditorFindBar(bar ui.Element, f *editor.FindBar, bindings func() []ed
 func renderEditorGoToLine(bar ui.Element, g *editor.GoToLineBar) {
 	bar.Unselectable().Style(s.Cursor(s.CursorDefault))
 	ui.Row().Style(editorPartPanelStyle, s.Direction(s.Horizontal), s.Align(s.Center), s.Gap(8)).Children(func() {
-		g.Input(ui.TextInput(g.Text()).Placeholder(g.Range().Peek())).Label("Go to Line").Style(editorPartFieldStyle)
+		g.Input(ui.TextInput(g.Text()).Placeholder(g.Range().Peek())).Label(locales.FindGotoLine()).Style(editorPartFieldStyle)
 		ui.Text(g.Status()).Unselectable().Style(editorPartStatusStyle)
 	})
 }

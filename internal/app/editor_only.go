@@ -81,8 +81,8 @@ func (a *App) editorOnlyView(c *ui.Context) {
 			}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.NoShrink(true))
 			ui.Text(func() string { return a.focusedDocRel() }).Style(
 				s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-			btn := ui.Button("Open Folder…").Style(styleFlatButton, s.Padding(0, 10), s.NoShrink(true))
-			btn.Label("Open Folder…").Tooltip("Open a folder and upgrade this window to a full workspace").
+			btn := ui.Button(locales.TitlebarOpenFolder()).Style(styleFlatButton, s.Padding(0, 10), s.NoShrink(true))
+			btn.Label(locales.TitlebarOpenFolder()).Tooltip(locales.EditorOnlyOpenFolderTip()).
 				OnClick(func() { a.openFolder() })
 		})
 		a.mainArea()

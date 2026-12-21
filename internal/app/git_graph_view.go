@@ -326,7 +326,7 @@ func gitRefPill(ref gitsvc.GitRef, compact bool) {
 
 // groupGitGraphView renders the dedicated full-width Git Graph editor tab.
 func (a *App) groupGitGraphView(g *editorGroup) {
-	ui.Column().Style(editorPane, a.editorPaneFocus(g), styleViewSwitchMotion).Role(ui.RoleRegion).Label("Git Graph").Children(func() {
+	ui.Column().Style(editorPane, a.editorPaneFocus(g), styleViewSwitchMotion).Role(ui.RoleRegion).Label(locales.GitGraphTitle()).Children(func() {
 		a.gitGraphToolbar()
 		a.gitGraphBody()
 	})
@@ -338,11 +338,11 @@ func (a *App) gitGraphToolbar() {
 		s.Align(s.Center), s.Background(colEditorBG), s.Cursor(s.CursorDefault),
 	).Children(func() {
 		ui.Icon(iconGitGraph).Style(s.Width(16), s.Height(16), s.TextColor(s.Palette.Accent), s.NoShrink(true))
-		ui.Text("Git Graph").Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.NoShrink(true))
+		ui.Text(locales.GitGraphTitle()).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.NoShrink(true))
 
 		search := ui.SearchField(a.gitState.graphQuery)
-		search.Placeholder("Filter commits, branches, authors, hashes…")
-		search.Label("Filter Git Graph")
+		search.Placeholder(locales.GitGraphFilterPlaceholder())
+		search.Label(locales.GitGraphFilterLabel())
 		search.Style(s.Width(240), s.MinWidth(120), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 		search.OnKey(func(k ui.KeyEvent) bool {
 			if k.Key == ui.KeyEscape && k.Mods == 0 {
@@ -392,8 +392,8 @@ func (a *App) gitGraphToolbar() {
 					})
 				})
 			}
-			scopeBtn("All Branches", true)
-			scopeBtn("Current Branch", false)
+			scopeBtn(locales.GitGraphAllBranches(), true)
+			scopeBtn(locales.GitGraphCurrentBranch(), false)
 		})
 
 		ui.Box().Style(s.Grow(1), s.MinWidth(0))
@@ -401,13 +401,13 @@ func (a *App) gitGraphToolbar() {
 		ui.Text(func() string {
 			m := a.gitGraphModel()
 			if a.gitState.graphLoading != nil && a.gitState.graphLoading.Get() && len(m.commits) == 0 {
-				return "Loading…"
+				return locales.PickerLoading()
 			}
-			return strconv.Itoa(len(m.commits)) + " commits"
+			return locales.GitGraphCommitCount(strconv.Itoa(len(m.commits)))
 		}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true), s.SingleLine(true)).
 			ContentTransition(motionContentNumeric)
 
-		a.scmIconAction(iconRefresh, "Refresh Git Graph", func() { a.refreshGitGraph() })
+		a.scmIconAction(iconRefresh, locales.GitGraphRefresh(), func() { a.refreshGitGraph() })
 	})
 }
 
@@ -428,7 +428,7 @@ func (a *App) gitGraphBody() {
 				}
 				return a.gitState.graphLoading != nil && a.gitState.graphLoading.Get() && len(a.gitGraphModel().commits) == 0
 			}, func() {
-				loadingPane("Loading commit graph…")
+				loadingPane(locales.GitGraphLoadingCommits())
 			})
 			ui.Show(func() bool {
 				st := a.gitState.status.Get()
@@ -440,7 +440,7 @@ func (a *App) gitGraphBody() {
 				}
 				return len(a.gitGraphModel().commits) == 0
 			}, func() {
-				emptyPane("No matching commits.")
+				emptyPane(locales.GitGraphNoMatches())
 			})
 			rowH := a.listRowHeight(28)
 			list := ui.List(func() []gitsvc.LogCommit { return a.gitGraphModel().commits },
@@ -454,14 +454,14 @@ func (a *App) gitGraphBody() {
 					row.OnClick(func() { a.selectGitGraphCommit(hash) })
 					row.ContextMenu(func(m *ui.Menu) {
 						styleMenu(m)
-						m.Item("Copy Commit Hash").OnClick(func() { a.copyText(c.Hash) })
-						m.Item("Copy Commit Subject").OnClick(func() { a.copyText(c.Subject) })
+						m.Item(locales.GitGraphCopyCommitHash()).OnClick(func() { a.copyText(c.Hash) })
+						m.Item(locales.GitGraphCopyCommitSubject()).OnClick(func() { a.copyText(c.Subject) })
 						m.Separator()
 						m.Item(locales.ScmNewBranchFrom(c.Short)).OnClick(func() { a.newBranch(c.Hash) })
 						for _, ref := range c.Refs {
 							if ref.Kind == gitsvc.RefBranch {
 								branch := ref.Name
-								m.Item("Checkout " + branch).OnClick(func() { a.gitCheckout(branch) })
+								m.Item(locales.GitGraphCheckoutBranch(branch)).OnClick(func() { a.gitCheckout(branch) })
 							}
 						}
 					})
@@ -508,7 +508,7 @@ func (a *App) gitGraphBody() {
 					strings.TrimSpace(a.gitState.graphQuery.Get()) == ""
 			}, func() {
 				ui.Row().Style(s.Width(s.Fill), s.Padding(4, 12), s.Justify(s.Center)).Children(func() {
-					ui.Button("Load More Commits…").Style(
+					ui.Button(locales.GitGraphLoadMore()).Style(
 						styleFlatButton, s.Height(26), s.Padding(0, 14),
 						s.FontSize(12), s.TextColor(colChromeMuted),
 					).FocusRing(false).Label("git-graph-load-more").OnClick(func() { a.loadMoreGitGraph() })
@@ -532,10 +532,10 @@ func (a *App) gitGraphDetailInspector() {
 		ui.Animate(motionCollapse),
 		s.Enter(s.Collapse(true), s.Opacity(0), s.X(12)),
 		s.Exit(s.Collapse(true), s.Opacity(0), s.X(12)),
-	).Role(ui.RoleRegion).Label("Commit Details").Children(func() {
+	).Role(ui.RoleRegion).Label(locales.GitGraphDetails()).Children(func() {
 		ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Text("Commit Details").Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Grow(1))
-			ui.Button("Copy Hash").Style(styleFlatButton, s.Height(22), s.Padding(0, 6), s.FontSize(11), s.TextColor(colChromeMuted)).
+			ui.Text(locales.GitGraphDetails()).Style(s.FontSize(12), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Grow(1))
+			ui.Button(locales.GitGraphCopyHash()).Style(styleFlatButton, s.Height(22), s.Padding(0, 6), s.FontSize(11), s.TextColor(colChromeMuted)).
 				FocusRing(false).OnClick(func() {
 				if h := a.gitState.graphSel.Peek(); h != "" {
 					a.copyText(h)
@@ -546,7 +546,7 @@ func (a *App) gitGraphDetailInspector() {
 				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(13), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer),
 				ui.Animate(motionMicro),
-			).FocusRing(false).Label("Close Commit Details").Tooltip("Close").
+			).FocusRing(false).Label(locales.GitGraphCloseDetails()).Tooltip(locales.MenuClose()).
 				OnClick(func() { a.clearGitGraphSelection() })
 		})
 
@@ -599,13 +599,13 @@ func (a *App) gitGraphDetailInspector() {
 
 					if hasCommit && len(c.Parents) > 0 {
 						ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
-							ui.Text("Parents:").Style(s.FontSize(11), s.TextColor(colChromeMuted))
+							ui.Text(locales.GitGraphParents()).Style(s.FontSize(11), s.TextColor(colChromeMuted))
 							for _, ph := range c.Parents {
 								parentHash := ph
 								ui.Button(shortHash(parentHash)).Style(
 									styleFlatButton, s.Height(20), s.Padding(0, 6),
 									s.Font("monospace"), s.FontSize(11), s.TextColor(s.Palette.Accent),
-								).FocusRing(false).Tooltip("Jump to parent " + parentHash).
+								).FocusRing(false).Tooltip(locales.GitGraphJumpParent(parentHash)).
 									OnClick(func() { a.selectGitGraphCommit(parentHash) })
 							}
 						})
@@ -623,13 +623,13 @@ func (a *App) gitGraphDetailInspector() {
 					return a.gitState.graphDetailLoading != nil && a.gitState.graphDetailLoading.Get() &&
 						len(a.gitState.graphDetailFiles.Get()) == 0
 				}, func() {
-					loadingLine("Loading changed files…")
+					loadingLine(locales.GitGraphLoadingFiles())
 				})
 
 				ui.Show(func() bool { return len(a.gitState.graphDetailFiles.Get()) > 0 }, func() {
 					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 						ui.Text(func() string {
-							return fmt.Sprintf("Files (%d)", len(a.gitState.graphDetailFiles.Get()))
+							return locales.GitGraphFilesCount(strconv.Itoa(len(a.gitState.graphDetailFiles.Get())))
 						}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText))
 						ui.Box().Style(s.Grow(1))
 						ui.Text(func() string {

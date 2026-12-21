@@ -34,7 +34,7 @@ func (a *App) sshPanel() {
 				a.closeSSHPanel()
 			}
 		}).Children(func() {
-			ui.Text("Connect to SSH host").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
+			ui.Text(locales.SshTitle()).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
 			submitOnEnter := func(input *ui.TextInputElement) {
 				input.OnSubmit(func() { a.connectSSH() })
 				input.OnKey(func(k ui.KeyEvent) bool {
@@ -99,7 +99,7 @@ func (a *App) sshPanel() {
 			ui.Show(func() bool { return !a.sshFormMode() }, func() {
 				ui.Show(func() bool { return len(a.sshRecentHosts()) > 0 }, func() {
 					ui.Column().Style(s.Gap(4)).Children(func() {
-						ui.Text("Recent hosts").Style(mutedText)
+						ui.Text(locales.SshRecentHosts()).Style(mutedText)
 						for _, r := range a.sshRecentHosts() {
 							r := r
 							hostRow(iconTerminal, sshRecentLabel(r), "", func() { a.fillSSHFromRecent(r) })
@@ -109,7 +109,7 @@ func (a *App) sshPanel() {
 				ui.Show(func() bool { return len(a.sshImportedHosts.Get()) > 0 }, func() {
 					entries := a.sshImportedHosts.Peek()
 					ui.Column().Style(s.Gap(4)).Children(func() {
-						ui.Text("OpenSSH config").Style(mutedText)
+						ui.Text(locales.SshOpensshConfig()).Style(mutedText)
 						shown := len(entries)
 						if shown > sshImportedPanelMax {
 							shown = sshImportedPanelMax
@@ -119,25 +119,25 @@ func (a *App) sshPanel() {
 							hostRow(iconGlobe, sshImportedLabel(e), sshImportedTooltip(e), func() { a.fillSSHFromImported(e) })
 						}
 						if len(entries) > sshImportedPanelMax {
-							ui.Text(fmt.Sprintf("+%d more in ~/.ssh/config", len(entries)-sshImportedPanelMax)).Style(mutedText)
+							ui.Text(locales.SshMoreInConfig(fmt.Sprint(len(entries) - sshImportedPanelMax))).Style(mutedText)
 						}
 					})
 				})
-				hostRow(iconSliders, "Custom…", "Type host, user, port and password manually", func() { a.showSSHForm() })
+				hostRow(iconSliders, locales.SshCustom(), locales.SshCustomTooltip(), func() { a.showSSHForm() })
 				ui.Row().Style(s.Gap(8)).Children(func() {
-					ui.Button("Cancel").Style(styleBoxButton, s.Height(28)).OnClick(func() { a.closeSSHPanel() })
+					ui.Button(locales.DialogCancel()).Style(styleBoxButton, s.Height(28)).OnClick(func() { a.closeSSHPanel() })
 				})
 			})
 			ui.Show(func() bool { return a.sshFormMode() }, func() {
 				ui.Show(func() bool { return a.sshHasSavedHosts() }, func() {
-					ui.Button("← Back to hosts").Style(styleFlatButton, s.Justify(s.Start)).FocusRing(false).OnClick(func() { a.showSSHList() })
+					ui.Button(locales.SshBackToHosts()).Style(styleFlatButton, s.Justify(s.Start)).FocusRing(false).OnClick(func() { a.showSSHList() })
 				})
-				row("Host", "example.com", a.sshHost, false)
-				row("User", locales.SshPlaceholderUser(), a.sshUser, false)
-				row("Port", "22", a.sshPort, false)
-				rowWithButton("Identity file", locales.SshPlaceholderIdentity(), a.sshKey, "Browse…", func() { a.browseIdentityFile() })
-				row("Password", locales.SshPlaceholderPassword(), a.sshPass, true)
-				rowWithButton("Remote folder", "/path/to/project", a.sshRoot, "Browse…", func() { a.openSSHBrowser() })
+				row(locales.SshLabelHost(), locales.SshPlaceholderHost(), a.sshHost, false)
+				row(locales.SshLabelUser(), locales.SshPlaceholderUser(), a.sshUser, false)
+				row(locales.SshLabelPort(), locales.SshPlaceholderPort(), a.sshPort, false)
+				rowWithButton(locales.SshLabelIdentity(), locales.SshPlaceholderIdentity(), a.sshKey, locales.SshBrowse(), func() { a.browseIdentityFile() })
+				row(locales.SshLabelPassword(), locales.SshPlaceholderPassword(), a.sshPass, true)
+				rowWithButton(locales.SshLabelRemoteFolder(), locales.SshPlaceholderRemoteFolder(), a.sshRoot, locales.SshBrowse(), func() { a.openSSHBrowser() })
 				ui.Show(func() bool { return a.sshBrowse.open.Get() }, func() {
 					a.sshBrowserView()
 				})
@@ -148,10 +148,10 @@ func (a *App) sshPanel() {
 						return
 					}
 					ui.Column().Style(s.Gap(4), s.Padding(8), s.Radius(radiusControl), s.Background(colInputBG), styleCollapseVertMotion).Children(func() {
-						ui.Text("Unknown host key for "+unk.Addr).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
-						ui.Text("Fingerprint: " + unk.Fingerprint).Style(mutedText)
+						ui.Text(locales.SshUnknownHostTitle(unk.Addr)).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
+						ui.Text(locales.SshFingerprint(unk.Fingerprint)).Style(mutedText)
 						ui.Row().Style(s.Gap(8)).Children(func() {
-							ui.PrimaryButton("Trust & Remember").Style(s.Height(28), s.Radius(radiusControl), s.Padding(0, 12), s.Cursor(s.CursorPointer)).OnClick(func() { a.trustSSHHostKey(false) })
+							ui.PrimaryButton(locales.SshTrustRemember()).Style(s.Height(28), s.Radius(radiusControl), s.Padding(0, 12), s.Cursor(s.CursorPointer)).OnClick(func() { a.trustSSHHostKey(false) })
 						})
 					})
 				})
@@ -161,21 +161,21 @@ func (a *App) sshPanel() {
 						return
 					}
 					ui.Column().Style(s.Gap(4), s.Padding(8), s.Radius(radiusControl), s.Background(colInputBG), styleCollapseVertMotion).Children(func() {
-						ui.Text("Host key changed for "+mism.Addr).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
-						ui.Text("Trusted: " + strings.Join(mism.WantFingerprints, ", ")).Style(mutedText)
-						ui.Text("New: " + mism.GotFingerprint).Style(mutedText)
+						ui.Text(locales.SshHostChangedTitle(mism.Addr)).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
+						ui.Text(locales.SshTrustedFps(strings.Join(mism.WantFingerprints, ", "))).Style(mutedText)
+						ui.Text(locales.SshNewFp(mism.GotFingerprint)).Style(mutedText)
 						ui.Row().Style(s.Gap(8)).Children(func() {
-							ui.PrimaryButton("Replace & Trust").Style(s.Height(28), s.Radius(radiusControl), s.Padding(0, 12), s.Cursor(s.CursorPointer)).OnClick(func() { a.trustSSHHostKey(true) })
+							ui.PrimaryButton(locales.SshReplaceTrust()).Style(s.Height(28), s.Radius(radiusControl), s.Padding(0, 12), s.Cursor(s.CursorPointer)).OnClick(func() { a.trustSSHHostKey(true) })
 						})
 					})
 				})
 				ui.Row().Style(s.Gap(8)).Children(func() {
 					ui.Show(func() bool { return a.sshConnecting.Get() }, func() {
-						ui.PrimaryButton("Connecting…").Style(s.Height(28), s.Radius(radiusControl), s.Padding(0, 12), s.Cursor(s.CursorPointer)).Disabled(true)
-						ui.Button("Cancel").Style(styleBoxButton, s.Height(28)).OnClick(func() { a.cancelSSHConnect() })
+						ui.PrimaryButton(locales.SshConnecting()).Style(s.Height(28), s.Radius(radiusControl), s.Padding(0, 12), s.Cursor(s.CursorPointer)).Disabled(true)
+						ui.Button(locales.DialogCancel()).Style(styleBoxButton, s.Height(28)).OnClick(func() { a.cancelSSHConnect() })
 					}, func() {
-						ui.PrimaryButton("Connect").Style(s.Height(28), s.Radius(radiusControl), s.Padding(0, 12), s.Cursor(s.CursorPointer)).OnClick(func() { a.connectSSH() })
-						ui.Button("Cancel").Style(styleBoxButton, s.Height(28)).OnClick(func() { a.closeSSHPanel() })
+						ui.PrimaryButton(locales.SshConnect()).Style(s.Height(28), s.Radius(radiusControl), s.Padding(0, 12), s.Cursor(s.CursorPointer)).OnClick(func() { a.connectSSH() })
+						ui.Button(locales.DialogCancel()).Style(styleBoxButton, s.Height(28)).OnClick(func() { a.closeSSHPanel() })
 					})
 				})
 			})
@@ -461,7 +461,7 @@ func (a *App) sshBrowseDisplayPath() string {
 func (a *App) sshBrowserView() {
 	ui.Column().Style(s.Gap(4), s.Padding(8), s.Radius(radiusControl), s.Background(colInputBG), styleCollapseVertMotion).Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Text(func() string { return "Folder: " + a.sshBrowseDisplayPath() }).
+			ui.Text(func() string { return locales.FolderLabel(a.sshBrowseDisplayPath()) }).
 				Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0),
 				s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
@@ -470,7 +470,7 @@ func (a *App) sshBrowserView() {
 				OnClick(func() { a.closeSSHBrowser() })
 		})
 		ui.Show(func() bool { return a.sshBrowse.loading.Get() }, func() {
-			loadingLine("Loading…")
+			loadingLine(locales.PickerLoading())
 		})
 		ui.Show(func() bool { return a.sshBrowse.err.Get() != "" }, func() {
 			ui.Text(a.sshBrowse.err).Style(s.FontSize(12), s.TextColor(colError))

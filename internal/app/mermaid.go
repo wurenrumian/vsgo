@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vsgo/internal/bg"
+	"vsgo/internal/locales"
 )
 
 // mdChunk is one slice of a Markdown document: either Markdown
@@ -237,14 +238,14 @@ func (a *App) mermaidDiagramView(srcText string) {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(6),
 			s.Background(colInputBG), s.Radius(radiusControl)).Children(func() {
 			ui.Text(strings.TrimSpace(srcText)).Style(s.FontSize(12), s.TextColor(colChromeText))
-			ui.Text("Rendering diagram…").Style(s.FontSize(11), s.TextColor(colChromeText))
+			ui.Text(locales.MarkdownRenderingDiagram()).Style(s.FontSize(11), s.TextColor(colChromeText))
 		})
 		return
 	}
 	if err != nil || imgSrc == nil {
-		msg := "Mermaid diagram failed to render."
+		msg := locales.MermaidRenderFailed()
 		if err != nil {
-			msg = "Mermaid: " + err.Error()
+			msg = locales.MermaidError(err.Error())
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(6),
 			s.Background(colInputBG), s.Radius(radiusControl)).Children(func() {

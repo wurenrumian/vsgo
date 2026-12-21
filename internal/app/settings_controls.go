@@ -414,12 +414,12 @@ func (a *App) panelZoomControl() {
 	ui.Row().Style(s.Height(28), s.Padding(0, 4), s.Gap(2), s.Align(s.Center),
 		s.Background(colSettingsControlBG), s.Radius(radiusControl)).Children(func() {
 		ui.Button("-").Style(styleStepperButton, s.Width(30)).
-			Label("Window: Zoom decrease").Tooltip("Zoom out").
+			Label("Window: Zoom decrease").Tooltip(locales.SettingsZoomOut()).
 			OnClick(func() { a.zoomBy(-1); a.panelBump() })
 		ui.Text(func() string { return zoomPercent(ui.Current().Zoom()) }).
 			Style(s.FontSize(13), s.TextColor(colChromeText), s.Width(54), s.TextAlign(s.Center))
 		ui.Button("+").Style(styleStepperButton, s.Width(30)).
-			Label("Window: Zoom increase").Tooltip("Zoom in").
+			Label("Window: Zoom increase").Tooltip(locales.SettingsZoomIn()).
 			OnClick(func() { a.zoomBy(1); a.panelBump() })
 	})
 }
@@ -446,7 +446,7 @@ func (a *App) panelTextControl(row settingsRow, scope string, overridden bool) {
 		_ = a.panelWriteScoped(key, jsonStringRaw(v), scope)
 	}
 	input := ui.TextInput(sig)
-	input.Placeholder("Value").Label(row.Title + " value")
+	input.Placeholder(locales.SettingsValuePlaceholder()).Label(locales.SettingsValueLabel(row.Title))
 	input.OnSubmit(commit)
 	input.OnFocus(func(on bool) {
 		if on {
@@ -483,7 +483,7 @@ func (a *App) panelListControl(row settingsRow, scope string, overridden bool) {
 		_ = a.panelWriteScoped(key, b, scope)
 	}
 	input := ui.TextInput(sig)
-	input.Placeholder("80, 100").Label(row.Title + " value")
+	input.Placeholder("80, 100").Label(locales.SettingsValueLabel(row.Title))
 	input.OnSubmit(commit)
 	input.OnFocus(func(on bool) {
 		if on {

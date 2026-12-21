@@ -293,7 +293,7 @@ func (a *App) explorerView() {
 					}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 				})
 			})
-			toggle.Label("Toggle Project Folders").Tooltip("Collapse or expand the project").Expanded(func() bool { return a.treeRootOpen.Get() }).
+			toggle.Label("Toggle Project Folders").Tooltip(locales.ExplorerToggleFoldersTip()).Expanded(func() bool { return a.treeRootOpen.Get() }).
 				OnClick(func() {
 					a.treeRootOpen.Set(!a.treeRootOpen.Peek())
 					a.saveSessionSoon()
@@ -303,10 +303,10 @@ func (a *App) explorerView() {
 				s.Opacity(0),
 				s.GroupHover(s.Opacity(1)),
 				s.GroupFocusWithin(s.Opacity(1))).Children(func() {
-				a.explorerIconAction(iconFilePlus, "New File in the selected folder", func() { a.promptNewFile(a.treeTargetDir()) })
-				a.explorerIconAction(iconFolderPlus, "New Folder in the selected folder", func() { a.promptNewFolder(a.treeTargetDir()) })
-				a.explorerIconAction(iconRefresh, "Refresh Explorer (re-read the tree and git status)", a.refreshExplorer)
-				a.explorerIconAction(iconCollapseAll, "Collapse All Folders", a.collapseTree)
+				a.explorerIconAction(iconFilePlus, locales.ExplorerTipNewFile(), func() { a.promptNewFile(a.treeTargetDir()) })
+				a.explorerIconAction(iconFolderPlus, locales.ExplorerTipNewFolder(), func() { a.promptNewFolder(a.treeTargetDir()) })
+				a.explorerIconAction(iconRefresh, locales.ExplorerTipRefresh(), a.refreshExplorer)
+				a.explorerIconAction(iconCollapseAll, locales.ExplorerTipCollapseAll(), a.collapseTree)
 			})
 		})
 		a.sidebarOfflineBanner()
@@ -315,9 +315,9 @@ func (a *App) explorerView() {
 			return a.treeLoading != nil && a.treeLoading.Get() && a.proj != nil && !a.proj.Cached(".")
 		}, func() {
 			if a.remoteHost.Peek() != "" {
-				loadingPane("Preparing remote files…")
+				loadingPane(locales.ExplorerPreparingRemote())
 			} else {
-				loadingPane("Loading files…")
+				loadingPane(locales.ExplorerLoadingFiles())
 			}
 		})
 		a.fileTree()
@@ -328,9 +328,9 @@ func (a *App) explorerView() {
 			}
 			return a.proj.Cached(".") && len(a.proj.Children(".")) == 0
 		}, func() {
-			emptyPane("This folder is empty",
-				paneAction{Label: "New File", OnClick: func() { a.promptNewFile(a.treeTargetDir()) }},
-				paneAction{Label: "New Folder", OnClick: func() { a.promptNewFolder(a.treeTargetDir()) }})
+			emptyPane(locales.ExplorerEmptyFolder(),
+				paneAction{Label: locales.ExplorerNewFile(), OnClick: func() { a.promptNewFile(a.treeTargetDir()) }},
+				paneAction{Label: locales.ExplorerNewFolder(), OnClick: func() { a.promptNewFolder(a.treeTargetDir()) }})
 		})
 		a.treeDragOverlay()
 	})
@@ -578,7 +578,7 @@ func (a *App) fileTree() {
 				}
 				ui.Show(renaming, func() {
 					input := ui.TextInput(a.treeRenameInput)
-					input.Label("Rename " + n.Name)
+					input.Label(locales.ExplorerRenameLabel(n.Name))
 					input.Style(s.Grow(1), s.MinWidth(0), s.Height(22), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG), s.FontSize(13), s.TextColor(colChromeText))
 					wasFocused := input.Focused()
 					input.Focus()
@@ -828,8 +828,8 @@ func (a *App) sidebarPane() {
 func (a *App) sidebar() {
 	ui.Column().Style(fill, s.Background(colSidebarBG), ui.Animate(motionTheme), s.MarginY(8), s.Radius(radiusCard), s.Overflow(s.Clip)).Role(ui.RoleComplementary).Label("Sidebar").Children(func() {
 		ui.Show(func() bool { return !a.hasProject.Get() }, func() {
-			ui.Text("No project open.").Style(s.Padding(12))
-			ui.Text("Use “Open Folder…” in the title bar.").Style(mutedText, s.Padding(0, 12))
+			ui.Text(locales.ExplorerNoProject()).Style(s.Padding(12))
+			ui.Text(locales.ExplorerNoProjectHint()).Style(mutedText, s.Padding(0, 12))
 		}, func() {
 			ui.Dynamic(func() {
 				switch a.activity.Get() {

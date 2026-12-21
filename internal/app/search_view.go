@@ -57,11 +57,11 @@ type searchState struct {
 
 // searchView is the VS Code Search panel: query box + result list.
 func (a *App) searchView() {
-	ui.Column().Style(fill, s.Padding(8), s.Gap(8), styleViewSwitchMotion).Role(ui.RoleRegion).Label("Search").Children(func() {
+	ui.Column().Style(fill, s.Padding(8), s.Gap(8), styleViewSwitchMotion).Role(ui.RoleRegion).Label(locales.SearchLabel()).Children(func() {
 		ui.Text(locales.PanelSearch()).Style(sectionHead)
 		a.sidebarOfflineBanner()
 		q := ui.SearchField(a.search.query)
-		q.Label("Search")
+		q.Label(locales.SearchLabel())
 		q.Ref(&a.search.inputEl)
 		a.search.inputField = q
 		q.OnSubmit(func() { a.RunSearch() })
@@ -109,9 +109,9 @@ func (a *App) searchView() {
 		})
 		ui.Row().Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 			ui.Row().Style(s.Gap(2), s.Padding(2), s.Radius(radiusControl), s.Background(colButtonHover), s.NoShrink(true)).Children(func() {
-				a.searchToggle("Aa", a.search.matchCase, "Match Case")
-				a.searchToggle("ab", a.search.word, "Whole Word")
-				a.searchToggle(".*", a.search.regex, "Regex (RE2: supports \\d, (?i), groups and classes; no lookaround or backreferences)")
+				a.searchToggle("Aa", a.search.matchCase, locales.SearchToggleCase())
+				a.searchToggle("ab", a.search.word, locales.SearchToggleWord())
+				a.searchToggle(".*", a.search.regex, locales.SearchToggleRegex())
 			})
 			ui.Text(func() string {
 				hits := a.search.results.Get()
@@ -120,7 +120,7 @@ func (a *App) searchView() {
 					return ""
 				}
 				if a.search.running.Get() {
-					return "Searching…"
+					return locales.SearchStatusSearching()
 				}
 				files := map[string]bool{}
 				for _, h := range hits {
@@ -131,9 +131,9 @@ func (a *App) searchView() {
 					n += "+"
 				}
 				if len(files) == 1 {
-					return fmt.Sprintf("%s results in 1 file", n)
+					return locales.SearchResultsOneFile(n)
 				}
-				return fmt.Sprintf("%s results in %d files", n, len(files))
+				return locales.SearchResultsManyFiles(n, fmt.Sprint(len(files)))
 			}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0), s.TextAlign(s.End)).
 				ContentTransition(motionContentNumeric)
 			ui.Show(func() bool { return len(a.search.results.Get()) > 0 }, func() {
@@ -174,20 +174,20 @@ func (a *App) searchView() {
 		ui.Dynamic(func() {
 			if a.windowNarrow() {
 				ui.Column().Style(s.Gap(4)).Children(func() {
-					filterInput(a.search.include, "files to include", true)
-					filterInput(a.search.exclude, "files to exclude", true)
+					filterInput(a.search.include, locales.SearchIncludePlaceholder(), true)
+					filterInput(a.search.exclude, locales.SearchExcludePlaceholder(), true)
 				})
 				return
 			}
 			ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-				filterInput(a.search.include, "files to include", false)
-				filterInput(a.search.exclude, "files to exclude", false)
+				filterInput(a.search.include, locales.SearchIncludePlaceholder(), false)
+				filterInput(a.search.exclude, locales.SearchExcludePlaceholder(), false)
 			})
 		})
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 			rep := ui.TextInput(a.search.replace)
-			rep.Placeholder("Replace…")
-			rep.Label("Replace…")
+			rep.Placeholder(locales.SearchReplacePlaceholder())
+			rep.Label(locales.SearchReplacePlaceholder())
 			a.search.replaceField = rep
 			rep.Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 			rep.OnSubmit(func() { a.ReplaceAllInSearch() })
@@ -209,14 +209,14 @@ func (a *App) searchView() {
 					rep.SetTextSelection(0, utf8.RuneCountInString(cur))
 				}
 			}
-			ui.Button("Replace All").Style(styleBoxButton, s.Height(26), s.NoShrink(true)).Tooltip("Replace all matches; regex mode uses RE2 syntax and expands $1/${name}").OnClick(func() { a.ReplaceAllInSearch() })
+			ui.Button(locales.DialogReplaceAll()).Style(styleBoxButton, s.Height(26), s.NoShrink(true)).Tooltip(locales.SearchReplaceAllTooltip("${name}")).OnClick(func() { a.ReplaceAllInSearch() })
 		})
 		ui.Show(func() bool { return a.searchReplaceRunning().Get() }, func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
 				ui.Text(func() string {
-					return fmt.Sprintf("Replacing… %d files done", a.searchReplaceProgress().Get())
+					return locales.SearchReplaceProgress(fmt.Sprint(a.searchReplaceProgress().Get()))
 				}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-				ui.Button("Cancel").Style(styleBoxButton, s.Height(26), s.NoShrink(true)).Tooltip("Cancel Replace All; files already replaced stay changed").OnClick(func() { a.CancelReplaceAll() })
+				ui.Button(locales.DialogCancel()).Style(styleBoxButton, s.Height(26), s.NoShrink(true)).Tooltip(locales.SearchCancelReplaceTooltip()).OnClick(func() { a.CancelReplaceAll() })
 			})
 		})
 		list := ui.List(a.search.rowsMemo,
@@ -287,7 +287,7 @@ func (a *App) searchView() {
 						})
 						if row.Dirty {
 							ui.Text("•").Style(s.FontSize(12), s.TextColor(colWarning), s.NoShrink(true)).
-								Tooltip("Unsaved buffer: matches from editor memory")
+								Tooltip(locales.SearchUnsavedTooltip())
 						}
 						a.searchFileReplaceButton(row.Rel)
 					})
@@ -354,13 +354,13 @@ func (a *App) searchView() {
 		})
 		ui.Show(func() bool {
 			return a.search.running.Get() && len(a.search.results.Get()) == 0
-		}, func() { loadingPane("Searching…") })
+		}, func() { loadingPane(locales.SearchStatusSearching()) })
 		ui.Show(func() bool {
 			if a.search.running.Get() || !a.search.ran.Get() || len(a.search.results.Get()) > 0 || a.search.query.Get() == "" {
 				return false
 			}
 			return a.errorEntries == nil || latestSearchError(a.errorEntries.Get()) == ""
-		}, func() { emptyPane("No results found") })
+		}, func() { emptyPane(locales.SearchNoResults()) })
 		ui.Show(func() bool {
 			if a.search.running.Get() || !a.search.ran.Get() || len(a.search.results.Get()) > 0 || a.errorEntries == nil {
 				return false
@@ -372,13 +372,13 @@ func (a *App) searchView() {
 		ui.Show(func() bool {
 			return a.search.capped.Get()
 		}, func() {
-			ui.Text(fmt.Sprintf("Showing the first %d matches. Narrow the search or add include/exclude filters.", searchMaxHits)).
+			ui.Text(locales.SearchCappedHint(fmt.Sprint(searchMaxHits))).
 				Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
 		})
 		ui.Show(func() bool {
 			return a.search.query.Get() == "" && !a.search.ran.Get()
 		}, func() {
-			emptyPane("Type to search the project. Results appear as you type.")
+			emptyPane(locales.SearchInitialHint())
 		})
 	})
 }

@@ -419,9 +419,9 @@ func (a *App) ensureGroupDiff(g *editorGroup, t groupTab) {
 // Staging stays in the Source Control hunk list, which diffs the index.
 func renderDiffHunkActions(bar ui.Element, act *editor.DiffHunkActions) {
 	bar.Style(s.Direction(s.Horizontal), s.Gap(4))
-	ui.Button("Revert Change").Style(
+	ui.Button(locales.GitDiffRevert()).Style(
 		s.Height(22), s.Padding(0, 8), s.Radius(radiusControl), s.BorderWidth(0),
 		s.Cursor(s.CursorPointer), s.Background(colButtonBG), s.FontSize(11),
 		s.TextColor(colChromeText), s.Hover(s.Background(colButtonHover)), ui.Animate(motionMicro),
-	).FocusRing(false).Tooltip("Restore the HEAD lines for this change in the editor (undoable, not saved)").OnClick(act.Revert)
+	).FocusRing(false).Tooltip(locales.GitDiffRevertTooltip()).OnClick(act.Revert)
 }

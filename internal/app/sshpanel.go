@@ -114,7 +114,7 @@ func (a *App) browseIdentityFile() {
 	if a.pickIdentityFile != nil {
 		path, ok = a.pickIdentityFile()
 	} else {
-		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: "Select identity file"})
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Title: locales.SshPickIdentityTitle()})
 		if err != nil || len(paths) == 0 {
 			return
 		}

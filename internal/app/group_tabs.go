@@ -57,7 +57,7 @@ func (a *App) groupTabBar(g *editorGroup) {
 				s.Hover(s.Background(colChromeHover)), s.Pressed(s.Background(colChromePressed)),
 				s.TextColor(colChromeMuted), s.FontSize(14), s.Cursor(s.CursorPointer),
 				s.Justify(s.Center), s.Align(s.Center), ui.Animate(motionMicro)).FocusRing(false)
-			closeBtn.Label("Close Group").Tooltip("Close Group").
+			closeBtn.Label(locales.MenuCloseGroup()).Tooltip(locales.MenuCloseGroup()).
 				OnClick(func() { a.closeGroup(g) })
 		}
 	})
@@ -118,8 +118,8 @@ func (a *App) tabOverflowButton(g *editorGroup) {
 		s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 		s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), s.Justify(s.Center), s.Align(s.Center), ui.Animate(motionMicro)).
 		FocusRing(false).
-		Label("Show Open Editors").
-		Tooltip("Show Open Editors").
+		Label(locales.TabsShowOpenEditors()).
+		Tooltip(locales.TabsShowOpenEditors()).
 		Children(func() {
 			ui.Icon(iconChevronDown).Style(s.Width(12), s.Height(12))
 		}).
@@ -181,7 +181,7 @@ func (a *App) groupSwitchPill(g *editorGroup) {
 		s.Background(colInputBG), s.Hover(s.Background(colChromeHover)),
 		s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), ui.Animate(motionMicro)).
 		Label("Switch Editor Group (" + groupPillLabel(idx, a.groupCount()) + ")").
-		FocusRing(false).Tooltip("Switch Editor Group").OnClick(func() { a.focusNextGroup() })
+		FocusRing(false).Tooltip(locales.GroupSwitchTip()).OnClick(func() { a.focusNextGroup() })
 }
 
 func groupPillLabel(index, total int) string {
@@ -295,7 +295,7 @@ func (a *App) groupTabChip(g *editorGroup, t groupTab) {
 		}
 		ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 			s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-			s.FontSize(13), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).Label("Close " + tabDisplayName(t, a.docNameForTab)).Tooltip("Close " + tabDisplayName(t, a.docNameForTab)).OnClick(closeEntry).
+			s.FontSize(13), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).Label(locales.TabCloseNamed(tabDisplayName(t, a.docNameForTab))).Tooltip(locales.TabCloseNamed(tabDisplayName(t, a.docNameForTab))).OnClick(closeEntry).
 			OnPointer(func(ev ui.PointerEvent) {
 				if ev.Kind == ui.PointerPress && ev.Button == 2 {
 					closeEntry()
@@ -394,24 +394,24 @@ func (a *App) groupTabMenu(m *ui.Menu, g *editorGroup, t groupTab, doc *buffers.
 func (a *App) groupTabTooltip(t groupTab, doc *buffers.Doc, isPreview bool) string {
 	diffHint := func(tip string) string {
 		if a.isPreviewDiffTab(t) {
-			return tip + " — double-click tab to pin"
+			return tip + locales.TabTooltipPinSuffix()
 		}
-		return tip + " — double-click tab to make it a preview"
+		return tip + locales.TabTooltipPreviewSuffix()
 	}
 	switch t.Kind {
 	case tabDiff:
 		if t.Commit == "staged" {
-			return diffHint("Staged diff: " + t.Rel)
+			return diffHint(locales.TabStagedDiffTooltip(t.Rel))
 		}
-		return diffHint("Diff: " + t.Rel)
+		return diffHint(locales.TabDiffTooltip(t.Rel))
 	case tabCommitDiff:
-		return diffHint("Commit diff: " + shortHash(t.Commit) + " " + t.Rel)
+		return diffHint(locales.TabCommitDiffTooltip(shortHash(t.Commit), t.Rel))
 	case tabConflictDiff:
-		return "3-way conflict: " + t.Rel
+		return locales.TabConflictTooltip(t.Rel)
 	case tabMDPreview:
-		return t.Rel + " (preview)"
+		return locales.TabPreviewSuffix(t.Rel)
 	case tabGitGraph:
-		return "Git Graph"
+		return locales.GitGraphTitle()
 	default:
 		if doc != nil {
 			return tabTooltip(doc, isPreview)

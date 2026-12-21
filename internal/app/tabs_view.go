@@ -107,7 +107,7 @@ func (a *App) remotePreparingState() (title, detail string) {
 	}
 	if a.remoteDialTarget != nil {
 		if target := a.remoteDialTarget.Get(); target != "" {
-			return "Connecting to " + target + "…", "Preparing SSH connection and remote workspace, please wait."
+			return locales.RemoteConnectingTo(target), locales.RemotePreparingDetail()
 		}
 	}
 	host := a.remoteHost.Get()
@@ -118,11 +118,11 @@ func (a *App) remotePreparingState() (title, detail string) {
 	git := a.gitState != nil && a.gitState.loading != nil && a.gitState.loading.Get()
 	switch {
 	case files && git:
-		return "Preparing remote workspace on " + host + "…", "Loading files and Git status."
+		return locales.RemotePreparingWorkspace(host), locales.RemoteLoadingFilesGit()
 	case files:
-		return "Preparing remote workspace on " + host + "…", "Loading files."
+		return locales.RemotePreparingWorkspace(host), locales.RemoteLoadingFiles()
 	case git:
-		return "Preparing remote workspace on " + host + "…", "Loading Git status."
+		return locales.RemotePreparingWorkspace(host), locales.RemoteLoadingGit()
 	default:
 		return "", ""
 	}
@@ -150,7 +150,7 @@ func (a *App) remotePreparingBanner() {
 			return detail
 		}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 		ui.Show(func() bool { return a.sshConnecting != nil && a.sshConnecting.Get() && !a.sshOpen.Get() }, func() {
-			ui.Button("Cancel").Style(styleBoxButton, s.Height(24), s.Padding(0, 10)).OnClick(func() { a.cancelSSHConnect() })
+			ui.Button(locales.DialogCancel()).Style(styleBoxButton, s.Height(24), s.Padding(0, 10)).OnClick(func() { a.cancelSSHConnect() })
 		})
 	})
 }
@@ -164,14 +164,14 @@ func (a *App) remoteBanner() {
 		ui.Text(func() string {
 			host := a.remoteHost.Get()
 			if a.remoteState.Get() == remoteStateReconnecting {
-				return "Reconnecting to " + host + "…"
+				return locales.RemoteReconnectingTo(host)
 			}
-			return "Disconnected from " + host
+			return locales.ToastDisconnectedFrom(host)
 		}).Style(s.FontSize(12), s.TextColor(colChromeText)).Role(ui.RoleAlert)
 		ui.Show(func() bool { return a.remoteState.Get() == remoteStateDisconnected }, func() {
-			ui.PrimaryButton("Reconnect").Style(s.Height(24), s.Padding(0, 12), s.Radius(radiusControl), s.Cursor(s.CursorPointer)).OnClick(func() { a.remoteReconnect() })
+			ui.PrimaryButton(locales.RemoteReconnect()).Style(s.Height(24), s.Padding(0, 12), s.Radius(radiusControl), s.Cursor(s.CursorPointer)).OnClick(func() { a.remoteReconnect() })
 		})
-		ui.Text("Unsaved changes are kept; saving will fail until reconnected.").Style(s.FontSize(11), s.TextColor(colChromeMuted))
+		ui.Text(locales.RemoteUnsavedKeptNote()).Style(s.FontSize(11), s.TextColor(colChromeMuted))
 	})
 }
 
@@ -191,9 +191,9 @@ func (a *App) cancelRenamePanel() {
 // renamePanel is the F2 inline rename input (VS Code style).
 func (a *App) renamePanel() {
 	ui.Row().Style(s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Background(colOverlayBG), s.Radius(radiusControl), s.Overflow(s.Clip), s.Cursor(s.CursorDefault), styleCollapseVertMotion).Children(func() {
-		ui.Text("Rename to:").Style(s.FontSize(13), s.TextColor(colChromeText))
+		ui.Text(locales.FileRenameTo()).Style(s.FontSize(13), s.TextColor(colChromeText))
 		input := ui.TextInput(a.renameInput)
-		input.Placeholder("new name").Label("Rename").Style(s.Width(280), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+		input.Placeholder(locales.FileRenamePlaceholder()).Label(locales.FileRenameLabel()).Style(s.Width(280), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
 		wasFocused := input.Focused()
 		input.Focus()
 		if !wasFocused {
@@ -207,7 +207,7 @@ func (a *App) renamePanel() {
 			}
 			return false
 		})
-		ui.Button("OK").Style(styleBoxButton).OnClick(func() { a.ApplyRenamePanel() })
+		ui.Button(locales.DialogOk()).Style(styleBoxButton).OnClick(func() { a.ApplyRenamePanel() })
 	})
 }
 
@@ -436,14 +436,18 @@ func (a *App) welcomeView() {
 		} else {
 			ui.Text("vsgo").Style(s.FontSize(28), s.FontWeight(s.Bold), s.TextColor(colChromeMuted))
 		}
-		ui.Text("Open a folder to get started").Style(mutedText)
+		ui.Text(locales.WelcomeTagline()).Style(mutedText)
 		ui.Row().Style(s.Gap(8)).Children(func() {
-			ui.PrimaryButton("Open Folder…").Style(s.Height(30), s.Padding(0, 14), s.Radius(radiusControl), s.Cursor(s.CursorPointer)).OnClick(func() { a.openFolder() })
-			ui.Button("Connect SSH…").Style(styleBoxButton, s.Height(30)).OnClick(func() { a.sshOpen.Set(true) })
+			ui.PrimaryButton(locales.TitlebarOpenFolder()).Style(s.Height(30), s.Padding(0, 14), s.Radius(radiusControl), s.Cursor(s.CursorPointer)).OnClick(func() { a.openFolder() })
+			ui.Button(locales.PickerAddprojectSsh()).Style(styleBoxButton, s.Height(30)).OnClick(func() { a.sshOpen.Set(true) })
 		})
-		ui.Text(fmt.Sprintf("%s Quick Open  ·  %s Command Palette  ·  %s Settings", a.commandKeyText("workbench.action.quickOpen"), a.commandKeyText("workbench.action.showCommands"), a.commandKeyText("workbench.action.openSettings"))).Style(s.FontSize(12), s.TextColor(colChromeMuted))
+		ui.Text(locales.WelcomeShortcutsHint(
+			a.commandKeyText("workbench.action.quickOpen"),
+			a.commandKeyText("workbench.action.showCommands"),
+			a.commandKeyText("workbench.action.openSettings"),
+		)).Style(s.FontSize(12), s.TextColor(colChromeMuted))
 		if len(a.settings.Recent) > 0 {
-			ui.Text("Recent").Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
+			ui.Text(locales.WelcomeRecent()).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
 			ui.ScrollView().Style(s.MaxWidth(460), s.MaxHeight(220)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 					for _, r := range a.settings.Recent {
@@ -491,9 +495,9 @@ func (a *App) markdownSurface(g *editorGroup, doc *buffers.Doc, onBack func()) {
 		})
 		ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
 			if onBack != nil {
-				flatButton("← Editor", onBack)
+				flatButton(locales.BackToEditor(), onBack)
 			}
-			ui.Text(doc.DisplayPath() + " (preview)").Style(mutedText)
+			ui.Text(locales.TabPreviewSuffix(doc.DisplayPath())).Style(mutedText)
 		})
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(16, 24, 24), s.Gap(14)).Children(func() {

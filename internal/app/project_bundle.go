@@ -259,11 +259,11 @@ func bundleDirtyCount(b *projectBundle) int {
 func (a *App) bundleStatusText(b *projectBundle) string {
 	switch {
 	case !b.built:
-		return "Not connected yet"
+		return locales.ProjectStatusNotConnected()
 	case a.bundleDisconnected(b):
-		return "Disconnected"
+		return locales.ProjectStatusDisconnected()
 	default:
-		return "Connected"
+		return locales.ProjectStatusConnected()
 	}
 }
 

@@ -97,7 +97,7 @@ func (a *App) openReferencesPanel(locs []lsp.Location, title string) {
 		})
 	}
 	if title == "" {
-		title = fmt.Sprintf("References (%d)", len(items))
+		title = locales.ReferencesTitleCount(fmt.Sprint(len(items)))
 	} else {
 		title = fmt.Sprintf("%s (%d)", title, len(items))
 	}
@@ -169,7 +169,7 @@ func (a *App) openReferencesPanel(locs []lsp.Location, title string) {
 
 func (a *App) referencesPanel() {
 	ui.Column().Style(s.Width(s.Fill), s.Grow(1), s.Background(colSidebarBG),
-		s.Radius(radiusCard), s.Overflow(s.Clip), stylePanelFadeMotion).Role(ui.RoleRegion).Label("References").
+		s.Radius(radiusCard), s.Overflow(s.Clip), stylePanelFadeMotion).Role(ui.RoleRegion).Label(locales.ReferencesTitle()).
 		OnKey(func(k ui.KeyEvent) bool {
 			if k.Key == ui.KeyEscape && k.Mods == 0 {
 				a.showRefs.Set(false)
@@ -185,18 +185,18 @@ func (a *App) referencesPanel() {
 				return locales.PanelReferences()
 			}).Style(s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(colChromeText)).ContentTransition(motionContentFade)
 			ui.Box().Style(s.Grow(1))
-			ui.Button("Clear").Style(s.Height(20), s.Padding(0, 6), s.Radius(radiusControl),
+			ui.Button(locales.ReferencesClear()).Style(s.Height(20), s.Padding(0, 6), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(11), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), ui.Animate(motionMicro)).
 				FocusRing(false).OnClick(func() {
 				a.refsItems.Set(nil)
-				a.refsTitle.Set("References")
+				a.refsTitle.Set(locales.ReferencesTitle())
 				a.refsSel.Set("")
 			})
 			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(13), s.TextColor(colChromeMuted), s.Cursor(s.CursorPointer), ui.Animate(motionMicro)).
-				FocusRing(false).Label("Close References").Tooltip("Close").
+				FocusRing(false).Label(locales.ReferencesClose()).Tooltip(locales.MenuClose()).
 				OnClick(func() { a.showRefs.Set(false) })
 		})
 		ui.Show(func() bool { return len(a.refsItems.Get()) == 0 }, func() {

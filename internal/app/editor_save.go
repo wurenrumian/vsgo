@@ -327,13 +327,13 @@ func (a *App) saveDocWithOptions(d *buffers.Doc, opts saveOptions) bool {
 func (a *App) saveChainSteps(d *buffers.Doc) []saveChainStep {
 	var steps []saveChainStep
 	if a.effectiveOrganizeImportsOnSave() {
-		steps = append(steps, saveChainStep{"Organize Imports", "source.organizeImports"})
+		steps = append(steps, saveChainStep{locales.CommandEditorActionOrganizeImports(), "source.organizeImports"})
 	}
 	if a.effectiveFixAllOnSave() {
-		steps = append(steps, saveChainStep{"Fix All", "source.fixAll"})
+		steps = append(steps, saveChainStep{locales.CommandEditorActionFixAll(), "source.fixAll"})
 	}
 	if a.effectiveFormatOnSave() {
-		steps = append(steps, saveChainStep{"Format Document", ""})
+		steps = append(steps, saveChainStep{locales.CommandEditorActionFormatDocument(), ""})
 	}
 	if a.lspm == nil || !a.activeTrusted() || len(lsp.SpecsForLanguage(d.LanguageID())) == 0 {
 		return nil
