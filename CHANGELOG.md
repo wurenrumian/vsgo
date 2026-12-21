@@ -3,6 +3,13 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 格式，版本号见
 `mygo.json` 的 `version`。
 
+## [2.1.1] - 2026-12-21
+
+### 优化
+
+- **界面文案中英双语补齐**：新增 274 条 en / zh-Hans 消息（852→1126），覆盖 Git Graph、SSH 面板、搜索与替换、Errors、欢迎页、资源管理器、标签/冲突/差异工具栏、设置、快捷键、主题/语言选择器、远程横幅与系统状态、原生对话框标题；中文模式下主流程不再混入英文；新增 `i18n_ui_hardcode_test.go`（UI 英文硬编码扫描闸门 + en/zh 关键文案断言）。
+- **mygo 框架升级至 `v1.0.0-beta.14`**：获得编辑器视口响应式状态、keyed `Block` 跨 `SetBlocks` 保留、`Element.ScrollTo` 不改光标、Windows 首帧不空白、`Reconcile` 分配优化等上游修复与能力；`go tool mygo generate` 重生成 locale catalog（`Catalog.Say` 调用格式）。
+
 ## [2.1.0] - 2026-12-20
 
 ### 优化
