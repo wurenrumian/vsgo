@@ -270,21 +270,18 @@ func gitGraphFocusLine(model commitListModel, selHash string) int {
 	if selHash == "" {
 		return 0
 	}
-	for i, c := range model.commits {
-		if c.Hash == selHash && i < len(model.graph) {
-			return model.graph[i].Line
-		}
+	if i, ok := model.hashIndex[selHash]; ok && i >= 0 && i < len(model.graph) {
+		return model.graph[i].Line
 	}
 	return 0
 }
 
-func gitGraphCommitByHash(commits []gitsvc.LogCommit, hash string) (gitsvc.LogCommit, bool) {
-	for _, c := range commits {
-		if c.Hash == hash {
-			return c, true
-		}
+func gitGraphCommitByHash(model commitListModel, hash string) (gitsvc.LogCommit, bool) {
+	i, ok := model.hashIndex[hash]
+	if !ok || i < 0 || i >= len(model.commits) {
+		return gitsvc.LogCommit{}, false
 	}
-	return gitsvc.LogCommit{}, false
+	return model.commits[i], true
 }
 
 // gitRefPill renders one Winc-style colored ref pill (HEAD, branch, remote, tag).
@@ -343,7 +340,7 @@ func (a *App) gitGraphToolbar() {
 		search := ui.SearchField(a.gitState.graphQuery)
 		search.Placeholder(locales.GitGraphFilterPlaceholder())
 		search.Label(locales.GitGraphFilterLabel())
-		search.Style(s.Width(240), s.MinWidth(120), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+		search.Style(s.Width(240), s.MinWidth(120), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG), ui.Animate(motionTheme))
 		search.OnKey(func(k ui.KeyEvent) bool {
 			if k.Key == ui.KeyEscape && k.Mods == 0 {
 				if a.gitState.graphQuery.Peek() != "" {
@@ -551,146 +548,155 @@ func (a *App) gitGraphDetailInspector() {
 		})
 
 		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(8)).Children(func() {
-				ui.Dynamic(func() {
-					sel := a.gitState.graphSel.Get()
-					commits := a.gitState.graphCommits.Get()
-					info := parseCommitStat(a.gitState.graphDetail.Get())
-					c, hasCommit := gitGraphCommitByHash(commits, sel)
-
-					subj := info.Subject
-					if subj == "" && hasCommit {
-						subj = c.Subject
-					}
-					if subj != "" {
-						ui.Text(subj).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(colChromeText))
-					}
-
-					if hasCommit && len(c.Refs) > 0 {
-						ui.Row().Style(s.Gap(4), s.Wrap(true), s.Align(s.Center)).Children(func() {
-							for _, ref := range c.Refs {
-								gitRefPill(ref, false)
-							}
-						})
-					}
-
-					author, date := info.Author, info.Date
-					if hasCommit {
-						if author == "" {
-							author = c.Author
-						}
-						if date == "" {
-							date = c.Date
-						}
-					}
-					var meta []string
-					if author != "" {
-						meta = append(meta, author)
-					}
-					if date != "" {
-						meta = append(meta, date)
-					}
-					if len(meta) > 0 {
-						ui.Text(strings.Join(meta, " · ")).Style(s.FontSize(11), s.TextColor(colChromeMuted))
-					}
-					if sel != "" {
-						ui.Text(sel).Style(s.FontSize(11), s.Font("monospace"), s.TextColor(colChromeMuted), s.SingleLine(true))
-					}
-
-					if hasCommit && len(c.Parents) > 0 {
-						ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
-							ui.Text(locales.GitGraphParents()).Style(s.FontSize(11), s.TextColor(colChromeMuted))
-							for _, ph := range c.Parents {
-								parentHash := ph
-								ui.Button(shortHash(parentHash)).Style(
-									styleFlatButton, s.Height(20), s.Padding(0, 6),
-									s.Font("monospace"), s.FontSize(11), s.TextColor(s.Palette.Accent),
-								).FocusRing(false).Tooltip(locales.GitGraphJumpParent(parentHash)).
-									OnClick(func() { a.selectGitGraphCommit(parentHash) })
-							}
-						})
-					}
-
-					if info.Body != "" {
-						ui.Text(info.Body).Style(s.FontSize(12), s.TextColor(colChromeText), s.Padding(4, 0))
-					}
-					if info.Summary != "" {
-						ui.Text(info.Summary).Style(s.FontSize(11), s.TextColor(colChromeMuted))
-					}
-				})
-
-				ui.Show(func() bool {
-					return a.gitState.graphDetailLoading != nil && a.gitState.graphDetailLoading.Get() &&
-						len(a.gitState.graphDetailFiles.Get()) == 0
-				}, func() {
-					loadingLine(locales.GitGraphLoadingFiles())
-				})
-
-				ui.Show(func() bool { return len(a.gitState.graphDetailFiles.Get()) > 0 }, func() {
-					ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
-						ui.Text(func() string {
-							return locales.GitGraphFilesCount(strconv.Itoa(len(a.gitState.graphDetailFiles.Get())))
-						}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText))
-						ui.Box().Style(s.Grow(1))
-						ui.Text(func() string {
-							add, _ := commitNumstatTotals(a.gitState.graphDetailNumstat.Get())
-							if add == 0 {
-								return ""
-							}
-							return fmt.Sprintf("+%d", add)
-						}).Style(s.FontSize(11), s.TextColor(colorAdded), s.NoShrink(true)).ContentTransition(motionContentNumeric)
-						ui.Text(func() string {
-							_, del := commitNumstatTotals(a.gitState.graphDetailNumstat.Get())
-							if del == 0 {
-								return ""
-							}
-							return fmt.Sprintf("-%d", del)
-						}).Style(s.FontSize(11), s.TextColor(colorDeleted), s.NoShrink(true)).ContentTransition(motionContentNumeric)
-					})
-				})
-
-				ui.List(func() []gitsvc.CommitFile {
-					_ = a.gitState.graphSel.Get()
-					return a.gitState.graphDetailFiles.Get()
-				},
-					func(f gitsvc.CommitFile) string {
-						return a.gitState.graphSel.Peek() + "\x00" + f.Path + "\x00" + string(f.Status)
-					},
-					func(f gitsvc.CommitFile, _ ui.ListRow) {
-						letter, ink := commitFileChip(f)
-						btn := ui.Button("").Style(
-							s.Width(s.Fill), s.Height(24), s.Padding(0, 6), s.Radius(radiusControl),
-							s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-							s.Justify(s.Start), s.Cursor(s.CursorPointer), ui.Animate(motionMicro),
-						)
-						btn.FocusRing(false).Label("graph-file:" + f.Path).Tooltip(f.Path).
-							OnClick(func() { a.openCommitDiff(a.gitState.graphSel.Peek(), f.Path) })
-						btn.Children(func() {
-							ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
-								ui.Text(letter).Style(s.Width(14), s.FontSize(11), s.FontWeight(s.Bold), s.TextAlign(s.Center), s.TextColor(ink), s.NoShrink(true))
-								ui.Text(path.Base(f.Path)).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.MinWidth(0))
-								dir := path.Dir(f.Path)
-								if dir == "." || dir == "/" {
-									dir = ""
+			ui.DynamicOn(func() string { return a.gitState.graphSel.Get() }, func(sel string) {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(8), stylePaneContentSwitchMotion).Children(func() {
+					ui.Dynamic(func() {
+						commits := a.gitState.graphCommits.Get()
+						info := parseCommitStat(a.gitState.graphDetail.Get())
+						c, hasCommit := gitGraphCommitByHash(a.gitGraphModel(), sel)
+						if !hasCommit {
+							for _, cand := range commits {
+								if cand.Hash == sel {
+									c, hasCommit = cand, true
+									break
 								}
-								ui.Text(dir).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-								ui.Text(func() string {
-									if st, ok := a.gitState.graphDetailNumstat.Get()[f.Path]; ok && st.Additions > 0 {
-										return fmt.Sprintf("+%d", st.Additions)
-									}
-									return ""
-								}).Style(s.FontSize(11), s.TextColor(colorAdded), s.NoShrink(true))
-								ui.Text(func() string {
-									if st, ok := a.gitState.graphDetailNumstat.Get()[f.Path]; ok && st.Deletions > 0 {
-										return fmt.Sprintf("-%d", st.Deletions)
-									}
-									return ""
-								}).Style(s.FontSize(11), s.TextColor(colorDeleted), s.NoShrink(true))
+							}
+						}
+
+						subj := info.Subject
+						if subj == "" && hasCommit {
+							subj = c.Subject
+						}
+						if subj != "" {
+							ui.Text(subj).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(colChromeText))
+						}
+
+						if hasCommit && len(c.Refs) > 0 {
+							ui.Row().Style(s.Gap(4), s.Wrap(true), s.Align(s.Center)).Children(func() {
+								for _, ref := range c.Refs {
+									gitRefPill(ref, false)
+								}
 							})
+						}
+
+						author, date := info.Author, info.Date
+						if hasCommit {
+							if author == "" {
+								author = c.Author
+							}
+							if date == "" {
+								date = c.Date
+							}
+						}
+						var meta []string
+						if author != "" {
+							meta = append(meta, author)
+						}
+						if date != "" {
+							meta = append(meta, date)
+						}
+						if len(meta) > 0 {
+							ui.Text(strings.Join(meta, " · ")).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+						}
+						if sel != "" {
+							ui.Text(sel).Style(s.FontSize(11), s.Font("monospace"), s.TextColor(colChromeMuted), s.SingleLine(true))
+						}
+
+						if hasCommit && len(c.Parents) > 0 {
+							ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Wrap(true)).Children(func() {
+								ui.Text(locales.GitGraphParents()).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+								for _, ph := range c.Parents {
+									parentHash := ph
+									ui.Button(shortHash(parentHash)).Style(
+										styleFlatButton, s.Height(20), s.Padding(0, 6),
+										s.Font("monospace"), s.FontSize(11), s.TextColor(s.Palette.Accent),
+									).FocusRing(false).Tooltip(locales.GitGraphJumpParent(parentHash)).
+										OnClick(func() { a.selectGitGraphCommit(parentHash) })
+								}
+							})
+						}
+
+						if info.Body != "" {
+							ui.Text(info.Body).Style(s.FontSize(12), s.TextColor(colChromeText), s.Padding(4, 0))
+						}
+						if info.Summary != "" {
+							ui.Text(info.Summary).Style(s.FontSize(11), s.TextColor(colChromeMuted))
+						}
+					})
+
+					ui.Show(func() bool {
+						return a.gitState.graphDetailLoading != nil && a.gitState.graphDetailLoading.Get() &&
+							len(a.gitState.graphDetailFiles.Get()) == 0
+					}, func() {
+						loadingLine(locales.GitGraphLoadingFiles())
+					})
+
+					ui.Show(func() bool { return len(a.gitState.graphDetailFiles.Get()) > 0 }, func() {
+						ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
+							ui.Text(func() string {
+								return locales.GitGraphFilesCount(strconv.Itoa(len(a.gitState.graphDetailFiles.Get())))
+							}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText))
+							ui.Box().Style(s.Grow(1))
+							ui.Text(func() string {
+								add, _ := commitNumstatTotals(a.gitState.graphDetailNumstat.Get())
+								if add == 0 {
+									return ""
+								}
+								return fmt.Sprintf("+%d", add)
+							}).Style(s.FontSize(11), s.TextColor(colorAdded), s.NoShrink(true)).ContentTransition(motionContentNumeric)
+							ui.Text(func() string {
+								_, del := commitNumstatTotals(a.gitState.graphDetailNumstat.Get())
+								if del == 0 {
+									return ""
+								}
+								return fmt.Sprintf("-%d", del)
+							}).Style(s.FontSize(11), s.TextColor(colorDeleted), s.NoShrink(true)).ContentTransition(motionContentNumeric)
 						})
-					}).Style(s.Width(s.Fill), s.Height(func() float32 {
-					return listHeight(len(a.gitState.graphDetailFiles.Get()), int(a.listRowHeight(24)), 360)
-				})).RowHeight(a.listRowHeight(24))
+					})
+
+					ui.List(func() []gitsvc.CommitFile {
+						_ = a.gitState.graphSel.Get()
+						return a.gitState.graphDetailFiles.Get()
+					},
+						func(f gitsvc.CommitFile) string {
+							return a.gitState.graphSel.Peek() + "\x00" + f.Path + "\x00" + string(f.Status)
+						},
+						func(f gitsvc.CommitFile, _ ui.ListRow) {
+							letter, ink := commitFileChip(f)
+							btn := ui.Button("").Style(
+								s.Width(s.Fill), s.Height(24), s.Padding(0, 6), s.Radius(radiusControl),
+								s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+								s.Justify(s.Start), s.Cursor(s.CursorPointer), ui.Animate(motionMicro),
+							)
+							btn.FocusRing(false).Label("graph-file:" + f.Path).Tooltip(f.Path).
+								OnClick(func() { a.openCommitDiff(a.gitState.graphSel.Peek(), f.Path) })
+							btn.Children(func() {
+								ui.Row().Style(s.Width(s.Fill), s.Gap(6), s.Align(s.Center)).Children(func() {
+									ui.Text(letter).Style(s.Width(14), s.FontSize(11), s.FontWeight(s.Bold), s.TextAlign(s.Center), s.TextColor(ink), s.NoShrink(true))
+									ui.Text(path.Base(f.Path)).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.MinWidth(0))
+									dir := path.Dir(f.Path)
+									if dir == "." || dir == "/" {
+										dir = ""
+									}
+									ui.Text(dir).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+									ui.Text(func() string {
+										if st, ok := a.gitState.graphDetailNumstat.Get()[f.Path]; ok && st.Additions > 0 {
+											return fmt.Sprintf("+%d", st.Additions)
+										}
+										return ""
+									}).Style(s.FontSize(11), s.TextColor(colorAdded), s.NoShrink(true))
+									ui.Text(func() string {
+										if st, ok := a.gitState.graphDetailNumstat.Get()[f.Path]; ok && st.Deletions > 0 {
+											return fmt.Sprintf("-%d", st.Deletions)
+										}
+										return ""
+									}).Style(s.FontSize(11), s.TextColor(colorDeleted), s.NoShrink(true))
+								})
+							})
+						}).Style(s.Width(s.Fill), s.Height(func() float32 {
+						return listHeight(len(a.gitState.graphDetailFiles.Get()), int(a.listRowHeight(24)), 360)
+					})).RowHeight(a.listRowHeight(24))
+				})
 			})
 		})
 	})

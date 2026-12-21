@@ -166,9 +166,9 @@ func (a *App) searchView() {
 			in.Label(placeholder)
 			in.OnSubmit(func() { a.RunSearch() })
 			if stacked {
-				in.Style(s.Width(s.Fill), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+				in.Style(s.Width(s.Fill), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG), ui.Animate(motionTheme))
 			} else {
-				in.Style(s.Grow(1), s.MinWidth(0), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+				in.Style(s.Grow(1), s.MinWidth(0), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG), ui.Animate(motionTheme))
 			}
 		}
 		ui.Dynamic(func() {
@@ -189,7 +189,7 @@ func (a *App) searchView() {
 			rep.Placeholder(locales.SearchReplacePlaceholder())
 			rep.Label(locales.SearchReplacePlaceholder())
 			a.search.replaceField = rep
-			rep.Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+			rep.Style(s.Grow(1), s.MinWidth(0), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG), ui.Animate(motionTheme))
 			rep.OnSubmit(func() { a.ReplaceAllInSearch() })
 			rep.OnKey(func(k ui.KeyEvent) bool {
 				if k.Mods == 0 && k.Key == ui.KeyEscape {

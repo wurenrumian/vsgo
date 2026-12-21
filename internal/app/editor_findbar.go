@@ -20,6 +20,7 @@ var (
 		s.Width(220), s.MinWidth(0), s.MinHeight(24), s.Padding(3, 6),
 		s.FontSize(12), s.Background(colInputBG), s.BorderWidth(0),
 		s.Radius(radiusControl), s.Cursor(s.CursorText),
+		ui.Animate(motionTheme),
 	)
 	editorPartButtonStyle = s.Of(
 		s.Padding(2, 6), s.MinHeight(22), s.FontSize(12),

@@ -31,14 +31,21 @@ var commitListModelSeq atomic.Uint64
 // commitListModel is the memoized COMMITS / Git Graph input: the log and its
 // derived lane geometry, recomputed only when the log changes.
 type commitListModel struct {
-	commits []gitsvc.LogCommit
-	graph   []gitGraphRow
-	lanes   int
-	rev     uint64
+	commits   []gitsvc.LogCommit
+	graph     []gitGraphRow
+	hashIndex map[string]int
+	lanes     int
+	rev       uint64
 }
 
 func buildCommitListModel(commits []gitsvc.LogCommit) commitListModel {
 	graph := gitGraphRows(commits)
+	hashIndex := make(map[string]int, len(commits))
+	for i, c := range commits {
+		if _, seen := hashIndex[c.Hash]; !seen {
+			hashIndex[c.Hash] = i
+		}
+	}
 	lanes := 1
 	for _, g := range graph {
 		if g.Lanes > lanes {
@@ -49,10 +56,11 @@ func buildCommitListModel(commits []gitsvc.LogCommit) commitListModel {
 		lanes = 8
 	}
 	return commitListModel{
-		commits: commits,
-		graph:   graph,
-		lanes:   lanes,
-		rev:     commitListModelSeq.Add(1),
+		commits:   commits,
+		graph:     graph,
+		hashIndex: hashIndex,
+		lanes:     lanes,
+		rev:       commitListModelSeq.Add(1),
 	}
 }
 
@@ -265,14 +273,8 @@ func gitGraphWideCell(hash string, rowH float32, sel *ui.Signal[string], modelSi
 	cell := ui.Box().Style(s.Width(widthFn), s.Height(rowH), s.NoShrink(true), s.Overflow(s.Clip))
 	cell.Draw(func(p *ui.Painter, r ui.Rect) {
 		m := modelPeek()
-		idx := -1
-		for i, c := range m.commits {
-			if c.Hash == hash {
-				idx = i
-				break
-			}
-		}
-		if idx < 0 || idx >= len(m.graph) {
+		idx, ok := m.hashIndex[hash]
+		if !ok || idx < 0 || idx >= len(m.graph) {
 			return
 		}
 		selHash := ""

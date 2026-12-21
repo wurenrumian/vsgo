@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -93,6 +94,36 @@ func TestGitGraphRowsTruncatedParent(t *testing.T) {
 	}
 	if !rows[0].After[0] {
 		t.Error("truncated parent should keep the lane open below the tip")
+	}
+}
+
+func TestGitGraphModelHashIndex(t *testing.T) {
+	commits := make([]gitsvc.LogCommit, 500)
+	for i := range commits {
+		hash := fmt.Sprintf("%040d", i)
+		commits[i] = gitsvc.LogCommit{Hash: hash, Short: hash[:7], Subject: fmt.Sprintf("commit %d", i)}
+	}
+	for i := range commits {
+		if i+1 < len(commits) {
+			commits[i].Parents = []string{commits[i+1].Hash}
+		}
+	}
+	model := buildCommitListModel(commits)
+	if len(model.hashIndex) != len(commits) {
+		t.Fatalf("hashIndex len = %d, want %d", len(model.hashIndex), len(commits))
+	}
+	target := commits[250]
+	if idx, ok := model.hashIndex[target.Hash]; !ok || idx != 250 {
+		t.Fatalf("hashIndex[250] = %d/%v, want 250/true", idx, ok)
+	}
+	if got := gitGraphFocusLine(model, target.Hash); got != model.graph[250].Line {
+		t.Fatalf("focus line = %d, want %d", got, model.graph[250].Line)
+	}
+	if c, ok := gitGraphCommitByHash(model, target.Hash); !ok || c.Hash != target.Hash {
+		t.Fatalf("commit by hash = %v/%v, want %s", c.Hash, ok, target.Hash)
+	}
+	if _, ok := gitGraphCommitByHash(model, "missing"); ok {
+		t.Fatal("missing hash should not resolve")
 	}
 }
 
@@ -209,6 +240,24 @@ func TestGitGraphTabOpenFilterSelectInspector(t *testing.T) {
 	settleMotion(t, tt)
 	if !tt.HasText("Commit Details") || !tt.HasText("b.txt") {
 		t.Fatalf("inspector missing expected details; texts=%q", tt.Texts())
+	}
+
+	// Selecting another commit fades the keyed inspector content, then loads its files.
+	secondHash := a.gitState.graphCommits.Peek()[1].Hash
+	a.postRun(func() { a.selectGitGraphCommit(secondHash) })
+	tt.Frame()
+	if !tt.Animating() {
+		t.Fatal("switching Git Graph commit details did not animate")
+	}
+	if !pollUntil(tt, func() bool {
+		files := a.gitState.graphDetailFiles.Peek()
+		return len(files) == 1 && files[0].Path == "a.txt"
+	}) {
+		t.Fatalf("second commit details did not load: %+v", a.gitState.graphDetailFiles.Peek())
+	}
+	settleMotion(t, tt)
+	if !tt.HasText("a.txt") {
+		t.Fatalf("inspector missing a.txt after switching commit; texts=%q", tt.Texts())
 	}
 
 	// Filter query narrows commits cleanly.

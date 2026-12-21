@@ -81,6 +81,8 @@ var (
 	// motionPop springs compact popups, find bars, and inline cards into view.
 	motionPop = &ui.Transition{
 		Animation:    motionSpringSnappy,
+		Colors:       true,
+		Shadow:       true,
 		Opacity:      true,
 		Pose:         true,
 		ExitDuration: motionExit,
@@ -89,7 +91,9 @@ var (
 
 	// motionDialog scales and fades modal cards (0.96->1.0 enter, 1.0->0.98 exit).
 	motionDialog = &ui.Transition{
-		Animation:    ui.Animation{Duration: motionSlow, Ease: motionEaseOut},
+		Animation:    ui.Animation{Duration: motionSlow, Ease: motionEaseOut, Oklab: true},
+		Colors:       true,
+		Shadow:       true,
 		Opacity:      true,
 		Pose:         true,
 		ExitDuration: 120 * time.Millisecond,
@@ -226,6 +230,7 @@ var (
 	styleViewSwitchMotion = s.Of(
 		ui.Animate(motionSlide),
 		s.Enter(s.Opacity(0), s.Y(4)),
+		s.Exit(s.Opacity(0)),
 	)
 	stylePanelFadeMotion = s.Of(
 		ui.Animate(motionFade),

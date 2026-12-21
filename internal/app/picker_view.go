@@ -57,7 +57,7 @@ func (a *App) pickerPanel() {
 					return locales.PickerPlaceholderFiles()
 				}
 			})
-			search := searchField.Style(s.Width(s.Fill), s.Height(28), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+			search := searchField.Style(s.Width(s.Fill), s.Height(28), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG), ui.Animate(motionTheme))
 			search.Ref(&a.pickerInputEl)
 			search.Focus()
 			search.OnKey(func(k ui.KeyEvent) bool {

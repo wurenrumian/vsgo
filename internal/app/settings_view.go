@@ -88,7 +88,7 @@ func (a *App) panelSearchFieldEl(grow bool) {
 	field.Label(locales.SettingsSearchPlaceholder())
 	field.Ref(&a.settingsInputEl)
 	search := field.Style(s.Height(28), s.Radius(radiusControl),
-		s.BorderWidth(0), s.Background(colInputBG))
+		s.BorderWidth(0), s.Background(colInputBG), ui.Animate(motionTheme))
 	if grow {
 		search.Style(s.Grow(1), s.MinWidth(0))
 	} else {
@@ -109,7 +109,8 @@ func (a *App) panelSearchFieldEl(grow bool) {
 // 13px text — the same metrics as the enum/box controls.
 var styleSettingsSegmented = s.Of(
 	s.Height(28), s.Padding(2), s.Gap(2), s.Radius(radiusControl),
-	s.BorderWidth(0), s.Background(colButtonHover), s.Cursor(s.CursorDefault), s.NoShrink(true))
+	s.BorderWidth(0), s.Background(colButtonHover), s.Cursor(s.CursorDefault),
+	s.NoShrink(true), ui.Animate(motionTheme))
 
 var styleSettingsSegmentChoice = s.Of(
 	s.Radius(radiusControl), s.Padding(0, 10), s.BorderWidth(0),

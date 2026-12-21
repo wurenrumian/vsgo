@@ -831,8 +831,8 @@ func (a *App) sidebar() {
 			ui.Text(locales.ExplorerNoProject()).Style(s.Padding(12))
 			ui.Text(locales.ExplorerNoProjectHint()).Style(mutedText, s.Padding(0, 12))
 		}, func() {
-			ui.Dynamic(func() {
-				switch a.activity.Get() {
+			ui.DynamicOn(func() string { return a.activity.Get() }, func(id string) {
+				switch id {
 				case "search":
 					a.searchView()
 				case "git":

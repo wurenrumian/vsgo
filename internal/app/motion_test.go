@@ -454,6 +454,15 @@ func TestMotionThemeModeControlSettles(t *testing.T) {
 		t.Fatalf("click theme option: %v", err)
 	}
 	settleMotion(t, tt)
+	tt.SetReduceMotion(true)
+	if err := tt.Click("Light"); err != nil {
+		t.Fatalf("click Light with reduce motion: %v", err)
+	}
+	settleMotion(t, tt)
+	if err := tt.Click("Dark"); err != nil {
+		t.Fatalf("click Dark with reduce motion: %v", err)
+	}
+	settleMotion(t, tt)
 }
 
 func TestMotionTreeExpandAnimates(t *testing.T) {
@@ -723,6 +732,29 @@ func TestMotionPickerOpenClose(t *testing.T) {
 	settleMotion(t, tt)
 	if tt.Focused(locales.PickerPlaceholderFiles()) {
 		t.Fatal("picker search field kept focus after exit")
+	}
+}
+
+func TestMotionSidebarViewSwitchAnimates(t *testing.T) {
+	a, tt := openTreeApp(t)
+	settleMotion(t, tt)
+	a.setActivity("search")
+	tt.Frame()
+	if !tt.Animating() {
+		t.Fatal("switching sidebar to search did not animate")
+	}
+	settleMotion(t, tt)
+	if a.activity.Peek() != "search" {
+		t.Fatalf("activity = %q, want search", a.activity.Peek())
+	}
+	a.setActivity("explorer")
+	tt.Frame()
+	if !tt.Animating() {
+		t.Fatal("switching sidebar back to explorer did not animate")
+	}
+	settleMotion(t, tt)
+	if a.activity.Peek() != "explorer" {
+		t.Fatalf("activity = %q, want explorer", a.activity.Peek())
 	}
 }
 
