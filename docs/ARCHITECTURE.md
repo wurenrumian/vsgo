@@ -103,23 +103,13 @@ Windows 安装器通过 `packaging/windows/installer.nsh`（`mygo.json` 的
 
 ### 2.7 `internal/app`：按域分组的外壳
 
-`internal/app` 是单包 UI 外壳，文件按域组织（包内互访零成本，所有手写文件保持在 ≤900 行）：
+`internal/app` 是单包 UI 外壳，文件按域组织（包内互访零成本，所有手写文件保持在 ≤900 行）。完整文件索引：
 
-- **外壳/生命周期**：`app.go`、`app_state.go`（按域分组的内嵌状态结构）、`view.go`、`window_orchestrator.go`、`instance.go`
-  （单实例）、`project.go`、`project_bundle.go`（bundle 表与切换）、`lifecycle.go`（启动恢复/关闭/欢迎页）、`session.go`、`resize.go`、`zoom.go`。
-- **视图**：`explorer_view.go`、`search_view.go`、`gitview.go`、`tabs.go`、`tabs_view.go`、
-  `statusbar.go`、`titlebar.go`、`picker.go`、`picker_view.go`、`split.go`、`theme.go`、`icons.go`、`fileicons.go`。
-- **阅读面**：`editor_sticky_scroll.go`（LSP 符号与缩进双轨作用域索引与覆盖层）、`editor_minimap.go`（按行聚合色块与概览标记）、
-  `references_panel.go`（底部非模态引用面板）、`lsp_highlights.go`（语义同名高亮）、
-  `search_history.go`（最近 20 条查询与逐结果替换预览）、`updater.go`（手动优先的更新接线）。
-- **设置/键位**：`settings.go`、`settings_schema.go`、`settings_merge.go`、`settings_watch.go`、
-  `settings_ui.go`（面板生命周期/过滤逻辑）、`settings_view.go`（面板视图渲染）、`settings_rows.go`（schema 行数据）、`settings_controls.go`（行控件）、
-  `keybindings.go`、`keybindings_ui.go`、`keybindings_rows.go`（按键视图排序/冲突纯函数）。
-- **编辑/LSP 接线**：`editorwire.go`、`editor_save.go`、`fileops.go`、`fileops_rename.go`、`fileops_delete.go`、`edits.go`、`search_actions.go`、`lsp_actions.go`、`commands.go`、`editor_cmds_table.go`、
-  `problems.go`、`docsymbols.go`、`blame_inlay.go`、`lsp_configuration.go`、`language.go`。
-- **编辑器窗（卫星窗）**：`editor_window.go`（窗/标签模型与生命周期）、`editor_window_actions.go`（打开/分离/关闭/归位）、`editor_window_view.go`（窗 chrome 与标签条渲染）、`editor_window_drag.go`（拖回宿主的指针/落点判定）。
-- **Git/远程**：`git_actions.go`、`git_base_cache.go`、`git_status_helpers.go`、`git_diff_actions.go`、`sshpanel.go`（状态/拨号编排）、`sshpanel_view.go`
-  （overlay 渲染）、`remote_open.go`、`remote_reconnect.go`、`trust.go`、`watcher.go`。
+- **外壳/窗口/生命周期**：`app.go`、`app_state.go`（按域分组的内嵌状态结构）、`view.go`、`window_orchestrator.go`、`window_state.go`、`instance.go`（单实例）、`lifecycle.go`（启动恢复/关闭/欢迎页）、`project.go`、`project_bundle.go`（bundle 表与切换）、`project_registry.go`、`project_ownership.go`、`runtime_hub.go`、`runtime_hub_publish.go`、`presspin.go`、`autosave.go`、`zoom.go`、`resize.go`、`session.go`、`session_layout.go`、`split.go`、`split_layout.go`、`loading_view.go`、`op_diag.go`、`updater.go`（手动优先的更新接线）、`trust.go`、`watcher.go`、`locale.go`。
+- **主题/外观/基础视图**：`theme.go`、`motion.go`、`icons.go`、`fileicons.go`、`appicon.go`、`toast_ui.go`、`titlebar.go`、`tabs.go`、`tabs_view.go`、`statusbar.go`、`group_tabs.go`、`group_view.go`、`editor_groups.go`、`editor_findbar.go`、`editor_minimap.go`（按行聚合色块与概览标记）、`editor_only.go`、`editor_smooth_scroll.go`、`editor_sticky_scroll.go`（LSP 符号与缩进双轨作用域索引与覆盖层）、`editorwire.go`、`editor_cmds_table.go`、`commands.go`、`cross_window_tab.go`、`tab_drag.go`、`tree_drag.go`、`capsule_drag.go`、`picker.go`、`picker_fuzzy.go`、`picker_view.go`、`problems.go`、`references_panel.go`（底部非模态引用面板）、`errors.go`、`mermaid.go`。
+- **侧栏视图（Explorer/Search/SCM/SSH）**：`explorer_view.go`、`explorer_compact.go`、`explorer_tree_actions.go`、`search_view.go`、`search_actions.go`、`search_stream.go`、`search_replace_all.go`、`search_replace_one.go`、`search_header_click.go`、`search_history.go`（最近 20 条查询与逐结果替换预览）、`search_jump.go`、`gitview.go`、`git_actions.go`、`git_base_cache.go`、`git_base_prefetch.go`、`git_conflict_actions.go`、`git_conflict_view.go`、`git_diff_actions.go`、`git_graph.go`、`git_graph_view.go`、`git_history_actions.go`、`git_status_helpers.go`、`sshpanel.go`（状态/拨号编排）、`sshpanel_view.go`（overlay 渲染）、`remote_open.go`、`remote_reconnect.go`。
+- **设置/键位**：`settings.go`、`settings_schema.go`、`settings_merge.go`、`settings_watch.go`、`settings_folder.go`、`settings_ui.go`（面板生命周期/过滤逻辑）、`settings_view.go`（面板视图渲染）、`settings_rows.go`（schema 行数据）、`settings_controls.go`（行控件）、`keybindings.go`、`keybindings_ui.go`、`keybindings_rows.go`（按键视图排序/冲突纯函数）、`keybindings_cache.go`、`language.go`。
+- **编辑/文件/LSP**：`editor_save.go`、`editor_save_remote.go`、`editor_window.go`（窗/标签模型与生命周期）、`editor_window_actions.go`（打开/分离/关闭/归位）、`editor_window_view.go`（窗 chrome 与标签条渲染）、`editor_window_drag.go`（拖回宿主的指针/落点判定）、`fileops.go`、`fileops_rename.go`、`fileops_delete.go`、`fileops_trash.go`、`edits.go`、`docsymbols.go`、`blame_inlay.go`、`lsp_actions.go`、`lsp_configuration.go`、`lsp_completion.go`、`lsp_highlights.go`（语义同名高亮）、`secondary_editor.go`。
 
 阅读面的实现约束：sticky scroll 按缓冲版本缓存缩进/Go 声明索引，滚动时二分首个可见行，只算最多两层钉住行；minimap 在缓冲版本或尺寸变化时把行聚合到地图像素行，`Draw` 为 O(地图高度)，不做逐帧全文扫描；两者默认值不同（sticky 开、minimap 关），开关都在 schema 里。面包屑的同级菜单复用 LSP 文档符号的 `Depth` 与父级行范围，不额外请求服务器。搜索历史与替换预览共用一个 150ms 防抖，预览与实际写入走同一 RE2 编译结果。更新器默认 `DisableAutomaticChecks`，所有插件调用都经 `updater.go` 的 recover 守卫，headless 测试不依赖插件存在。
 
