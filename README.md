@@ -60,7 +60,7 @@ Windows is the platform VSGO is developed and used on daily. macOS and Linux pac
 Each release publishes `SHA256SUMS-windows.txt`, `SHA256SUMS-macos.txt` and `SHA256SUMS-linux.txt`. On Windows:
 
 ```powershell
-Get-FileHash .\vsgo-setup-2.1.1-amd64.exe -Algorithm SHA256
+Get-FileHash .\vsgo-setup-2.1.2-amd64.exe -Algorithm SHA256
 ```
 
 On macOS or Linux:
@@ -132,7 +132,8 @@ Layout:
 | `VSGO_NEW_INSTANCE` | `1` skips the single-instance lock; without it, a second launch forwards its paths to the running window. |
 | `VSGO_SETTINGS` | Redirect the settings file, for tests and portable profiles. |
 | `VSGO_KEYBINDINGS` | Redirect the keybindings file (`keybindings.json`). |
-| `VSGO_SHOT`, `VSGO_GALLERY` | Screenshot output, as above. |
+| `VSGO_REPO_DIR` | Use a real repository as the fixture for `VSGO_SHOT` / `VSGO_GALLERY` screenshots. |
+| `VSGO_SHOT`, `VSGO_GALLERY`, `VSGO_VIEW`, `VSGO_MINIMAP` | Screenshot output, view selection and minimap toggle, as above. |
 
 ## License
 

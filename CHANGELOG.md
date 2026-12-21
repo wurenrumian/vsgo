@@ -3,6 +3,15 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 格式，版本号见
 `mygo.json` 的 `version`。
 
+## [2.1.2] - 2026-12-21
+
+### 优化
+
+- **Git Graph 哈希索引**：`commitListModel` 构建 `hash→index` 映射，图列绘制（`gitGraphWideCell`）、选中分支焦点（`gitGraphFocusLine`）与详情栏查询（`gitGraphCommitByHash`）从每次 O(N) 线性扫描改为 O(1)；新增 500 条提交索引单测。
+- **动效收尾**：Git Graph 详情切换改为 `DynamicOn(graphSel)` keyed 淡入上移；`motionDialog`/`motionPop` 补主题色与阴影过渡，设置输入框/下拉/步进器/分段控件、设置搜索框、编辑器查找栏、搜索与替换、picker 与 Git Graph 筛选输入框接入 `motionTheme`；侧栏视图切换改用 `DynamicOn(activity)` 并给旧视图补退出淡出，交叉淡化不闪白框。
+- **远程 Save As 与跨窗重开异步化**：`buffers` 新增 `WriteAsContext`/`FinishSaveAs`，远端 Save As 在后台完成 `MkdirAll`、写盘与 `Stat`，回 UI 线程再重键文档与接线；跨窗重开标签改为 `openRelAsyncThen` 预拉后再移出源标签，UI 线程不再同步远端读写；新增阻塞 Transport 回归测试。
+- **文档与工程卫生**：`docs/ARCHITECTURE.md` §2.7 改为按域的完整 `internal/app` 文件索引（117 个非测试 `.go` 全覆盖）；README 环境变量表补 `VSGO_REPO_DIR` 与截图相关变量（`VSGO_VIEW`、`VSGO_MINIMAP`）。
+
 ## [2.1.1] - 2026-12-21
 
 ### 优化
