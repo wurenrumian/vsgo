@@ -193,7 +193,7 @@ func (a *App) renamePanel() {
 	ui.Row().Style(s.Padding(6, 10), s.Gap(8), s.Align(s.Center), s.Background(colOverlayBG), s.Radius(radiusControl), s.Overflow(s.Clip), s.Cursor(s.CursorDefault), styleCollapseVertMotion).Children(func() {
 		ui.Text(locales.FileRenameTo()).Style(s.FontSize(13), s.TextColor(colChromeText))
 		input := ui.TextInput(a.renameInput)
-		input.Placeholder(locales.FileRenamePlaceholder()).Label(locales.FileRenameLabel()).Style(s.Width(280), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+		input.Placeholder(locales.FileRenamePlaceholder()).Label(locales.FileRenameLabel()).Style(s.Width(280), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG), ui.Animate(motionTheme))
 		wasFocused := input.Focused()
 		input.Focus()
 		if !wasFocused {
@@ -219,7 +219,7 @@ func (a *App) breadcrumbs(rel string) {
 			abs = d.Abs
 		}
 		parts := strings.FieldsFunc(abs, func(r rune) bool { return r == '/' || r == '\\' })
-		ui.Row().Style(s.Height(22), s.Padding(0, 12), s.Gap(6), s.Align(s.Center), s.Background(colEditorBG), s.Cursor(s.CursorDefault)).Children(func() {
+		ui.Row().Style(s.Height(22), s.Padding(0, 12), s.Gap(6), s.Align(s.Center), s.Background(colEditorBG), ui.Animate(motionTheme), s.Cursor(s.CursorDefault)).Children(func() {
 			for i, p := range parts {
 				if i > 0 {
 					ui.Text("›").Style(s.FontSize(13), s.TextColor(colChromeMuted))
@@ -238,7 +238,7 @@ func (a *App) breadcrumbs(rel string) {
 		return
 	}
 	parts := strings.Split(rel, "/")
-	ui.Row().Style(s.Height(22), s.Padding(0, 12), s.Gap(6), s.Align(s.Center), s.Background(colEditorBG), s.Cursor(s.CursorDefault)).Children(func() {
+	ui.Row().Style(s.Height(22), s.Padding(0, 12), s.Gap(6), s.Align(s.Center), s.Background(colEditorBG), ui.Animate(motionTheme), s.Cursor(s.CursorDefault)).Children(func() {
 		for i, p := range parts {
 			if i > 0 {
 				ui.Text("›").Style(s.FontSize(13), s.TextColor(colChromeMuted))
@@ -493,7 +493,7 @@ func (a *App) markdownSurface(g *editorGroup, doc *buffers.Doc, onBack func()) {
 				renderedVer.Set(ver)
 			})
 		})
-		ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG)).Children(func() {
+		ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG), ui.Animate(motionTheme)).Children(func() {
 			if onBack != nil {
 				flatButton(locales.BackToEditor(), onBack)
 			}

@@ -194,6 +194,7 @@ type App struct {
 	themeMode *ui.Signal[string]
 
 	uiDensity *ui.Signal[string]
+	minimapOn *ui.Signal[bool]
 
 	search   *searchState
 	gitState *gitState
@@ -334,6 +335,7 @@ func newApp(hub *runtimeHub) *App {
 		hub:             hub,
 		themeMode:       ui.NewSignal(themeMode),
 		uiDensity:       ui.NewSignal(normalizeUIDensity(st.UiDensity)),
+		minimapOn:       ui.NewSignal(st.EditorMinimap != nil && *st.EditorMinimap),
 		hasProject:      ui.NewSignal(false),
 		treeSel:         ui.NewSignal(""),
 		treeMulti:       ui.NewSet[string](),
@@ -457,24 +459,25 @@ func newApp(hub *runtimeHub) *App {
 		histIdx:   -1,
 	}
 	a.gitState = &gitState{
-		status:      ui.NewSignal(gitsvcEmpty()),
-		loading:     ui.NewSignal(false),
-		sel:         ui.NewSignal(""),
-		busy:        ui.NewSignal(""),
-		branchPanel: ui.NewSignal(false),
-		branchSel:   ui.NewSignal(""),
-		commitStat:  ui.NewSignal(""),
-		commitDiff:  ui.NewSignal(""),
-		commitSel:   ui.NewSignal(""),
-		msg:         ui.NewSignal(""),
-		amend:       ui.NewSignal(false),
-		diffRel:     ui.NewSignal(""),
-		blameOpen:   ui.NewSignal(false),
-		blameRel:    ui.NewSignal(""),
-		blameLines:  ui.NewSignalFunc([]gitsvc.BlameLine(nil), func(x, y []gitsvc.BlameLine) bool { return slices.Equal(x, y) }),
-		blameErr:    ui.NewSignal(""),
-		blameDirty:  ui.NewSignal(false),
-		blameSel:    ui.NewSignal(""),
+		status:            ui.NewSignal(gitsvcEmpty()),
+		loading:           ui.NewSignal(false),
+		sel:               ui.NewSignal(""),
+		busy:              ui.NewSignal(""),
+		branchPanel:       ui.NewSignal(false),
+		branchSel:         ui.NewSignal(""),
+		commitStat:        ui.NewSignal(""),
+		commitStatLoading: ui.NewSignal(false),
+		commitDiff:        ui.NewSignal(""),
+		commitSel:         ui.NewSignal(""),
+		msg:               ui.NewSignal(""),
+		amend:             ui.NewSignal(false),
+		diffRel:           ui.NewSignal(""),
+		blameOpen:         ui.NewSignal(false),
+		blameRel:          ui.NewSignal(""),
+		blameLines:        ui.NewSignalFunc([]gitsvc.BlameLine(nil), func(x, y []gitsvc.BlameLine) bool { return slices.Equal(x, y) }),
+		blameErr:          ui.NewSignal(""),
+		blameDirty:        ui.NewSignal(false),
+		blameSel:          ui.NewSignal(""),
 	}
 	a.layoutVer = ui.NewSignal(0)
 	a.focusedGroupID = ui.NewSignal(0)
@@ -518,6 +521,8 @@ func newApp(hub *runtimeHub) *App {
 	a.gitState.graphDetailFiles = ui.NewSignalFunc([]gitsvc.CommitFile(nil), func(x, y []gitsvc.CommitFile) bool { return slices.Equal(x, y) })
 	a.gitState.graphDetailNumstat = ui.NewSignalFunc[map[string]gitsvc.DiffStat](nil, maps.Equal)
 	a.gitState.graphDetailLoading = ui.NewSignal(false)
+	a.gitState.graphDetailErr = ui.NewSignal("")
+	a.gitState.graphErr = ui.NewSignal("")
 	a.gitState.graphMemo = ui.NewMemoFunc(func() commitListModel {
 		return buildCommitListModel(filterGraphCommits(a.gitState.graphCommits.Get(), a.gitState.graphQuery.Get()))
 	}, func(x, y commitListModel) bool { return sameLogCommits(x.commits, y.commits) })

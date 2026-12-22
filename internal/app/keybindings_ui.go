@@ -552,7 +552,7 @@ func (a *App) keybindingsPanel() {
 		styleBackdropMotion,
 		s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
-			s.Background(s.RGBA(0, 0, 0, 0.22))).AccessHidden(true).OnClick(func() { a.closeKeybindingsPage() })
+			styleModalScrim).AccessHidden(true).OnClick(func() { a.closeKeybindingsPage() })
 		a.keybindingsCard()
 	})
 }
@@ -628,7 +628,7 @@ func (a *App) keybindingsCard() {
 					}
 					return 240
 				}), s.Height(28), s.Radius(radiusControl),
-				s.BorderWidth(0), s.Background(colInputBG))
+				s.BorderWidth(0), s.Background(colInputBG), ui.Animate(motionTheme))
 			search.Focus()
 			search.OnKey(func(k ui.KeyEvent) bool {
 				if k.Key == ui.KeyEscape {
@@ -639,7 +639,7 @@ func (a *App) keybindingsCard() {
 			})
 			ui.Text(func() string {
 				return locales.KeybindingsCommandsCount(strconv.Itoa(len(a.kbFilteredUnified())))
-			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true))
+			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true)).ContentTransition(motionContentNumeric)
 			ui.Button("×").Style(s.Width(28), s.Height(28), s.Padding(0), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent),
 				s.Hover(s.Background(colChromeHover)), s.FontSize(14), s.TextColor(colChromeMuted),
@@ -651,7 +651,7 @@ func (a *App) keybindingsCard() {
 			seg.Label("Keyboard Shortcuts view")
 			seg.FillEqually()
 			seg.Style(s.Height(30), s.Padding(3), s.Gap(3), s.Radius(15),
-				s.BorderWidth(0), s.Background(colButtonHover), s.Cursor(s.CursorDefault), s.Width(240))
+				s.BorderWidth(0), s.Background(colButtonHover), ui.Animate(motionTheme), s.Cursor(s.CursorDefault), s.Width(240))
 			for i := range 2 {
 				seg.Choice(i).Style(s.Radius(12), s.Padding(0, 12), s.BorderWidth(0),
 					s.Background(s.Transparent), s.Cursor(s.CursorPointer),
@@ -711,7 +711,7 @@ func (a *App) keybindingsCard() {
 			ui.Text(func() string {
 				c := a.kbCountsCached()
 				return locales.KeybindingsFooterCounts(strconv.Itoa(c.Total), strconv.Itoa(c.Custom))
-			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true)).Label("kb-footer-counts")
+			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true)).ContentTransition(motionContentNumeric).Label("kb-footer-counts")
 			ui.Dynamic(func() {
 				on := a.kbOnlyConflictsSig().Get()
 				c := a.kbCountsCached()
@@ -754,14 +754,15 @@ func (a *App) keybindingsCard() {
 				Label("Close").Tooltip(locales.KeybindingsCloseTooltip()).
 				OnClick(func() { a.closeKeybindingsPage() })
 		})
-		ui.Dynamic(func() {
+		ui.Show(func() bool {
 			_ = a.kbReloadVer.Get()
-			msg := kbDiagnosticSummary(a.kbModel.UnrecognizedCount, a.kbModel.AppTwoCount)
-			if msg == "" {
-				return
-			}
-			ui.Row().Style(s.Width(s.Fill), s.Padding(0, 4)).Children(func() {
-				ui.Text(msg).Style(s.FontSize(11), s.TextColor(colWarning), s.SingleLine(true))
+			return kbDiagnosticSummary(a.kbModel.UnrecognizedCount, a.kbModel.AppTwoCount) != ""
+		}, func() {
+			ui.Row().Style(s.Width(s.Fill), s.Padding(0, 4), styleCollapseVertMotion).Children(func() {
+				ui.Text(func() string {
+					_ = a.kbReloadVer.Get()
+					return kbDiagnosticSummary(a.kbModel.UnrecognizedCount, a.kbModel.AppTwoCount)
+				}).Style(s.FontSize(11), s.TextColor(colWarning), s.SingleLine(true)).ContentTransition(motionContentFade)
 			})
 		})
 	})

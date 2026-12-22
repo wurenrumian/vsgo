@@ -20,6 +20,8 @@ func pickerFocusRingAttr(selected bool) s.Attr {
 
 // pickerPanel renders the quick-pick as a centered floating card
 func (a *App) pickerPanel() {
+	// Quick pick is a floating overlay, not a modal dialog: no scrim.
+	// styleBackdropMotion drives the root enter/exit fade that Show keys on.
 	ui.Row().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(50),
 		styleBackdropMotion,
 		s.Padding(72, 24, 0), s.Justify(s.Center)).Children(func() {

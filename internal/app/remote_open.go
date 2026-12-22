@@ -172,10 +172,12 @@ func (a *App) confirmRemoteFolderBrowser() {
 
 // remoteFolderBrowserView renders the remote folder browser overlay.
 func (a *App) remoteFolderBrowserView() {
+	// The folder browser is a floating quick overlay: no scrim.
+	// styleBackdropMotion drives the root enter/exit fade that Show keys on.
 	ui.Row().Style(s.Position(s.Absolute), s.Top(36), s.Left(0), s.Right(0), s.ZIndex(50),
 		styleBackdropMotion,
 		s.Padding(14, 24, 0), s.Justify(s.Center)).Children(func() {
-		ui.Column().Style(s.Width(500), s.Padding(10), s.Gap(8), s.Background(colOverlayBG), s.Radius(radiusCard), s.Overflow(s.Clip), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}), styleDialogCardMotion).OverlayShortcut(0, ui.KeyEscape, func() { a.closeRemoteFolderBrowser() }).Children(func() {
+		ui.Column().Style(s.Width(500), s.Padding(10), s.Gap(8), s.Background(colOverlayBG), s.Radius(radiusCard), s.Overflow(s.Clip), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}), styleDialogCardHeightMotion).OverlayShortcut(0, ui.KeyEscape, func() { a.closeRemoteFolderBrowser() }).Children(func() {
 			ui.Text(locales.RemoteBrowserTitle()).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText))
 			ui.Text(func() string {
 				if p := a.remoteBrowse.path.Get(); p != "." {
@@ -190,28 +192,32 @@ func (a *App) remoteFolderBrowserView() {
 				ui.Text(a.remoteBrowse.err).Style(s.FontSize(12), s.TextColor(colError))
 			})
 			ui.ScrollView().Style(s.Height(240), s.Width(s.Fill)).Children(func() {
-				ui.Dynamic(func() {
-					ui.Show(func() bool { return a.remoteBrowse.path.Get() != "." }, func() {
-						cur := cleanRemoteBrowseRel(a.remoteBrowse.path.Peek())
-						a.browseDirRow(path.Dir(cur), "..", "remoteUp", false, func() {
-							a.navigateRemoteBrowser(path.Dir(cur))
+				ui.DynamicOn(func() string { return a.remoteBrowse.path.Get() }, func(string) {
+					ui.Column().Style(s.Width(s.Fill), styleViewSwitchMotion).Children(func() {
+						ui.Dynamic(func() {
+							ui.Show(func() bool { return a.remoteBrowse.path.Get() != "." }, func() {
+								cur := cleanRemoteBrowseRel(a.remoteBrowse.path.Peek())
+								a.browseDirRow(path.Dir(cur), "..", "remoteUp", false, func() {
+									a.navigateRemoteBrowser(path.Dir(cur))
+								})
+							})
+							for _, e := range a.remoteBrowse.entries.Get() {
+								e := e
+								cur := cleanRemoteBrowseRel(a.remoteBrowse.path.Peek())
+								rel := e.Name
+								if cur != "." {
+									rel = path.Join(cur, e.Name)
+								}
+								a.browseDirRow(rel, e.Name, "remoteDir:"+rel, true, func() {
+									a.navigateRemoteBrowser(rel)
+								})
+							}
+							ui.Show(func() bool {
+								return !a.remoteBrowse.loading.Get() && a.remoteBrowse.err.Get() == "" && len(a.remoteBrowse.entries.Get()) == 0
+							}, func() {
+								ui.Text(locales.RemoteBrowserNoSubfolders()).Style(mutedText)
+							})
 						})
-					})
-					for _, e := range a.remoteBrowse.entries.Get() {
-						e := e
-						cur := cleanRemoteBrowseRel(a.remoteBrowse.path.Peek())
-						rel := e.Name
-						if cur != "." {
-							rel = path.Join(cur, e.Name)
-						}
-						a.browseDirRow(rel, e.Name, "remoteDir:"+rel, true, func() {
-							a.navigateRemoteBrowser(rel)
-						})
-					}
-					ui.Show(func() bool {
-						return !a.remoteBrowse.loading.Get() && a.remoteBrowse.err.Get() == "" && len(a.remoteBrowse.entries.Get()) == 0
-					}, func() {
-						ui.Text(locales.RemoteBrowserNoSubfolders()).Style(mutedText)
 					})
 				})
 			})
@@ -225,7 +231,7 @@ func (a *App) remoteFolderBrowserView() {
 				}
 				return false
 			})
-			input.Style(s.Width(460), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+			input.Style(s.Width(460), s.Height(26), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG), ui.Animate(motionTheme))
 			ui.Row().Style(s.Gap(8)).Children(func() {
 				ui.PrimaryButton(func() string {
 					if a.remoteState.Get() == remoteStateConnected {

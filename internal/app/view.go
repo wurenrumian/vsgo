@@ -420,26 +420,18 @@ func (a *App) activityButton(id string, icon *ui.SVG, label string) {
 		}
 		return s.Hex("#a8a8a8")
 	}
-	hover := ui.NewSignal(false)
 	el := ui.Button("").Style(
 		s.Width(40), s.Height(40), s.Radius(10), s.BorderWidth(0), s.Padding(0), s.Cursor(s.CursorPointer),
 		s.Justify(s.Center), s.Align(s.Center),
-		s.Background(func() s.Color {
-			if active() {
-				return s.RGBA(255, 255, 255, 0.14)
-			}
-			if hover.Get() {
-				return s.RGBA(255, 255, 255, 0.08)
-			}
-			return s.Transparent
-		}),
+		s.Background(s.Transparent),
+		s.Hover(s.Background(s.RGBA(255, 255, 255, 0.08))),
 		s.Pressed(s.Background(s.RGBA(255, 255, 255, 0.18))),
-		ui.Animate(motionSelected),
+		s.Checked(s.Background(s.RGBA(255, 255, 255, 0.14))),
+		ui.Animate(motionMicro),
 	)
-	el.OnHover(func(in bool) { hover.Set(in) })
 	el.Children(func() {
 		ui.ZStack().Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
-			ui.Icon(icon).Style(s.Width(24), s.Height(24), s.TextColor(ink), ui.Animate(motionSelected))
+			ui.Icon(icon).Style(s.Width(24), s.Height(24), s.TextColor(ink), ui.Animate(motionMicro))
 			if id == "git" {
 				ui.Show(func() bool { return gitChangeCount(a.gitState.status.Get()) > 0 }, func() {
 					ui.Box().Style(

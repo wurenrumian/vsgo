@@ -687,7 +687,7 @@ func (a *App) applySettingsKey(key string) {
 			a.sidebarVisible.Set(!a.settings.SidebarHidden)
 		}
 	case "editorMinimap":
-		a.bumpLayoutVersion()
+		a.syncMinimapOnSetting()
 	case "autoSave":
 		if a.effectiveAutoSave() != "afterDelay" {
 			a.cancelAutoSaveTimer()

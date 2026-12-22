@@ -579,7 +579,7 @@ func (a *App) fileTree() {
 				ui.Show(renaming, func() {
 					input := ui.TextInput(a.treeRenameInput)
 					input.Label(locales.ExplorerRenameLabel(n.Name))
-					input.Style(s.Grow(1), s.MinWidth(0), s.Height(22), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG), s.FontSize(13), s.TextColor(colChromeText))
+					input.Style(s.Grow(1), s.MinWidth(0), s.Height(22), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG), ui.Animate(motionTheme), s.FontSize(13), s.TextColor(colChromeText))
 					wasFocused := input.Focused()
 					input.Focus()
 					if !wasFocused {

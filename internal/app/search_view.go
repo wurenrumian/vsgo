@@ -95,7 +95,7 @@ func (a *App) searchView() {
 			}
 			return false
 		})
-		q.Style(s.Width(s.Fill), s.Height(28), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG))
+		q.Style(s.Width(s.Fill), s.Height(28), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG), ui.Animate(motionTheme))
 		if a.search.focus {
 			a.search.focus = false
 			q.Focus()

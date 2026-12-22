@@ -13,6 +13,13 @@ import (
 	"vsgo/internal/transport"
 )
 
+// editorTopBarLayout tracks the find bar's visibility and replacement row
+// so the go-to-line bar can sit below it instead of overlapping.
+type editorTopBarLayout struct {
+	findOpen      *ui.Signal[bool]
+	findReplacing *ui.Signal[bool]
+}
+
 // editorGroupsState holds the split-tree layout, per-group DOM handles,
 // and tab-drag state.
 type editorGroupsState struct {
@@ -26,6 +33,11 @@ type editorGroupsState struct {
 	stickyControllers    map[int]*stickyController
 	editorTopBars        map[*editor.State]int
 	openFindBars         map[*editor.State]*editor.FindBar
+	openGoToBars         map[*editor.State]*editor.GoToLineBar
+	findBarAnims         map[*editor.FindBar]*editorTopBarAnim
+	goToBarStates        map[*editor.GoToLineBar]*editorGoToBarState
+	jumpScrolls          map[*editor.State]*editorJumpScroll
+	topBarLayouts        map[*editor.State]*editorTopBarLayout
 	groupTabBars         map[int]ui.Element
 	groupContents        map[int]ui.Element
 	tabChips             map[int]map[string]ui.Element

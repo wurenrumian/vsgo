@@ -49,7 +49,7 @@ func emptyPane(text string, actions ...paneAction) {
 // session; retry (when set) renders the reconnect button.
 func offlineBanner(text string, retry func()) {
 	ui.Row().Style(s.Width(s.Fill), s.Padding(6, 12), s.Gap(8), s.Align(s.Center),
-		s.Background(colInputBG), s.Radius(radiusControl), s.Overflow(s.Clip)).Children(func() {
+		s.Background(colInputBG), s.Radius(radiusControl), ui.Animate(motionTheme), s.Overflow(s.Clip)).Children(func() {
 		ui.Text("⚠").Style(s.FontSize(13), s.TextColor(colWarning), s.NoShrink(true))
 		ui.Text(text).Style(s.FontSize(12), s.TextColor(colChromeText), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).Role(ui.RoleAlert)
 		if retry != nil {

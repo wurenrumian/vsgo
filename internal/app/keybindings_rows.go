@@ -313,7 +313,7 @@ func (a *App) kbSourcePillEl(id string, src kbRowSource) {
 	ui.Row().Style(s.Width(kbSrcColW), s.Justify(s.End), s.Align(s.Center)).
 		Label("kb-src:" + id).Children(func() {
 		ui.Text(src.label()).Style(s.FontSize(11), s.TextColor(pillColor),
-			s.Background(colButtonBG), s.Padding(2, 8), s.Radius(radiusControl), s.SingleLine(true)).
+			s.Background(colButtonBG), s.Padding(2, 8), s.Radius(radiusControl), s.SingleLine(true), ui.Animate(motionTheme)).
 			Tooltip(kbSourceTooltip(src))
 	})
 }
@@ -455,12 +455,12 @@ func (a *App) kbRecorderWrapEl(rec *ui.ShortcutRecorderElement, id, label string
 	a.kbRecEls[id] = rec
 	ui.Row().Style(s.Width(func() float32 { return a.kbKeyColWidth() }), s.Height(28),
 		s.Padding(0, 4, 0, 8), s.Gap(4), s.Align(s.Center),
-		s.Radius(radiusControl), s.Background(colInputBG)).Children(func() {
+		s.Radius(radiusControl), s.Background(colInputBG), ui.Animate(motionTheme)).Children(func() {
 		// The native recorder stays mounted at width 0: it keeps global
 		// key capture and Esc handling, while the keycaps (or the
 		// recording hint) show in its place.
 		rec.Style(s.Width(0), s.MinWidth(0), s.Height(28), s.Opacity(0), s.Radius(radiusControl),
-			s.BorderWidth(0), s.Background(colInputBG))
+			s.BorderWidth(0), s.Background(colInputBG), ui.Animate(motionTheme))
 		ui.Show(func() bool { return a.kbRecordingID.Get() != id }, func() {
 			caps := ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Height(s.Fill),
 				s.Gap(3), s.Align(s.Center), s.Justify(s.Start))

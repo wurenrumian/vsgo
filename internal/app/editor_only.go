@@ -61,11 +61,11 @@ func (a *App) editorWindowTitle() string {
 // (TitleBarHidden puts window controls at the top-right).
 func (a *App) editorOnlyView(c *ui.Context) {
 	bar := c.TitleBar()
-	ui.Column().Style(fill, s.Background(colFrameBG), s.Cursor(s.CursorDefault)).Children(func() {
+	ui.Column().Style(fill, s.Background(colFrameBG), ui.Animate(motionTheme), s.Cursor(s.CursorDefault)).Children(func() {
 		ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
 			b := bar.Get()
 			return s.Of(s.Height(32), s.Width(s.Fill), s.Padding(0, max(b.Right, 8), 0, 8))
-		}), s.Gap(8), s.Align(s.Center), s.Background(colTitleBG)).Children(func() {
+		}), s.Gap(8), s.Align(s.Center), s.Background(colTitleBG), ui.Animate(motionTheme)).Children(func() {
 			if d := a.activeDoc(); d != nil {
 				a.ensureDocSaveRev(d)
 			}
@@ -78,9 +78,9 @@ func (a *App) editorOnlyView(c *ui.Context) {
 					return ""
 				}
 				return filepath.Base(rel)
-			}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.NoShrink(true))
+			}).Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.SingleLine(true), s.NoShrink(true)).ContentTransition(motionContentFade)
 			ui.Text(func() string { return a.focusedDocRel() }).Style(
-				s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+				s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0)).ContentTransition(motionContentFade)
 			btn := ui.Button(locales.TitlebarOpenFolder()).Style(styleFlatButton, s.Padding(0, 10), s.NoShrink(true))
 			btn.Label(locales.TitlebarOpenFolder()).Tooltip(locales.EditorOnlyOpenFolderTip()).
 				OnClick(func() { a.openFolder() })

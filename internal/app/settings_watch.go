@@ -63,11 +63,8 @@ func (a *App) applySharedPrefs(loaded Settings) {
 	a.settings.PreviewMermaid = loaded.PreviewMermaid
 	a.settings.EditorStickyScroll = loaded.EditorStickyScroll
 	a.settings.EditorStickyScrollDepth = loaded.EditorStickyScrollDepth
-	minimapWas := a.effectiveEditorMinimap()
 	a.settings.EditorMinimap = loaded.EditorMinimap
-	if a.effectiveEditorMinimap() != minimapWas {
-		a.bumpLayoutVersion()
-	}
+	a.syncMinimapOnSetting()
 	a.settings.FormatOnSave = loaded.FormatOnSave
 	a.settings.OrganizeImportsOnSave = loaded.OrganizeImportsOnSave
 	a.settings.FixAllOnSave = loaded.FixAllOnSave

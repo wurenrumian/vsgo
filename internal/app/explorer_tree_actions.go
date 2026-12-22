@@ -48,7 +48,7 @@ func (a *App) bumpTreeCollapse() {
 // markTreeCollapse keeps rel's rows in treeViewOpen for one transition
 // while they collapse from their current height to zero.
 func (a *App) markTreeCollapse(rel string) {
-	if rel == "" || a.treeCollapsing == nil {
+	if rel == "" || a.treeCollapsing == nil || motionSnapsNow() {
 		return
 	}
 	if _, ok := a.treeCollapsing[rel]; ok {

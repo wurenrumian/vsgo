@@ -104,8 +104,9 @@ func (a *App) capsuleChip(v projectCapsuleView, compact bool) {
 			return s.Transparent
 		}),
 		s.Pressed(s.Background(colChromePressed)),
-		ui.Animate(motionSelected),
-		s.Enter(s.Background(s.Transparent)))
+		ui.Animate(motionTabChip),
+		s.Enter(s.Opacity(0), s.Y(2)),
+		s.Exit(s.Opacity(0)))
 	el.OnHover(func(in bool) { hover.Set(in) })
 	el.Checked(active)
 	el.Children(func() {
@@ -289,7 +290,7 @@ func (a *App) projectsPanel() {
 		styleBackdropMotion,
 		s.Padding(72, 24, 0), s.Justify(s.Center)).Children(func() {
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
-			s.Background(s.Transparent)).AccessHidden(true).OnClick(func() { a.closeProjectsPanel() })
+			styleModalScrim).AccessHidden(true).OnClick(func() { a.closeProjectsPanel() })
 		ui.Column().Style(s.Width(420), s.Padding(10), s.Gap(6), s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault), s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}), styleDialogCardMotion).
 			Role(ui.RoleDialog).Label(locales.TitlebarOpenProjects()).
 			OverlayShortcut(0, ui.KeyEscape, func() { a.closeProjectsPanel() }).Children(func() {
@@ -378,7 +379,7 @@ func (a *App) titleBar(c *ui.Context) {
 	ui.Row().DragWindow().Style(s.Dynamic(func() s.Attr {
 		b := bar.Get()
 		return s.Of(s.Height(max(b.Height, 32)), s.Padding(0, max(b.Right, 8), 0, max(b.Left, 8)))
-	}), s.Width(s.Fill), s.Gap(2), s.Align(s.Center), s.Background(colTitleBG)).Children(func() {
+	}), s.Width(s.Fill), s.Gap(2), s.Align(s.Center), s.Background(colTitleBG), ui.Animate(motionTheme)).Children(func() {
 		ui.Row().Style(s.Dynamic(func() s.Attr {
 			b := bar.Get()
 			content := float32(18)
@@ -440,7 +441,7 @@ func (a *App) titleBar(c *ui.Context) {
 				}
 			}
 			return ""
-		}).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextAlign(s.Center), s.FontSize(13), s.TextColor(colChromeMuted)).TooltipTruncated()
+		}).Style(s.Grow(1), s.MinWidth(0), s.SingleLine(true), s.TextAlign(s.Center), s.FontSize(13), s.TextColor(colChromeMuted), ui.Animate(motionTheme)).ContentTransition(motionContentFade).TooltipTruncated()
 		ui.Row().Style(s.Gap(2), s.Align(s.Center)).Children(func() {
 			// The remote-session folder switch lives with the other
 			// session controls on the right so it never crowds the

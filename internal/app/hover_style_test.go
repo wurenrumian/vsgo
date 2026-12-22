@@ -56,6 +56,44 @@ func TestActiveTabHoverKeepsSelectedSurface(t *testing.T) {
 	}
 }
 
+// The top activity buttons must hover with the same subtle state as the
+// bottom rail buttons, while the active button keeps its checked surface.
+func TestActivityRailHoverMatchesBottomButtons(t *testing.T) {
+	skipIfShort(t)
+	_, tt := openTreeApp(t)
+	settleMotion(t, tt)
+	away := ui.Point{X: 4, Y: 4}
+	pixel := func(label string, dx, dy float32) color.RGBA {
+		t.Helper()
+		r, ok := tt.Find(label)
+		if !ok {
+			t.Fatalf("%s not found; texts=%q", label, tt.Texts())
+		}
+		if err := tt.Hover(label); err != nil {
+			t.Fatal(err)
+		}
+		settleMotion(t, tt)
+		img := tt.Image()
+		return color.RGBAModel.Convert(img.At(int(r.X+dx), int(r.Y+dy))).(color.RGBA)
+	}
+	tt.MoveTo(away)
+	settleMotion(t, tt)
+	explorer, _ := tt.Find("Explorer")
+	rest := color.RGBAModel.Convert(tt.Image().At(int(explorer.X+8), int(explorer.Y+8))).(color.RGBA)
+	activeHover := pixel("Explorer", 8, 8)
+	if activeHover != rest {
+		t.Fatalf("hovering active activity icon changed %v -> %v", rest, activeHover)
+	}
+	topHover := pixel("Search", 8, 8)
+	if topHover == rest {
+		t.Fatalf("inactive activity hover did not change the surface (%v)", topHover)
+	}
+	bottomHover := pixel("Settings", 8, 8)
+	if topHover != bottomHover {
+		t.Fatalf("top activity hover %v differs from bottom rail hover %v", topHover, bottomHover)
+	}
+}
+
 // integration: hovering an ON Aa toggle must keep the
 // accent fill (Checked merges over Hover), not grey out to the
 // OFF-hover shade — the original bug read as "off".

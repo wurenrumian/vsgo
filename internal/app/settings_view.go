@@ -16,7 +16,7 @@ func (a *App) settingsPanel() {
 		styleBackdropMotion,
 		s.Justify(s.Center), s.Align(s.Center)).Children(func() {
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
-			s.Background(s.RGBA(0, 0, 0, 0.22))).AccessHidden(true).OnClick(func() { a.closeSettings() })
+			styleModalScrim).AccessHidden(true).OnClick(func() { a.closeSettings() })
 		a.settingsCard()
 	})
 }
@@ -52,11 +52,15 @@ func (a *App) settingsCard() {
 	card.Children(func() {
 		ui.DynamicOn(func() bool { return a.windowNarrow() }, func(narrow bool) {
 			if narrow {
-				a.settingsCardNarrowBody()
+				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), styleViewSwitchMotion).Children(func() {
+					a.settingsCardNarrowBody()
+				})
 				return
 			}
-			a.panelRailEl()
-			a.panelContentEl(st)
+			ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Gap(10), styleViewSwitchMotion).Children(func() {
+				a.panelRailEl()
+				a.panelContentEl(st)
+			})
 		})
 	})
 }
@@ -67,7 +71,7 @@ func (a *App) settingsCard() {
 func (a *App) panelRailEl() {
 	st := a.panelState()
 	ui.Column().Style(s.Width(232), s.Height(s.Fill), s.Padding(12), s.Gap(8),
-		s.Background(colEditorBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault)).Children(func() {
+		s.Background(colEditorBG), ui.Animate(motionTheme), s.Radius(radiusCard), s.Cursor(s.CursorDefault)).Children(func() {
 		ui.Text(locales.SettingsPanelTitle()).Style(s.FontSize(15), s.FontWeight(s.Bold), s.TextColor(colChromeText))
 		ui.Dynamic(func() {
 			_ = st.ver.Get()

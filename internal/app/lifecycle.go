@@ -646,6 +646,9 @@ func (a *App) resetToWelcome() {
 		a.gitState.commitsHasMore.Set(false)
 	}
 	a.resetGitGraphState()
+	a.cancelFileHunks()
+	a.gitState.hunksGen.Bump()
+	a.gitState.hunksRel = ""
 	a.gitState.hunks.Set(nil)
 	a.closeCommitStat()
 	if a.activeBundle != nil {

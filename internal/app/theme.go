@@ -41,9 +41,10 @@ var (
 
 // Corner-radius scale. The layout and keyboard model stay classic
 const (
-	radiusControl = 6
-	radiusTab     = 8
-	radiusCard    = 12
+	radiusControl       = 6
+	radiusTab           = 8
+	radiusCard          = 12
+	scrollbarTrackWidth = 14
 )
 
 // Flat title-bar / toolbar button: no pill, no border, soft corners.
@@ -142,7 +143,7 @@ func vscodeDarkTheme(fontSize int) *ui.Theme {
 		Scrollbar:       s.RGBA(255, 255, 255, 0.20),
 		ScrollbarWidth:  8,
 		ScrollbarStyle: ui.ScrollbarStyle{
-			TrackWidth: 14, ThumbWidth: 8, Radius: 4, MinLength: 40,
+			TrackWidth: scrollbarTrackWidth, ThumbWidth: 8, Radius: 4, MinLength: 40,
 			Thumb:  s.RGBA(255, 255, 255, 0.20),
 			Hover:  s.RGBA(255, 255, 255, 0.38),
 			Active: s.RGBA(255, 255, 255, 0.55),
@@ -179,7 +180,7 @@ func vscodeLightTheme(fontSize int) *ui.Theme {
 		Scrollbar:       s.RGBA(0, 0, 0, 0.18),
 		ScrollbarWidth:  8,
 		ScrollbarStyle: ui.ScrollbarStyle{
-			TrackWidth: 14, ThumbWidth: 8, Radius: 4, MinLength: 40,
+			TrackWidth: scrollbarTrackWidth, ThumbWidth: 8, Radius: 4, MinLength: 40,
 			Thumb:  s.RGBA(0, 0, 0, 0.18),
 			Hover:  s.RGBA(0, 0, 0, 0.34),
 			Active: s.RGBA(0, 0, 0, 0.50),

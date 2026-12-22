@@ -236,7 +236,7 @@ func (a *App) mermaidDiagramView(srcText string) {
 	imgSrc, w, h, err := a.mermaidImageSource(srcText)
 	if errors.Is(err, errMermaidPending) {
 		ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(6),
-			s.Background(colInputBG), s.Radius(radiusControl)).Children(func() {
+			s.Background(colInputBG), s.Radius(radiusControl), ui.Animate(motionTheme)).Children(func() {
 			ui.Text(strings.TrimSpace(srcText)).Style(s.FontSize(12), s.TextColor(colChromeText))
 			ui.Text(locales.MarkdownRenderingDiagram()).Style(s.FontSize(11), s.TextColor(colChromeText))
 		})
@@ -248,7 +248,7 @@ func (a *App) mermaidDiagramView(srcText string) {
 			msg = locales.MermaidError(err.Error())
 		}
 		ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(6),
-			s.Background(colInputBG), s.Radius(radiusControl)).Children(func() {
+			s.Background(colInputBG), s.Radius(radiusControl), ui.Animate(motionTheme)).Children(func() {
 			ui.Text(strings.TrimSpace(srcText)).Style(s.FontSize(12), s.TextColor(colChromeText))
 			ui.Text(msg).Style(s.FontSize(11), s.TextColor(colError))
 		})
@@ -265,7 +265,7 @@ func (a *App) mermaidDiagramView(srcText string) {
 		}
 	}
 	ui.Column().Style(s.Width(s.Fill), s.Padding(12),
-		s.Background(colInputBG), s.Radius(radiusControl)).Children(func() {
+		s.Background(colInputBG), s.Radius(radiusControl), ui.Animate(motionTheme)).Children(func() {
 		img := ui.Image(func() ui.ImageSource { return imgSrc }).Fit(ui.Contain)
 		img.Label("Mermaid diagram").Style(s.Width(s.Fill), s.Height(float32(boxH)))
 	})

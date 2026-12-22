@@ -56,7 +56,9 @@ var (
 
 	// motionFade fades overlays, backdrops, and subtle view switches.
 	motionFade = &ui.Transition{
-		Animation:    ui.Animation{Duration: motionFast, Ease: ui.EaseOut},
+		Animation:    ui.Animation{Duration: motionFast, Ease: ui.EaseOut, Oklab: true},
+		Colors:       true,
+		Shadow:       true,
 		Opacity:      true,
 		ExitDuration: motionExit,
 		ExitEase:     motionEaseIn,
@@ -71,7 +73,9 @@ var (
 
 	// motionSlide glides floating bars, side panels, and sticky/view switches.
 	motionSlide = &ui.Transition{
-		Animation:    ui.Animation{Duration: motionBase, Ease: motionEaseOut},
+		Animation:    ui.Animation{Duration: motionBase, Ease: motionEaseOut, Oklab: true},
+		Colors:       true,
+		Shadow:       true,
 		Opacity:      true,
 		Pose:         true,
 		ExitDuration: motionExit,
@@ -103,7 +107,9 @@ var (
 	// motionCollapse smoothly reveals/hides panels along their parent flex axis
 	// (horizontal for sidebar, vertical for bottom panel / branch drawer / banners).
 	motionCollapse = &ui.Transition{
-		Animation:    ui.Animation{Duration: motionSlow, Ease: motionEaseOut},
+		Animation:    ui.Animation{Duration: motionSlow, Ease: motionEaseOut, Oklab: true},
+		Colors:       true,
+		Shadow:       true,
 		Opacity:      true,
 		Pose:         true,
 		ExitDuration: 140 * time.Millisecond,
@@ -112,10 +118,35 @@ var (
 
 	// motionCollapseFast is a brisk accordion for inline strips (replace row, branch drawer, banners).
 	motionCollapseFast = &ui.Transition{
-		Animation:    ui.Animation{Duration: motionBase, Ease: motionEaseOut},
+		Animation:    ui.Animation{Duration: motionBase, Ease: motionEaseOut, Oklab: true},
+		Colors:       true,
 		Opacity:      true,
 		Pose:         true,
 		ExitDuration: motionExit,
+		ExitEase:     motionEaseIn,
+	}
+
+	// motionDialogHeight is motionDialog plus a height track so cards whose
+	// content loads or swaps morph instead of jumping. Width stays manual.
+	motionDialogHeight = &ui.Transition{
+		Animation:    motionDialog.Animation,
+		Colors:       true,
+		Shadow:       true,
+		Opacity:      true,
+		Pose:         true,
+		Height:       true,
+		ExitDuration: motionDialog.ExitDuration,
+		ExitEase:     motionDialog.ExitEase,
+	}
+
+	// motionMinimap collapses the strip beside the editor, fades it, and
+	// crossfades its surface on theme switches.
+	motionMinimap = &ui.Transition{
+		Animation:    ui.Animation{Duration: motionBase, Ease: ui.EaseOut, Oklab: true},
+		Colors:       true,
+		Opacity:      true,
+		Pose:         true,
+		ExitDuration: 140 * time.Millisecond,
 		ExitEase:     motionEaseIn,
 	}
 
@@ -207,6 +238,19 @@ var (
 		s.Enter(s.Opacity(0), s.Scale(0.96), s.Y(8)),
 		s.Exit(s.Opacity(0), s.Scale(0.98), s.Y(4)),
 	)
+	styleDialogCardHeightMotion = s.Of(
+		ui.Animate(motionDialogHeight),
+		s.Enter(s.Opacity(0), s.Scale(0.96), s.Y(8)),
+		s.Exit(s.Opacity(0), s.Scale(0.98), s.Y(4)),
+	)
+	styleMinimapMotion = s.Of(
+		ui.Animate(motionMinimap),
+		s.Enter(s.Collapse(true), s.Opacity(0)),
+		s.Exit(s.Collapse(true), s.Opacity(0)),
+	)
+	styleModalScrim = s.Of(
+		s.Background(s.RGBA(0, 0, 0, 0.22)),
+	)
 	stylePopoverMotion = s.Of(
 		ui.Animate(motionPop),
 		s.Enter(s.Opacity(0), s.Scale(0.97), s.Y(-6)),
@@ -230,7 +274,6 @@ var (
 	styleViewSwitchMotion = s.Of(
 		ui.Animate(motionSlide),
 		s.Enter(s.Opacity(0), s.Y(4)),
-		s.Exit(s.Opacity(0)),
 	)
 	stylePanelFadeMotion = s.Of(
 		ui.Animate(motionFade),
@@ -280,6 +323,14 @@ var (
 // without changing their themed surface or row styles.
 func styleMenu(m *ui.Menu) {
 	m.Style(stylePopoverMotion)
+}
+
+// motionSnapsNow reports whether the current UI context skips motion,
+// for custom frame loops that MyGo's declarative transitions do not cover.
+func motionSnapsNow() bool {
+	c := ui.Current()
+	p := c.Preferences()
+	return p.ReduceMotion || c.Instant()
 }
 
 // paneEnterMotion fades and nudges a newly split pane in from the side it
