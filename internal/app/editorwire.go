@@ -173,7 +173,7 @@ func (a *App) wireEditor(d *buffers.Doc) {
 		if d.State.OnInput == nil {
 			st := d.State
 			st.OnInput = func(ev editor.InputEvent) bool {
-				return ev.Kind == editor.InputKeyDown && a.handleOpenFindToggle(st, ev.Mods, ev.Key, ev.Repeat)
+				return a.handleEditorTopBarKey(st, ev)
 			}
 		}
 		return
@@ -205,7 +205,7 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 		st.Bindings = a.editorBindings()
 		if st.OnInput == nil {
 			st.OnInput = func(ev editor.InputEvent) bool {
-				return ev.Kind == editor.InputKeyDown && a.handleOpenFindToggle(st, ev.Mods, ev.Key, ev.Repeat)
+				return a.handleEditorTopBarKey(st, ev)
 			}
 		}
 		return
@@ -301,7 +301,7 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 	st.Bindings = a.editorBindings()
 	blameBundle := a.activeBundle
 	st.OnInput = func(ev editor.InputEvent) bool {
-		if ev.Kind == editor.InputKeyDown && a.handleOpenFindToggle(st, ev.Mods, ev.Key, ev.Repeat) {
+		if a.handleEditorTopBarKey(st, ev) {
 			return true
 		}
 		a.scheduleCompletionExtrasOnKey(d, st, compExtra, ev)
@@ -315,6 +315,7 @@ func (a *App) wireEditorState(d *buffers.Doc, st *editor.State) {
 			// hook runs; repaint the minimap strip so its viewport
 			// box follows in the same frame.
 			a.repaintMinimapForState(st)
+			a.scheduleMinimapCaretSync(st)
 			if ev.Kind == editor.InputText || ev.Kind == editor.InputCommand {
 				if len(st.TextBackgrounds) > 0 {
 					st.TextBackgrounds = nil

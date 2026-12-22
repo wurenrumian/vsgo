@@ -327,13 +327,15 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 						a.editorEl2 = el
 					}
 				}
-				showMinimap := a.effectiveEditorMinimap() && doc.Buffer != nil && minimapBuildVisible(doc.Buffer.LineCount(), a.minimapStateFor(g).lastHeight)
+				minimapShown := func(on bool) bool {
+					return on && doc.Buffer != nil && minimapBuildVisible(doc.Buffer.LineCount(), a.minimapStateFor(g).lastHeight)
+				}
 				// While the strip shows it carries the scrollbar at its
 				// right edge, so the editor's native bars (which would sit
 				// between editor and strip) are hidden; restored otherwise.
 				// Sync defers its Refresh frame-post and dedupes repeats,
 				// so this build never feeds back through st.Refresh().
-				a.syncMinimapNoScrollbars(g, st, showMinimap)
+				a.syncMinimapNoScrollbars(g, st, minimapShown(a.minimapOn != nil && a.minimapOn.Peek()))
 				// The sticky overlay is absolute inside the editor's own
 				// column: spanning the row would paint its opaque rows
 				// over the minimap's top, flickering it while scrolling.
@@ -344,19 +346,17 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 						a.stickyOverlay(ctrl, st, doc)
 					})
 				}
-				if showMinimap {
-					var editorW float32
-					if el0, ok := a.editorEls[g.ID]; ok {
-						editorW = el0.Bounds().W
-					}
-					a.minimapStateFor(g).width = minimapWidthForEditor(editorW)
-					ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Gap(4)).Children(func() {
-						editorColumn()
+				ui.Row().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Gap(4)).Children(func() {
+					editorColumn()
+					ui.Show(func() bool { return minimapShown(a.minimapOn != nil && a.minimapOn.Get()) }, func() {
+						var editorW float32
+						if el0, ok := a.editorEls[g.ID]; ok {
+							editorW = el0.Bounds().W
+						}
+						a.minimapStateFor(g).width = minimapWidthForEditor(editorW)
 						a.minimapView(g, doc, st)
 					})
-				} else {
-					editorColumn()
-				}
+				})
 				if pos, selLen, ok := a.takePendingGotoSelect(g, doc.Rel); ok {
 					a.applyPendingGoto(st, doc, pos, selLen, false)
 				}
@@ -387,7 +387,7 @@ func (a *App) groupFileView(g *editorGroup, doc *buffers.Doc) {
 func (a *App) groupDiffView(g *editorGroup, t groupTab) {
 	ds := g.Diffs[t.ID]
 	ui.Column().Style(editorPane, a.editorPaneFocus(g)).Children(func() {
-		ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(6), s.Background(colEditorBG)).Children(func() {
+		ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(6), s.Background(colEditorBG), ui.Animate(motionTheme)).Children(func() {
 			flatButton(locales.BackToEditor(), func() {
 				if ft, ok := g.fileTab(t.Rel); ok {
 					a.activateTabInGroup(g, ft.ID)
@@ -479,13 +479,25 @@ func (a *App) groupDiffView(g *editorGroup, t groupTab) {
 		})
 		if ds == nil {
 			a.ensureGroupDiff(g, t)
-			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-				ui.Text(locales.PaneLoadingDiff()).Style(mutedText)
-			})
-			return
 		}
-		a.bindDiffTopBars(ds)
-		el := editor.DiffView(ds).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
-		attachDiffSmoothScroll(el, ds, a.zoomBy)
+		ui.DynamicOn(func() bool {
+			_ = g.Ver.Get()
+			return g.Diffs[t.ID] != nil
+		}, func(ready bool) {
+			if !ready {
+				a.ensureGroupDiff(g, t)
+				ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), stylePanelFadeMotion).Children(func() {
+					ui.Text(locales.PaneLoadingDiff()).Style(mutedText)
+				})
+				return
+			}
+			cur := g.Diffs[t.ID]
+			if cur == nil {
+				return
+			}
+			a.bindDiffTopBars(cur)
+			el := editor.DiffView(cur).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer), stylePanelFadeMotion)
+			attachDiffSmoothScroll(el, cur, a.zoomBy)
+		})
 	})
 }

@@ -1,8 +1,10 @@
 package app
 
 import (
+	"image"
 	"math"
 	"strings"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -26,6 +28,13 @@ const (
 	// minimapScrollbarW is the self-drawn scrollbar at the strip's
 	// right edge; the editor's native bars are hidden while shown.
 	minimapScrollbarW = 8
+	// Self-drawn scrollbar thumb opacity: idle, active, hover and drag.
+	minimapThumbIdleAlpha  float32 = 0.28
+	minimapThumbShowAlpha  float32 = 0.45
+	minimapThumbHoverAlpha float32 = 0.6
+	minimapThumbDragAlpha  float32 = 0.7
+	minimapThumbAnimDur            = 140 * time.Millisecond
+	minimapThumbIdleDelay          = 900 * time.Millisecond
 	// Two ink classes only: code in theme text, comments in the
 	// editor theme's comment token color.
 	minimapCodeAlpha    = 0.45
@@ -201,34 +210,9 @@ func minimapVisualCol(s string) int {
 	return col
 }
 
-// minimapVisibleRange derives the editor's visible lines from the
-// current ScrollY, so a repaint in the same frame as a scroll (wheel
-// glide, minimap drag) already shows the new viewport. st.VisibleLines
-// is the previous laid-out frame and lags one scroll step behind.
-func minimapVisibleRange(st *editor.State, count int) (first, last int) {
-	if st == nil || count <= 0 {
-		return 0, 0
-	}
-	first = stickyFirstVisible(st, count)
-	vh := float32(st.ViewportHeight())
-	if vh <= 0 {
-		return first, first
-	}
-	bottom := float32(st.ScrollY()) + vh
-	last = first
-	for last+1 < count && float32(st.LineTop(last+1)) < bottom {
-		last++
-	}
-	return first, last
-}
-
-// minimapContentH is the editor content height in pixels: the last
-// laid-out line tops when available, the nominal line height before
-// the first frame.
-func minimapContentH(st *editor.State, count int) float32 {
-	if h := st.LineTop(count); h > 0 {
-		return float32(h)
-	}
+// minimapEditorLineH returns the nominal editor line height in DIPs
+// without calling st.ensure(), so Draw never triggers an editor relayout.
+func minimapEditorLineH(st *editor.State) float64 {
 	fontSize := st.Font.Size
 	if fontSize <= 0 {
 		fontSize = 13
@@ -237,7 +221,35 @@ func minimapContentH(st *editor.State, count int) float32 {
 	if lh <= 0 {
 		lh = 1.5
 	}
-	return float32(count) * fontSize * lh
+	return float64(fontSize * lh)
+}
+
+// minimapVisibleRange derives the editor's visible lines from ScrollY
+// and nominal line height without calling st.LineTop (which invokes
+// st.ensure -> ed.update and stalls long-doc frames inside Draw).
+func minimapVisibleRange(st *editor.State, count int) (first, last int) {
+	if st == nil || count <= 0 {
+		return 0, 0
+	}
+	lineH := minimapEditorLineH(st)
+	vh := st.ViewportHeight()
+	if vh <= 0 || lineH <= 0 {
+		first, last = st.VisibleLines()
+		return max(0, min(first, count-1)), max(0, min(last, count-1))
+	}
+	scrollY := max(0, st.ScrollY())
+	first = max(0, min(int(scrollY/lineH), count-1))
+	last = max(first, min(int((scrollY+vh)/lineH), count-1))
+	return first, last
+}
+
+// minimapContentH estimates the editor content height in pixels from
+// nominal line height so Draw never calls st.LineTop / st.ensure.
+func minimapContentH(st *editor.State, count int) float32 {
+	if st == nil || count <= 0 {
+		return 0
+	}
+	return float32(float64(count) * minimapEditorLineH(st))
 }
 
 // minimapSlider expands a strip range to a clickable minimum height,
@@ -278,6 +290,17 @@ type minimapCache struct {
 	sliceBuilds  int
 	sliceLines   int
 
+	bm        *ui.Bitmap
+	bmBuilds  int
+	bmW, bmH  int
+	bmScale   float32
+	bmCodeCol s.Color
+	bmCommCol s.Color
+	bmStart   int
+	bmMainW   float32
+	bmRowH    float32
+	bmBarH    float32
+
 	lastHeight    float32
 	winStart      int
 	winEnd        int
@@ -294,6 +317,12 @@ type minimapCache struct {
 	sliderH       float32
 	sbY           float32
 	sbH           float32
+	sbAlpha       float32
+	sbAlphaFrom   float32
+	sbAlphaTarget float32
+	sbAlphaStart  time.Time
+	sbAlphaLoop   *ui.FrameLoop
+	sbIdleCancel  func()
 	pressScrollY  float64
 	hoverY        float32
 	hover         bool
@@ -304,13 +333,133 @@ type minimapCache struct {
 	nbValue       bool
 	nbPending     bool
 	nbPendingSt   *editor.State
+	caretLine     int
+	caretSt       *editor.State
+	caretPending  bool
 }
 
 func (a *App) minimapStateFor(g *editorGroup) *minimapCache {
 	if g.minimap == nil {
-		g.minimap = &minimapCache{}
+		g.minimap = &minimapCache{
+			sbAlpha:       minimapThumbIdleAlpha,
+			sbAlphaFrom:   minimapThumbIdleAlpha,
+			sbAlphaTarget: minimapThumbIdleAlpha,
+		}
 	}
 	return g.minimap
+}
+
+// syncMinimapOnSetting mirrors the effective setting into the reactive
+// signal the editor views watch, without remounting the editor area.
+func (a *App) syncMinimapOnSetting() {
+	if a.minimapOn == nil {
+		return
+	}
+	on := a.effectiveEditorMinimap()
+	if a.minimapOn.Peek() == on {
+		return
+	}
+	a.minimapOn.Set(on)
+	if a.layout == nil || a.bufs == nil {
+		return
+	}
+	walkGroups(a.layout, func(g *editorGroup) {
+		if g == nil {
+			return
+		}
+		t, ok := g.activeTab()
+		if !ok || t.Kind != tabFile {
+			return
+		}
+		doc, ok := a.bufs.Get(t.Rel)
+		if !ok || doc == nil || doc.State == nil {
+			return
+		}
+		show := on && doc.Buffer != nil && minimapBuildVisible(doc.Buffer.LineCount(), a.minimapStateFor(g).lastHeight)
+		a.syncMinimapNoScrollbars(g, doc.State, show)
+	})
+}
+
+func (c *minimapCache) stopThumbMotion() {
+	if c == nil {
+		return
+	}
+	if c.sbIdleCancel != nil {
+		c.sbIdleCancel()
+		c.sbIdleCancel = nil
+	}
+	if c.sbAlphaLoop != nil {
+		c.sbAlphaLoop.Stop()
+		c.sbAlphaLoop = nil
+	}
+	c.sbAlpha, c.sbAlphaFrom, c.sbAlphaTarget = minimapThumbIdleAlpha, minimapThumbIdleAlpha, minimapThumbIdleAlpha
+	c.dragging, c.sliderDrag, c.sbDrag, c.sbHover = false, false, false, false
+}
+
+func (a *App) setMinimapThumbGoal(c *minimapCache, target float32) {
+	if c == nil {
+		return
+	}
+	if c.sbAlpha == target && c.sbAlphaLoop == nil {
+		c.sbAlphaTarget = target
+		return
+	}
+	if motionSnapsNow() {
+		if c.sbAlphaLoop != nil {
+			c.sbAlphaLoop.Stop()
+			c.sbAlphaLoop = nil
+		}
+		c.sbAlpha, c.sbAlphaFrom, c.sbAlphaTarget = target, target, target
+		c.requestRepaint()
+		return
+	}
+	c.sbAlphaFrom = c.sbAlpha
+	c.sbAlphaTarget = target
+	c.sbAlphaStart = ui.Current().Now()
+	if c.sbAlphaLoop == nil {
+		c.sbAlphaLoop = ui.OnFrame(func(f ui.Frame) bool {
+			if c.sbAlphaLoop == nil {
+				return false
+			}
+			t := float32(f.Now.Sub(c.sbAlphaStart)) / float32(minimapThumbAnimDur)
+			if t >= 1 {
+				c.sbAlpha = c.sbAlphaTarget
+				c.sbAlphaLoop = nil
+				c.requestRepaint()
+				return false
+			}
+			e := 1 - (1-t)*(1-t)*(1-t)
+			c.sbAlpha = c.sbAlphaFrom + (c.sbAlphaTarget-c.sbAlphaFrom)*e
+			c.requestRepaint()
+			return true
+		})
+	}
+}
+
+func (a *App) touchMinimapThumb(c *minimapCache, armIdle bool) {
+	if c == nil {
+		return
+	}
+	goal := minimapThumbShowAlpha
+	if c.sbDrag {
+		goal = minimapThumbDragAlpha
+	} else if c.sbHover {
+		goal = minimapThumbHoverAlpha
+	}
+	a.setMinimapThumbGoal(c, goal)
+	if c.sbIdleCancel != nil {
+		c.sbIdleCancel()
+		c.sbIdleCancel = nil
+	}
+	if armIdle && !c.dragging && !c.sbDrag && !c.sbHover {
+		c.sbIdleCancel = ui.Current().After(minimapThumbIdleDelay, func() {
+			c.sbIdleCancel = nil
+			if c.dragging || c.sbDrag || c.sbHover || !c.el.Valid() {
+				return
+			}
+			a.setMinimapThumbGoal(c, minimapThumbIdleAlpha)
+		})
+	}
 }
 
 // minimapSlice returns the cached line bars for the strip window
@@ -359,6 +508,9 @@ func (a *App) syncMinimapNoScrollbars(g *editorGroup, st *editor.State, show boo
 		return
 	}
 	c := a.minimapStateFor(g)
+	if !show {
+		c.stopThumbMotion()
+	}
 	if c.nbState == st && c.nbValue == show {
 		if st.NoScrollbars != show {
 			st.NoScrollbars = show
@@ -390,6 +542,32 @@ func (a *App) repaintMinimapForState(st *editor.State) {
 		if g.minimap != nil && g.minimap.st == st && g.minimap.el.Valid() {
 			g.minimap.requestRepaint()
 		}
+	})
+}
+
+// scheduleMinimapCaretSync refreshes the cached caret line outside Draw
+// because st.CursorPos calls st.ensure -> ed.update.
+func (a *App) scheduleMinimapCaretSync(st *editor.State) {
+	if st == nil || !a.effectiveEditorMinimap() {
+		return
+	}
+	walkGroups(a.layout, func(g *editorGroup) {
+		c := g.minimap
+		if c == nil || c.st != st || c.caretPending {
+			return
+		}
+		c.caretPending = true
+		a.postRun(func() {
+			c.caretPending = false
+			if c.st != st || !c.el.Valid() {
+				return
+			}
+			line := st.CursorPos().Line
+			if line != c.caretLine {
+				c.caretLine = line
+				c.requestRepaint()
+			}
+		})
 	})
 }
 
@@ -426,6 +604,94 @@ func minimapBarColors(t *ui.Theme, st *editor.State) (code, comment s.Color) {
 	return code, c.Alpha(minimapCommentAlpha)
 }
 
+func premulColor(c s.Color) (r, g, b, a uint8) {
+	af := uint32(c.A)
+	return uint8((uint32(c.R)*af + 127) / 255),
+		uint8((uint32(c.G)*af + 127) / 255),
+		uint8((uint32(c.B)*af + 127) / 255),
+		c.A
+}
+
+// minimapBarsBitmap rasterizes the visible code/comment bars into one cached
+// bitmap so drawing the minimap emits a single image op instead of hundreds of
+// fill ops (which stall MyGo's GPU renderer during nearby animations).
+func minimapBarsBitmap(c *minimapCache, bars []minimapBar, mainW, panelH, rowH, barH, scale float32, codeCol, commentCol s.Color) *ui.Bitmap {
+	if scale <= 0 {
+		scale = 1
+	}
+	pw := int(math.Round(float64(mainW * scale)))
+	ph := int(math.Round(float64(panelH * scale)))
+	if pw <= 0 || ph <= 0 {
+		return nil
+	}
+	if c.bm != nil && c.bmBuilds == c.sliceBuilds && c.bmW == pw && c.bmH == ph &&
+		c.bmScale == scale && c.bmCodeCol == codeCol && c.bmCommCol == commentCol &&
+		c.bmStart == c.winStart && c.bmMainW == mainW && c.bmRowH == rowH && c.bmBarH == barH {
+		return c.bm
+	}
+	img := image.NewRGBA(image.Rect(0, 0, pw, ph))
+	cr, cg, cb, ca := premulColor(codeCol)
+	mr, mg, mb, ma := premulColor(commentCol)
+	pix := img.Pix
+	stride := img.Stride
+	for _, b := range bars {
+		x0 := int(math.Floor(float64(float32(b.StartCol) / minimapColBudget * mainW * scale)))
+		x1 := int(math.Ceil(float64(float32(b.EndCol) / minimapColBudget * mainW * scale)))
+		if x1 <= x0 {
+			x1 = x0 + 1
+		}
+		if x0 < 0 {
+			x0 = 0
+		}
+		if x1 > pw {
+			x1 = pw
+		}
+		if x0 >= x1 {
+			continue
+		}
+		y0 := int(math.Round(float64(float32(b.Line-c.winStart) * rowH * scale)))
+		y1 := int(math.Round(float64((float32(b.Line-c.winStart)*rowH + barH) * scale)))
+		if y1 <= y0 {
+			y1 = y0 + 1
+		}
+		if y0 < 0 {
+			y0 = 0
+		}
+		if y1 > ph {
+			y1 = ph
+		}
+		r, g, bl, al := cr, cg, cb, ca
+		if b.Comment {
+			r, g, bl, al = mr, mg, mb, ma
+		}
+		roundCorners := y1-y0 >= 3 && x1-x0 >= 3
+		for y := y0; y < y1; y++ {
+			sx0, sx1 := x0, x1
+			if roundCorners && (y == y0 || y == y1-1) {
+				sx0++
+				sx1--
+			}
+			row := y * stride
+			for x := sx0; x < sx1; x++ {
+				off := row + x*4
+				pix[off] = r
+				pix[off+1] = g
+				pix[off+2] = bl
+				pix[off+3] = al
+			}
+		}
+	}
+	if c.bm == nil {
+		c.bm = ui.NewBitmap(img)
+	} else {
+		c.bm.Update(img)
+	}
+	c.bmBuilds, c.bmW, c.bmH = c.sliceBuilds, pw, ph
+	c.bmScale, c.bmCodeCol, c.bmCommCol = scale, codeCol, commentCol
+	c.bmStart, c.bmMainW, c.bmRowH, c.bmBarH = c.winStart, mainW, rowH, barH
+	return c.bm
+}
+
 func drawMinimap(p *ui.Painter, r ui.Rect, c *minimapCache, doc *buffers.Doc, st *editor.State) {
 	c.lastHeight = r.H
 	c.lastWidth = r.W
@@ -443,24 +709,11 @@ func drawMinimap(p *ui.Painter, r ui.Rect, c *minimapCache, doc *buffers.Doc, st
 	t := p.Theme()
 	mainW := max(0, r.W-minimapScrollbarW)
 	barH := max(1, rowH-1)
-	radius := barH / 2
 	first, last := minimapVisibleRange(st, count)
 	codeCol, commentCol := minimapBarColors(t, st)
-	for _, b := range minimapSlice(c, doc, st, r.H, rowH, mainW) {
-		x0 := r.X + float32(b.StartCol)/minimapColBudget*mainW
-		x1 := r.X + float32(b.EndCol)/minimapColBudget*mainW
-		if x1-x0 < 1 {
-			x1 = x0 + 1
-		}
-		if x1 > r.X+mainW {
-			x1 = r.X + mainW
-		}
-		y := r.Y + float32(b.Line-c.winStart)*rowH
-		col := codeCol
-		if b.Comment {
-			col = commentCol
-		}
-		p.Fill(ui.Rect{X: x0, Y: y, W: x1 - x0, H: barH}, col, radius)
+	bars := minimapSlice(c, doc, st, r.H, rowH, mainW)
+	if bm := minimapBarsBitmap(c, bars, mainW, r.H, rowH, barH, p.Scale(), codeCol, commentCol); bm != nil {
+		p.Image(bm, ui.Rect{X: r.X, Y: r.Y, W: mainW, H: r.H}, ui.FillBox)
 	}
 	if c.hover {
 		y := r.Y + max(0, min(c.hoverY, r.H))
@@ -478,16 +731,14 @@ func drawMinimap(p *ui.Painter, r ui.Rect, c *minimapCache, doc *buffers.Doc, st
 	// strip shows, so this is the only bar, at the window's edge).
 	sbX := r.X + mainW
 	p.Fill(ui.Rect{X: sbX, Y: r.Y, W: minimapScrollbarW, H: r.H}, t.TextMuted.Alpha(0.12), 0)
-	drawMinimapOverviewMarks(p, ui.Rect{X: sbX, Y: r.Y, W: minimapScrollbarW, H: r.H}, doc, st, count, t)
+	drawMinimapOverviewMarks(p, ui.Rect{X: sbX, Y: r.Y, W: minimapScrollbarW, H: r.H}, doc, c.caretLine, count, t)
 	vpTop, vpBottom := minimapViewportRange(float32(st.ScrollY()), float32(st.ViewportHeight()), minimapContentH(st, count), r.H)
 	ty, th := minimapSlider(vpTop, vpBottom, r.H)
 	c.sbY, c.sbH = ty, th
 	if th > 0 {
-		alpha := float32(0.45)
-		if c.sbDrag {
-			alpha = 0.7
-		} else if c.sbHover {
-			alpha = 0.6
+		alpha := c.sbAlpha
+		if alpha <= 0 {
+			alpha = minimapThumbIdleAlpha
 		}
 		p.Fill(ui.Rect{X: sbX, Y: r.Y + ty, W: minimapScrollbarW, H: th}, t.TextMuted.Alpha(alpha), minimapScrollbarW/2)
 	}
@@ -495,7 +746,7 @@ func drawMinimap(p *ui.Painter, r ui.Rect, c *minimapCache, doc *buffers.Doc, st
 
 // drawMinimapOverviewMarks paints diagnostic and caret position ticks onto
 // the minimap scrollbar track so enabling minimap retains overview cues.
-func drawMinimapOverviewMarks(p *ui.Painter, sb ui.Rect, doc *buffers.Doc, st *editor.State, count int, t *ui.Theme) {
+func drawMinimapOverviewMarks(p *ui.Painter, sb ui.Rect, doc *buffers.Doc, caretLine int, count int, t *ui.Theme) {
 	if count <= 0 || sb.H <= 0 || doc == nil || doc.Buffer == nil {
 		return
 	}
@@ -518,12 +769,9 @@ func drawMinimapOverviewMarks(p *ui.Painter, sb ui.Rect, doc *buffers.Doc, st *e
 		}
 		p.Fill(ui.Rect{X: sb.X + 1, Y: y, W: max(sb.W-2, 2), H: 3}, col, 1)
 	}
-	if st != nil {
-		cur := buf.Pos(st.Cursor())
-		if cur.Line >= 0 && cur.Line < count {
-			y := sb.Y + float32(cur.Line)/denom*sb.H
-			p.Fill(ui.Rect{X: sb.X, Y: y, W: sb.W, H: 2}, t.Accent.Alpha(0.85), 0)
-		}
+	if caretLine >= 0 && caretLine < count {
+		y := sb.Y + float32(caretLine)/denom*sb.H
+		p.Fill(ui.Rect{X: sb.X, Y: y, W: sb.W, H: 2}, t.Accent.Alpha(0.85), 0)
 	}
 }
 
@@ -535,6 +783,11 @@ func drawMinimapOverviewMarks(p *ui.Painter, sb ui.Rect, doc *buffers.Doc, st *e
 func (a *App) minimapView(g *editorGroup, doc *buffers.Doc, st *editor.State) ui.Element {
 	c := a.minimapStateFor(g)
 	c.st = st
+	if c.caretSt != st {
+		c.caretSt = st
+		c.caretLine = -1
+		a.scheduleMinimapCaretSync(st)
+	}
 	w := c.width
 	if w <= 0 {
 		w = minimapWidth
@@ -542,6 +795,7 @@ func (a *App) minimapView(g *editorGroup, doc *buffers.Doc, st *editor.State) ui
 	el := ui.Box().Style(
 		s.Width(w), s.Height(s.Fill),
 		s.Background(colEditorBG), s.Cursor(s.CursorPointer),
+		styleMinimapMotion,
 	).Draw(func(p *ui.Painter, r ui.Rect) { drawMinimap(p, r, c, doc, st) })
 	el.Label("editor-minimap")
 	c.el = el
@@ -550,6 +804,26 @@ func (a *App) minimapView(g *editorGroup, doc *buffers.Doc, st *editor.State) ui
 		c.hover = in && !c.sbHover
 		if !in {
 			c.sbHover = false
+		}
+		if c.el.Valid() {
+			a.touchMinimapThumb(c, true)
+		}
+		c.requestRepaint()
+	})
+	el.OnPointerMove(func(x, y float32) {
+		if c.dragging {
+			return
+		}
+		width := c.lastWidth
+		if b := el.Bounds(); b.W > 0 {
+			width = b.W
+		}
+		inScrollbar := width > minimapScrollbarW && x >= width-minimapScrollbarW
+		c.sbHover = inScrollbar
+		c.hover = !inScrollbar
+		c.hoverY = y
+		if c.el.Valid() {
+			a.touchMinimapThumb(c, true)
 		}
 		c.requestRepaint()
 	})
@@ -577,6 +851,7 @@ func (a *App) minimapView(g *editorGroup, doc *buffers.Doc, st *editor.State) ui
 			c.pressWinStart, c.pressWinLines = c.winStart, c.winEnd-c.winStart
 			if inScrollbar {
 				c.sbDrag = true
+				a.touchMinimapThumb(c, false)
 				if ev.Y < c.sbY {
 					st.SetScrollY(max(0, c.pressScrollY-st.ViewportHeight()))
 					st.Refresh()
@@ -589,22 +864,26 @@ func (a *App) minimapView(g *editorGroup, doc *buffers.Doc, st *editor.State) ui
 			}
 			if c.sliderH > 0 && ev.Y >= c.sliderY && ev.Y <= c.sliderY+c.sliderH {
 				c.sliderDrag = true
+				a.touchMinimapThumb(c, false)
 				c.requestRepaint()
 				return
 			}
 			c.sliderDrag = false
+			a.touchMinimapThumb(c, false)
 			minimapNavigateLine(st, c.pressWinStart+minimapLineAt(ev.Y, h, c.pressWinLines))
 			c.requestRepaint()
 		case ui.PointerRelease, ui.PointerCancel:
 			c.dragging = false
 			c.sliderDrag = false
 			c.sbDrag = false
+			a.touchMinimapThumb(c, true)
 			c.requestRepaint()
 		case ui.PointerMove:
 			if !c.dragging {
 				c.sbHover = inScrollbar
 				c.hover = !inScrollbar
 				c.hoverY = ev.Y
+				a.touchMinimapThumb(c, true)
 				c.requestRepaint()
 				return
 			}
@@ -625,6 +904,7 @@ func (a *App) minimapView(g *editorGroup, doc *buffers.Doc, st *editor.State) ui
 			} else {
 				minimapNavigateLine(st, c.pressWinStart+minimapLineAt(ev.Y, h, c.pressWinLines))
 			}
+			a.touchMinimapThumb(c, false)
 			c.requestRepaint()
 		default:
 			return
