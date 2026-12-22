@@ -3,6 +3,23 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 格式，版本号见
 `mygo.json` 的 `version`。
 
+## [2.3.0] - 2026-12-22
+
+### 新增
+
+- **查找 / 跳转行栏协同与长文档延迟搜索**：`Ctrl+F` 与 `Ctrl+G` 可在主编辑器和 Diff 视图中共存（右上角右缘对齐、随替换行下移），按键互通且支持按焦点独立关闭；Find 查询/导航与 Go to Line 预览/提交/取消接入 130ms 平滑滚动（随外部滚动自动取消）；长文档（≥1000 行）开栏窗口延后跳转并做 90ms 输入防抖，计算期间在固定宽状态槽展示 `ui.Spinner()` 加载动画。
+- **Git Graph / SCM 异步状态与错误态**：Git Graph 切换提交详情前先清空旧状态并取消旧请求，详情与日志加载失败提供中英错误文案与 `recordOpErrorLimited` 提示（locale en/zh +3 → 1129 messages）；SCM `loadFileHunks` 改为跨文件清空/同文件刷新保留并支持取消；提交统计卡片补齐加载占位、清空、取消与去重。
+
+### 修复
+
+- **长文档 `Ctrl+F` / `Ctrl+G` 弹出动画掉帧**：定位 `drawMinimap` 在 `Draw` 内调用 `st.LineTop()` 与 `st.Cursor()` 会触发上游 MyGo `editor.State.ensure() -> ed.update()`（已在 `egoist/mygo#4285` 上报），造成长文档（13k+ 行）单帧卡顿 140–162ms。改用 `minimapEditorLineH` 估算可见范围与总高度、经 `postRun` 在 `Draw` 外同步光标行号，并将 minimap 代码条合并为单张缓存 `*ui.Bitmap` 绘制，恢复满 144Hz 弹出动画。
+- **左侧活动栏切换侧栏画面重叠**：移除 `styleViewSwitchMotion` 的 `s.Exit(s.Opacity(0))`，切换 `Explorer` / `Search` / `Source Control`（及 SSH/设置窄屏/远程目录浏览器等视图）时立即卸载旧页、新页独立淡入上移，消除 110ms 双页重叠。
+- **活动栏与浮层视觉修复**：活动栏顶部图标改为与底部按钮一致的声明式 hover/pressed/checked 样式；恢复 `Picker` / `RemoteFolderBrowser` 根节点 `styleBackdropMotion` 修复进出场动画丢失（保持无遮罩 quick overlay）；SCM「不是 Git 仓库」空状态精简无关控件并重绘居中空心分支图标与错误角标。
+
+### 优化
+
+- **工作台动效与主题渐变补全**：Minimap 显隐改为响应式 `minimapOn` 信号驱动的 `Collapse`/`Opacity` 过渡与滑块 alpha 平滑插值（含 900ms 空闲淡出）；补齐 `motionFade`/`motionSlide`/`motionCollapse`/`motionCollapseFast` 及各工作台表面的主题切换 Oklab 渐变；新增 `motionDialogHeight` 卡片高度形变（SSH/RemoteBrowser/CommitStat）及 Diff/冲突/Settings 窄屏/SSH 表单 keyed 切换过渡；标题栏项目胶囊改 `motionTabChip` 换序，统一 `styleModalScrim` 模态遮罩。
+
 ## [2.1.2] - 2026-12-21
 
 ### 优化
