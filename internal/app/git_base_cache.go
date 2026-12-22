@@ -141,12 +141,17 @@ type gitState struct {
 	commitsHasMore     *ui.Signal[bool]
 	commitSel          *ui.Signal[string]
 	commitStat         *ui.Signal[string]
+	commitStatLoading  *ui.Signal[bool]
 	commitStatProject  string
+	commitStatHash     string
+	commitStatCancel   context.CancelFunc
 	commitStatGen      bg.Gen
 	refreshGen         bg.Gen
 	branchesGen        bg.Gen
 	commitsGen         bg.Gen
 	hunksGen           bg.Gen
+	hunksCancel        context.CancelFunc
+	hunksRel           string
 	commitFiles        *ui.Signal[[]gitsvc.CommitFile]
 	commitNumstat      *ui.Signal[map[string]gitsvc.DiffStat]
 	stagedNumstat      *ui.Signal[map[string]gitsvc.DiffStat]
@@ -190,6 +195,9 @@ type gitState struct {
 	graphDetailFiles   *ui.Signal[[]gitsvc.CommitFile]
 	graphDetailNumstat *ui.Signal[map[string]gitsvc.DiffStat]
 	graphDetailLoading *ui.Signal[bool]
+	graphDetailCancel  context.CancelFunc
+	graphDetailErr     *ui.Signal[string]
+	graphErr           *ui.Signal[string]
 	graphMemo          *ui.Memo[commitListModel]
 	graphLimit         int
 	graphGen           bg.Gen

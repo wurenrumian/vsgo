@@ -5,12 +5,14 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"vsgo/internal/gitsvc"
+	"vsgo/internal/locales"
 	"vsgo/internal/transport"
 )
 
@@ -244,7 +246,13 @@ func TestGitGraphTabOpenFilterSelectInspector(t *testing.T) {
 
 	// Selecting another commit fades the keyed inspector content, then loads its files.
 	secondHash := a.gitState.graphCommits.Peek()[1].Hash
-	a.postRun(func() { a.selectGitGraphCommit(secondHash) })
+	a.selectGitGraphCommit(secondHash)
+	if a.gitState.graphDetail.Peek() != "" || len(a.gitState.graphDetailFiles.Peek()) != 0 {
+		t.Fatalf("stale detail kept during switch: detail=%q files=%+v", a.gitState.graphDetail.Peek(), a.gitState.graphDetailFiles.Peek())
+	}
+	if !a.gitState.graphDetailLoading.Peek() {
+		t.Fatal("details not marked loading during switch")
+	}
 	tt.Frame()
 	if !tt.Animating() {
 		t.Fatal("switching Git Graph commit details did not animate")
@@ -258,6 +266,24 @@ func TestGitGraphTabOpenFilterSelectInspector(t *testing.T) {
 	settleMotion(t, tt)
 	if !tt.HasText("a.txt") {
 		t.Fatalf("inspector missing a.txt after switching commit; texts=%q", tt.Texts())
+	}
+
+	// A failed detail fetch clears the old commit and shows the error inline.
+	a.selectGitGraphCommit(strings.Repeat("0", 40))
+	if a.gitState.graphDetail.Peek() != "" || len(a.gitState.graphDetailFiles.Peek()) != 0 {
+		t.Fatalf("stale detail kept before error fetch: detail=%q files=%+v", a.gitState.graphDetail.Peek(), a.gitState.graphDetailFiles.Peek())
+	}
+	if !pollUntil(tt, func() bool {
+		return !a.gitState.graphDetailLoading.Peek() && a.gitState.graphDetailErr.Peek() != ""
+	}) {
+		t.Fatal("bad commit detail did not report an error")
+	}
+	settleMotion(t, tt)
+	if !tt.HasText(locales.GitGraphDetailFailed(a.gitState.graphDetailErr.Peek())) {
+		t.Fatalf("detail error not shown; texts=%q", tt.Texts())
+	}
+	if tt.HasText(locales.GitGraphFilesCount("1")) {
+		t.Fatalf("stale file list remains after detail load error; texts=%q", tt.Texts())
 	}
 
 	// Filter query narrows commits cleanly.
@@ -274,4 +300,40 @@ func TestGitGraphTabOpenFilterSelectInspector(t *testing.T) {
 		t.Fatal("Commit Details inspector residual after close")
 	}
 	fbAssertUntracked(t, tt)
+}
+
+func TestGitGraphLoadFailureShowsError(t *testing.T) {
+	skipIfShort(t)
+	a, tt := openGitFixture(t)
+	dir := a.proj.T.RootAbs()
+	if err := writeFile(filepath.Join(dir, "corrupt-target.txt"), "x\n"); err != nil {
+		t.Fatal(err)
+	}
+	execGit(t, dir, false, "add", "corrupt-target.txt")
+	execGit(t, dir, false, "commit", "-qm", "corrupt target")
+	head := execGit(t, dir, false, "rev-parse", "HEAD")
+	obj := filepath.Join(dir, ".git", "objects", head[:2], head[2:])
+	if err := os.Chmod(obj, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(obj, []byte("corrupt"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.gitState.status.Set(&gitsvc.Status{})
+	if !a.runCommandByID("git.openGraph") {
+		t.Fatal("git.openGraph command missing")
+	}
+	if !pollUntil(tt, func() bool {
+		return !a.gitState.graphLoading.Peek() && a.gitState.graphErr.Peek() != ""
+	}) {
+		t.Fatalf("git graph failure not recorded: loading=%v err=%q", a.gitState.graphLoading.Peek(), a.gitState.graphErr.Peek())
+	}
+	settleMotion(t, tt)
+	msg := locales.GitGraphLoadFailed(a.gitState.graphErr.Peek())
+	if !tt.HasText(msg) {
+		t.Fatalf("git graph load error not shown; want %q texts=%q", msg, tt.Texts())
+	}
+	if tt.HasText(locales.GitGraphNoMatches()) {
+		t.Fatal("failed git graph load misreported as no matching commits")
+	}
 }

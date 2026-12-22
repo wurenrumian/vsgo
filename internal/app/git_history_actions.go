@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/egoist/mygo/ui/editor"
 
@@ -118,14 +119,31 @@ func (a *App) currentProjectID() string {
 
 // commitStatVisible reports whether the commit stat card should render.
 func (a *App) commitStatVisible() bool {
-	return a.gitState.commitStat.Get() != "" && a.activity.Get() == "git" &&
-		a.gitState.commitStatProject == a.currentProjectID()
+	stat := a.gitState.commitStat.Get()
+	loading := a.gitState.commitStatLoading != nil && a.gitState.commitStatLoading.Get()
+	if a.activity.Get() != "git" || a.gitState.commitStatHash == "" ||
+		a.gitState.commitStatProject != a.currentProjectID() {
+		return false
+	}
+	return loading || stat != ""
+}
+
+func (a *App) cancelCommitStatLoad() {
+	if a.gitState != nil && a.gitState.commitStatCancel != nil {
+		a.gitState.commitStatCancel()
+		a.gitState.commitStatCancel = nil
+	}
 }
 
 // closeCommitStat cancels pending stat loads and hides the commit card.
 func (a *App) closeCommitStat() {
+	a.cancelCommitStatLoad()
 	a.gitState.commitStatGen.Bump()
 	a.gitState.commitStatProject = ""
+	a.gitState.commitStatHash = ""
+	if a.gitState.commitStatLoading != nil {
+		a.gitState.commitStatLoading.Set(false)
+	}
 	a.gitState.commitStat.Set("")
 	a.gitState.commitSel.Set("")
 	a.gitState.commitFiles.Set(nil)
@@ -150,15 +168,29 @@ func (a *App) getCommitNumstat() map[string]gitsvc.DiffStat {
 // showCommitStat fetches `git show --stat` for a history row into the
 // summary card.
 func (a *App) showCommitStat(hash string) {
-	if a.git == nil || hash == "" {
+	if a.git == nil || a.gitState == nil || hash == "" {
 		return
 	}
-	ticket := a.gitState.commitStatGen.Next()
 	project := a.currentProjectID()
+	if a.gitState.commitStatProject == project && a.gitState.commitStatHash == hash &&
+		((a.gitState.commitStatLoading != nil && a.gitState.commitStatLoading.Peek()) || a.gitState.commitStat.Peek() != "") {
+		return
+	}
+	a.cancelCommitStatLoad()
+	ticket := a.gitState.commitStatGen.Next()
 	a.gitState.commitStatProject = project
+	a.gitState.commitStatHash = hash
+	if a.gitState.commitStatLoading != nil {
+		a.gitState.commitStatLoading.Set(true)
+	}
+	a.gitState.commitStat.Set("")
+	a.gitState.commitFiles.Set(nil)
+	a.gitState.commitNumstat.Set(nil)
 	git := a.git
 	bundle := a.activeBundle
-	ctx := a.gitCtx()
+	start := time.Now()
+	ctx, cancel := context.WithCancel(a.gitCtx())
+	a.gitState.commitStatCancel = cancel
 	bg.Go(func() {
 		var (
 			text    string
@@ -193,12 +225,19 @@ func (a *App) showCommitStat(hash string) {
 			if !ticket.Current() || a.currentProjectID() != project {
 				return
 			}
+			a.gitState.commitStatCancel = nil
+			if a.gitState.commitStatLoading != nil {
+				a.gitState.commitStatLoading.Set(false)
+			}
 			if err != nil {
+				a.recordOpErrorLimited("git show", "exec", start, err)
+				a.gitState.commitStatProject = ""
+				a.gitState.commitStatHash = ""
 				a.toastError(locales.ToastGitShowError(err.Error()))
 				return
 			}
 			a.gitState.commitStat.Set(text)
-			if a.gitState.commitSel.Peek() == hash {
+			if a.gitState.commitStatHash == hash {
 				if ferr != nil {
 					a.gitState.commitFiles.Set(nil)
 				} else {
@@ -308,12 +347,25 @@ func (a *App) openCommitDiff(hash, rel string) {
 
 // loadFileHunks refreshes the Hunks section for the SCM selection.
 // Only tracked files with a worktree change have hunks: untracked
+func (a *App) cancelFileHunks() {
+	if a.gitState != nil && a.gitState.hunksCancel != nil {
+		a.gitState.hunksCancel()
+		a.gitState.hunksCancel = nil
+	}
+}
+
 func (a *App) loadFileHunks(rel string) {
+	a.cancelFileHunks()
 	ticket := a.gitState.hunksGen.Next()
-	if a.git == nil || rel == "" {
+	if a.gitState.hunksRel != rel {
+		a.gitState.hunksRel = rel
 		if a.gitState.hunks != nil {
 			a.gitState.hunks.Set(nil)
 		}
+	}
+	if a.git == nil || rel == "" {
+		a.gitState.hunksRel = ""
+		a.gitState.hunks.Set(nil)
 		return
 	}
 	if st := a.gitState.status.Peek(); st != nil && !st.NotRepo {
@@ -325,13 +377,15 @@ func (a *App) loadFileHunks(rel string) {
 	}
 	git := a.git
 	bundle := a.activeBundle
-	ctx := a.gitCtx()
+	ctx, cancel := context.WithCancel(a.gitCtx())
+	a.gitState.hunksCancel = cancel
 	bg.Go(func() {
 		hs, err := git.FileHunks(ctx, rel)
 		a.postRun(func() {
 			if !ticket.Current() || !a.bundleIsActive(bundle) {
 				return
 			}
+			a.gitState.hunksCancel = nil
 			if a.gitState.sel.Peek() != rel {
 				return
 			}

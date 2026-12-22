@@ -55,192 +55,236 @@ func (a *App) gitView() {
 	conflictsOf := func() []string { groups(); return mConflicts }
 	changesOf := func() []string { groups(); return mChanges }
 	untrackedOf := func() []string { groups(); return mUntracked }
+	repoReady := func() bool {
+		st := a.gitState.status.Get()
+		return st != nil && !st.NotRepo
+	}
+	gitLoading := func() bool {
+		st := a.gitState.status.Get()
+		return a.gitState.loading != nil && a.gitState.loading.Get() && (st == nil || st.NotRepo)
+	}
+	notRepo := func() bool {
+		st := a.gitState.status.Get()
+		return !(a.gitState.loading != nil && a.gitState.loading.Get()) && (st == nil || st.NotRepo)
+	}
 
 	ui.Column().Style(fill, s.Padding(8), s.Gap(8), styleViewSwitchMotion).Role(ui.RoleRegion).Label(locales.ActivitySourceControl()).Children(func() {
 		ui.Row().Style(s.Align(s.Center), s.Gap(4), s.Padding(8, 12, 4)).Children(func() {
 			ui.Text(locales.PanelSourceControl()).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-			a.scmIconAction(iconGitGraph, locales.ScmOpenGitGraph(), func() { a.openGitGraph() })
+			ui.Show(repoReady, func() {
+				a.scmIconAction(iconGitGraph, locales.ScmOpenGitGraph(), func() { a.openGitGraph() })
+			})
 			a.scmIconAction(iconRefresh, locales.ScmRefreshGitStatus(), func() { a.refreshGit() })
 		})
 		a.sidebarOfflineBanner()
-		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Height(24), s.Padding(0, 4)).Children(func() {
-			ui.Icon(iconBranch).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
-			ui.Button(func() string {
-				st := a.gitState.status.Get()
-				if st == nil || st.NotRepo {
-					return ""
-				}
-				return st.Branch
-			}).Style(
-				s.Grow(1), s.MinWidth(0), s.Height(24), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
-				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
-				s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText),
-				s.Justify(s.Start), s.SingleLine(true), s.Cursor(s.CursorPointer), ui.Animate(motionMicro),
-			).Disabled(func() bool { return a.gitState.busy.Get() != "" }).
-				OnClick(func() { a.toggleBranchPanel() })
-			ui.Text(func() string {
-				st := a.gitState.status.Get()
-				if st == nil || st.NotRepo || (st.Ahead == 0 && st.Behind == 0) {
-					return ""
-				}
-				ab := ""
-				if st.Ahead > 0 {
-					ab += fmt.Sprintf("↑%d", st.Ahead)
-				}
-				if st.Behind > 0 {
-					if ab != "" {
-						ab += " "
-					}
-					ab += fmt.Sprintf("↓%d", st.Behind)
-				}
-				return ab
-			}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
-		})
-		ui.Show(func() bool { return a.gitState.branchPanel.Get() }, func() { a.branchList() })
-		ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Padding(8), s.Radius(radiusCard), s.Background(colInputBG)).Children(func() {
-			msg := ui.TextArea(a.gitState.msg).Lines(3, 4)
-			msg.Label("Commit message")
-			msg.Ref(&a.gitState.msgEl)
-			msg.Placeholder(locales.ScmCommitMessagePlaceholder())
-			msg.Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Radius(radiusControl), s.BorderWidth(0), s.Background(s.Transparent))
-			msg.OnSubmit(func() { a.gitCommitMessage() })
-			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Width(s.Fill), s.Justify(s.SpaceBetween)).Children(func() {
-				ui.Button(locales.ScmAmend()).Style(styleBoxButton, s.Height(26), s.NoShrink(true), s.Checked(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))).
-					Checked(func() bool { return a.gitState.amend.Get() }).
-					Disabled(func() bool { return a.gitState.busy.Get() != "" }).
-					OnClick(func() {
-						next := !a.gitState.amend.Peek()
-						a.gitState.amend.Set(next)
-						if next && strings.TrimSpace(a.gitState.msg.Peek()) == "" {
-							if cs := a.gitState.commits.Peek(); len(cs) > 0 {
-								a.gitState.msg.Set(cs[0].Subject)
-							}
-						}
-					})
-				ui.PrimaryButton(func() string {
-					n := len(stagedOf())
-					if a.gitState.amend.Get() {
-						return locales.ScmCommitAmend()
-					}
-					if n > 0 {
-						return locales.ScmCommitCount(strconv.Itoa(n))
-					}
-					return locales.ScmCommit()
-				}).Style(s.Height(26), s.Padding(0, 12), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.NoShrink(true)).
-					Disabled(func() bool { return a.gitState.busy.Get() != "" || (!a.gitState.amend.Get() && len(stagedOf()) == 0) }).
-					OnClick(func() { a.gitCommitMessage() })
+		ui.Show(gitLoading, func() {
+			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
+				loadingLine(locales.GitLoadingStatus())
 			})
 		})
-		ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Width(s.Fill), s.Padding(0, 4)).Children(func() {
-			ui.Text(func() string {
-				if b := a.gitState.busy.Get(); b != "" {
-					return gitBusyLabel(b) + "…"
-				}
-				return ""
-			}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
-			a.scmActionHeight(locales.ScmFetch(), a.gitFetch, 26)
-			a.scmActionHeight(locales.ScmPull(), a.gitPull, 26)
-			a.scmActionHeight(locales.ScmPush(), a.gitPush, 26)
+		ui.Show(notRepo, func() {
+			ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Gap(10), s.Padding(16)).Children(func() {
+				ui.ZStack().Style(s.Width(40), s.Height(40)).Children(func() {
+					ui.Icon(iconBranchOutline).Style(
+						s.Width(34), s.Height(34), s.TextColor(colChromeMuted),
+						s.JustifySelf(s.Center), s.AlignSelf(s.Center),
+					)
+					ui.Box().Role(ui.RoleAlert).Label("git-repo-error").Style(
+						s.Width(18), s.Height(18), s.Radius(9), s.Padding(2),
+						s.Background(colSidebarBG), s.Justify(s.Center), s.Align(s.Center),
+						s.JustifySelf(s.End), s.AlignSelf(s.End),
+					).Children(func() {
+						ui.Box().Style(
+							s.Width(s.Fill), s.Height(s.Fill), s.Radius(7),
+							s.Background(colError), s.Justify(s.Center), s.Align(s.Center),
+						).Children(func() {
+							ui.Icon(iconAlertMark).Style(s.Width(10), s.Height(10), s.TextColor(s.Hex("#ffffff")))
+						})
+					})
+				})
+				ui.Text(locales.PanelNotGitRepo()).Style(s.FontSize(13), s.TextColor(colChromeMuted), s.TextAlign(s.Center))
+			})
+		})
+		ui.Show(repoReady, func() {
+			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Height(24), s.Padding(0, 4)).Children(func() {
+				ui.Icon(iconBranch).Style(s.Width(16), s.Height(16), s.TextColor(colChromeText))
+				ui.Button(func() string {
+					st := a.gitState.status.Get()
+					if st == nil || st.NotRepo {
+						return ""
+					}
+					return st.Branch
+				}).Style(
+					s.Grow(1), s.MinWidth(0), s.Height(24), s.Padding(0, 4), s.Radius(radiusControl), s.BorderWidth(0),
+					s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+					s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText),
+					s.Justify(s.Start), s.SingleLine(true), s.Cursor(s.CursorPointer), ui.Animate(motionMicro),
+				).Disabled(func() bool { return a.gitState.busy.Get() != "" }).
+					OnClick(func() { a.toggleBranchPanel() })
+				ui.Text(func() string {
+					st := a.gitState.status.Get()
+					if st == nil || st.NotRepo || (st.Ahead == 0 && st.Behind == 0) {
+						return ""
+					}
+					ab := ""
+					if st.Ahead > 0 {
+						ab += fmt.Sprintf("↑%d", st.Ahead)
+					}
+					if st.Behind > 0 {
+						if ab != "" {
+							ab += " "
+						}
+						ab += fmt.Sprintf("↓%d", st.Behind)
+					}
+					return ab
+				}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.NoShrink(true))
+			})
+			ui.Show(func() bool { return a.gitState.branchPanel.Get() }, func() { a.branchList() })
+		})
+		ui.Show(repoReady, func() {
+			ui.Column().Style(s.Width(s.Fill), s.Gap(6), s.Padding(8), s.Radius(radiusCard), s.Background(colInputBG), ui.Animate(motionTheme)).Children(func() {
+				msg := ui.TextArea(a.gitState.msg).Lines(3, 4)
+				msg.Label("Commit message")
+				msg.Ref(&a.gitState.msgEl)
+				msg.Placeholder(locales.ScmCommitMessagePlaceholder())
+				msg.Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Radius(radiusControl), s.BorderWidth(0), s.Background(s.Transparent))
+				msg.OnSubmit(func() { a.gitCommitMessage() })
+				ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Width(s.Fill), s.Justify(s.SpaceBetween)).Children(func() {
+					ui.Button(locales.ScmAmend()).Style(styleBoxButton, s.Height(26), s.NoShrink(true), s.Checked(s.Background(s.Palette.Accent), s.TextColor(s.Palette.AccentText))).
+						Checked(func() bool { return a.gitState.amend.Get() }).
+						Disabled(func() bool { return a.gitState.busy.Get() != "" }).
+						OnClick(func() {
+							next := !a.gitState.amend.Peek()
+							a.gitState.amend.Set(next)
+							if next && strings.TrimSpace(a.gitState.msg.Peek()) == "" {
+								if cs := a.gitState.commits.Peek(); len(cs) > 0 {
+									a.gitState.msg.Set(cs[0].Subject)
+								}
+							}
+						})
+					ui.PrimaryButton(func() string {
+						n := len(stagedOf())
+						if a.gitState.amend.Get() {
+							return locales.ScmCommitAmend()
+						}
+						if n > 0 {
+							return locales.ScmCommitCount(strconv.Itoa(n))
+						}
+						return locales.ScmCommit()
+					}).Style(s.Height(26), s.Padding(0, 12), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.NoShrink(true)).
+						Disabled(func() bool { return a.gitState.busy.Get() != "" || (!a.gitState.amend.Get() && len(stagedOf()) == 0) }).
+						OnClick(func() { a.gitCommitMessage() })
+				})
+			})
+		})
+		ui.Show(repoReady, func() {
+			ui.Row().Style(s.Gap(4), s.Align(s.Center), s.Width(s.Fill), s.Padding(0, 4)).Children(func() {
+				ui.Text(func() string {
+					if b := a.gitState.busy.Get(); b != "" {
+						return gitBusyLabel(b) + "…"
+					}
+					return ""
+				}).Style(s.Grow(1), s.MinWidth(0), s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true))
+				a.scmActionHeight(locales.ScmFetch(), a.gitFetch, 26)
+				a.scmActionHeight(locales.ScmPull(), a.gitPull, 26)
+				a.scmActionHeight(locales.ScmPush(), a.gitPush, 26)
+			})
 		})
 		// The change groups and history scroll together: with three
-		ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
-			ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Padding(0, 12, 0, 0)).Children(func() {
-				ui.Show(func() bool {
-					st := a.gitState.status.Get()
-					return a.gitState.loading != nil && a.gitState.loading.Get() && (st == nil || st.NotRepo)
-				}, func() { loadingPane(locales.GitLoadingStatus()) })
-				ui.Show(func() bool {
-					st := a.gitState.status.Get()
-					return !(a.gitState.loading != nil && a.gitState.loading.Get()) && (st == nil || st.NotRepo)
-				}, func() { emptyPane(locales.PanelNotGitRepo()) })
-				ui.Show(func() bool { return len(conflictsOf()) > 0 }, func() {
-					ui.Column().Style(styleCollapseVertMotion).Children(func() {
-						a.scmGroupHeader(func() string {
-							return locales.ScmMergeConflicts(strconv.Itoa(len(conflictsOf())))
-						}, colorDeleted, "", "", nil)
-						a.gitChangeList(conflictsOf, "conflicts", 132)
+		ui.Show(repoReady, func() {
+			ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+				ui.Column().Style(s.Width(s.Fill), s.Gap(2), s.Padding(0, 12, 0, 0)).Children(func() {
+					ui.Show(func() bool { return len(conflictsOf()) > 0 }, func() {
+						ui.Column().Style(styleCollapseVertMotion).Children(func() {
+							a.scmGroupHeader(func() string {
+								return locales.ScmMergeConflicts(strconv.Itoa(len(conflictsOf())))
+							}, colorDeleted, "", "", nil)
+							a.gitChangeList(conflictsOf, "conflicts", 132)
+						})
 					})
-				})
-				ui.Show(func() bool { return len(stagedOf()) > 0 }, func() {
-					ui.Column().Style(styleCollapseVertMotion).Children(func() {
-						a.scmGroupHeader(func() string {
-							return locales.ScmStagedChanges(strconv.Itoa(len(stagedOf())))
-						}, colChromeText, "-", locales.ScmUnstageAll(), func() { a.gitUnstageAll() })
-						a.gitChangeList(stagedOf, "staged", 132)
+					ui.Show(func() bool { return len(stagedOf()) > 0 }, func() {
+						ui.Column().Style(styleCollapseVertMotion).Children(func() {
+							a.scmGroupHeader(func() string {
+								return locales.ScmStagedChanges(strconv.Itoa(len(stagedOf())))
+							}, colChromeText, "-", locales.ScmUnstageAll(), func() { a.gitUnstageAll() })
+							a.gitChangeList(stagedOf, "staged", 132)
+						})
 					})
-				})
-				a.scmGroupHeader(func() string {
-					return locales.ScmChanges(strconv.Itoa(len(changesOf())))
-				}, colChromeText, "+", locales.ScmStageAll(), func() { a.gitStageAll() })
-				a.gitChangeList(changesOf, "changes", 176)
-				ui.Show(func() bool { return len(untrackedOf()) > 0 }, func() {
-					ui.Column().Style(styleCollapseVertMotion).Children(func() {
-						a.scmGroupHeader(func() string {
-							return locales.ScmUntracked(strconv.Itoa(len(untrackedOf())))
-						}, colChromeText, "+", locales.ScmStageAll(), func() { a.gitStageAll() })
-						a.gitChangeList(untrackedOf, "untracked", 132)
+					a.scmGroupHeader(func() string {
+						return locales.ScmChanges(strconv.Itoa(len(changesOf())))
+					}, colChromeText, "+", locales.ScmStageAll(), func() { a.gitStageAll() })
+					a.gitChangeList(changesOf, "changes", 176)
+					ui.Show(func() bool { return len(untrackedOf()) > 0 }, func() {
+						ui.Column().Style(styleCollapseVertMotion).Children(func() {
+							a.scmGroupHeader(func() string {
+								return locales.ScmUntracked(strconv.Itoa(len(untrackedOf())))
+							}, colChromeText, "+", locales.ScmStageAll(), func() { a.gitStageAll() })
+							a.gitChangeList(untrackedOf, "untracked", 132)
+						})
 					})
-				})
-				ui.Show(func() bool {
-					st := a.gitState.status.Get()
-					return st != nil && !st.NotRepo && len(st.Files) == 0
-				}, func() {
-					emptyPane(locales.PanelNoChanges())
-				})
-				ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(8, 4, 2)).Children(func() {
-					ui.Text(locales.PanelCommits()).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
-					a.scmIconAction(iconGitGraph, locales.ScmOpenGitGraph(), func() { a.openGitGraph() })
-				})
-				a.gitCommitList()
-				ui.Show(func() bool { return len(a.submoduleItems()) > 0 }, func() {
-					ui.Text(func() string {
-						return locales.GitSubmodulesCount(fmt.Sprint(len(a.submoduleItems())))
-					}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Padding(8, 4, 2))
-					a.gitSubmoduleList()
-				})
-				ui.Show(func() bool { return len(a.worktreeItems()) > 0 }, func() {
-					ui.Text(func() string {
-						return locales.GitWorktreesCount(fmt.Sprint(len(a.worktreeItems())))
-					}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Padding(8, 4, 2))
-					a.gitWorktreeList()
-				})
-				// Hunks of the selected unstaged file.
-				ui.Show(func() bool { return len(a.gitState.hunks.Get()) > 0 }, func() {
-					ui.Column().Style(s.Gap(2), s.Padding(0, 4)).Children(func() {
+					ui.Show(func() bool {
+						st := a.gitState.status.Get()
+						return st != nil && !st.NotRepo && len(st.Files) == 0
+					}, func() {
+						emptyPane(locales.PanelNoChanges())
+					})
+					ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Padding(8, 4, 2)).Children(func() {
+						ui.Text(locales.PanelCommits()).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
+						a.scmIconAction(iconGitGraph, locales.ScmOpenGitGraph(), func() { a.openGitGraph() })
+					})
+					a.gitCommitList()
+					ui.Show(func() bool { return len(a.submoduleItems()) > 0 }, func() {
 						ui.Text(func() string {
-							return locales.GitHunksCount(fmt.Sprint(len(a.gitState.hunks.Get())))
-						}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText), s.Padding(2, 0, 0))
-						ui.Dynamic(func() {
-							for _, h := range a.gitState.hunks.Get() {
-								h := h
-								ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
-									ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Padding(2, 4), s.Radius(radiusControl),
-										s.Cursor(s.CursorPointer), s.Hover(s.Background(colChromeHover)), ui.Animate(motionMicro)).
-										Tooltip(locales.GitJumpHunkTooltip()).
-										OnClick(func() { a.openDiffAtLine(a.gitState.sel.Peek(), h.NewStart) }).
-										Children(func() {
-											ui.Text(fmt.Sprintf("%s  -%d,%d → +%d,%d", truncRunes(h.Header, 26), h.OldStart, h.OldLines, h.NewStart, h.NewLines)).
-												Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-										})
-									a.scmAction(locales.GitStageHunk(), func() { a.gitStageHunk(h) })
-									a.scmAction(locales.GitRevertHunk(), func() { a.gitRevertHunk(h) })
-								})
-							}
+							return locales.GitSubmodulesCount(fmt.Sprint(len(a.submoduleItems())))
+						}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Padding(8, 4, 2))
+						a.gitSubmoduleList()
+					})
+					ui.Show(func() bool { return len(a.worktreeItems()) > 0 }, func() {
+						ui.Text(func() string {
+							return locales.GitWorktreesCount(fmt.Sprint(len(a.worktreeItems())))
+						}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.Padding(8, 4, 2))
+						a.gitWorktreeList()
+					})
+					// Hunks of the selected unstaged file.
+					ui.Show(func() bool { return len(a.gitState.hunks.Get()) > 0 }, func() {
+						ui.Column().Style(s.Gap(2), s.Padding(0, 4)).Children(func() {
+							ui.Text(func() string {
+								return locales.GitHunksCount(fmt.Sprint(len(a.gitState.hunks.Get())))
+							}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText), s.Padding(2, 0, 0))
+							ui.Dynamic(func() {
+								for _, h := range a.gitState.hunks.Get() {
+									h := h
+									ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
+										ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Padding(2, 4), s.Radius(radiusControl),
+											s.Cursor(s.CursorPointer), s.Hover(s.Background(colChromeHover)), ui.Animate(motionMicro)).
+											Tooltip(locales.GitJumpHunkTooltip()).
+											OnClick(func() { a.openDiffAtLine(a.gitState.sel.Peek(), h.NewStart) }).
+											Children(func() {
+												ui.Text(fmt.Sprintf("%s  -%d,%d → +%d,%d", truncRunes(h.Header, 26), h.OldStart, h.OldLines, h.NewStart, h.NewLines)).
+													Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+											})
+										a.scmAction(locales.GitStageHunk(), func() { a.gitStageHunk(h) })
+										a.scmAction(locales.GitRevertHunk(), func() { a.gitRevertHunk(h) })
+									})
+								}
+							})
 						})
 					})
 				})
 			})
 		})
-		ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
-			ui.Text(func() string {
-				if rel := a.gitState.sel.Get(); rel != "" {
-					return rel
-				}
-				return locales.ScmNoFileSelected()
-			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
-			ui.Button(locales.ScmBlame()).Style(styleBoxButton, s.Height(24), s.NoShrink(true)).
-				Disabled(func() bool { return a.gitState.sel.Get() == "" }).
-				OnClick(func() { a.blameFile(a.gitState.sel.Peek()) })
+		ui.Show(repoReady, func() {
+			ui.Row().Style(s.Gap(6), s.Align(s.Center), s.Padding(0, 4)).Children(func() {
+				ui.Text(func() string {
+					if rel := a.gitState.sel.Get(); rel != "" {
+						return rel
+					}
+					return locales.ScmNoFileSelected()
+				}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
+				ui.Button(locales.ScmBlame()).Style(styleBoxButton, s.Height(24), s.NoShrink(true)).
+					Disabled(func() bool { return a.gitState.sel.Get() == "" }).
+					OnClick(func() { a.blameFile(a.gitState.sel.Peek()) })
+			})
 		})
 	})
 }
@@ -751,14 +795,14 @@ func (a *App) commitStatOverlay() {
 			styleBackdropMotion,
 			s.Padding(72, 24, 0), s.Justify(s.Center)).Children(func() {
 			ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0),
-				s.Background(s.Transparent)).OnClick(func() { a.closeCommitStat() })
+				styleModalScrim).OnClick(func() { a.closeCommitStat() })
 			card := ui.Column().Style(
 				s.Dynamic(func() s.Attr {
 					return s.Of(s.Width(a.cardWidth(680, 48, 320)))
 				}), s.Padding(14, 16), s.Gap(8),
 				s.Background(colOverlayBG), s.Radius(radiusCard), s.Cursor(s.CursorDefault),
 				s.Shadow(s.BoxShadow{Y: 12, Blur: 32, Color: s.RGBA(0, 0, 0, 0.35)}),
-				styleDialogCardMotion,
+				styleDialogCardHeightMotion,
 				s.Height(func() float32 {
 					h := 168 + float32(len(a.gitState.commitFiles.Get()))*24
 					if h > 440 {
@@ -779,6 +823,12 @@ func (a *App) commitStatOverlay() {
 						Tooltip("Close").OnClick(func() { a.closeCommitStat() })
 				})
 				ui.ScrollView().Style(s.Grow(1), s.Width(s.Fill)).Children(func() {
+					ui.Show(func() bool {
+						return a.gitState.commitStatLoading != nil && a.gitState.commitStatLoading.Get() &&
+							a.gitState.commitStat.Get() == ""
+					}, func() {
+						loadingLine(locales.ScmCommitLoading())
+					})
 					ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 						ui.Text(func() string {
 							return parseCommitStat(a.gitState.commitStat.Get()).Subject
@@ -824,11 +874,11 @@ func (a *App) commitStatOverlay() {
 							})
 						})
 						ui.List(func() []gitsvc.CommitFile {
-							_ = a.gitState.commitSel.Get()
+							_ = a.gitState.commitStatLoading.Get()
 							return a.gitState.commitFiles.Get()
 						},
 							func(f gitsvc.CommitFile) string {
-								return a.gitState.commitSel.Peek() + "\x00" + f.Path + "\x00" + string(f.Status)
+								return a.gitState.commitStatHash + "\x00" + f.Path + "\x00" + string(f.Status)
 							},
 							func(f gitsvc.CommitFile, _ ui.ListRow) {
 								letter, ink := commitFileChip(f)
@@ -836,7 +886,7 @@ func (a *App) commitStatOverlay() {
 									s.BorderWidth(0), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 									s.Justify(s.Start), s.Cursor(s.CursorPointer), ui.Animate(motionMicro))
 								btn.FocusRing(false).Label(f.Path).Tooltip(f.Path).
-									OnClick(func() { a.openCommitDiff(a.gitState.commitSel.Peek(), f.Path) })
+									OnClick(func() { a.openCommitDiff(a.gitState.commitStatHash, f.Path) })
 								btn.Children(func() {
 									ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 										ui.Text(letter).Style(s.Width(14), s.FontSize(11), s.FontWeight(s.Bold), s.TextAlign(s.Center), s.TextColor(ink), s.NoShrink(true))

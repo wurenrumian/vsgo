@@ -2,9 +2,40 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"vsgo/internal/gitsvc"
 )
+
+// follow-up / SCM: parseCommitStat lifts the header and the
+func TestCommitStatClearsStaleAndShowsLoading(t *testing.T) {
+	skipIfShort(t)
+	a, tt := openGitFixture(t)
+	hash := execGit(t, a.proj.T.RootAbs(), false, "rev-parse", "HEAD")
+	a.activity.Set("git")
+	a.gitState.commitStat.Set("stale subject")
+	a.gitState.commitFiles.Set([]gitsvc.CommitFile{{Path: "stale.txt", Status: 'M'}})
+	a.gitState.commitStatProject = a.currentProjectID()
+	a.gitState.commitStatHash = "stale-hash"
+
+	a.showCommitStat(hash)
+	if a.gitState.commitStat.Peek() != "" || len(a.gitState.commitFiles.Peek()) != 0 {
+		t.Fatalf("stale commit card data kept: stat=%q files=%+v", a.gitState.commitStat.Peek(), a.gitState.commitFiles.Peek())
+	}
+	if !a.gitState.commitStatLoading.Peek() || !a.commitStatVisible() {
+		t.Fatalf("commit card not loading/visible: loading=%v visible=%v", a.gitState.commitStatLoading.Peek(), a.commitStatVisible())
+	}
+	if !pollUntil(tt, func() bool {
+		return !a.gitState.commitStatLoading.Peek() && a.gitState.commitStatHash == hash &&
+			a.gitState.commitStat.Peek() != "" && len(a.gitState.commitFiles.Peek()) > 0
+	}) {
+		t.Fatalf("commit card never loaded: stat=%q files=%+v", a.gitState.commitStat.Peek(), a.gitState.commitFiles.Peek())
+	}
+	tt.Advance(100 * time.Millisecond)
+	if tt.HasText("stale subject") || tt.HasText("stale.txt") {
+		t.Fatalf("stale commit card text still rendered; texts=%q", tt.Texts())
+	}
+}
 
 // follow-up / SCM: parseCommitStat lifts the header and the
 // totals line out of the raw `git show --stat` text; per-file stat

@@ -1,11 +1,13 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"path"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -59,6 +61,7 @@ func (a *App) resetGitGraphState() {
 	if a.gitState == nil {
 		return
 	}
+	a.cancelGitGraphDetail()
 	a.gitState.graphGen.Bump()
 	a.gitState.graphDetailGen.Bump()
 	a.gitState.graphLimit = 0
@@ -89,6 +92,19 @@ func (a *App) resetGitGraphState() {
 	if a.gitState.graphDetailLoading != nil {
 		a.gitState.graphDetailLoading.Set(false)
 	}
+	if a.gitState.graphDetailErr != nil {
+		a.gitState.graphDetailErr.Set("")
+	}
+	if a.gitState.graphErr != nil {
+		a.gitState.graphErr.Set("")
+	}
+}
+
+func (a *App) cancelGitGraphDetail() {
+	if a.gitState != nil && a.gitState.graphDetailCancel != nil {
+		a.gitState.graphDetailCancel()
+		a.gitState.graphDetailCancel = nil
+	}
 }
 
 // openGitGraph opens or focuses the dedicated Git Graph tab in the focused
@@ -115,9 +131,13 @@ func (a *App) refreshGitGraph() {
 	git := a.git
 	bundle := a.activeBundle
 	ctx := a.gitCtx()
+	start := time.Now()
 	ticket := a.gitState.graphGen.Next()
 	if a.gitState.graphLoading != nil {
 		a.gitState.graphLoading.Set(true)
+	}
+	if a.gitState.graphErr != nil {
+		a.gitState.graphErr.Set("")
 	}
 	bg.Go(func() {
 		cs, err := git.Log(ctx, limit+1, allBranches)
@@ -129,6 +149,10 @@ func (a *App) refreshGitGraph() {
 				a.gitState.graphLoading.Set(false)
 			}
 			if err != nil {
+				a.recordOpErrorLimited("git log", "exec", start, err)
+				if a.gitState.graphErr != nil {
+					a.gitState.graphErr.Set(err.Error())
+				}
 				return
 			}
 			hasMore := len(cs) > limit
@@ -172,6 +196,7 @@ func (a *App) clearGitGraphSelection() {
 	if a.gitState == nil {
 		return
 	}
+	a.cancelGitGraphDetail()
 	a.gitState.graphDetailGen.Bump()
 	if a.gitState.graphSel != nil {
 		a.gitState.graphSel.Set("")
@@ -188,16 +213,34 @@ func (a *App) clearGitGraphSelection() {
 	if a.gitState.graphDetailLoading != nil {
 		a.gitState.graphDetailLoading.Set(false)
 	}
+	if a.gitState.graphDetailErr != nil {
+		a.gitState.graphDetailErr.Set("")
+	}
 }
 
 func (a *App) loadGitGraphCommitDetail(hash string) {
 	if a.git == nil || a.gitState == nil || hash == "" {
 		return
 	}
+	a.cancelGitGraphDetail()
 	ticket := a.gitState.graphDetailGen.Next()
 	git := a.git
 	bundle := a.activeBundle
-	ctx := a.gitCtx()
+	start := time.Now()
+	ctx, cancel := context.WithCancel(a.gitCtx())
+	a.gitState.graphDetailCancel = cancel
+	if a.gitState.graphDetail != nil {
+		a.gitState.graphDetail.Set("")
+	}
+	if a.gitState.graphDetailFiles != nil {
+		a.gitState.graphDetailFiles.Set(nil)
+	}
+	if a.gitState.graphDetailNumstat != nil {
+		a.gitState.graphDetailNumstat.Set(nil)
+	}
+	if a.gitState.graphDetailErr != nil {
+		a.gitState.graphDetailErr.Set("")
+	}
 	if a.gitState.graphDetailLoading != nil {
 		a.gitState.graphDetailLoading.Set(true)
 	}
@@ -232,16 +275,24 @@ func (a *App) loadGitGraphCommitDetail(hash string) {
 			if !ticket.Current() || !a.bundleIsActive(bundle) {
 				return
 			}
+			a.gitState.graphDetailCancel = nil
 			if a.gitState.graphDetailLoading != nil {
 				a.gitState.graphDetailLoading.Set(false)
 			}
 			if err != nil {
+				a.recordOpErrorLimited("git show", "exec", start, err)
+				if a.gitState.graphDetailErr != nil {
+					a.gitState.graphDetailErr.Set(err.Error())
+				}
 				a.toastError(locales.ToastGitShowError(err.Error()))
 				return
 			}
 			a.gitState.graphDetail.Set(text)
 			if ferr != nil {
 				a.gitState.graphDetailFiles.Set(nil)
+				if a.gitState.graphDetailErr != nil {
+					a.gitState.graphDetailErr.Set(ferr.Error())
+				}
 			} else {
 				a.gitState.graphDetailFiles.Set(files)
 			}
@@ -332,7 +383,7 @@ func (a *App) groupGitGraphView(g *editorGroup) {
 func (a *App) gitGraphToolbar() {
 	ui.Row().Style(
 		s.Width(s.Fill), s.Height(36), s.Padding(0, 12), s.Gap(8),
-		s.Align(s.Center), s.Background(colEditorBG), s.Cursor(s.CursorDefault),
+		s.Align(s.Center), s.Background(colEditorBG), ui.Animate(motionTheme), s.Cursor(s.CursorDefault),
 	).Children(func() {
 		ui.Icon(iconGitGraph).Style(s.Width(16), s.Height(16), s.TextColor(s.Palette.Accent), s.NoShrink(true))
 		ui.Text(locales.GitGraphTitle()).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.NoShrink(true))
@@ -354,7 +405,7 @@ func (a *App) gitGraphToolbar() {
 		})
 
 		// Scope toggle: All Branches vs Current Branch with animated pill.
-		ui.Row().Style(s.Height(24), s.Padding(2), s.Gap(2), s.Radius(radiusControl), s.Background(colSidebarBG), s.NoShrink(true)).Children(func() {
+		ui.Row().Style(s.Height(24), s.Padding(2), s.Gap(2), s.Radius(radiusControl), s.Background(colSidebarBG), ui.Animate(motionTheme), s.NoShrink(true)).Children(func() {
 			scopeBtn := func(label string, all bool) {
 				active := func() bool { return a.gitState.graphAllBranches.Get() == all }
 				hover := ui.NewSignal(false)
@@ -435,7 +486,21 @@ func (a *App) gitGraphBody() {
 				if a.gitState.graphLoading != nil && a.gitState.graphLoading.Get() && len(a.gitGraphModel().commits) == 0 {
 					return false
 				}
-				return len(a.gitGraphModel().commits) == 0
+				return len(a.gitGraphModel().commits) == 0 && a.gitState.graphErr.Get() != ""
+			}, func() {
+				ui.Dynamic(func() {
+					emptyPane(locales.GitGraphLoadFailed(a.gitState.graphErr.Get()))
+				})
+			})
+			ui.Show(func() bool {
+				st := a.gitState.status.Get()
+				if st != nil && st.NotRepo {
+					return false
+				}
+				if a.gitState.graphLoading != nil && a.gitState.graphLoading.Get() && len(a.gitGraphModel().commits) == 0 {
+					return false
+				}
+				return len(a.gitGraphModel().commits) == 0 && a.gitState.graphErr.Get() == ""
 			}, func() {
 				emptyPane(locales.GitGraphNoMatches())
 			})
@@ -622,11 +687,13 @@ func (a *App) gitGraphDetailInspector() {
 						if info.Summary != "" {
 							ui.Text(info.Summary).Style(s.FontSize(11), s.TextColor(colChromeMuted))
 						}
+						if a.gitState.graphDetailErr.Get() != "" {
+							ui.Text(locales.GitGraphDetailFailed(a.gitState.graphDetailErr.Get())).Style(s.FontSize(12), s.TextColor(colChromeText))
+						}
 					})
 
 					ui.Show(func() bool {
-						return a.gitState.graphDetailLoading != nil && a.gitState.graphDetailLoading.Get() &&
-							len(a.gitState.graphDetailFiles.Get()) == 0
+						return a.gitState.graphDetailLoading != nil && a.gitState.graphDetailLoading.Get()
 					}, func() {
 						loadingLine(locales.GitGraphLoadingFiles())
 					})

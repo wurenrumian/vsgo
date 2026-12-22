@@ -94,6 +94,49 @@ func TestSCMHunkStage(t *testing.T) {
 	}
 }
 
+// Switching between tracked files clears the previous file's hunks before
+// the next background load can finish.
+func TestSCMHunksClearedBeforeReload(t *testing.T) {
+	skipIfShort(t)
+	a, tt := openGitFixture(t)
+	dir := a.proj.T.RootAbs()
+
+	for _, name := range []string{"alpha.txt", "beta.txt"} {
+		if err := writeFile(filepath.Join(dir, name), "old\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	execGit(t, dir, false, "add", "alpha.txt", "beta.txt")
+	execGit(t, dir, false, "commit", "-qm", "add files")
+	for _, name := range []string{"alpha.txt", "beta.txt"} {
+		if err := writeFile(filepath.Join(dir, name), "new\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.refreshGit()
+	if !pollUntil(tt, func() bool {
+		st := a.gitState.status.Peek()
+		return st.Files["alpha.txt"].Worktree == 'M' && st.Files["beta.txt"].Worktree == 'M'
+	}) {
+		t.Fatalf("modified files never appeared: %+v", a.gitState.status.Peek().Files)
+	}
+	a.gitState.sel.Set("alpha.txt")
+	if !pollUntil(tt, func() bool { return len(a.gitState.hunks.Peek()) == 1 }) {
+		t.Fatalf("alpha hunks never loaded: %+v", a.gitState.hunks.Peek())
+	}
+
+	a.gitState.sel.Set("beta.txt")
+	a.loadFileHunks("beta.txt")
+	if got := len(a.gitState.hunks.Peek()); got != 0 {
+		t.Fatalf("stale alpha hunks kept during beta load: %d", got)
+	}
+	if !pollUntil(tt, func() bool {
+		return a.gitState.sel.Peek() == "beta.txt" && len(a.gitState.hunks.Peek()) == 1
+	}) {
+		t.Fatalf("beta hunks never loaded: %+v", a.gitState.hunks.Peek())
+	}
+}
+
 // A real merge conflict lands in its own group with the UU code and
 // is not double-counted under Changes.
 func TestSCMConflictGroup(t *testing.T) {

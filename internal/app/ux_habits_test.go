@@ -140,13 +140,18 @@ func TestSCMAmendEnabledWithoutStagedAndPrefillsLastCommit(t *testing.T) {
 	a.setActivity("git")
 	if !pollWall(tt, 10*time.Second, func() bool {
 		cs := a.gitState.commits.Peek()
-		return len(cs) == 0 || cs[0].Subject != "await-refresh"
+		st := a.gitState.status.Peek()
+		return (len(cs) == 0 || cs[0].Subject != "await-refresh") && st != nil && st.NotRepo
 	}) {
-		t.Fatal("panel commits refresh never landed")
+		t.Fatal("panel git refresh never landed")
 	}
 	tt.Advance(150 * time.Millisecond)
-	// Seed the history after the panel's own refresh landed: an
-	// in-flight refreshCommits would otherwise overwrite it.
+	// Seed status and history after the panel's own refresh landed: an
+	// in-flight refreshGit/refreshCommits would otherwise overwrite them.
+	a.gitState.status.Set(&gitsvc.Status{
+		Branch: "main",
+		Files:  map[string]gitsvc.FileStatus{"README.md": {Staged: ' ', Worktree: 'M'}},
+	})
 	a.gitState.commits.Set([]gitsvc.LogCommit{{Hash: "abc1234", Short: "abc1234", Subject: "fix typo"}})
 	tt.Advance(50 * time.Millisecond)
 

@@ -25,6 +25,12 @@ var (
 			`<circle cx="18" cy="7.5" r="2.6" fill="#000"/>` +
 			`<path d="M6 8.1v7.8" ` + inkRound + `/>` +
 			`<path d="M18 10.1v2.9c0 3-2.5 5-6 5.7" fill="none" ` + inkRound + `/>`)
+	iconBranchOutline = iconSVG(
+		`<circle cx="6" cy="6" r="2.8" fill="none" ` + inkRound + `/>` +
+			`<circle cx="6" cy="18" r="2.8" fill="none" ` + inkRound + `/>` +
+			`<circle cx="18" cy="6" r="2.8" fill="none" ` + inkRound + `/>` +
+			`<path d="M6 8.8v6.4" fill="none" ` + inkRound + `/>` +
+			`<path d="M18 8.8A9.2 9.2 0 0 1 8.8 18" fill="none" ` + inkRound + `/>`)
 	iconSun = iconSVG(
 		`<circle cx="12" cy="12" r="3.6" fill="none" ` + inkRound + `/>` +
 			`<path d="M12 3v2.5M12 18.5V21M3 12h2.5M18.5 12H21M5.2 5.2l1.8 1.8M17 17l1.8 1.8M18.8 5.2 17 7M7 17l-1.8 1.8" ` + inkRound + `/>`)
@@ -80,6 +86,9 @@ var (
 	iconSplit = iconSVG(
 		`<rect x="3" y="4.5" width="18" height="15" rx="2" fill="none" ` + inkRound + `/>` +
 			`<path d="M12 4.5v15" fill="none" ` + inkRound + `/>`)
+	iconAlertMark = iconSVG(
+		`<path d="M12 5.2v7.6" fill="none" stroke="#000" stroke-width="3.2" stroke-linecap="round"/>` +
+			`<circle cx="12" cy="18.6" r="1.75" fill="#000"/>`)
 	iconGitGraph = iconSVG(
 		`<circle cx="6.5" cy="5.5" r="2.3" fill="none" ` + inkRound + `/>` +
 			`<circle cx="6.5" cy="18.5" r="2.3" fill="#000"/>` +

@@ -113,6 +113,12 @@ func openGitFixture(t *testing.T) (*App, *ui.Tester) {
 	tt := ui.NewTester(a.View, 1200, 800)
 	t.Cleanup(tt.Close)
 	tt.Advance(200 * time.Millisecond)
+	if !pollUntil(tt, func() bool {
+		st := a.gitState.status.Peek()
+		return st != nil && !st.NotRepo
+	}) {
+		t.Fatalf("git fixture status never loaded: %+v", a.gitState.status.Peek())
+	}
 	return a, tt
 }
 

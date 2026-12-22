@@ -200,6 +200,20 @@ func TestSCMLoadingEmptyAndOffline(t *testing.T) {
 	if !pollUntil(tt, func() bool { return tt.HasText("Not a git repository") }) {
 		t.Fatalf("not-a-repo empty pane missing; texts=%q", tt.Texts())
 	}
+	if _, ok := tt.Find("git-repo-error"); !ok {
+		t.Fatalf("not-a-repo error badge missing; texts=%q", tt.Texts())
+	}
+	for _, unwanted := range []string{
+		"Message for staged changes", "Amend", "Fetch", "Pull", "Push",
+		"Changes (0)", "COMMITS", "No file selected",
+	} {
+		if tt.HasText(unwanted) {
+			t.Fatalf("not-a-repo view still shows %q; texts=%q", unwanted, tt.Texts())
+		}
+	}
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Refresh git status"); !ok {
+		t.Fatal("not-a-repo view lost the refresh action")
+	}
 	a.gitState.loading.Set(true)
 	tt.Advance(100 * time.Millisecond)
 	if !tt.HasText("Loading git status…") {

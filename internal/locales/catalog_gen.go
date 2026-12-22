@@ -5854,6 +5854,18 @@ func (msgs Messages) ScmCommit() string {
 	return Catalog.Format(msgs.locale, "scm_commit", nil)
 }
 
+// ScmCommitLoading says "Loading commit…"
+// in the language the app shows.
+func ScmCommitLoading() string {
+	return Catalog.Say("scm_commit_loading", nil)
+}
+
+// ScmCommitLoading says "Loading commit…"
+// in the language of msgs.
+func (msgs Messages) ScmCommitLoading() string {
+	return Catalog.Format(msgs.locale, "scm_commit_loading", nil)
+}
+
 // ScmCommitCount says "Commit ({count})"
 // in the language the app shows.
 func ScmCommitCount(count string) string {
@@ -11060,6 +11072,30 @@ func GitGraphLoadingFiles() string {
 // in the language of msgs.
 func (msgs Messages) GitGraphLoadingFiles() string {
 	return Catalog.Format(msgs.locale, "git_graph_loading_files", nil)
+}
+
+// GitGraphLoadFailed says "Failed to load commit graph: {error}"
+// in the language the app shows.
+func GitGraphLoadFailed(error string) string {
+	return Catalog.Say("git_graph_load_failed", map[string]any{"error": error})
+}
+
+// GitGraphLoadFailed says "Failed to load commit graph: {error}"
+// in the language of msgs.
+func (msgs Messages) GitGraphLoadFailed(error string) string {
+	return Catalog.Format(msgs.locale, "git_graph_load_failed", map[string]any{"error": error})
+}
+
+// GitGraphDetailFailed says "Failed to load commit details: {error}"
+// in the language the app shows.
+func GitGraphDetailFailed(error string) string {
+	return Catalog.Say("git_graph_detail_failed", map[string]any{"error": error})
+}
+
+// GitGraphDetailFailed says "Failed to load commit details: {error}"
+// in the language of msgs.
+func (msgs Messages) GitGraphDetailFailed(error string) string {
+	return Catalog.Format(msgs.locale, "git_graph_detail_failed", map[string]any{"error": error})
 }
 
 // GitGraphFilesCount says "Files ({count})"

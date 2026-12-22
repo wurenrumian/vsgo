@@ -20,6 +20,7 @@ func TestCommitAndChangeRowTextsCenteredInSlot(t *testing.T) {
 	// overwrite the planted list mid-frame.
 	a.git = nil
 	a.setActivity("git")
+	a.gitState.status.Set(&gitsvc.Status{Branch: "main"})
 	a.gitState.commits.Set([]gitsvc.LogCommit{{Hash: "abc1234full", Short: "abc1234", Subject: "fix the thing", Author: "x", Date: "2026-01-01"}})
 	tt.Advance(100 * time.Millisecond)
 	row, ok := tt.Find("abc1234 fix the thing")
