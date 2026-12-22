@@ -277,6 +277,18 @@ func (a *App) editorTopBarOpen(st *editor.State) bool {
 	return st != nil && a.editorTopBars[st] > 0
 }
 
+func (a *App) editorTopBarLayoutFor(st *editor.State) *editorTopBarLayout {
+	if a.topBarLayouts == nil {
+		a.topBarLayouts = map[*editor.State]*editorTopBarLayout{}
+	}
+	if l, ok := a.topBarLayouts[st]; ok {
+		return l
+	}
+	l := newEditorTopBarLayout()
+	a.topBarLayouts[st] = l
+	return l
+}
+
 func (a *App) adjustEditorTopBar(st *editor.State, delta int) {
 	if st == nil {
 		return
@@ -300,24 +312,70 @@ func (a *App) bindStickyTopBarGuards(st *editor.State) {
 	if st == nil || st.RenderFindBar != nil || st.RenderGoToLine != nil {
 		return
 	}
+	layout := a.editorTopBarLayoutFor(st)
 	st.RenderFindBar = func(bar ui.Element, f *editor.FindBar) {
 		a.adjustEditorTopBar(st, 1)
 		if a.openFindBars == nil {
 			a.openFindBars = map[*editor.State]*editor.FindBar{}
 		}
 		a.openFindBars[st] = f
+		anim := a.bindFindBarAnim(f)
+		ui.Watch(func() bool { return f.Replacing().Get() }, func(replacing, _ bool) {
+			layout.findOpen.Set(true)
+			layout.findReplacing.Set(replacing)
+		})
 		ui.OnCleanup(func() {
 			if a.openFindBars[st] == f {
 				delete(a.openFindBars, st)
 			}
+			a.releaseFindBarAnim(f, anim)
 			a.adjustEditorTopBar(st, -1)
+			a.postRun(func() {
+				layout.findOpen.Set(false)
+				layout.findReplacing.Set(false)
+			})
 		})
-		renderEditorFindBar(bar, f, func() []editor.Binding { return st.Bindings })
+		actions := editorTopBarActions{
+			closeFind:   func() { a.requestFindClose(f) },
+			queryJump:   func() { a.scheduleFindQueryJump(st, f, anim) },
+			findStep:    func(dir int) bool { return a.findStepForState(st, dir) },
+			findCommand: func(cmd editor.Command, repeat bool) bool { return a.handleFindBarCommand(f, cmd, repeat) },
+			goToCommand: func(repeat bool) bool { return a.goToCommandForState(st, repeat) },
+		}
+		renderEditorFindBar(bar, f, func() []editor.Binding { return st.Bindings }, anim, actions)
 	}
 	st.RenderGoToLine = func(bar ui.Element, g *editor.GoToLineBar) {
 		a.adjustEditorTopBar(st, 1)
-		ui.OnCleanup(func() { a.adjustEditorTopBar(st, -1) })
-		renderEditorGoToLine(bar, g)
+		if a.openGoToBars == nil {
+			a.openGoToBars = map[*editor.State]*editor.GoToLineBar{}
+		}
+		a.openGoToBars[st] = g
+		y := ui.Untrack(func() float64 { return st.ScrollY() })
+		state := &editorGoToBarState{
+			st:     st,
+			anim:   newEditorTopBarAnim(a.topBarNow()),
+			shownY: y,
+			savedY: y,
+		}
+		a.bindGoToBarState(g, state)
+		ui.OnCleanup(func() {
+			if a.openGoToBars[st] == g {
+				delete(a.openGoToBars, st)
+			}
+			a.releaseGoToBarState(g, state)
+			a.adjustEditorTopBar(st, -1)
+		})
+		noTrack := func() bool { return st.NoScrollbars || st.FitContent }
+		actions := editorTopBarActions{
+			closeGoTo:   func() { a.cancelGoToBar(g, state) },
+			commitGoTo:  func() { a.commitGoToBar(g, state) },
+			previewGoTo: func() { a.previewGoToBar(g, state) },
+			findStep:    func(dir int) bool { return a.findStepForState(st, dir) },
+			findCommand: func(cmd editor.Command, repeat bool) bool { return a.findCommandForState(st, cmd, repeat) },
+			goToCommand: func(repeat bool) bool { return a.goToCommandForState(st, repeat) },
+		}
+		renderEditorGoToLine(bar, g, editorGoToLineOffset(layout), editorGoToLineRightInset(noTrack),
+			func() []editor.Binding { return st.Bindings }, state.anim, actions)
 	}
 }
 
