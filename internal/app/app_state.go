@@ -140,6 +140,7 @@ type kbPageState struct {
 	kbCountsMemo                *ui.Memo[kbPageCounts]
 	kbRowsMemo                  *ui.Memo[[]kbDisplayRow]
 	kbListEl                    *ui.ListElement[kbDisplayRow, string]
+	kbWriteTail                 chan struct{}
 }
 
 // promptOverlayState holds the shared text-input and symbol-rename overlays.

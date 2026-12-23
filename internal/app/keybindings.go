@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"vsgo/internal/bg"
 	ikeybindings "vsgo/internal/keybindings"
 	"vsgo/internal/locales"
 )
@@ -566,6 +567,10 @@ func rowBelongsTo(row keybindingRow, canonical string) bool {
 // filterKeybindingRaws drops rows belonging to canonical from the
 // raw list, keeping every survivor byte-identical and in order.
 func (a *App) filterKeybindingRaws(raws []json.RawMessage, canonical string) ([]json.RawMessage, error) {
+	return filterKeybindingRawsWith(raws, canonical, a.validCommandIDs())
+}
+
+func filterKeybindingRawsWith(raws []json.RawMessage, canonical string, valid map[string]bool) ([]json.RawMessage, error) {
 	data, err := json.Marshal(raws)
 	if len(raws) == 0 {
 		data = []byte("[]")
@@ -573,7 +578,7 @@ func (a *App) filterKeybindingRaws(raws []json.RawMessage, canonical string) ([]
 	if err != nil {
 		return nil, err
 	}
-	m, err := parseKeybindingModel(data, a.validCommandIDs())
+	m, err := parseKeybindingModel(data, valid)
 	if err != nil {
 		return nil, err
 	}
@@ -642,6 +647,91 @@ func (a *App) resetUserKeybinding(cmdID string) error {
 		return err
 	}
 	return writeKeybindingRaws(path, raws)
+}
+
+// setUserKeybindingAsync validates on the UI thread, then queues the
+// read-filter-write on a background goroutine so rename retries never
+// block the UI. Writes serialize through kbWriteTail.
+func (a *App) setUserKeybindingAsync(cmdID, chord string) {
+	if keybindingsPath() == "" {
+		a.toastError(locales.ToastKeybindingsError("keybindings.json path unavailable (settings disabled)"))
+		return
+	}
+	canonical, _, err := a.resolveKeybindingTarget(cmdID)
+	if err != nil {
+		a.toastError(locales.ToastKeybindingsError(err.Error()))
+		return
+	}
+	if _, ok := parseKeybindingChord(chord); !ok {
+		a.toastError(locales.ToastKeybindingsError(fmt.Sprintf("unparsable keybinding chord %q", chord)))
+		return
+	}
+	raw, err := newKeybindingRowRaw(strings.TrimSpace(chord), canonical)
+	if err != nil {
+		a.toastError(locales.ToastKeybindingsError(err.Error()))
+		return
+	}
+	a.enqueueKeybindingMutation(func(raws []json.RawMessage, valid map[string]bool) ([]json.RawMessage, error) {
+		raws, err := filterKeybindingRawsWith(raws, canonical, valid)
+		if err != nil {
+			return nil, err
+		}
+		return append(raws, raw), nil
+	})
+}
+
+// resetUserKeybindingAsync is resetUserKeybinding moved off the UI thread.
+func (a *App) resetUserKeybindingAsync(cmdID string) {
+	if keybindingsPath() == "" {
+		a.toastError(locales.ToastKeybindingsError("keybindings.json path unavailable (settings disabled)"))
+		return
+	}
+	canonical, _, err := a.resolveKeybindingTarget(cmdID)
+	if err != nil {
+		a.toastError(locales.ToastKeybindingsError(err.Error()))
+		return
+	}
+	a.enqueueKeybindingMutation(func(raws []json.RawMessage, valid map[string]bool) ([]json.RawMessage, error) {
+		return filterKeybindingRawsWith(raws, canonical, valid)
+	})
+}
+
+// enqueueKeybindingMutation serializes keybindings.json mutations on a
+// background goroutine and reports failures/reload on the UI thread.
+func (a *App) enqueueKeybindingMutation(mutate func([]json.RawMessage, map[string]bool) ([]json.RawMessage, error)) {
+	path := keybindingsPath()
+	if path == "" {
+		a.toastError(locales.ToastKeybindingsError("keybindings.json path unavailable (settings disabled)"))
+		return
+	}
+	valid := a.validCommandIDs()
+	prev := a.kbWriteTail
+	next := make(chan struct{})
+	a.kbWriteTail = next
+	bg.Go(func() {
+		if prev != nil {
+			<-prev
+		}
+		defer close(next)
+		err := func() error {
+			raws, err := readKeybindingRaws(path)
+			if err != nil {
+				return err
+			}
+			raws, err = mutate(raws, valid)
+			if err != nil {
+				return err
+			}
+			return writeKeybindingRaws(path, raws)
+		}()
+		a.postRun(func() {
+			if err != nil {
+				a.toastError(locales.ToastKeybindingsError(err.Error()))
+				return
+			}
+			a.requestKeybindingsReload()
+		})
+	})
 }
 
 // renderChord renders parsed parts back to a VS Code key string

@@ -34,23 +34,9 @@ func filterGraphCommits(commits []gitsvc.LogCommit, query string) []gitsvc.LogCo
 	if q == "" {
 		return commits
 	}
-	var out []gitsvc.LogCommit
+	out := make([]gitsvc.LogCommit, 0, len(commits))
 	for _, c := range commits {
-		if strings.Contains(strings.ToLower(c.Subject), q) ||
-			strings.Contains(strings.ToLower(c.Author), q) ||
-			strings.Contains(strings.ToLower(c.Hash), q) ||
-			strings.Contains(strings.ToLower(c.Short), q) {
-			out = append(out, c)
-			continue
-		}
-		matchedRef := false
-		for _, r := range c.Refs {
-			if strings.Contains(strings.ToLower(r.Name), q) {
-				matchedRef = true
-				break
-			}
-		}
-		if matchedRef {
+		if foldedCommitMatches(foldCommit(c), q) {
 			out = append(out, c)
 		}
 	}
@@ -65,6 +51,11 @@ func (a *App) resetGitGraphState() {
 	a.gitState.graphGen.Bump()
 	a.gitState.graphDetailGen.Bump()
 	a.gitState.graphLimit = 0
+	a.gitState.graphLoaded = false
+	a.gitState.graphStale = false
+	a.gitState.graphHead = ""
+	a.gitState.graphBranch = ""
+	a.gitState.graphStatusKnown = false
 	if a.gitState.graphCommits != nil {
 		a.gitState.graphCommits.Set(nil)
 	}
@@ -108,10 +99,35 @@ func (a *App) cancelGitGraphDetail() {
 }
 
 // openGitGraph opens or focuses the dedicated Git Graph tab in the focused
-// editor group and kicks off a fresh log load if needed.
+// editor group, reusing the cached log until a git status change marks it stale.
 func (a *App) openGitGraph() {
 	a.openTabInFocusedGroup(gitGraphGroupTab())
+	if a.gitState == nil {
+		return
+	}
+	if a.gitState.graphLoading != nil && a.gitState.graphLoading.Peek() {
+		return
+	}
+	if a.gitState.graphLoaded && !a.gitState.graphStale {
+		return
+	}
 	a.refreshGitGraph()
+}
+
+// noteGitGraphStatus invalidates the cached graph when HEAD or branch moves.
+func (a *App) noteGitGraphStatus(st *gitsvc.Status) {
+	if a.gitState == nil || st == nil || !a.gitState.graphLoaded {
+		return
+	}
+	if a.gitState.graphStatusKnown {
+		if st.Head != a.gitState.graphHead || st.Branch != a.gitState.graphBranch {
+			a.gitState.graphStale = true
+		}
+		return
+	}
+	a.gitState.graphHead = st.Head
+	a.gitState.graphBranch = st.Branch
+	a.gitState.graphStatusKnown = true
 }
 
 // refreshGitGraph loads commits for the dedicated Git Graph tab asynchronously.
@@ -150,6 +166,8 @@ func (a *App) refreshGitGraph() {
 			}
 			if err != nil {
 				a.recordOpErrorLimited("git log", "exec", start, err)
+				a.gitState.graphLoaded = len(a.gitState.graphCommits.Peek()) > 0
+				a.gitState.graphStale = true
 				if a.gitState.graphErr != nil {
 					a.gitState.graphErr.Set(err.Error())
 				}
@@ -164,6 +182,15 @@ func (a *App) refreshGitGraph() {
 			}
 			if a.gitState.graphHasMore != nil {
 				a.gitState.graphHasMore.Set(hasMore)
+			}
+			a.gitState.graphLoaded = true
+			a.gitState.graphStale = false
+			if st := a.gitState.status.Peek(); st != nil {
+				a.gitState.graphHead = st.Head
+				a.gitState.graphBranch = st.Branch
+				a.gitState.graphStatusKnown = true
+			} else {
+				a.gitState.graphStatusKnown = false
 			}
 		})
 	})

@@ -523,8 +523,11 @@ func newApp(hub *runtimeHub) *App {
 	a.gitState.graphDetailLoading = ui.NewSignal(false)
 	a.gitState.graphDetailErr = ui.NewSignal("")
 	a.gitState.graphErr = ui.NewSignal("")
+	a.gitState.graphSourceMemo = ui.NewMemoFunc(func() commitListModel {
+		return buildCommitListModel(a.gitState.graphCommits.Get())
+	}, func(x, y commitListModel) bool { return sameLogCommits(x.commits, y.commits) })
 	a.gitState.graphMemo = ui.NewMemoFunc(func() commitListModel {
-		return buildCommitListModel(filterGraphCommits(a.gitState.graphCommits.Get(), a.gitState.graphQuery.Get()))
+		return filterCommitListModel(a.gitState.graphSourceMemo.Get(), a.gitState.graphQuery.Get())
 	}, func(x, y commitListModel) bool { return sameLogCommits(x.commits, y.commits) })
 	a.gitState.unstagedNumstat = ui.NewSignalFunc[map[string]gitsvc.DiffStat](nil, maps.Equal)
 	a.gitState.hunks = ui.NewSignalFunc([]gitsvc.Hunk(nil), func(x, y []gitsvc.Hunk) bool { return slices.Equal(x, y) })

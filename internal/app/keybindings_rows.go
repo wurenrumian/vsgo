@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -293,13 +294,25 @@ func (a *App) kbResetAll() {
 	if !confirmAction(a, locales.KeybindingsResetAllConfirm(), locales.KeybindingsResetAllOk()) {
 		return
 	}
+	canonicals := make([]string, 0, len(a.kbOverrideIDs()))
 	for _, id := range a.kbOverrideIDs() {
-		if err := a.resetUserKeybinding(id); err != nil {
+		canonical, _, err := a.resolveKeybindingTarget(id)
+		if err != nil {
 			a.toastError(locales.ToastKeybindingsError(err.Error()))
 			return
 		}
+		canonicals = append(canonicals, canonical)
 	}
-	a.requestKeybindingsReload()
+	a.enqueueKeybindingMutation(func(raws []json.RawMessage, valid map[string]bool) ([]json.RawMessage, error) {
+		for _, canonical := range canonicals {
+			var err error
+			raws, err = filterKeybindingRawsWith(raws, canonical, valid)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return raws, nil
+	})
 }
 
 func (a *App) kbSourcePillEl(id string, src kbRowSource) {

@@ -754,6 +754,7 @@ func (a *App) refreshGit() {
 				return // transient refresh failure: keep previous status intact
 			}
 			a.gitState.status.Set(st)
+			a.noteGitGraphStatus(st)
 			if a.gitState.stagedNumstat != nil {
 				a.gitState.stagedNumstat.Set(stagedNS)
 				a.gitState.unstagedNumstat.Set(unstagedNS)

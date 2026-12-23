@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -303,11 +304,7 @@ func (a *App) kbCommitEditorRecording(row editorKbRow, sig *ui.Signal[ui.KeyShor
 		a.toastError(locales.ToastKeyCannotBeShortcut())
 		return
 	}
-	if err := a.setUserKeybinding(row.ID, chord); err != nil {
-		a.toastError(locales.ToastKeybindingsError(err.Error()))
-		return
-	}
-	a.requestKeybindingsReload()
+	a.setUserKeybindingAsync(row.ID, chord)
 }
 
 func (a *App) kbViewSig() *ui.Signal[int] {
@@ -472,19 +469,11 @@ func (a *App) kbCommitRecording(cmdID string, sig *ui.Signal[ui.KeyShortcut]) {
 		a.toastError(locales.ToastKeyCannotBeShortcut())
 		return
 	}
-	if err := a.setUserKeybinding(cmdID, chord); err != nil {
-		a.toastError(locales.ToastKeybindingsError(err.Error()))
-		return
-	}
-	a.requestKeybindingsReload()
+	a.setUserKeybindingAsync(cmdID, chord)
 }
 
 func (a *App) kbResetRow(cmdID string) {
-	if err := a.resetUserKeybinding(cmdID); err != nil {
-		a.toastError(locales.ToastKeybindingsError(err.Error()))
-		return
-	}
-	a.requestKeybindingsReload()
+	a.resetUserKeybindingAsync(cmdID)
 }
 
 // kbRemoveRow clears the user's binding for cmdID: a user (or two-part)
@@ -501,16 +490,6 @@ func (a *App) kbRemoveRow(cmdID string, src kbRowSource, defaultChord string) {
 		return
 	}
 	canonical, _, err := a.resolveKeybindingTarget(cmdID)
-	if err != nil {
-		a.toastError(locales.ToastKeybindingsError(err.Error()))
-		return
-	}
-	raws, err := readKeybindingRaws(path)
-	if err != nil {
-		a.toastError(locales.ToastKeybindingsError(err.Error()))
-		return
-	}
-	raws, err = a.filterKeybindingRaws(raws, canonical)
 	if err != nil {
 		a.toastError(locales.ToastKeybindingsError(err.Error()))
 		return
@@ -532,19 +511,22 @@ func (a *App) kbRemoveRow(cmdID string, src kbRowSource, defaultChord string) {
 			chords = append(chords, defaultChord)
 		}
 	}
+	unbind := make([]json.RawMessage, 0, len(chords))
 	for _, chord := range chords {
 		raw, err := newKeybindingRowRaw(chord, "-"+canonical)
 		if err != nil {
 			a.toastError(locales.ToastKeybindingsError(err.Error()))
 			return
 		}
-		raws = append(raws, raw)
+		unbind = append(unbind, raw)
 	}
-	if err := writeKeybindingRaws(path, raws); err != nil {
-		a.toastError(locales.ToastKeybindingsError(err.Error()))
-		return
-	}
-	a.requestKeybindingsReload()
+	a.enqueueKeybindingMutation(func(raws []json.RawMessage, valid map[string]bool) ([]json.RawMessage, error) {
+		raws, err := filterKeybindingRawsWith(raws, canonical, valid)
+		if err != nil {
+			return nil, err
+		}
+		return append(raws, unbind...), nil
+	})
 }
 
 func (a *App) keybindingsPanel() {

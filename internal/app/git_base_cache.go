@@ -198,8 +198,14 @@ type gitState struct {
 	graphDetailCancel  context.CancelFunc
 	graphDetailErr     *ui.Signal[string]
 	graphErr           *ui.Signal[string]
+	graphSourceMemo    *ui.Memo[commitListModel]
 	graphMemo          *ui.Memo[commitListModel]
 	graphLimit         int
+	graphLoaded        bool
+	graphStale         bool
+	graphHead          string
+	graphBranch        string
+	graphStatusKnown   bool
 	graphGen           bg.Gen
 	graphDetailGen     bg.Gen
 }

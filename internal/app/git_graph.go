@@ -2,6 +2,7 @@ package app
 
 import (
 	"slices"
+	"strings"
 	"sync/atomic"
 
 	s "github.com/egoist/mygo/style"
@@ -28,10 +29,48 @@ func sameLogCommits(x, y []gitsvc.LogCommit) bool {
 
 var commitListModelSeq atomic.Uint64
 
+// foldedCommit holds the lowercased search haystack for one commit, built
+// once per log load instead of on every filter keystroke.
+type foldedCommit struct {
+	subject string
+	author  string
+	hash    string
+	short   string
+	refs    []string
+}
+
+func foldCommit(c gitsvc.LogCommit) foldedCommit {
+	refs := make([]string, len(c.Refs))
+	for i, r := range c.Refs {
+		refs[i] = strings.ToLower(r.Name)
+	}
+	return foldedCommit{
+		subject: strings.ToLower(c.Subject),
+		author:  strings.ToLower(c.Author),
+		hash:    strings.ToLower(c.Hash),
+		short:   strings.ToLower(c.Short),
+		refs:    refs,
+	}
+}
+
+func foldedCommitMatches(f foldedCommit, q string) bool {
+	if strings.Contains(f.subject, q) || strings.Contains(f.author, q) ||
+		strings.Contains(f.hash, q) || strings.Contains(f.short, q) {
+		return true
+	}
+	for _, ref := range f.refs {
+		if strings.Contains(ref, q) {
+			return true
+		}
+	}
+	return false
+}
+
 // commitListModel is the memoized COMMITS / Git Graph input: the log and its
 // derived lane geometry, recomputed only when the log changes.
 type commitListModel struct {
 	commits   []gitsvc.LogCommit
+	folded    []foldedCommit
 	graph     []gitGraphRow
 	hashIndex map[string]int
 	lanes     int
@@ -39,6 +78,14 @@ type commitListModel struct {
 }
 
 func buildCommitListModel(commits []gitsvc.LogCommit) commitListModel {
+	folded := make([]foldedCommit, len(commits))
+	for i, c := range commits {
+		folded[i] = foldCommit(c)
+	}
+	return buildCommitListModelFolded(commits, folded)
+}
+
+func buildCommitListModelFolded(commits []gitsvc.LogCommit, folded []foldedCommit) commitListModel {
 	graph := gitGraphRows(commits)
 	hashIndex := make(map[string]int, len(commits))
 	for i, c := range commits {
@@ -57,11 +104,44 @@ func buildCommitListModel(commits []gitsvc.LogCommit) commitListModel {
 	}
 	return commitListModel{
 		commits:   commits,
+		folded:    folded,
 		graph:     graph,
 		hashIndex: hashIndex,
 		lanes:     lanes,
 		rev:       commitListModelSeq.Add(1),
 	}
+}
+
+// filterCommitListModel narrows a pre-folded model by query and rebuilds only
+// the graph for the matching subset; an empty query returns the base model.
+func filterCommitListModel(base commitListModel, query string) commitListModel {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" || len(base.commits) == 0 {
+		return base
+	}
+	folded := base.folded
+	if len(folded) != len(base.commits) {
+		folded = make([]foldedCommit, len(base.commits))
+		for i, c := range base.commits {
+			folded[i] = foldCommit(c)
+		}
+	}
+	idx := make([]int, 0, len(base.commits))
+	for i := range base.commits {
+		if foldedCommitMatches(folded[i], q) {
+			idx = append(idx, i)
+		}
+	}
+	if len(idx) == len(base.commits) {
+		return base
+	}
+	commits := make([]gitsvc.LogCommit, len(idx))
+	matched := make([]foldedCommit, len(idx))
+	for j, i := range idx {
+		commits[j] = base.commits[i]
+		matched[j] = folded[i]
+	}
+	return buildCommitListModelFolded(commits, matched)
 }
 
 // gitGraphSeg is one half-row directed segment from lane From to lane To,

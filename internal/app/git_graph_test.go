@@ -181,6 +181,28 @@ func TestFilterGraphCommits(t *testing.T) {
 	if got := filterGraphCommits(commits, "alice"); len(got) != 1 || got[0].Hash != "aaa1111" {
 		t.Fatalf("author filter = %+v, want aaa1111", got)
 	}
+	base := buildCommitListModel(commits)
+	got := filterCommitListModel(base, "ALICE")
+	if len(got.commits) != 1 || got.commits[0].Hash != "aaa1111" {
+		t.Fatalf("folded model filter = %+v, want aaa1111", got.commits)
+	}
+	if got := filterCommitListModel(base, "  "); len(got.commits) != len(base.commits) || got.rev != base.rev {
+		t.Fatalf("blank filter should reuse base model: len=%d rev=%d/%d", len(got.commits), got.rev, base.rev)
+	}
+}
+
+func TestGitGraphCacheInvalidatesOnHeadChange(t *testing.T) {
+	a := &App{gitState: &gitState{
+		graphLoaded: true, graphHead: "h1", graphBranch: "main", graphStatusKnown: true,
+	}}
+	a.noteGitGraphStatus(&gitsvc.Status{Head: "h1", Branch: "main"})
+	if a.gitState.graphStale {
+		t.Fatal("unchanged HEAD marked graph stale")
+	}
+	a.noteGitGraphStatus(&gitsvc.Status{Head: "h2", Branch: "main"})
+	if !a.gitState.graphStale {
+		t.Fatal("moved HEAD did not mark graph stale")
+	}
 }
 
 func TestGitGraphTabOpenFilterSelectInspector(t *testing.T) {
@@ -300,6 +322,49 @@ func TestGitGraphTabOpenFilterSelectInspector(t *testing.T) {
 		t.Fatal("Commit Details inspector residual after close")
 	}
 	fbAssertUntracked(t, tt)
+}
+
+func TestGitGraphOpenReusesCachedLog(t *testing.T) {
+	skipIfShort(t)
+	a, tt := openGitFixture(t)
+	dir := a.proj.T.RootAbs()
+	execGit(t, dir, false, "commit", "--allow-empty", "-qm", "graph cache seed")
+	head := execGit(t, dir, false, "rev-parse", "HEAD")
+	a.refreshGit()
+	if !pollUntil(tt, func() bool {
+		st := a.gitState.status.Peek()
+		return st != nil && st.Head == head
+	}) {
+		t.Fatalf("status did not pick up seed commit: %+v", a.gitState.status.Peek())
+	}
+	if !a.runCommandByID("git.openGraph") {
+		t.Fatal("git.openGraph command missing")
+	}
+	if !pollUntil(tt, func() bool { return a.gitState.graphLoaded && len(a.gitState.graphCommits.Peek()) > 0 }) {
+		t.Fatalf("git graph did not load: loaded=%v commits=%d", a.gitState.graphLoaded, len(a.gitState.graphCommits.Peek()))
+	}
+	obj := filepath.Join(dir, ".git", "objects", head[:2], head[2:])
+	if err := os.Chmod(obj, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(obj, []byte("corrupt"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.gitState.graphErr.Set("")
+	if !a.runCommandByID("git.openGraph") {
+		t.Fatal("git.openGraph command missing")
+	}
+	tt.Advance(150 * time.Millisecond)
+	if err := a.gitState.graphErr.Peek(); err != "" {
+		t.Fatalf("cached graph unexpectedly reloaded: %q", err)
+	}
+	a.gitState.graphStale = true
+	if !a.runCommandByID("git.openGraph") {
+		t.Fatal("git.openGraph command missing")
+	}
+	if !pollUntil(tt, func() bool { return a.gitState.graphErr.Peek() != "" }) {
+		t.Fatal("stale graph did not attempt reload")
+	}
 }
 
 func TestGitGraphLoadFailureShowsError(t *testing.T) {

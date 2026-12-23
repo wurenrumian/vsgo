@@ -224,6 +224,22 @@ func TestKeybindingsPageResetWritesFile(t *testing.T) {
 	}
 }
 
+func TestKeybindingAsyncWritesSerialize(t *testing.T) {
+	a, tt, path := kbSeedApp(t, `[]`)
+	a.setUserKeybindingAsync("workbench.action.files.saveAll", "ctrl+alt+j")
+	a.setUserKeybindingAsync("workbench.action.findInFiles", "ctrl+alt+k")
+	if !pollUntil(tt, func() bool {
+		var saveAll, find bool
+		for _, r := range readKBRows(t, path) {
+			saveAll = saveAll || (r.Key == "ctrl+alt+j" && r.Command == "workbench.action.files.saveAll")
+			find = find || (r.Key == "ctrl+alt+k" && r.Command == "workbench.action.findInFiles")
+		}
+		return saveAll && find
+	}) {
+		t.Fatalf("async keybinding writes lost a row: %+v", readKBRows(t, path))
+	}
+}
+
 // Full recording flow through the Tester: click the recorder,
 // press Ctrl+Alt+J, the chord lands in keybindings.json via
 // formatChordForFile + setUserKeybinding. A chord another
@@ -567,9 +583,10 @@ func TestKeybindingsPageRemoveAndReset(t *testing.T) {
 	if err := tt.Click(cmd.Title + " reset"); err != nil {
 		t.Fatalf("click quickOpen reset: %v; texts=%q", err, tt.Texts())
 	}
-	tt.Advance(250 * time.Millisecond)
-	if r := kbFindRow(t, a.buildKbRows(), "workbench.action.quickOpen"); r.Source != kbSrcDefault {
-		t.Errorf("after reset source = %v, want default", r.Source)
+	if !pollUntil(tt, func() bool {
+		return kbFindRow(t, a.buildKbRows(), "workbench.action.quickOpen").Source == kbSrcDefault
+	}) {
+		t.Errorf("after reset source = %v, want default", kbFindRow(t, a.buildKbRows(), "workbench.action.quickOpen").Source)
 	}
 }
 
