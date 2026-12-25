@@ -156,6 +156,46 @@ func (a *App) stateForGroupRel(g *editorGroup, rel string) *editor.State {
 	return a.ensureStateForTab(g, t)
 }
 
+// releaseEditorState cancels in-flight animations/requests and drops
+// per-state map entries for a discarded editor.State.
+func (a *App) releaseEditorState(st *editor.State) {
+	if a == nil || st == nil {
+		return
+	}
+	delete(a.wiredStates, st)
+	a.forgetLSPState(st)
+	a.cancelSearchJump(st)
+	a.cancelEditorJumpScroll(st)
+}
+
+// releaseBuffersDocs drops per-doc save signals, pending-save entries,
+// and editor-state hooks for every doc owned by bufs.
+func (a *App) releaseBuffersDocs(bufs *buffers.Manager) {
+	if a == nil || bufs == nil {
+		return
+	}
+	for _, d := range bufs.Docs() {
+		a.deleteDocSaveRev(d)
+		a.clearPendingSave(d, false)
+		delete(a.saveChainInFlight, d)
+		a.releaseEditorState(d.State)
+	}
+}
+
+// stopGroupMotion stops minimap thumb motion and releases secondary
+// editor states belonging to g before g is discarded.
+func (a *App) stopGroupMotion(g *editorGroup) {
+	if g == nil {
+		return
+	}
+	if g.minimap != nil {
+		g.minimap.stopThumbMotion()
+	}
+	for _, st := range g.States {
+		a.releaseEditorState(st)
+	}
+}
+
 // releaseTabState drops t's group view before the tab leaves g: a
 // secondary state is discarded, and a leaving primary promotes the
 // first remaining view to doc.State so edits and callbacks survive.
@@ -165,6 +205,9 @@ func (a *App) releaseTabState(g *editorGroup, t groupTab) {
 	}
 	d, ok := a.bufs.Get(t.Rel)
 	if !ok {
+		if st := g.States[t.Rel]; st != nil {
+			a.releaseEditorState(st)
+		}
 		delete(g.States, t.Rel)
 		if a.primaryGroup[t.Rel] == g.ID {
 			delete(a.primaryGroup, t.Rel)
@@ -173,7 +216,7 @@ func (a *App) releaseTabState(g *editorGroup, t groupTab) {
 	}
 	if a.primaryGroupFor(t.Rel) != g.ID {
 		if st := g.States[t.Rel]; st != nil {
-			delete(a.wiredStates, st)
+			a.releaseEditorState(st)
 		}
 		delete(g.States, t.Rel)
 		return
@@ -196,7 +239,7 @@ func (a *App) releaseTabState(g *editorGroup, t groupTab) {
 				wt.ownsPrimary = true
 				a.wireEditorState(d, wt.state)
 				if old != nil && old != wt.state {
-					delete(a.wiredStates, old)
+					a.releaseEditorState(old)
 				}
 			}
 		}
@@ -214,7 +257,7 @@ func (a *App) releaseTabState(g *editorGroup, t groupTab) {
 		a.wireEditorState(d, st)
 	}
 	if old != nil && old != st {
-		delete(a.wiredStates, old)
+		a.releaseEditorState(old)
 	}
 	delete(next.States, t.Rel)
 	delete(g.States, t.Rel)
@@ -230,7 +273,7 @@ func (a *App) dropRelState(g *editorGroup, rel string) {
 		return
 	}
 	if st := g.States[rel]; st != nil {
-		delete(a.wiredStates, st)
+		a.releaseEditorState(st)
 	}
 	delete(g.States, rel)
 	if a.primaryGroup[rel] == g.ID {
@@ -410,7 +453,7 @@ func (a *App) moveTabBetweenGroups(from, to *editorGroup, id string) bool {
 		_, toHas := to.fileTab(rel)
 		dropState := func(g *editorGroup) {
 			if st := g.States[rel]; st != nil {
-				delete(a.wiredStates, st)
+				a.releaseEditorState(st)
 			}
 			delete(g.States, rel)
 		}

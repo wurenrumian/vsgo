@@ -288,7 +288,7 @@ func (a *App) openSSHBrowser() {
 	a.sshBrowse.loading.Set(true)
 	a.sshBrowse.gen++
 	gen := a.sshBrowse.gen
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(a.rootContext())
 	a.sshBrowse.dialCancel = cancel
 	bg.Go(func() {
 		t, err := a.dialNewTransportCtx(ctx, cfg)

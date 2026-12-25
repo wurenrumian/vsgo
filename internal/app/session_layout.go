@@ -125,6 +125,7 @@ func (a *App) applySessionLayoutKnown(ses settings.Session, known []groupDiffSta
 	}
 	oldFocus := a.focusedGroupID.Peek()
 	a.cancelTabDrag()
+	walkGroups(a.layout, a.stopGroupMotion)
 	a.previewDiffID = ""
 	a.layout = nil
 	a.groupSeq = 0

@@ -343,6 +343,7 @@ func (a *App) destroyBundleMode(b *projectBundle, persist bool) bool {
 		return false
 	}
 	a.returnEditorWindowsForBundle(b)
+	a.releaseBuffersDocs(b.bufs)
 	// Generation bump + timer stop: a destroyed bundle never
 	a.cancelAutoReconnect(b, false)
 	b.baseGen.Add(1)
@@ -439,6 +440,17 @@ func (a *App) stopBackgroundTimersAndDialogs() {
 	if a.sshBrowseTransport != nil {
 		_ = a.sshBrowseTransport.Close()
 		a.sshBrowseTransport = nil
+	}
+	walkGroups(a.layout, func(g *editorGroup) {
+		if g != nil && g.minimap != nil {
+			g.minimap.stopThumbMotion()
+		}
+	})
+	for st := range a.searchJumps {
+		a.cancelSearchJump(st)
+	}
+	for st := range a.jumpScrolls {
+		a.cancelEditorJumpScroll(st)
 	}
 }
 
@@ -574,6 +586,9 @@ func (a *App) resetToWelcome() {
 	if a.lspCancel != nil {
 		a.lspCancel()
 		a.lspCancel = nil
+	}
+	if a.activeBundle == nil && a.bufs != nil {
+		a.releaseBuffersDocs(a.bufs)
 	}
 	a.lspCtx = nil
 	a.proj = nil

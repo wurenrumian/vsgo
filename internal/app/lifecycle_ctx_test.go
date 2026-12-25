@@ -201,3 +201,35 @@ func TestOpenProjectRetiresPreviousBundle(t *testing.T) {
 		t.Fatal("opening the replacement cancelled the new bundle or root")
 	}
 }
+
+func TestSSHBrowserDialCancelledByRootCtx(t *testing.T) {
+	a := New()
+	closeAppOnCleanup(t, a)
+	tt := ui.NewTester(a.View, 1280, 800)
+	t.Cleanup(tt.Close)
+	tt.Advance(100 * time.Millisecond)
+
+	a.sshHost.Set("example.com")
+	a.sshUser.Set("alice")
+	started := make(chan context.Context, 1)
+	a.dialTransportCtx = func(ctx context.Context, cfg transport.SSHConfig) (transport.Transport, error) {
+		select {
+		case started <- ctx:
+		default:
+		}
+		<-ctx.Done()
+		return nil, ctx.Err()
+	}
+
+	a.openSSHBrowser()
+	var dialCtx context.Context
+	select {
+	case dialCtx = <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("SSH browser dial never started")
+	}
+	a.cancelRoot()
+	if !ctxDone(dialCtx) {
+		t.Fatal("SSH browser dial ctx alive after root cancel")
+	}
+}

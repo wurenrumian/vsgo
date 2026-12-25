@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vsgo/internal/buffers"
+	"vsgo/internal/transport"
 )
 
 // /A1: a launch hand-off before the first View queues the
@@ -159,5 +160,83 @@ func TestOpenLaunchPathsRunningInstance(t *testing.T) {
 	}
 	if got := a.activeRel.Peek(); got != "README.md" {
 		t.Fatalf("activeRel = %q, want README.md in new project", got)
+	}
+}
+
+func TestOpenDroppedFolderOpensInDroppedUnfocusedWindow(t *testing.T) {
+	tempSettingsFile(t)
+	dir1 := writeTreeFixture(t)
+	dir2 := writeTreeFixture(t)
+	dir3 := writeTreeFixture(t)
+	hub := newRuntimeHub(settingsPath())
+	o := newWindowOrchestratorWithHub(hub)
+
+	w1 := NewWithHub(hub)
+	closeAppOnCleanup(t, w1)
+	e1 := o.ensureRegistered(w1)
+	lt1, err := transport.NewLocal(dir1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w1.openProject(lt1)
+
+	e2 := o.openWindow(w1)
+	w2 := e2.app
+	closeAppOnCleanup(t, w2)
+	lt2, err := transport.NewLocal(dir2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w2.openProject(lt2)
+
+	// Keep w1 active while dropping dir3 onto unfocused w2.
+	o.activate(e1.id)
+	w2.openDroppedPaths([]string{dir3})
+	if got := w2.projectName.Peek(); got != filepath.Clean(dir3) {
+		t.Fatalf("unfocused dropped window project = %q, want %q", got, filepath.Clean(dir3))
+	}
+	if got := w1.projectName.Peek(); got != filepath.Clean(dir1) {
+		t.Fatalf("active window project changed to %q, want %q", got, filepath.Clean(dir1))
+	}
+}
+
+func TestOpenDroppedFilesRouteToMultipleOwners(t *testing.T) {
+	tempSettingsFile(t)
+	dir1 := writeTreeFixture(t)
+	dir2 := writeTreeFixture(t)
+	dir3 := writeTreeFixture(t)
+	hub := newRuntimeHub(settingsPath())
+	o := newWindowOrchestratorWithHub(hub)
+
+	openWin := func(dir string) *App {
+		var a *App
+		if o.len() == 0 {
+			a = NewWithHub(hub)
+			o.ensureRegistered(a)
+		} else {
+			a = o.openWindow(o.entries[0].app).app
+		}
+		closeAppOnCleanup(t, a)
+		lt, err := transport.NewLocal(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		a.openProject(lt)
+		return a
+	}
+
+	w1 := openWin(dir1)
+	w2 := openWin(dir2)
+	w3 := openWin(dir3)
+
+	w3.openDroppedPaths([]string{
+		filepath.Join(dir1, "README.md"),
+		filepath.Join(dir2, "src", "top.go"),
+	})
+	if _, ok := w1.bufs.Get("README.md"); !ok {
+		t.Fatal("w1 did not open its routed dropped file README.md")
+	}
+	if _, ok := w2.bufs.Get("src/top.go"); !ok {
+		t.Fatal("w2 did not open its routed dropped file src/top.go")
 	}
 }

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -400,5 +401,44 @@ func TestGitGraphLoadFailureShowsError(t *testing.T) {
 	}
 	if tt.HasText(locales.GitGraphNoMatches()) {
 		t.Fatal("failed git graph load misreported as no matching commits")
+	}
+}
+
+func TestGitGraphCacheInvalidatesOnAheadBehindAndGitOp(t *testing.T) {
+	a, tt := openGitFixture(t)
+	a.gitState.graphLoaded = true
+	a.gitState.graphStale = false
+	a.gitState.graphHead = "abc1234"
+	a.gitState.graphBranch = "master"
+	a.gitState.graphAhead = 0
+	a.gitState.graphBehind = 0
+	a.gitState.graphStatusKnown = true
+
+	a.noteGitGraphStatus(&gitsvc.Status{Head: "abc1234", Branch: "master", Ahead: 0, Behind: 0})
+	if a.gitState.graphStale {
+		t.Fatal("identical status unexpectedly marked graph stale")
+	}
+
+	a.noteGitGraphStatus(&gitsvc.Status{Head: "abc1234", Branch: "master", Ahead: 0, Behind: 2})
+	if !a.gitState.graphStale {
+		t.Fatal("behind count change did not invalidate git graph cache")
+	}
+
+	// Staging does not mutate commits/refs; branch/network gitOp does.
+	a.gitState.graphStale = false
+	a.gitOp("Staging all", func(context.Context, *gitsvc.Service) error { return nil }, nil)
+	if !pollUntil(tt, func() bool { return a.gitState.busy.Peek() == "" }) {
+		t.Fatal("staging op did not finish")
+	}
+	if a.gitState.graphStale {
+		t.Fatal("staging-only gitOp unexpectedly invalidated git graph cache")
+	}
+
+	a.gitOp("Fetching", func(context.Context, *gitsvc.Service) error { return nil }, nil)
+	if !pollUntil(tt, func() bool { return a.gitState.busy.Peek() == "" }) {
+		t.Fatal("fetch op did not finish")
+	}
+	if !a.gitState.graphStale {
+		t.Fatal("fetch gitOp did not invalidate git graph cache")
 	}
 }

@@ -15,6 +15,7 @@ import (
 // resetLayout starts a fresh single-group layout (project open/reset).
 func (a *App) resetLayout() {
 	a.cancelTabDrag()
+	walkGroups(a.layout, a.stopGroupMotion)
 	a.previewDiffID = ""
 	a.groupSeq = 0
 	a.primaryGroup = map[string]int{}
@@ -326,9 +327,12 @@ func (a *App) removeEmptyGroup(g *editorGroup) {
 		return
 	}
 	a.layout = removeGroupNode(a.layout, g.ID)
+	if g.minimap != nil {
+		g.minimap.stopThumbMotion()
+	}
 	for rel, st := range g.States {
 		if st != nil {
-			delete(a.wiredStates, st)
+			a.releaseEditorState(st)
 		}
 		delete(g.States, rel)
 		if a.primaryGroup[rel] == g.ID {

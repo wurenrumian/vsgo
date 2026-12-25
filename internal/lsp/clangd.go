@@ -211,12 +211,16 @@ func (m *Manager) readClangdConfig(rel string) clangdConfig {
 	if dir == "" {
 		dir = "."
 	}
+	parent := m.lifeContext()
 	for {
+		if parent.Err() != nil {
+			break
+		}
 		p := ".clangd"
 		if dir != "." {
 			p = dir + "/.clangd"
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(parent, 2*time.Second)
 		data, err := m.t.Read(ctx, p)
 		cancel()
 		if err == nil {
@@ -305,7 +309,11 @@ func (m *Manager) findCompileCommands(rootRel string, cfg clangdConfig) ([]compi
 	}
 	add("compile_commands.json")
 	add("build/compile_commands.json")
+	parent := m.lifeContext()
 	for _, rel := range candidates {
+		if parent.Err() != nil {
+			return nil, false
+		}
 		if entries, ok := m.readCompileCommandsRel(rel); ok {
 			return entries, true
 		}
@@ -314,7 +322,7 @@ func (m *Manager) findCompileCommands(rootRel string, cfg clangdConfig) ([]compi
 }
 
 func (m *Manager) readCompileCommandsRel(rel string) ([]compileCommandEntry, bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(m.lifeContext(), 2*time.Second)
 	defer cancel()
 	data, err := m.t.Read(ctx, rel)
 	if err != nil {
@@ -355,7 +363,7 @@ func (e compileCommandEntry) args() []string {
 }
 
 func (m *Manager) readCompileFlags(rootRel string) []string {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(m.lifeContext(), 2*time.Second)
 	defer cancel()
 	rel := "compile_flags.txt"
 	if rootRel != "" && rootRel != "." {
@@ -427,7 +435,7 @@ func (m *Manager) resolveClangdCommand() string {
 		m.clangdProbeDone = done
 		m.clangdProbeMu.Unlock()
 
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		ctx, cancel := context.WithTimeout(m.lifeContext(), 2*time.Second)
 		out, err := m.t.Run(ctx, ".", "sh", "-c", clangdProbeScript)
 		cancel()
 		best := ""

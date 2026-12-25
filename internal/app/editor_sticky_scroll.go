@@ -277,18 +277,6 @@ func (a *App) editorTopBarOpen(st *editor.State) bool {
 	return st != nil && a.editorTopBars[st] > 0
 }
 
-func (a *App) editorTopBarLayoutFor(st *editor.State) *editorTopBarLayout {
-	if a.topBarLayouts == nil {
-		a.topBarLayouts = map[*editor.State]*editorTopBarLayout{}
-	}
-	if l, ok := a.topBarLayouts[st]; ok {
-		return l
-	}
-	l := newEditorTopBarLayout()
-	a.topBarLayouts[st] = l
-	return l
-}
-
 func (a *App) adjustEditorTopBar(st *editor.State, delta int) {
 	if st == nil {
 		return
@@ -312,7 +300,7 @@ func (a *App) bindStickyTopBarGuards(st *editor.State) {
 	if st == nil || st.RenderFindBar != nil || st.RenderGoToLine != nil {
 		return
 	}
-	layout := a.editorTopBarLayoutFor(st)
+	layout := newEditorTopBarLayout()
 	st.RenderFindBar = func(bar ui.Element, f *editor.FindBar) {
 		a.adjustEditorTopBar(st, 1)
 		if a.openFindBars == nil {

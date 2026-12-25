@@ -473,3 +473,49 @@ func TestClangdCUDAHeaderIntegration(t *testing.T) {
 		})
 	}
 }
+
+func TestClangdProbesCancelWithManagerClose(t *testing.T) {
+	ft := &flakyPOSIXProbeTransport{
+		probeOut: "/usr/bin/clangd-20\tUbuntu clangd version 20.1.8\n",
+		started:  make(chan struct{}, 1),
+		gate:     make(chan struct{}),
+	}
+	mgr := NewManager(ft)
+	done := make(chan string, 1)
+	go func() {
+		done <- mgr.resolveClangdCommand()
+	}()
+	select {
+	case <-ft.started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("clangd probe never started")
+	}
+	mgr.Close()
+	select {
+	case got := <-done:
+		if got != "" {
+			t.Fatalf("cancelled clangd probe = %q, want empty", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("resolveClangdCommand did not unblock on Manager.Close")
+	}
+
+	dir := t.TempDir()
+	lt, err := transport.NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rc := &readCountingTransport{Transport: lt}
+	mgr2 := NewManager(rc)
+	mgr2.Close()
+	_ = mgr2.readClangdConfig("a/b/c/kernel.cuh")
+	if rc.reads != 0 {
+		t.Fatalf("readClangdConfig issued %d reads after Manager.Close, want 0", rc.reads)
+	}
+	if _, ok := mgr2.findCompileCommands("a/b", clangdConfig{}); ok || rc.reads != 0 {
+		t.Fatalf("findCompileCommands issued %d reads after Manager.Close, want 0", rc.reads)
+	}
+	if flags := mgr2.readCompileFlags("."); len(flags) != 0 {
+		t.Fatalf("readCompileFlags after Manager.Close = %v, want empty", flags)
+	}
+}

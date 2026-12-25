@@ -519,6 +519,7 @@ func (a *App) rebuildBundleTransport(b *projectBundle, t transport.Transport) {
 	if b.t != nil {
 		_ = b.t.Close()
 	}
+	a.releaseBuffersDocs(b.bufs)
 	a.materializeBundle(b, t)
 	a.proj, a.bufs, a.git, a.lspm = b.proj, b.bufs, b.git, b.lspm
 	a.lspCtx, a.lspCancel = b.ctx, b.cancel

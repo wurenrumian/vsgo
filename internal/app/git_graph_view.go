@@ -55,6 +55,8 @@ func (a *App) resetGitGraphState() {
 	a.gitState.graphStale = false
 	a.gitState.graphHead = ""
 	a.gitState.graphBranch = ""
+	a.gitState.graphAhead = 0
+	a.gitState.graphBehind = 0
 	a.gitState.graphStatusKnown = false
 	if a.gitState.graphCommits != nil {
 		a.gitState.graphCommits.Set(nil)
@@ -114,19 +116,29 @@ func (a *App) openGitGraph() {
 	a.refreshGitGraph()
 }
 
-// noteGitGraphStatus invalidates the cached graph when HEAD or branch moves.
+// markGitGraphStale forces the next Git Graph open to reload commits/refs.
+func (a *App) markGitGraphStale() {
+	if a.gitState != nil && a.gitState.graphLoaded {
+		a.gitState.graphStale = true
+	}
+}
+
+// noteGitGraphStatus invalidates the cached graph when HEAD, branch, or ahead/behind moves.
 func (a *App) noteGitGraphStatus(st *gitsvc.Status) {
 	if a.gitState == nil || st == nil || !a.gitState.graphLoaded {
 		return
 	}
 	if a.gitState.graphStatusKnown {
-		if st.Head != a.gitState.graphHead || st.Branch != a.gitState.graphBranch {
+		if st.Head != a.gitState.graphHead || st.Branch != a.gitState.graphBranch ||
+			st.Ahead != a.gitState.graphAhead || st.Behind != a.gitState.graphBehind {
 			a.gitState.graphStale = true
 		}
 		return
 	}
 	a.gitState.graphHead = st.Head
 	a.gitState.graphBranch = st.Branch
+	a.gitState.graphAhead = st.Ahead
+	a.gitState.graphBehind = st.Behind
 	a.gitState.graphStatusKnown = true
 }
 
@@ -188,6 +200,8 @@ func (a *App) refreshGitGraph() {
 			if st := a.gitState.status.Peek(); st != nil {
 				a.gitState.graphHead = st.Head
 				a.gitState.graphBranch = st.Branch
+				a.gitState.graphAhead = st.Ahead
+				a.gitState.graphBehind = st.Behind
 				a.gitState.graphStatusKnown = true
 			} else {
 				a.gitState.graphStatusKnown = false

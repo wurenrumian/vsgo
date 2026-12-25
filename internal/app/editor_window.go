@@ -198,6 +198,12 @@ func (a *App) getOrCreateEditorWindow() *editorWindow {
 				a.activeEditorWindow = nil
 			}
 		})
+		ew.win.OnFileDrop(func(ev *mygo.FileDropEvent) {
+			if ew.owner == nil || ev == nil || len(ev.Paths) == 0 {
+				return
+			}
+			ew.owner.openDroppedPaths(ev.Paths)
+		})
 	}
 	return ew
 }

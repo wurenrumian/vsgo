@@ -205,6 +205,8 @@ type gitState struct {
 	graphStale         bool
 	graphHead          string
 	graphBranch        string
+	graphAhead         int
+	graphBehind        int
 	graphStatusKnown   bool
 	graphGen           bg.Gen
 	graphDetailGen     bg.Gen

@@ -59,6 +59,38 @@ func (a *App) noteRecentFile(rel string) {
 	a.mruVer.Update(func(v int) int { return v + 1 })
 }
 
+// pruneMRU drops deleted files/folders from the session MRU list and
+// persists the session when any entry was removed.
+func (a *App) pruneMRU(rels ...string) {
+	if len(a.mru) == 0 || len(rels) == 0 {
+		return
+	}
+	var next []string
+	removed := false
+	for _, r := range a.mru {
+		drop := false
+		for _, root := range rels {
+			if root != "" && relAtOrUnder(r, root) {
+				drop = true
+				break
+			}
+		}
+		if drop {
+			removed = true
+			continue
+		}
+		next = append(next, r)
+	}
+	if !removed {
+		return
+	}
+	a.mru = next
+	if a.mruVer != nil {
+		a.mruVer.Update(func(v int) int { return v + 1 })
+	}
+	a.saveSessionSoon()
+}
+
 // linePickItems is the ":" mode row: the typed line (and optional :col)
 // clamped to the active document. Empty/invalid input shows no row.
 func (a *App) linePickItems(query string) []pickItem {

@@ -292,6 +292,7 @@ func (a *App) deleteNodes(nodes []workspace.Node) {
 					a.treeAnchor = ""
 				}
 			}
+			a.pruneMRU(gone...)
 			a.invalidateTree()
 			a.refreshGitSoon()
 			if len(failed) > 0 {
@@ -349,6 +350,7 @@ func (a *App) performDeleteCaptured(ctx context.Context, t transport.Transport, 
 				a.toastMsg(locales.ToastDeleteError(err.Error()))
 				return
 			}
+			a.pruneMRU(rel)
 			a.invalidateTree()
 			a.refreshGitSoon()
 		})

@@ -33,7 +33,7 @@ func (a *App) openEditorWindow(rel string, returnGroup, returnIndex int) *editor
 	a.applyFontPrefsToState(st)
 	ew := a.getOrCreateEditorWindow()
 	if ew == nil {
-		delete(a.wiredStates, st)
+		a.releaseEditorState(st)
 		return nil
 	}
 	ew.addTab(&editorWindowTab{
@@ -94,7 +94,7 @@ func (a *App) openInEditorWindow(rel string, pos *editor.Pos) *editorWindowTab {
 	}
 	ew := a.getOrCreateEditorWindow()
 	if ew == nil {
-		delete(a.wiredStates, st)
+		a.releaseEditorState(st)
 		return nil
 	}
 	rg := 0
@@ -266,7 +266,7 @@ func (a *App) detachTabToEditorWindow(g *editorGroup, t groupTab) bool {
 // moves a promoted secondary back to its owning group.
 func (a *App) undoDetachRelease(g *editorGroup, t groupTab, d *buffers.Doc, prevDocState *editor.State, prevPrimary int, prevGroupState *editor.State, promoteTarget *editorGroup, ewSt *editor.State) {
 	if ewSt != nil && ewSt != prevDocState && ewSt != d.State {
-		delete(a.wiredStates, ewSt)
+		a.releaseEditorState(ewSt)
 	}
 	var promoted *editor.State
 	if promoteTarget != nil && prevDocState != nil && d.State != prevDocState {
@@ -322,7 +322,7 @@ func (a *App) disposeEditorWindowTabState(t *editorWindowTab) {
 		return
 	}
 	if t.doc == nil || t.state != t.doc.State {
-		delete(a.wiredStates, t.state)
+		a.releaseEditorState(t.state)
 	}
 	t.state = nil
 }
@@ -424,7 +424,7 @@ func (a *App) promoteHostViewAfterEditorTabClose(t *editorWindowTab) {
 		}
 		a.primaryGroup[t.rel] = g.ID
 		delete(g.States, t.rel)
-		delete(a.wiredStates, old)
+		a.releaseEditorState(old)
 		g.shownRel = ""
 		g.bump()
 		return

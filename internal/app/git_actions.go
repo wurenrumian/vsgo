@@ -101,6 +101,7 @@ func (a *App) gitDiscardRel(rel string) {
 					return
 				}
 				a.gitState.sel.Set("")
+				a.pruneMRU(rel)
 				a.refreshGitSoon()
 			})
 		})
@@ -191,12 +192,14 @@ func (a *App) gitCommitMessage() {
 			if amend {
 				a.gitState.amend.Set(false)
 				a.gitState.msg.Set("")
+				a.markGitGraphStale()
 				a.refreshGit()
 				a.refreshCommits()
 				a.toastMsg(locales.ToastGitAmended())
 				return
 			}
 			a.gitState.msg.Set("")
+			a.markGitGraphStale()
 			a.refreshGit()
 			a.refreshCommits()
 			a.toastMsg(locales.ToastGitCommitted())
@@ -347,6 +350,9 @@ func (a *App) gitOp(busy string, fn func(context.Context, *gitsvc.Service) error
 				return
 			}
 			a.recordOpSuccess(op, start)
+			if busy != "Staging all" && busy != "Unstaging all" {
+				a.markGitGraphStale()
+			}
 			a.refreshGit()
 			a.refreshCommits()
 			if a.gitState.branchPanel.Peek() {

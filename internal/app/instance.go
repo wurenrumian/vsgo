@@ -142,10 +142,14 @@ func (a *App) openDroppedPaths(paths []string) {
 			continue
 		}
 		abs = filepath.Clean(abs)
-		if seen[abs] {
+		key := abs
+		if caseInsensitiveLocalFS() {
+			key = strings.ToLower(abs)
+		}
+		if seen[key] {
 			continue
 		}
-		seen[abs] = true
+		seen[key] = true
 		clean = append(clean, abs)
 	}
 	if len(clean) == 0 {
@@ -153,7 +157,19 @@ func (a *App) openDroppedPaths(paths []string) {
 	}
 	t := launch.ClassifyPaths(launch.Flags{Paths: clean}, ".", launch.StatPath)
 	if t.ProjectDir != "" {
-		a.OpenLaunchPaths(t.ProjectDir, t.Files)
+		key := localSessionKey(t.ProjectDir)
+		if owner := a.ownerAppForKey(key); owner != nil && owner != a {
+			a.Orchestrator().activateSlot(owner.slotID())
+			owner.activateBundleByKey(key)
+			owner.openLaunchFiles(t.Files)
+			return
+		}
+		if a.isEditorOnly() && a.proj != nil {
+			a.openProjectLocal(t.ProjectDir)
+			a.openLaunchFiles(t.Files)
+			return
+		}
+		a.openLaunchPathsLocal(t.ProjectDir, t.Files)
 		return
 	}
 	if len(t.Files) == 0 {
@@ -163,22 +179,31 @@ func (a *App) openDroppedPaths(paths []string) {
 		a.OpenFileOnlyLaunch(t.Files, false)
 		return
 	}
-	var local, routed, external []string
+	var local, external []string
+	routedByOwner := map[*App][]string{}
+	var ownerOrder []*App
 	for _, f := range t.Files {
-		switch {
-		case a.bundleKeyForAbsFileIn(f) != "":
+		if a.bundleKeyForAbsFileIn(f) != "" {
 			local = append(local, f)
-		case a.ownerForAbsFile(f) != nil:
-			routed = append(routed, f)
-		default:
-			external = append(external, f)
+			continue
 		}
+		if owner := a.ownerForAbsFile(f); owner != nil && owner != a {
+			if _, ok := routedByOwner[owner]; !ok {
+				ownerOrder = append(ownerOrder, owner)
+			}
+			routedByOwner[owner] = append(routedByOwner[owner], f)
+			continue
+		}
+		external = append(external, f)
 	}
 	if len(local) > 0 {
 		a.openLaunchFiles(local)
 	}
-	if len(routed) > 0 {
-		a.OpenLaunchPaths("", routed)
+	for _, owner := range ownerOrder {
+		files := routedByOwner[owner]
+		a.Orchestrator().activateSlot(owner.slotID())
+		owner.activateBundleByKey(owner.bundleKeyForAbsFile(files[0]))
+		owner.openLaunchFiles(files)
 	}
 	for _, f := range external {
 		a.openExternalAbs(f)

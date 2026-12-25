@@ -120,6 +120,13 @@ func (m *Manager) logf(format string, args ...any) {
 	}
 }
 
+func (m *Manager) lifeContext() context.Context {
+	if m != nil && m.lifeCtx != nil {
+		return m.lifeCtx
+	}
+	return context.Background()
+}
+
 // Symbol is one outline entry; Line/Character in server Encoding units.
 type Symbol struct {
 	Name         string

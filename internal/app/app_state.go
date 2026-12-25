@@ -37,7 +37,6 @@ type editorGroupsState struct {
 	findBarAnims         map[*editor.FindBar]*editorTopBarAnim
 	goToBarStates        map[*editor.GoToLineBar]*editorGoToBarState
 	jumpScrolls          map[*editor.State]*editorJumpScroll
-	topBarLayouts        map[*editor.State]*editorTopBarLayout
 	groupTabBars         map[int]ui.Element
 	groupContents        map[int]ui.Element
 	tabChips             map[int]map[string]ui.Element

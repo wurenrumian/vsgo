@@ -127,6 +127,34 @@ func TestRecentFilesPersistInSession(t *testing.T) {
 	}
 }
 
+func TestDeleteFilePrunesRecentFiles(t *testing.T) {
+	a, tt := openTreeApp(t)
+	a.openRel("README.md", nil, false)
+	a.openRel("src/top.go", nil, false)
+	a.openRel("src/sub/deep.go", nil, false)
+	a.saveSessionSoon()
+
+	// Deleting a single file prunes it from MRU and persisted Session.Recent.
+	a.performDelete("README.md", false, false)
+	if !pollUntil(tt, func() bool { return !slices.Contains(a.mru, "README.md") }) {
+		t.Fatalf("deleted README.md remained in mru: %v", a.mru)
+	}
+	key := a.currentSessionKey()
+	if slices.Contains(a.settings.Sessions[key].Recent, "README.md") {
+		t.Fatalf("deleted README.md remained in Session.Recent: %v", a.settings.Sessions[key].Recent)
+	}
+
+	// Pruning a deleted directory drops all descendants while keeping order.
+	a.pruneMRU("src/sub")
+	want := []string{"src/top.go"}
+	if !slices.Equal(a.mru, want) {
+		t.Fatalf("mru after folder prune = %v, want %v", a.mru, want)
+	}
+	if got := a.settings.Sessions[key].Recent; !slices.Equal(got, want) {
+		t.Fatalf("Session.Recent after folder prune = %v, want %v", got, want)
+	}
+}
+
 // Cap 10 keeps the newest, drop the rest.
 func TestCommandRecentsCap(t *testing.T) {
 	a := New()

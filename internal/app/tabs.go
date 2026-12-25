@@ -73,11 +73,8 @@ func (a *App) closeDocNoConfirm(rel string) {
 		return
 	}
 	a.cancelAutoSaveFor(rel)
-	if d, ok := a.bufs.Get(rel); ok && d.State != nil {
-		delete(a.wiredStates, d.State)
-	}
 	if d, ok := a.bufs.Get(rel); ok {
-		a.forEachEditorState(d, a.forgetLSPState)
+		a.forEachEditorState(d, a.releaseEditorState)
 		a.deleteDocSaveRev(d)
 	}
 	if a.lspm != nil {
