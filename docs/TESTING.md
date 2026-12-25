@@ -130,6 +130,7 @@ VSGO_GALLERY=gallery go test ./internal/app -run TestScreenshotUI -count=1
 
 `release.yml` 由 `v*` tag 或 `workflow_dispatch`（必填已存在的 `tag` 输入）触发：
 `verify` 创建 draft Release；`build-all`（Linux/macOS 交叉编译）与 `setup-windows` 上传核心
-产物；`publish` 校验 `.deb`/`.rpm`/`vsgo.exe`/`vsgo-setup-*.exe`/`.tar.gz` 存在后把 draft 转正；
-`package-macos` 在 `macos-14` 上补 `.dmg`/`.pkg` 并可在转正后继续上传。无私钥时跳过
-`update-*.json` 上传；`SHA256SUMS-windows.txt` 固定 LF 换行。
+产物；`package-macos` 在 `macos-latest` 上补 `.dmg`/`.pkg`；`publish` 等待三者后校验精确资产、
+校验和与更新清单再把 draft 转正，仅显式 `workflow_dispatch` `allow_partial=true` 才允许省略
+macOS 产物并在 Release 说明标注。无私钥时跳过 `update-*.json` 上传；`SHA256SUMS-windows.txt`
+固定 LF 换行。
