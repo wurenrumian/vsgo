@@ -146,7 +146,16 @@ func TestEditorKeybindingsPageRecording(t *testing.T) {
 	if !kept {
 		t.Fatalf("unrecognized row lost; rows=%+v", readKBRows(t, path))
 	}
-	tt.Advance(200 * time.Millisecond)
+	if !pollUntil(tt, func() bool {
+		for _, r := range a.buildEditorKbRows() {
+			if r.ID == "editor.moveDown" {
+				return r.Source == kbSrcUser && r.ChordText == ui.ShortcutText(ui.Ctrl|ui.Alt, ui.KeyJ)
+			}
+		}
+		return false
+	}) {
+		t.Fatalf("moveDown row did not reload: %+v", kbFindEditorRow(t, a.buildEditorKbRows(), "editor.moveDown"))
+	}
 	row := kbFindEditorRow(t, a.buildEditorKbRows(), "editor.moveDown")
 	if row.Source != kbSrcUser || row.ChordText != ui.ShortcutText(ui.Ctrl|ui.Alt, ui.KeyJ) {
 		t.Errorf("moveDown row after record = source %v chord %q", row.Source, row.ChordText)
@@ -205,7 +214,11 @@ func TestEditorKeybindingsUnbindThenRecordSameChord(t *testing.T) {
 	if !ok {
 		t.Fatalf("recorded editor chord not written; rows=%+v", readKBRows(t, path))
 	}
-	tt.Advance(150 * time.Millisecond)
+	if !pollUntil(tt, func() bool {
+		return findEditorBinding(a.editorBindings(), ui.Ctrl, ui.KeyD, 0, 0, editor.DeleteLine)
+	}) {
+		t.Fatalf("editorBindings missing ctrl+d DeleteLine: %+v", a.editorBindings())
+	}
 	bindings := a.editorBindings()
 	if !findEditorBinding(bindings, ui.Ctrl, ui.KeyD, 0, 0, editor.DeleteLine) {
 		t.Errorf("editorBindings missing ctrl+d DeleteLine: %+v", bindings)
@@ -276,7 +289,16 @@ func TestEditorKeybindingsRemoveDefaultUnbindsAllDefaultChords(t *testing.T) {
 	if !ok {
 		t.Fatalf("remove wrote rows %+v, want %d unbind rows for %v", readKBRows(t, path), len(chords), chords)
 	}
-	tt.Advance(150 * time.Millisecond)
+	if !pollUntil(tt, func() bool {
+		for _, r := range a.buildEditorKbRows() {
+			if r.ID == id {
+				return r.Source == kbSrcUnbound && r.Parts == nil
+			}
+		}
+		return false
+	}) {
+		t.Fatalf("row after remove = %+v, want Unbound/nil", kbFindEditorRow(t, a.buildEditorKbRows(), id))
+	}
 	row := kbFindEditorRow(t, a.buildEditorKbRows(), id)
 	if row.Source != kbSrcUnbound || row.Parts != nil {
 		t.Errorf("row after remove = source %v parts %v, want Unbound/nil", row.Source, row.Parts)
@@ -301,7 +323,16 @@ func TestEditorKeybindingsRemoveDefaultUnbindsAllDefaultChords(t *testing.T) {
 	if !ok {
 		t.Fatalf("reset left unbind rows: %+v", readKBRows(t, path))
 	}
-	tt.Advance(150 * time.Millisecond)
+	if !pollUntil(tt, func() bool {
+		for _, r := range a.buildEditorKbRows() {
+			if r.ID == id {
+				return r.Source == kbSrcDefault
+			}
+		}
+		return false
+	}) {
+		t.Fatalf("row after reset = %+v, want Default", kbFindEditorRow(t, a.buildEditorKbRows(), id))
+	}
 	row = kbFindEditorRow(t, a.buildEditorKbRows(), id)
 	if row.Source != kbSrcDefault {
 		t.Errorf("row after reset = source %v, want Default", row.Source)
@@ -346,7 +377,16 @@ func TestEditorKeybindingsPageRecordingTwoPart(t *testing.T) {
 			if !ok {
 				t.Fatalf("two-part recorded chord = %+v, want key %q", readKBRows(t, path), tc.want)
 			}
-			tt.Advance(150 * time.Millisecond)
+			if !pollUntil(tt, func() bool {
+				for _, r := range a.buildEditorKbRows() {
+					if r.ID == "editor.toggleFold" {
+						return r.Source == kbSrcUser && len(r.Parts) == 2
+					}
+				}
+				return false
+			}) {
+				t.Fatalf("toggleFold row did not reload: %+v", kbFindEditorRow(t, a.buildEditorKbRows(), "editor.toggleFold"))
+			}
 			row := kbFindEditorRow(t, a.buildEditorKbRows(), "editor.toggleFold")
 			if row.Source != kbSrcUser || len(row.Parts) != 2 {
 				t.Errorf("toggleFold row after record = source %v parts %v", row.Source, row.Parts)
@@ -381,9 +421,15 @@ func TestEditorKeybindingsPageReset(t *testing.T) {
 		if !ok {
 			t.Fatalf("reset did not drop the unbind row; rows=%+v", readKBRows(t, path))
 		}
-		tt.Advance(150 * time.Millisecond)
-		if row := kbFindEditorRow(t, a.buildEditorKbRows(), "editor.toggleComment"); row.Source != kbSrcDefault {
-			t.Errorf("post-reset source = %v, want Default", row.Source)
+		if !pollUntil(tt, func() bool {
+			for _, r := range a.buildEditorKbRows() {
+				if r.ID == "editor.toggleComment" {
+					return r.Source == kbSrcDefault
+				}
+			}
+			return false
+		}) {
+			t.Errorf("post-reset source = %v, want Default", kbFindEditorRow(t, a.buildEditorKbRows(), "editor.toggleComment").Source)
 		}
 	})
 	t.Run("recorded chord", func(t *testing.T) {
@@ -401,7 +447,16 @@ func TestEditorKeybindingsPageReset(t *testing.T) {
 		if !ok {
 			t.Fatalf("recorded chord not written; rows=%+v", readKBRows(t, path))
 		}
-		tt.Advance(150 * time.Millisecond)
+		if !pollUntil(tt, func() bool {
+			for _, r := range a.buildEditorKbRows() {
+				if r.ID == "editor.moveDown" {
+					return r.Source == kbSrcUser
+				}
+			}
+			return false
+		}) {
+			t.Fatalf("recorded chord did not reload: %+v", kbFindEditorRow(t, a.buildEditorKbRows(), "editor.moveDown"))
+		}
 		a.kbPageQuery.Set("editor.moveDown")
 		tt.Advance(150 * time.Millisecond)
 		if err := tt.Click("Cursor Down reset"); err != nil {
@@ -418,7 +473,16 @@ func TestEditorKeybindingsPageReset(t *testing.T) {
 		if !ok {
 			t.Fatalf("reset did not drop the user row; rows=%+v", readKBRows(t, path))
 		}
-		tt.Advance(150 * time.Millisecond)
+		if !pollUntil(tt, func() bool {
+			for _, r := range a.buildEditorKbRows() {
+				if r.ID == "editor.moveDown" {
+					return r.Source == kbSrcDefault && partsEqual(r.Parts, []chordPart{{Mods: 0, Key: ui.KeyDown}})
+				}
+			}
+			return false
+		}) {
+			t.Fatalf("post-reset moveDown row = %+v", kbFindEditorRow(t, a.buildEditorKbRows(), "editor.moveDown"))
+		}
 		row := kbFindEditorRow(t, a.buildEditorKbRows(), "editor.moveDown")
 		if row.Source != kbSrcDefault || !partsEqual(row.Parts, []chordPart{{Mods: 0, Key: ui.KeyDown}}) {
 			t.Errorf("post-reset moveDown row = source %v parts %v", row.Source, row.Parts)

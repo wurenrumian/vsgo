@@ -218,9 +218,10 @@ func TestKeybindingsPageResetWritesFile(t *testing.T) {
 	if !ok {
 		t.Fatalf("reset did not drop the user row; file rows=%+v", readKBRows(t, path))
 	}
-	tt.Advance(150 * time.Millisecond)
-	if r := kbFindRow(t, a.buildKbRows(), "workbench.action.findInFiles"); r.Source != kbSrcDefault {
-		t.Errorf("after reset source = %v, want default", r.Source)
+	if !pollUntil(tt, func() bool {
+		return kbFindRow(t, a.buildKbRows(), "workbench.action.findInFiles").Source == kbSrcDefault
+	}) {
+		t.Errorf("after reset source = %v, want default", kbFindRow(t, a.buildKbRows(), "workbench.action.findInFiles").Source)
 	}
 }
 
@@ -457,8 +458,9 @@ func TestKeybindingsPageResetAll(t *testing.T) {
 		if !ok {
 			t.Fatalf("Reset All did not clear overrides; rows=%+v", readKBRows(t, path))
 		}
-		tt.Advance(200 * time.Millisecond)
-		if a.kbHasOverrides() {
+		if !pollUntil(tt, func() bool {
+			return !a.kbHasOverrides()
+		}) {
 			t.Fatalf("overrides remain after Reset All: %v", a.kbOverrideIDs())
 		}
 		kept := false
@@ -551,9 +553,10 @@ func TestKeybindingsPageRemoveAndReset(t *testing.T) {
 	if !ok {
 		t.Fatalf("remove did not drop the user row; rows=%+v", readKBRows(t, path))
 	}
-	tt.Advance(150 * time.Millisecond)
-	if r := kbFindRow(t, a.buildKbRows(), "workbench.action.findInFiles"); r.Source != kbSrcDefault {
-		t.Errorf("after remove source = %v, want default", r.Source)
+	if !pollUntil(tt, func() bool {
+		return kbFindRow(t, a.buildKbRows(), "workbench.action.findInFiles").Source == kbSrcDefault
+	}) {
+		t.Errorf("after remove source = %v, want default", kbFindRow(t, a.buildKbRows(), "workbench.action.findInFiles").Source)
 	}
 	// Default-only command: Remove unbinds it, Reset brings it back.
 	cmd, found := a.commandByID("workbench.action.quickOpen")
@@ -576,9 +579,10 @@ func TestKeybindingsPageRemoveAndReset(t *testing.T) {
 	if !ok {
 		t.Fatalf("remove did not write unbind row; rows=%+v", readKBRows(t, path))
 	}
-	tt.Advance(150 * time.Millisecond)
-	if r := kbFindRow(t, a.buildKbRows(), "workbench.action.quickOpen"); r.Source != kbSrcUnbound {
-		t.Fatalf("after unbind source = %v, want unbound", r.Source)
+	if !pollUntil(tt, func() bool {
+		return kbFindRow(t, a.buildKbRows(), "workbench.action.quickOpen").Source == kbSrcUnbound
+	}) {
+		t.Fatalf("after unbind source = %v, want unbound", kbFindRow(t, a.buildKbRows(), "workbench.action.quickOpen").Source)
 	}
 	if err := tt.Click(cmd.Title + " reset"); err != nil {
 		t.Fatalf("click quickOpen reset: %v; texts=%q", err, tt.Texts())
