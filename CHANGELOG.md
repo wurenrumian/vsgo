@@ -3,6 +3,24 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 格式，版本号见
 `mygo.json` 的 `version`。
 
+## [2.3.1] - 2026-12-25
+
+### 新增
+
+- **系统拖入文件/文件夹打开**：为所有主窗口及独立编辑器窗口注册 `Window.OnFileDrop`，拖入目录打开或聚焦所属项目（拖入非焦点窗口直接落在该窗口、纯编辑窗口自动升级为项目视图），拖入文件按所属项目多窗路由或以只读外部文档打开，欢迎页拖入文件走纯编辑模式。
+- **Quick Open 最近文件跨会话持久化**：`Session.Recent` 按项目持久化最近访问文件并在重启恢复时保留原顺序；文件/目录重命名与删除均同步维护 MRU。
+- **Diff 工具栏忽略空白切换**：Diff 工具栏新增空白开关按钮切换 `DiffState.IgnoreWhitespace`，补齐中英文案与 locale catalog（1131 messages）。
+
+### 优化
+
+- **快捷键异步写盘与 Git Graph 缓存**：快捷键录制/重置/解绑写盘迁入后台串行队列（`kbWriteTail`）并回 UI 重载；Git Graph 预折叠搜索字段缓存进 `commitListModel` 并按 HEAD/分支/Ahead-Behind 缓存日志，非暂存类 Git 操作与提交自动失效缓存。
+- **工程与文档卫生**：纯搬迁拆分 `gitview.go`（`gitview_refs.go` / `gitview_commit.go`）与 `editor_minimap.go`（`editor_minimap_geometry.go`），全仓手写文件保持 `≤ 900` 行；同步 `docs/ARCHITECTURE.md` 文件索引与 `docs/TESTING.md` macOS 发布门禁说明。
+
+### 修复
+
+- **编辑器状态/文档引用与帧循环生命周期泄漏**：移除只写不读永久钉住 `*editor.State` 的 `topBarLayouts`；统一 `releaseEditorState` / `releaseBuffersDocs` / `stopGroupMotion`，在关文档、移除分屏、重置/恢复布局、销毁/重建项目 bundle 与关窗时清理 `wiredStates`、`saveRevs`、`pendingSaves`、`saveChainInFlight` 并停止在途搜索跳转/平滑滚动与 minimap 缩略条帧循环。
+- **并发取消链补齐**：`internal/lsp/clangd.go` 四处配置与版本探测改为派生自 `Manager.lifeCtx` 并在取消时早退；SSH 目录浏览器拨号改为派生自应用 `rootContext()`。
+
 ## [2.3.0] - 2026-12-22
 
 ### 新增
