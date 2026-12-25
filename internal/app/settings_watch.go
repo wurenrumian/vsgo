@@ -157,6 +157,7 @@ func cloneSession(s Session) Session {
 	s.OpenFiles = slices.Clone(s.OpenFiles)
 	s.Transient = slices.Clone(s.Transient)
 	s.Expanded = slices.Clone(s.Expanded)
+	s.Recent = slices.Clone(s.Recent)
 	s.Languages = cloneStringMap(s.Languages)
 	s.Cursors = cloneCursorMap(s.Cursors)
 	s.Scrolls = cloneIntMap(s.Scrolls)

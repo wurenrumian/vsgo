@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 
+	"vsgo/internal/locales"
 	"vsgo/internal/lsp"
 	"vsgo/internal/transport"
 )
@@ -44,6 +45,23 @@ func TestDiffToolbarAndStepHunk(t *testing.T) {
 	a.toggleActiveDiffLayout()
 	if ds.Layout != editor.DiffUnified {
 		t.Fatalf("after toggle layout = %v, want DiffUnified", ds.Layout)
+	}
+	tt.Frame()
+
+	// Toggle IgnoreWhitespace from the diff toolbar.
+	if err := tt.Click(locales.DiffIgnoreWhitespace()); err != nil {
+		t.Fatalf("click ignore whitespace: %v", err)
+	}
+	tt.Frame()
+	if !ds.IgnoreWhitespace {
+		t.Fatal("IgnoreWhitespace not enabled by toolbar click")
+	}
+	if err := tt.Click(locales.DiffIgnoreWhitespace()); err != nil {
+		t.Fatalf("click ignore whitespace again: %v", err)
+	}
+	tt.Frame()
+	if ds.IgnoreWhitespace {
+		t.Fatal("IgnoreWhitespace not disabled by second toolbar click")
 	}
 
 	// Step hunk forward and backward.

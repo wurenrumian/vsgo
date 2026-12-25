@@ -475,6 +475,10 @@ func (a *App) groupDiffView(g *editorGroup, t groupTab) {
 					ds.Wrap = !ds.Wrap
 					g.bump()
 				})
+				diffToolBtn(locales.DiffIgnoreWhitespace(), locales.DiffIgnoreWhitespaceTip(), ds.IgnoreWhitespace, func() {
+					ds.IgnoreWhitespace = !ds.IgnoreWhitespace
+					g.bump()
+				})
 			}
 		})
 		if ds == nil {

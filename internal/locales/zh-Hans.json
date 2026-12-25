@@ -1070,6 +1070,8 @@
   "diff_toggle_context_tip": "展开或折叠未更改的上下文",
   "diff_wrap": "换行",
   "diff_wrap_tip": "切换差异视图自动换行",
+  "diff_ignore_whitespace": "空白",
+  "diff_ignore_whitespace_tip": "忽略差异视图中的空白改动",
   "keybindings_reset_all_confirm": "移除 keybindings.json 中的全部自定义快捷键？命令将恢复默认快捷键。",
   "keybindings_reset_all_ok": "全部重置",
   "keybindings_reset_row_tip": "从 keybindings.json 中移除此命令的条目",

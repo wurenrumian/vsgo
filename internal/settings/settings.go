@@ -176,6 +176,8 @@ type Session struct {
 	SplitSecond string            `json:"splitSecond,omitempty"`
 	SplitRatio  float64           `json:"splitRatio,omitempty"`
 	Layout      *LayoutSnapshot   `json:"layout,omitempty"`
+	// Recent: most-recently-opened project-relative files, newest first.
+	Recent []string `json:"recent,omitempty"`
 }
 
 // FileCursor: 0-based line, byte column.

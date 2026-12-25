@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/buffers"
+	"vsgo/internal/launch"
 	"vsgo/internal/transport"
 )
 
@@ -121,6 +122,67 @@ func (a *App) openLaunchRouted(projectDir string, files []string, newWindow bool
 	}
 	target.seedPendingFilePos(pos)
 	target.openLaunchPathsLocal(projectDir, files)
+}
+
+// openDroppedPaths routes files and folders dropped from the OS onto
+// a window: a dropped directory opens or focuses its project; dropped
+// files open in their owning project, as read-only externals in this
+// window when no project owns them, or through the editor-only path
+// from the welcome screen.
+func (a *App) openDroppedPaths(paths []string) {
+	var clean []string
+	seen := map[string]bool{}
+	for _, p := range paths {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		abs, err := filepath.Abs(p)
+		if err != nil {
+			continue
+		}
+		abs = filepath.Clean(abs)
+		if seen[abs] {
+			continue
+		}
+		seen[abs] = true
+		clean = append(clean, abs)
+	}
+	if len(clean) == 0 {
+		return
+	}
+	t := launch.ClassifyPaths(launch.Flags{Paths: clean}, ".", launch.StatPath)
+	if t.ProjectDir != "" {
+		a.OpenLaunchPaths(t.ProjectDir, t.Files)
+		return
+	}
+	if len(t.Files) == 0 {
+		return
+	}
+	if a.proj == nil {
+		a.OpenFileOnlyLaunch(t.Files, false)
+		return
+	}
+	var local, routed, external []string
+	for _, f := range t.Files {
+		switch {
+		case a.bundleKeyForAbsFileIn(f) != "":
+			local = append(local, f)
+		case a.ownerForAbsFile(f) != nil:
+			routed = append(routed, f)
+		default:
+			external = append(external, f)
+		}
+	}
+	if len(local) > 0 {
+		a.openLaunchFiles(local)
+	}
+	if len(routed) > 0 {
+		a.OpenLaunchPaths("", routed)
+	}
+	for _, f := range external {
+		a.openExternalAbs(f)
+	}
 }
 
 // ownerForAbsFile finds the window owning a local project that

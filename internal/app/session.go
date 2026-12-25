@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"sync"
 
 	"vsgo/internal/bg"
@@ -124,6 +125,7 @@ func (a *App) restoreSession() {
 	if !ok || a.bufs == nil {
 		return
 	}
+	recent := normalizeRecentFiles(ses.Recent)
 	for _, rel := range ses.Expanded {
 		a.treeOpen.Add(rel)
 	}
@@ -167,6 +169,11 @@ func (a *App) restoreSession() {
 			a.openRelMode(rel, nil, false, true)
 		}
 		finish()
+		if len(recent) > 0 {
+			a.mru = mergeRecentFiles(recent, a.mru)
+			a.mruVer.Update(func(v int) int { return v + 1 })
+			a.saveSessionSoon()
+		}
 	}
 	if !a.saveIsRemote() || len(rels) == 0 {
 		openAll()
@@ -236,6 +243,39 @@ func preloadSessionFiles(ctx context.Context, bufs *buffers.Manager, rels []stri
 		})
 	}
 	wg.Wait()
+	return out
+}
+
+// normalizeRecentFiles keeps non-empty, non-external rels, deduped
+// newest first, capped at mruLimit.
+func normalizeRecentFiles(in []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, rel := range in {
+		if rel == "" || seen[rel] || buffers.IsUntitledKey(rel) || buffers.IsExternalKey(rel) {
+			continue
+		}
+		seen[rel] = true
+		out = append(out, rel)
+		if len(out) == mruLimit {
+			break
+		}
+	}
+	return out
+}
+
+// mergeRecentFiles keeps primary's order and appends any extra rels
+// not already present, capped at mruLimit.
+func mergeRecentFiles(primary, extra []string) []string {
+	out := normalizeRecentFiles(primary)
+	for _, rel := range normalizeRecentFiles(extra) {
+		if len(out) >= mruLimit {
+			break
+		}
+		if !slices.Contains(out, rel) {
+			out = append(out, rel)
+		}
+	}
 	return out
 }
 
@@ -311,6 +351,7 @@ func (a *App) saveSessionSoon() {
 		SplitSecond: splitSecond,
 		SplitRatio:  splitRatio,
 		Layout:      layout,
+		Recent:      normalizeRecentFiles(a.mru),
 	}
 	a.saveSettingsSoon()
 }

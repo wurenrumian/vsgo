@@ -12874,6 +12874,30 @@ func (msgs Messages) DiffWrapTip() string {
 	return Catalog.Format(msgs.locale, "diff_wrap_tip", nil)
 }
 
+// DiffIgnoreWhitespace says "Whitespace"
+// in the language the app shows.
+func DiffIgnoreWhitespace() string {
+	return Catalog.Say("diff_ignore_whitespace", nil)
+}
+
+// DiffIgnoreWhitespace says "Whitespace"
+// in the language of msgs.
+func (msgs Messages) DiffIgnoreWhitespace() string {
+	return Catalog.Format(msgs.locale, "diff_ignore_whitespace", nil)
+}
+
+// DiffIgnoreWhitespaceTip says "Ignore Whitespace Changes in Diff"
+// in the language the app shows.
+func DiffIgnoreWhitespaceTip() string {
+	return Catalog.Say("diff_ignore_whitespace_tip", nil)
+}
+
+// DiffIgnoreWhitespaceTip says "Ignore Whitespace Changes in Diff"
+// in the language of msgs.
+func (msgs Messages) DiffIgnoreWhitespaceTip() string {
+	return Catalog.Format(msgs.locale, "diff_ignore_whitespace_tip", nil)
+}
+
 // KeybindingsResetAllConfirm says "Remove every custom keyboard shortcut from keybindings.json? Commands return to their default shortcuts."
 // in the language the app shows.
 func KeybindingsResetAllConfirm() string {

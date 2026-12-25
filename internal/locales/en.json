@@ -1070,6 +1070,8 @@
   "diff_toggle_context_tip": "Expand or Collapse Unchanged Context",
   "diff_wrap": "Wrap",
   "diff_wrap_tip": "Toggle Word Wrap in Diff",
+  "diff_ignore_whitespace": "Whitespace",
+  "diff_ignore_whitespace_tip": "Ignore Whitespace Changes in Diff",
   "keybindings_reset_all_confirm": "Remove every custom keyboard shortcut from keybindings.json? Commands return to their default shortcuts.",
   "keybindings_reset_all_ok": "Reset All",
   "keybindings_reset_row_tip": "Remove this command's rows from keybindings.json",

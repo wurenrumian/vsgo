@@ -65,6 +65,64 @@ func TestOpenLaunchPathsBeatsLastSessionRestore(t *testing.T) {
 	}
 }
 
+// OS drag-and-drop: dropped files open in their owning project, outside
+// files fall back to read-only externals, and folders open as projects.
+func TestOpenDroppedPathsRoutesFilesAndFolders(t *testing.T) {
+	a, tt := openTreeApp(t)
+	root := a.proj.T.RootAbs()
+	a.openDroppedPaths([]string{
+		filepath.Join(root, "README.md"),
+		filepath.Join(root, "src", "top.go"),
+	})
+	tt.Advance(100 * time.Millisecond)
+	if got := a.activeRel.Peek(); got != "src/top.go" {
+		t.Fatalf("activeRel after dropped files = %q, want src/top.go", got)
+	}
+	if n := len(a.tabs.Peek()); n != 2 {
+		t.Fatalf("tabs after dropped files = %d, want 2", n)
+	}
+
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	if err := os.WriteFile(outside, []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a.openDroppedPaths([]string{outside})
+	if d, ok := a.bufs.Get(buffers.KeyForExternal(outside)); !ok || !d.External() {
+		t.Fatalf("dropped outside file not opened read-only: %v", a.bufs.Docs())
+	}
+
+	a.openDroppedPaths([]string{filepath.Join(root, "does-not-exist.txt")})
+	a.openDroppedPaths(nil)
+	a.openDroppedPaths([]string{"  ", ""})
+	tt.Advance(50 * time.Millisecond)
+
+	other := writeTreeFixture(t)
+	a.openDroppedPaths([]string{other})
+	tt.Advance(100 * time.Millisecond)
+	if got := a.projectName.Peek(); got != filepath.Clean(other) {
+		t.Fatalf("projectName after dropped folder = %q, want %q", got, filepath.Clean(other))
+	}
+}
+
+// Dropping a file on the welcome window opens it through the
+// editor-only path.
+func TestOpenDroppedFileOnWelcomeOpensEditorOnly(t *testing.T) {
+	tempSettingsFile(t)
+	file := filepath.Join(t.TempDir(), "note.txt")
+	if err := os.WriteFile(file, []byte("hi\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := New()
+	closeAppOnCleanup(t, a)
+	a.openDroppedPaths([]string{file})
+	tt := ui.NewTester(a.View, 1100, 750)
+	t.Cleanup(tt.Close)
+	tt.Advance(200 * time.Millisecond)
+	if !a.isEditorOnly() || a.activeRel.Peek() != "note.txt" {
+		t.Fatalf("dropped welcome file: editorOnly=%v activeRel=%q", a.isEditorOnly(), a.activeRel.Peek())
+	}
+}
+
 // Running instance (the OnSecondInstance path): a same-root launch
 // opens files without reopening the project; an out-of-project file
 // opens read-only in the active window (D-17); a different root

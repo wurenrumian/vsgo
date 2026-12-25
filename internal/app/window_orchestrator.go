@@ -462,6 +462,12 @@ func (o *windowOrchestrator) wireWindow(w *mygo.Window, a *App) {
 	})
 	w.OnClosed(func() { o.removeEntry(e.id) })
 	w.OnFocus(func() { o.activeID = e.id })
+	w.OnFileDrop(func(ev *mygo.FileDropEvent) {
+		if a == nil || ev == nil || len(ev.Paths) == 0 {
+			return
+		}
+		a.openDroppedPaths(ev.Paths)
+	})
 }
 
 // confirmCloseFor is the per-window close verdict for a's window.

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"slices"
 	"strings"
 	"testing"
@@ -91,6 +92,38 @@ func TestCommandsPickerRecentsTopAndQueryUnaffected(t *testing.T) {
 	}
 	if n := countCmd(items, "workbench.view.search"); n != 1 {
 		t.Errorf("search appears %d times in query results, want 1", n)
+	}
+}
+
+// Session MRU persists per project: Recent survives the JSON round-trip
+// and a cold restore keeps the previous order ahead of restored opens.
+func TestRecentFilesPersistInSession(t *testing.T) {
+	a, tt := openTreeApp(t)
+	a.openRel("README.md", nil, false)
+	a.openRel("src/top.go", nil, false)
+	a.saveSessionSoon()
+	want := []string{"src/top.go", "README.md"}
+	key := a.currentSessionKey()
+	if got := a.settings.Sessions[key].Recent; !slices.Equal(got, want) {
+		t.Fatalf("session Recent = %v, want %v", got, want)
+	}
+	raw, err := json.Marshal(a.settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back Settings
+	if err := json.Unmarshal(raw, &back); err != nil {
+		t.Fatal(err)
+	}
+	if got := back.Sessions[key].Recent; !slices.Equal(got, want) {
+		t.Fatalf("JSON round-trip Recent = %v, want %v", got, want)
+	}
+	a.mru = nil
+	a.mruVer.Update(func(v int) int { return v + 1 })
+	a.restoreSession()
+	tt.Advance(100 * time.Millisecond)
+	if got := a.mru; !slices.Equal(got, want) {
+		t.Fatalf("restored mru = %v, want %v", got, want)
 	}
 }
 
