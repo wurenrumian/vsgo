@@ -69,3 +69,26 @@ func TestReadWriteRawsRoundTrip(t *testing.T) {
 		t.Fatalf("raw entry not preserved verbatim: %s", got[1])
 	}
 }
+
+func TestEdgeCasesFormatReadSplit(t *testing.T) {
+	if got := string(FormatRaws(nil)); got != "[]\n" {
+		t.Fatalf("FormatRaws(nil) = %q, want []\\n", got)
+	}
+	badPath := filepath.Join(t.TempDir(), "bad.json")
+	if err := WriteRaws(badPath, []json.RawMessage{json.RawMessage(`{"key":"ctrl+a","command":"x"}`)}); err != nil {
+		t.Fatal(err)
+	}
+	// Overwrite with empty list atomically.
+	if err := WriteRaws(badPath, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadRaws(badPath)
+	if err != nil || len(got) != 0 {
+		t.Fatalf("after empty overwrite: (%d, %v)", len(got), err)
+	}
+	for _, bad := range []string{"", "   ", "ctrl+", "ctrl+a b"} {
+		if _, _, ok := SplitKeyTokens(bad); ok {
+			t.Errorf("SplitKeyTokens(%q) = ok, want false", bad)
+		}
+	}
+}

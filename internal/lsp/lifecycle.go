@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"path"
 	"strings"
 	"sync"
@@ -166,9 +167,7 @@ func (m *Manager) SetCommandOverride(overrides map[string]string) {
 		m.CommandOverride = nil
 	} else {
 		cp := make(map[string]string, len(overrides))
-		for k, v := range overrides {
-			cp[k] = v
-		}
+		maps.Copy(cp, overrides)
 		m.CommandOverride = cp
 	}
 	m.stateMu.Unlock()
@@ -204,6 +203,8 @@ func (m *Manager) lookPathOK(command string) bool {
 }
 
 // shutdownServer: shutdown(1s) -> exit -> close stdin -> wait 2s -> cancel.
+// A watchdog closes stdin and cancels the process if the graceful handshake
+// wedges on a full stdin pipe.
 func shutdownServer(s *server) {
 	if s == nil {
 		return
@@ -212,10 +213,19 @@ func shutdownServer(s *server) {
 	s.failed.Store(true)
 	s.shuttingDown.Store(true)
 	if s.client != nil {
+		watchdog := time.AfterFunc(1500*time.Millisecond, func() {
+			if s.stdin != nil {
+				_ = s.stdin.Close()
+			}
+			if s.cancel != nil {
+				s.cancel()
+			}
+		})
 		shutCtx, cancel := context.WithTimeout(context.Background(), 1*time.Second)
 		_, _ = s.client.Call(shutCtx, "shutdown", nil)
 		cancel()
 		_ = s.client.Notify("exit", nil)
+		watchdog.Stop()
 	}
 	if s.stdin != nil {
 		_ = s.stdin.Close()
@@ -697,9 +707,26 @@ func (m *Manager) StopServers() {
 	}
 	m.mu.Unlock()
 	m.clearRestartState()
-	for _, s := range servers {
-		shutdownServer(s)
+	shutdownServers(servers)
+}
+
+func shutdownServers(servers []*server) {
+	if len(servers) == 0 {
+		return
 	}
+	if len(servers) == 1 {
+		shutdownServer(servers[0])
+		return
+	}
+	var wg sync.WaitGroup
+	for _, s := range servers {
+		wg.Add(1)
+		go func(srv *server) {
+			defer wg.Done()
+			shutdownServer(srv)
+		}(s)
+	}
+	wg.Wait()
 }
 
 // Close shuts every server down; caller cancels the SyncLoop context.
@@ -714,8 +741,6 @@ func (m *Manager) Close() {
 	m.mu.Unlock()
 	// Interrupt in-flight starts, then shut down the registered ones.
 	m.cancelStarts()
-	for _, s := range servers {
-		shutdownServer(s)
-	}
+	shutdownServers(servers)
 	m.lifeCancel()
 }

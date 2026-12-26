@@ -299,9 +299,9 @@ func parseGlobPatternFold(raw json.RawMessage, foldCase bool) (pattern, baseURI 
 		return normalizeURIPathFold(s, foldCase), "", nil
 	}
 	var rel struct {
-		BaseURI     string `json:"baseUri"`
-		DocumentURI string `json:"documentUri"`
-		Pattern     string `json:"pattern"`
+		BaseURI     json.RawMessage `json:"baseUri"`
+		DocumentURI string          `json:"documentUri"`
+		Pattern     string          `json:"pattern"`
 	}
 	if err := json.Unmarshal(raw, &rel); err != nil {
 		return "", "", err
@@ -309,7 +309,18 @@ func parseGlobPatternFold(raw json.RawMessage, foldCase bool) (pattern, baseURI 
 	if rel.Pattern == "" {
 		return "", "", fmt.Errorf("empty globPattern.pattern")
 	}
-	base := rel.BaseURI
+	var base string
+	if len(rel.BaseURI) > 0 && string(rel.BaseURI) != "null" {
+		if json.Unmarshal(rel.BaseURI, &base) != nil {
+			var wf struct {
+				URI string `json:"uri"`
+			}
+			if err := json.Unmarshal(rel.BaseURI, &wf); err != nil {
+				return "", "", err
+			}
+			base = wf.URI
+		}
+	}
 	if base == "" {
 		base = rel.DocumentURI
 	}
@@ -349,7 +360,7 @@ func parseRegisterWatchedFilesFor(params json.RawMessage, foldCase bool) (map[st
 		for _, w := range opts.Watchers {
 			pattern, baseURI, err := parseGlobPatternFold(w.GlobPattern, foldCase)
 			if err != nil {
-				return out, fmt.Errorf("registration %q: %w", reg.ID, err)
+				continue
 			}
 			kind := 0
 			if w.Kind != nil {

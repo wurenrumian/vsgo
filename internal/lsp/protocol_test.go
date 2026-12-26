@@ -153,8 +153,7 @@ func TestGoplsImplementation(t *testing.T) {
 	doc := &fakeDoc{uri: uri, buf: buf}
 	mgr := NewManager(lt)
 	defer mgr.Close()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	mgr.Track(doc)
 	go mgr.SyncLoop(ctx)
 

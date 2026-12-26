@@ -374,7 +374,7 @@ func recentsJSON(list []RecentProject) json.RawMessage {
 func TestMergePartitionsRecentUnionCappedAt8(t *testing.T) {
 	mk := func(prefix string, base int64, n int) []RecentProject {
 		var out []RecentProject
-		for i := 0; i < n; i++ {
+		for i := range n {
 			out = append(out, RecentProject{Kind: "local", Path: prefix + string(rune('0'+i)), LastOpened: base + int64(i)})
 		}
 		return out

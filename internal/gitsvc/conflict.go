@@ -60,7 +60,10 @@ func (s *Service) ConflictStages(ctx context.Context, rel string) (ConflictStage
 			if ctx.Err() != nil {
 				return ConflictStages{}, ctx.Err()
 			}
-			continue // stage absent (add/delete conflict)
+			if missingObjectError(err) {
+				continue // stage absent (add/delete conflict)
+			}
+			return ConflictStages{}, err
 		}
 		if len(data) > maxConflictStageSize {
 			return ConflictStages{}, fmt.Errorf("%w: %s stage of %s is %d bytes (limit %d)", ErrConflictTooLarge, st.label, rel, len(data), maxConflictStageSize)
@@ -81,7 +84,7 @@ func validateConflictRel(rel string) error {
 	if strings.HasPrefix(rel, "-") || strings.HasPrefix(rel, "/") || strings.ContainsRune(rel, 0) {
 		return fmt.Errorf("invalid conflict path %q", rel)
 	}
-	for _, seg := range strings.Split(rel, "/") {
+	for seg := range strings.SplitSeq(rel, "/") {
 		if seg == "." || seg == ".." {
 			return fmt.Errorf("invalid conflict path %q", rel)
 		}

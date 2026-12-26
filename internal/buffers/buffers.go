@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -52,22 +53,12 @@ var BinaryExts = []string{
 
 func IsBinaryPath(rel string) bool {
 	ext := strings.ToLower(path.Ext(rel))
-	for _, e := range BinaryExts {
-		if ext == e {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(BinaryExts, ext)
 }
 
 func IsImagePath(rel string) bool {
 	ext := strings.ToLower(path.Ext(rel))
-	for _, e := range ImageExts {
-		if ext == e {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(ImageExts, ext)
 }
 
 // ErrImageReadOnly: saving an image/binary preview.
@@ -248,10 +239,7 @@ func (m *Manager) FetchFile(ctx context.Context, rel string) ([]byte, transport.
 			return nil, info, fmt.Errorf("%s is a directory", clean)
 		}
 		if info.Size > MaxOpenSize || int64(len(data)) > MaxOpenSize {
-			size := info.Size
-			if int64(len(data)) > size {
-				size = int64(len(data))
-			}
+			size := max(int64(len(data)), info.Size)
 			return nil, info, fmt.Errorf("%w: %s is too large to edit (%d > %d bytes)", ErrTooLarge, clean, size, MaxOpenSize)
 		}
 		return data, info, nil
@@ -529,54 +517,81 @@ func (m *Manager) Save(d *Doc) error {
 	return m.SaveContext(context.Background(), d)
 }
 
-// SaveContext writes d's snapshot through the transport. The buffer is
-// only marked clean when its version is unchanged after the write, so
-// edits typed during a slow (remote) save stay dirty.
-func (m *Manager) SaveContext(ctx context.Context, d *Doc) error {
+// SaveWrite carries the written snapshot and disk stat from WriteSaveContext
+// so FinishSave can mark the buffer clean on the UI thread.
+type SaveWrite struct {
+	ver     uint64
+	hash    [sha256.Size]byte
+	n       int
+	info    transport.Info
+	hasInfo bool
+}
+
+// WriteSaveContext writes d's current snapshot over Transport off the UI thread;
+// pair with FinishSave on the UI thread.
+func (m *Manager) WriteSaveContext(ctx context.Context, d *Doc) (SaveWrite, error) {
 	m.mu.RLock()
 	rel, enc, isExt, isImg, isBin, truncated := d.Rel, d.encoding, d.External(), d.IsImage, d.IsBinary, d.Truncated
 	m.mu.RUnlock()
 	if isExt {
-		return ErrExternalReadonly
+		return SaveWrite{}, ErrExternalReadonly
 	}
 	if IsUntitledKey(rel) {
-		return ErrUntitledSave
+		return SaveWrite{}, ErrUntitledSave
 	}
 	if isImg || isBin {
-		return ErrImageReadOnly
+		return SaveWrite{}, ErrImageReadOnly
 	}
 	if truncated {
-		return ErrTruncatedReadOnly
+		return SaveWrite{}, ErrTruncatedReadOnly
 	}
-	ver := d.Buffer.Version()
 	snap := d.Buffer.Snapshot()
+	ver := snap.Version()
 	var buf bytes.Buffer
+	buf.Grow(snap.Len())
 	if _, err := snap.WriteTo(&buf); err != nil {
-		return err
+		return SaveWrite{}, err
 	}
 	if err := m.t.Write(ctx, rel, encodeText(buf.String(), enc)); err != nil {
-		return err
+		return SaveWrite{}, err
 	}
 	hash, n := bytesDigest(buf.Bytes())
-	if d.Buffer.Version() == ver {
+	info, statErr := m.t.Stat(ctx, rel)
+	return SaveWrite{ver: ver, hash: hash, n: n, info: info, hasInfo: statErr == nil}, nil
+}
+
+// FinishSave records a completed save on the UI thread, only clearing the
+// modified flag when no newer edits landed while the write was in flight.
+func (m *Manager) FinishSave(d *Doc, w SaveWrite) {
+	if d.Buffer.Version() == w.ver {
 		d.Buffer.MarkSaved()
 	}
-	info, statErr := m.t.Stat(ctx, rel)
 	m.mu.Lock()
-	d.savedHash = hash
-	d.savedLen = n
-	if statErr == nil {
-		d.DiskSize = info.Size
-		d.DiskMod = info.ModTime
+	d.savedHash = w.hash
+	d.savedLen = w.n
+	if w.hasInfo {
+		d.DiskSize = w.info.Size
+		d.DiskMod = w.info.ModTime
 	}
 	d.Conflict = false
 	m.mu.Unlock()
+}
+
+// SaveContext writes d and updates its saved state; off-UI callers should
+// prefer WriteSaveContext + FinishSave on the UI thread.
+func (m *Manager) SaveContext(ctx context.Context, d *Doc) error {
+	w, err := m.WriteSaveContext(ctx, d)
+	if err != nil {
+		return err
+	}
+	m.FinishSave(d, w)
 	return nil
 }
 
 // SaveAsWrite carries the written snapshot and target stat before the
 // manager re-keys the doc on the UI thread.
 type SaveAsWrite struct {
+	ver     uint64
 	hash    [sha256.Size]byte
 	n       int
 	info    transport.Info
@@ -629,7 +644,9 @@ func (m *Manager) WriteAsContext(ctx context.Context, d *Doc, newRel string) (Sa
 		return SaveAsWrite{}, fmt.Errorf("%s is already open", clean)
 	}
 	snap := d.Buffer.Snapshot()
+	ver := snap.Version()
 	var buf bytes.Buffer
+	buf.Grow(snap.Len())
 	if _, err := snap.WriteTo(&buf); err != nil {
 		return SaveAsWrite{}, err
 	}
@@ -638,7 +655,7 @@ func (m *Manager) WriteAsContext(ctx context.Context, d *Doc, newRel string) (Sa
 	}
 	hash, n := bytesDigest(buf.Bytes())
 	info, statErr := m.t.Stat(ctx, clean)
-	return SaveAsWrite{hash: hash, n: n, info: info, hasInfo: statErr == nil}, nil
+	return SaveAsWrite{ver: ver, hash: hash, n: n, info: info, hasInfo: statErr == nil}, nil
 }
 
 // FinishSaveAs re-keys d to newRel in place (order preserved, old file
@@ -673,7 +690,9 @@ func (m *Manager) FinishSaveAs(d *Doc, newRel string, w SaveAsWrite) error {
 	if d.State != nil {
 		d.State.Label = newRel
 	}
-	d.Buffer.MarkSaved()
+	if d.Buffer.Version() == w.ver {
+		d.Buffer.MarkSaved()
+	}
 	d.savedHash = w.hash
 	d.savedLen = w.n
 	if w.hasInfo {

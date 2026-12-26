@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,7 +23,7 @@ type proxyJumpHop struct {
 // of the form [user@]host[:port] (supporting bracketed IPv6 literals).
 func parseProxyJumpSpecs(raw string) ([]proxyJumpHop, error) {
 	var hops []proxyJumpHop
-	for _, part := range strings.Split(raw, ",") {
+	for part := range strings.SplitSeq(raw, ",") {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			continue
@@ -128,8 +129,8 @@ func dialViaProxyJump(ctx context.Context, cfg SSHConfig, targetAddr string, tim
 		agentConns []io.Closer
 	)
 	cleanup := func() {
-		for i := len(clients) - 1; i >= 0; i-- {
-			_ = clients[i].Close()
+		for _, client := range slices.Backward(clients) {
+			_ = client.Close()
 		}
 		for _, ac := range agentConns {
 			_ = ac.Close()

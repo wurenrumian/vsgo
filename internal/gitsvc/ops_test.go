@@ -11,6 +11,7 @@ import (
 	"sync"
 	"testing"
 
+	"vsgo/internal/procutil"
 	"vsgo/internal/transport"
 )
 
@@ -18,7 +19,7 @@ import (
 // user's global config, and returns stdout.
 func gitRun(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd := procutil.NoWindow(exec.Command("git", append([]string{"-C", dir}, args...)...))
 	cmd.Env = append(os.Environ(),
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
 		"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=t@example.com",
@@ -31,7 +32,7 @@ func gitRun(t *testing.T, dir string, args ...string) string {
 }
 
 func gitTry(dir string, args ...string) error {
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd := procutil.NoWindow(exec.Command("git", append([]string{"-C", dir}, args...)...))
 	cmd.Env = append(os.Environ(),
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
 		"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=t@example.com",
@@ -79,7 +80,7 @@ func buildOpsRepoTemplate() (string, error) {
 	}
 	registerTemplateDir(dir)
 	run := func(args ...string) error {
-		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd := procutil.NoWindow(exec.Command("git", append([]string{"-C", dir}, args...)...))
 		cmd.Env = append(os.Environ(),
 			"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
 			"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=t@example.com",

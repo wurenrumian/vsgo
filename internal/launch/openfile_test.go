@@ -78,11 +78,9 @@ func TestClaimOpenPathConcurrentSingleWinner(t *testing.T) {
 	var wg sync.WaitGroup
 	wins := make(chan bool, n)
 	for range n {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			wins <- c.ClaimPath(p)
-		}()
+		})
 	}
 	wg.Wait()
 	close(wins)

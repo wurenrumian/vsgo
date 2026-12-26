@@ -166,7 +166,7 @@ func listTests(bin, dir, pattern string) ([]string, error) {
 
 func parseListOutput(out []byte) []string {
 	var names []string
-	for _, line := range strings.Split(string(out), "\n") {
+	for line := range strings.SplitSeq(string(out), "\n") {
 		line = strings.TrimSpace(line)
 		if !strings.HasPrefix(line, "Test") || strings.ContainsAny(line, " \t") {
 			continue

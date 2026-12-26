@@ -4,60 +4,74 @@ import (
 	"strings"
 )
 
-// lineDiff: whole-line prefix/suffix replacement (correct for any
-// edit, O(lines)); end column in the given encoding.
+// lineDiff computes a whole-line prefix/suffix replacement without allocating
+// full line slices; end column is in the given encoding.
 func lineDiff(oldText, newText, encoding string) (startLine, endLine, endChar int, replacement string, ok bool) {
 	if oldText == newText {
 		return 0, 0, 0, "", false
 	}
-	oldLines := splitLines(oldText)
-	newLines := splitLines(newText)
+	if oldText == "" {
+		return 0, 0, 0, newText, true
+	}
 
-	prefix := 0
-	for prefix < len(oldLines) && prefix < len(newLines) && oldLines[prefix] == newLines[prefix] {
-		prefix++
+	// Longest common byte prefix, snapped back to a line boundary.
+	maxPrefix := min(len(oldText), len(newText))
+	p := 0
+	for p < maxPrefix && oldText[p] == newText[p] {
+		p++
 	}
-	suffix := 0
-	for suffix < len(oldLines)-prefix && suffix < len(newLines)-prefix &&
-		oldLines[len(oldLines)-1-suffix] == newLines[len(newLines)-1-suffix] {
-		suffix++
-	}
-	startLine = prefix
-	endLine = len(oldLines) - suffix
-	replacement = strings.Join(newLines[prefix:len(newLines)-suffix], "")
-	if endLine >= len(oldLines) {
-		// EOF: trailing newline => final empty line (len(oldLines), 0).
-		if len(oldLines) == 0 {
-			endLine, endChar = 0, 0
-		} else if strings.HasSuffix(oldText, "\n") {
-			endLine, endChar = len(oldLines), 0
+	if p > 0 {
+		if nl := strings.LastIndexByte(oldText[:p], '\n'); nl >= 0 {
+			p = nl + 1
 		} else {
-			endLine = len(oldLines) - 1
-			last := oldLines[len(oldLines)-1]
-			if encoding == "utf-8" {
-				endChar = len(last)
+			p = 0
+		}
+	}
+
+	oldRem := oldText[p:]
+	newRem := newText[p:]
+
+	// Longest common byte suffix, snapped forward to a line boundary in both texts.
+	maxSuffix := min(len(oldRem), len(newRem))
+	s := 0
+	for s < maxSuffix && oldRem[len(oldRem)-1-s] == newRem[len(newRem)-1-s] {
+		s++
+	}
+	if s > 0 {
+		onBoundary := (s == len(oldRem) || oldRem[len(oldRem)-s-1] == '\n') &&
+			(s == len(newRem) || newRem[len(newRem)-s-1] == '\n')
+		if !onBoundary {
+			if nl := strings.IndexByte(oldRem[len(oldRem)-s:], '\n'); nl >= 0 {
+				s -= nl + 1
 			} else {
-				endChar = ByteColToUTF16(last, len(last))
+				s = 0
 			}
 		}
 	}
-	return startLine, endLine, endChar, replacement, true
-}
 
-func splitLines(s string) []string {
-	if s == "" {
-		return nil
+	startLine = strings.Count(oldText[:p], "\n")
+	replacement = newRem[:len(newRem)-s]
+	oldMid := oldRem[:len(oldRem)-s]
+
+	if s > 0 {
+		endLine = startLine + strings.Count(oldMid, "\n")
+		return startLine, endLine, 0, replacement, true
 	}
-	var lines []string
-	start := 0
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\n' {
-			lines = append(lines, s[start:i+1])
-			start = i + 1
-		}
+
+	// Replacement reaches EOF.
+	if strings.HasSuffix(oldText, "\n") {
+		endLine = startLine + strings.Count(oldMid, "\n")
+		return startLine, endLine, 0, replacement, true
 	}
-	if start < len(s) {
-		lines = append(lines, s[start:])
+	endLine = startLine + strings.Count(oldMid, "\n")
+	last := oldText
+	if nl := strings.LastIndexByte(oldText, '\n'); nl >= 0 {
+		last = oldText[nl+1:]
 	}
-	return lines
+	if encoding == "utf-8" {
+		endChar = len(last)
+	} else {
+		endChar = ByteColToUTF16(last, len(last))
+	}
+	return startLine, endLine, endChar, replacement, true
 }

@@ -173,7 +173,7 @@ func WriteRaws(path string, rows []json.RawMessage) error {
 		return err
 	}
 	var renameErr error
-	for attempt := 0; attempt < 8; attempt++ {
+	for attempt := range 8 {
 		if renameErr = os.Rename(tmpName, path); renameErr == nil {
 			return nil
 		}

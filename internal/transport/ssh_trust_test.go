@@ -339,12 +339,10 @@ func TestSSHHostKeyUnknownWithExistingFile(t *testing.T) {
 		Host: "127.0.0.1", Port: port, User: "test", Password: "testpass",
 		Root: root, KnownHostsPath: kh,
 	})
-	var unk *transport.UnknownHostKeyError
-	if !errors.As(err, &unk) {
+	if _, ok := errors.AsType[*transport.UnknownHostKeyError](err); !ok {
 		t.Fatalf("err=%v, want UnknownHostKeyError", err)
 	}
-	var mism *transport.HostKeyMismatchError
-	if errors.As(err, &mism) {
+	if mism, ok := errors.AsType[*transport.HostKeyMismatchError](err); ok {
 		t.Fatalf("err misclassified as mismatch: %+v", mism)
 	}
 }

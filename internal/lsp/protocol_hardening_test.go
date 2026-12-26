@@ -220,8 +220,8 @@ func (t *s2Transport) URIToRel(uri string) (string, bool) {
 	if uri == p {
 		return ".", true
 	}
-	if strings.HasPrefix(uri, p+"/") {
-		return strings.TrimPrefix(uri, p+"/"), true
+	if after, ok := strings.CutPrefix(uri, p+"/"); ok {
+		return after, true
 	}
 	return "", false
 }
@@ -789,7 +789,7 @@ func TestConcurrentUntrackDidSaveExit(t *testing.T) {
 		t.Fatal("server did not start")
 	}
 	var wg sync.WaitGroup
-	for i := 0; i < 24; i++ {
+	for range 24 {
 		wg.Add(3)
 		go func() { defer wg.Done(); mgr.DidSave(doc.uri) }()
 		go func() { defer wg.Done(); mgr.Untrack(doc.uri) }()

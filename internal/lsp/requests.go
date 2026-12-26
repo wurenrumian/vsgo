@@ -74,10 +74,7 @@ func wordRangeAt(snap editor.Snapshot, offset int) (int, int) {
 	}
 	p := snap.Pos(offset)
 	line := snap.Line(p.Line)
-	col := p.Col
-	if col > len(line) {
-		col = len(line)
-	}
+	col := min(p.Col, len(line))
 	start := col
 	for start > 0 {
 		r, size := lastRune(line[:start])
@@ -365,10 +362,7 @@ func (m *Manager) CompletionWithExtras(ctx context.Context, uri string, offset i
 	if !explicit {
 		pos := lspPosFromOffset(snap, offset, "utf-8")
 		line := snap.Line(pos.Line)
-		col := pos.Character
-		if col > len(line) {
-			col = len(line)
-		}
+		col := min(pos.Character, len(line))
 		if ch, ok := matchCompletionTrigger(line[:col], col, s.completionTriggers); ok {
 			triggerKind = 2
 			triggerChar = ch
@@ -804,7 +798,10 @@ func parseLocations(res json.RawMessage, encoding string) ([]Location, error) {
 		Range           *rawRange `json:"range,omitempty"`
 	}
 	var links []locLink
-	if err := json.Unmarshal(res, &links); err == nil && len(links) > 0 {
+	if err := json.Unmarshal(res, &links); err == nil {
+		if len(links) == 0 {
+			return nil, nil
+		}
 		out := make([]Location, 0, len(links))
 		for _, l := range links {
 			uri := l.TargetURI

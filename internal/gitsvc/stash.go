@@ -56,7 +56,7 @@ func (s *Service) StashList(ctx context.Context) ([]StashEntry, error) {
 
 func parseStashList(out []byte) []StashEntry {
 	entries := []StashEntry{}
-	for _, line := range strings.Split(string(out), "\n") {
+	for line := range strings.SplitSeq(string(out), "\n") {
 		line = strings.TrimRight(line, "\r")
 		i := strings.Index(line, ": ")
 		if i < 0 {

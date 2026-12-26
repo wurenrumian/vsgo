@@ -131,7 +131,11 @@ func (c *rpcClient) Call(ctx context.Context, method string, params any) (json.R
 		c.mu.Lock()
 		delete(c.pending, id)
 		c.mu.Unlock()
-		_ = c.writeMessage(rpcMessage{JSONRPC: "2.0", Method: "$/cancelRequest", Params: json.RawMessage(fmt.Sprintf(`{"id":%d}`, id))})
+		// Send $/cancelRequest off-thread so a full/wedged stdin pipe cannot
+		// block caller cancellation or shutdownServer.
+		go func(cancelID int) {
+			_ = c.writeMessage(rpcMessage{JSONRPC: "2.0", Method: "$/cancelRequest", Params: json.RawMessage(fmt.Sprintf(`{"id":%d}`, cancelID))})
+		}(id)
 		return nil, ctx.Err()
 	case res := <-ch:
 		return res.result, res.err

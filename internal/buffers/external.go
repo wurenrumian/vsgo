@@ -91,12 +91,12 @@ func bytesDigestMatches(sum [sha256.Size]byte, n int, b []byte) bool {
 // ApplyExternal judges a fetched snapshot. UI thread (Buffer.Reset).
 func (m *Manager) ApplyExternal(d *Doc, snap ExternalSnapshot) ReloadResult {
 	m.mu.RLock()
-	isExt, isImg, isBin, truncated, enc, imageData, savedHash, savedLen := d.External(), d.IsImage, d.IsBinary, d.Truncated, d.encoding, d.ImageData, d.savedHash, d.savedLen
+	rel, isExt, isImg, isBin, truncated, enc, imageData, savedHash, savedLen := d.Rel, d.External(), d.IsImage, d.IsBinary, d.Truncated, d.encoding, d.ImageData, d.savedHash, d.savedLen
 	m.mu.RUnlock()
 	if isExt {
 		return ReloadNone
 	}
-	if IsUntitledKey(d.Rel) || truncated {
+	if IsUntitledKey(rel) || truncated {
 		return ReloadNone
 	}
 	info, data := snap.Info, snap.Data
@@ -269,47 +269,70 @@ func (m *Manager) CheckSaveConflictContext(ctx context.Context, d *Doc) SaveConf
 	return SaveOK
 }
 
+// ReloadFetch holds decoded disk content fetched off the UI thread;
+// apply it on the UI thread via ApplyReload.
+type ReloadFetch struct {
+	info transport.Info
+	text string
+	meta docEncoding
+}
+
+// FetchReloadContext reads and decodes d from disk off the UI thread.
+func (m *Manager) FetchReloadContext(ctx context.Context, d *Doc) (ReloadFetch, error) {
+	m.mu.RLock()
+	rel, isExt, isImg, isBin, truncated := d.Rel, d.External(), d.IsImage, d.IsBinary, d.Truncated
+	m.mu.RUnlock()
+	if isExt {
+		return ReloadFetch{}, ErrExternalReadonly
+	}
+	if IsUntitledKey(rel) {
+		return ReloadFetch{}, ErrUntitledSave
+	}
+	if isImg || isBin {
+		return ReloadFetch{}, ErrImageReadOnly
+	}
+	if truncated {
+		return ReloadFetch{}, ErrTruncatedReadOnly
+	}
+	info, err := m.t.Stat(ctx, rel)
+	if err != nil {
+		return ReloadFetch{}, err
+	}
+	if info.Size > MaxOpenSize {
+		return ReloadFetch{}, fmt.Errorf("%w: %s is too large to edit (%d > %d bytes)", ErrTooLarge, rel, info.Size, MaxOpenSize)
+	}
+	data, err := m.t.Read(ctx, rel)
+	if err != nil {
+		return ReloadFetch{}, err
+	}
+	if int64(len(data)) > MaxOpenSize {
+		return ReloadFetch{}, fmt.Errorf("%w: %s is too large to edit (%d > %d bytes)", ErrTooLarge, rel, len(data), MaxOpenSize)
+	}
+	text, meta, ok := decodeText(data)
+	if !ok {
+		return ReloadFetch{}, fmt.Errorf("%s looks like a binary file", rel)
+	}
+	return ReloadFetch{info: info, text: text, meta: meta}, nil
+}
+
+// ApplyReload installs a fetched reload into d's buffer and metadata. UI thread.
+func (m *Manager) ApplyReload(d *Doc, rf ReloadFetch) {
+	m.applyReloaded(d, rf.info, rf.text, rf.meta)
+}
+
 // Reload discards edits and loads disk via the shared decode chain. UI thread.
 func (m *Manager) Reload(d *Doc) error {
 	return m.ReloadContext(context.Background(), d)
 }
 
-// ReloadContext is Reload with a caller context; safe off the UI thread.
+// ReloadContext fetches and applies a reload; callers off the UI thread
+// should use FetchReloadContext + ApplyReload on the UI thread instead.
 func (m *Manager) ReloadContext(ctx context.Context, d *Doc) error {
-	m.mu.RLock()
-	rel, isExt, isImg, isBin, truncated := d.Rel, d.External(), d.IsImage, d.IsBinary, d.Truncated
-	m.mu.RUnlock()
-	if isExt {
-		return ErrExternalReadonly
-	}
-	if IsUntitledKey(rel) {
-		return ErrUntitledSave
-	}
-	if isImg || isBin {
-		return ErrImageReadOnly
-	}
-	if truncated {
-		return ErrTruncatedReadOnly
-	}
-	info, err := m.t.Stat(ctx, rel)
+	rf, err := m.FetchReloadContext(ctx, d)
 	if err != nil {
 		return err
 	}
-	if info.Size > MaxOpenSize {
-		return fmt.Errorf("%w: %s is too large to edit (%d > %d bytes)", ErrTooLarge, rel, info.Size, MaxOpenSize)
-	}
-	data, err := m.t.Read(ctx, rel)
-	if err != nil {
-		return err
-	}
-	if int64(len(data)) > MaxOpenSize {
-		return fmt.Errorf("%w: %s is too large to edit (%d > %d bytes)", ErrTooLarge, rel, len(data), MaxOpenSize)
-	}
-	text, meta, ok := decodeText(data)
-	if !ok {
-		return fmt.Errorf("%s looks like a binary file", rel)
-	}
-	m.applyReloaded(d, info, text, meta)
+	m.ApplyReload(d, rf)
 	return nil
 }
 

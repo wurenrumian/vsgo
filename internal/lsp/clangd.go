@@ -100,11 +100,20 @@ func (m *Manager) clangdCUDACommandFor(srv *server, rootRel, rel, abs string) (a
 	entries, hasCDB := m.findCompileCommandsCached(srv, rootRel, cfg)
 	if hasCDB {
 		for _, e := range entries {
-			args := e.args()
 			dir := e.Directory
 			if dir == "" {
 				dir = hostDir(abs)
 			}
+			if e.File != "" {
+				candidate := e.File
+				if !isHostAbs(candidate) {
+					candidate = joinHostPath(dir, candidate)
+				}
+				if !sameHostPath(candidate, abs) {
+					continue
+				}
+			}
+			args := e.args()
 			idx := findTargetIndex(args, dir, abs)
 			if len(args) == 0 || idx < 0 {
 				continue
@@ -237,7 +246,7 @@ func (m *Manager) readClangdConfig(rel string) clangdConfig {
 
 func parseClangdYAML(text, dirRel string, cfg *clangdConfig) {
 	prevDashX := false
-	for _, raw := range strings.Split(text, "\n") {
+	for raw := range strings.SplitSeq(text, "\n") {
 		if idx := strings.IndexByte(raw, '#'); idx >= 0 {
 			raw = raw[:idx]
 		}
@@ -245,9 +254,9 @@ func parseClangdYAML(text, dirRel string, cfg *clangdConfig) {
 		if line == "" {
 			continue
 		}
-		if strings.HasPrefix(line, "CompilationDatabase:") {
+		if after, ok := strings.CutPrefix(line, "CompilationDatabase:"); ok {
 			if cfg.cdbDirRel == "" && !cfg.cdbDisabled {
-				val := strings.TrimSpace(strings.TrimPrefix(line, "CompilationDatabase:"))
+				val := strings.TrimSpace(after)
 				val = strings.Trim(val, `"'`)
 				switch strings.ToLower(val) {
 				case "", "ancestors":
@@ -321,11 +330,16 @@ func (m *Manager) findCompileCommands(rootRel string, cfg clangdConfig) ([]compi
 	return nil, false
 }
 
+const maxCompileCommandsBytes = 32 << 20 // 32 MiB cap to avoid OOM on huge CDBs
+
 func (m *Manager) readCompileCommandsRel(rel string) ([]compileCommandEntry, bool) {
 	ctx, cancel := context.WithTimeout(m.lifeContext(), 2*time.Second)
 	defer cancel()
+	if info, err := m.t.Stat(ctx, rel); err == nil && info.Size > maxCompileCommandsBytes {
+		return nil, false
+	}
 	data, err := m.t.Read(ctx, rel)
-	if err != nil {
+	if err != nil || len(data) > maxCompileCommandsBytes {
 		return nil, false
 	}
 	var entries []compileCommandEntry
@@ -338,7 +352,13 @@ func (m *Manager) readCompileCommandsRel(rel string) ([]compileCommandEntry, boo
 func cdbHasCUDAEntry(entries []compileCommandEntry) bool {
 	for _, e := range entries {
 		ext := strings.ToLower(path.Ext(strings.ReplaceAll(e.File, "\\", "/")))
-		if ext == ".cu" || ext == ".cuh" || hasCUDAFlag(e.args()) {
+		if ext == ".cu" || ext == ".cuh" {
+			return true
+		}
+		if len(e.Arguments) == 0 && e.Command != "" && !strings.Contains(e.Command, "cuda") && !strings.Contains(e.Command, "nvcc") {
+			continue
+		}
+		if hasCUDAFlag(e.args()) {
 			return true
 		}
 	}
@@ -374,7 +394,7 @@ func (m *Manager) readCompileFlags(rootRel string) []string {
 		return nil
 	}
 	var out []string
-	for _, line := range strings.Split(string(data), "\n") {
+	for line := range strings.SplitSeq(string(data), "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || strings.HasPrefix(line, "#") || strings.HasPrefix(line, "//") {
 			continue
@@ -458,7 +478,7 @@ func (m *Manager) resolveClangdCommand() string {
 func pickBestClangd(probeOut string) string {
 	bestCmd := ""
 	bestMajor := -1
-	for _, line := range strings.Split(probeOut, "\n") {
+	for line := range strings.SplitSeq(probeOut, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" {
 			continue

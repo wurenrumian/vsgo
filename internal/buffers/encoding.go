@@ -9,6 +9,7 @@ import (
 	"golang.org/x/text/encoding/charmap"
 	"golang.org/x/text/encoding/simplifiedchinese"
 	"golang.org/x/text/encoding/unicode"
+	"golang.org/x/text/transform"
 )
 
 // On-disk coding: buffer holds UTF-8/LF; Save reproduces the recorded
@@ -193,19 +194,21 @@ func encodeText(text string, meta docEncoding) []byte {
 	case encUTF16LE, encUTF16BE:
 		order := unicode.LittleEndian
 		bom := utf16LEBOM
+		repl := []byte{'?', 0}
 		if meta.kind == encUTF16BE {
 			order = unicode.BigEndian
 			bom = utf16BEBOM
+			repl = []byte{0, '?'}
 		}
-		body := encodeRunes(unicode.UTF16(order, unicode.IgnoreBOM).NewEncoder(), text)
+		body := encodeRunes(unicode.UTF16(order, unicode.IgnoreBOM).NewEncoder(), text, repl)
 		if meta.bom {
 			return append(append([]byte{}, bom...), body...)
 		}
 		return body
 	case encGBK:
-		return encodeRunes(simplifiedchinese.GBK.NewEncoder(), text)
+		return encodeRunes(simplifiedchinese.GBK.NewEncoder(), text, []byte{'?'})
 	case encWindows1252:
-		return encodeRunes(charmap.Windows1252.NewEncoder(), text)
+		return encodeRunes(charmap.Windows1252.NewEncoder(), text, []byte{'?'})
 	default: // encUTF8
 		body := []byte(text)
 		if meta.bom {
@@ -215,19 +218,37 @@ func encodeText(text string, meta docEncoding) []byte {
 	}
 }
 
-// encodeRunes falls back rune-by-rune with '?' on encoder error.
-func encodeRunes(enc *encoding.Encoder, text string) []byte {
-	if out, err := enc.Bytes([]byte(text)); err == nil {
+// encodeRunes encodes text streaming via Transform, substituting repl on
+// any unrepresentable rune without per-rune heap allocations.
+func encodeRunes(enc *encoding.Encoder, text string, repl []byte) []byte {
+	src := []byte(text)
+	if out, err := enc.Bytes(src); err == nil {
 		return out
 	}
 	var buf bytes.Buffer
-	for _, r := range text {
-		out, err := enc.Bytes([]byte(string(r)))
-		if err != nil {
-			buf.WriteByte('?')
+	buf.Grow(len(src))
+	var dst [4096]byte
+	enc.Reset()
+	for len(src) > 0 {
+		nDst, nSrc, err := enc.Transform(dst[:], src, true)
+		if nDst > 0 {
+			buf.Write(dst[:nDst])
+		}
+		src = src[nSrc:]
+		if err == nil {
+			break
+		}
+		if err == transform.ErrShortDst {
 			continue
 		}
-		buf.Write(out)
+		// Skip one unrepresentable rune and emit the target encoding's '?'.
+		_, size := utf8.DecodeRune(src)
+		if size <= 0 {
+			size = 1
+		}
+		src = src[size:]
+		buf.Write(repl)
+		enc.Reset()
 	}
 	return buf.Bytes()
 }

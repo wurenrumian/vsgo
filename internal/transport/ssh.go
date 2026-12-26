@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -200,8 +201,8 @@ func relBetween(from, to string) (string, error) {
 		return ".", nil
 	}
 	prefix := strings.TrimSuffix(from, "/") + "/"
-	if strings.HasPrefix(to, prefix) {
-		return strings.TrimPrefix(to, prefix), nil
+	if after, ok := strings.CutPrefix(to, prefix); ok {
+		return after, nil
 	}
 	return "", fmt.Errorf("outside root")
 }
@@ -227,8 +228,8 @@ func (s *SSH) closeInternal() error {
 		if s.sftp != nil {
 			_ = s.sftp.Close()
 		}
-		for i := len(s.jumpConns) - 1; i >= 0; i-- {
-			_ = s.jumpConns[i].Close()
+		for _, v := range slices.Backward(s.jumpConns) {
+			_ = v.Close()
 		}
 		if s.agentConn != nil {
 			_ = s.agentConn.Close()

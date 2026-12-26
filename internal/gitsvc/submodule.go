@@ -16,7 +16,7 @@ type Submodule struct {
 // ParseSubmoduleStatus parses `git submodule status --recursive` output.
 func ParseSubmoduleStatus(out []byte) []Submodule {
 	var subs []Submodule
-	for _, line := range strings.Split(string(out), "\n") {
+	for line := range strings.SplitSeq(string(out), "\n") {
 		line = strings.TrimRight(line, "\r")
 		if strings.TrimSpace(line) == "" {
 			continue

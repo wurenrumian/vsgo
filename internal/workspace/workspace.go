@@ -105,23 +105,37 @@ func (p *Project) ChildrenCtx(ctx context.Context, rel string) []Node {
 
 // kidsOf builds a directory's sorted, .git-pruned child list.
 func kidsOf(rel string, ents []transport.DirEntry) []Node {
-	kids := make([]Node, 0, len(ents))
+	type keyed struct {
+		node  Node
+		lower string
+	}
+	items := make([]keyed, 0, len(ents))
 	for _, e := range ents {
 		if e.Name == ".git" {
 			continue
 		}
 		childRel := e.Name
-		if rel != "." {
+		if rel != "." && rel != "" {
 			childRel = rel + "/" + e.Name
 		}
-		kids = append(kids, Node{Rel: childRel, Name: e.Name, IsDir: e.IsDir})
+		items = append(items, keyed{
+			node:  Node{Rel: childRel, Name: e.Name, IsDir: e.IsDir},
+			lower: strings.ToLower(e.Name),
+		})
 	}
-	sort.Slice(kids, func(i, j int) bool {
-		if kids[i].IsDir != kids[j].IsDir {
-			return kids[i].IsDir
+	sort.Slice(items, func(i, j int) bool {
+		if items[i].node.IsDir != items[j].node.IsDir {
+			return items[i].node.IsDir
 		}
-		return strings.ToLower(kids[i].Name) < strings.ToLower(kids[j].Name)
+		if items[i].lower != items[j].lower {
+			return items[i].lower < items[j].lower
+		}
+		return items[i].node.Name < items[j].node.Name
 	})
+	kids := make([]Node, len(items))
+	for i, it := range items {
+		kids[i] = it.node
+	}
 	return kids
 }
 

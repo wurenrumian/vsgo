@@ -61,10 +61,7 @@ func UTF16ColToByteCol(line string, u16 int) int {
 		}
 		units += n
 		if units == u16 {
-			end := i + size
-			if end > len(line) {
-				end = len(line)
-			}
+			end := min(i+size, len(line))
 			return end
 		}
 		i += size

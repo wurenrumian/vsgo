@@ -235,16 +235,14 @@ func TestProjectPrefixConcurrentAccess(t *testing.T) {
 	ctx := context.Background()
 	var wg sync.WaitGroup
 	for range 8 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 10 {
 				_ = svc.projectPrefix(ctx)
 				_, _ = svc.toProject("sub/f.txt")
 				_ = svc.toRepo("f.txt")
 				_ = svc.Refresh(ctx)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if got := svc.projectPrefix(ctx); got != "sub" {

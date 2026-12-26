@@ -21,6 +21,7 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 
 	"vsgo/internal/lsp"
+	"vsgo/internal/procutil"
 	"vsgo/internal/transport"
 )
 
@@ -120,8 +121,8 @@ func handleSession(ch ssh.Channel, requests <-chan *ssh.Request) {
 // single quotes (the client's shellQuote inverse for simple tokens).
 func splitExec(cmd string) (dir string, tokens []string) {
 	rest := cmd
-	if strings.HasPrefix(rest, "cd -- ") {
-		rest = strings.TrimPrefix(rest, "cd -- ")
+	if after, ok := strings.CutPrefix(rest, "cd -- "); ok {
+		rest = after
 		// shellQuote leaves safe paths unquoted, so split on " && "
 		// rather than assuming quotes.
 		if idx := strings.Index(rest, " && "); idx >= 0 {
@@ -170,8 +171,8 @@ func runExec(ch ssh.Channel, cmdline string) {
 		if len(tokens) == 3 && tokens[1] == "-c" && strings.Contains(tokens[2], "command -v") {
 			script := tokens[2]
 			name := ""
-			if i := strings.Index(script, "command -v "); i >= 0 {
-				rest := script[i+len("command -v "):]
+			if _, after, ok := strings.Cut(script, "command -v "); ok {
+				rest := after
 				if sp := strings.IndexAny(rest, " >"); sp > 0 {
 					name = strings.Trim(rest[:sp], "'")
 				}
@@ -198,7 +199,7 @@ func runExec(ch ssh.Channel, cmdline string) {
 		sendExit(ch, 0)
 		return
 	}
-	cmd := exec.CommandContext(context.Background(), tokens[0], tokens[1:]...)
+	cmd := procutil.NoWindow(exec.CommandContext(context.Background(), tokens[0], tokens[1:]...))
 	if dir != "" {
 		cmd.Dir = dir
 	}
@@ -336,8 +337,7 @@ func TestSSHRemoteLSPDiagnostics(t *testing.T) {
 		default:
 		}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx := t.Context()
 	mgr.Track(doc)
 	go mgr.SyncLoop(ctx)
 

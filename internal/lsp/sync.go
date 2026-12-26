@@ -135,6 +135,7 @@ func (m *Manager) ensureOpened(td *trackedDoc, srv *server) bool {
 			td.sentText = text
 		}
 		td.pendingVer = 0
+		m.notifySyncedLocked()
 	}
 	m.mu.Unlock()
 	return true
@@ -196,13 +197,11 @@ func (m *Manager) syncOnce() {
 	var wg sync.WaitGroup
 	for _, lang := range order {
 		group := groups[lang]
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for _, td := range group {
 				m.syncDoc(td)
 			}
-		}()
+		})
 	}
 	wg.Wait()
 }
@@ -271,13 +270,27 @@ func (m *Manager) syncDoc(td *trackedDoc) {
 	// SyncKind None: advance markers only, so WaitSynced never stalls.
 	if srv.syncKind == 0 {
 		m.mu.Lock()
-		td.sentVersion = version
-		td.sentText = ""
-		td.pendingVer = 0
+		if !td.closed && td.opened && td.server == srv {
+			td.sentVersion = version
+			td.sentText = ""
+			td.pendingVer = 0
+			m.notifySyncedLocked()
+		}
 		m.mu.Unlock()
 		return
 	}
 	text := snap.String()
+	// Incremental server already holds identical text (e.g. edit + undo within debounce).
+	if srv.syncKind == 2 && sentText == text {
+		m.mu.Lock()
+		if !td.closed && td.opened && td.server == srv {
+			td.sentVersion = version
+			td.pendingVer = 0
+			m.notifySyncedLocked()
+		}
+		m.mu.Unlock()
+		return
+	}
 	change := map[string]any{"text": text}
 	// Incremental (2) sends ranges; Full (1, default) the whole doc.
 	if srv.syncKind == 2 {
@@ -299,13 +312,30 @@ func (m *Manager) syncDoc(td *trackedDoc) {
 		return
 	}
 	m.mu.Lock()
-	td.sentVersion = version
-	td.sentText = ""
-	if srv.syncKind == 2 {
-		td.sentText = text
+	if !td.closed && td.opened && td.server == srv {
+		td.sentVersion = version
+		td.sentText = ""
+		if srv.syncKind == 2 {
+			td.sentText = text
+		}
+		td.pendingVer = 0
+		m.notifySyncedLocked()
 	}
-	td.pendingVer = 0
 	m.mu.Unlock()
+}
+
+func (m *Manager) notifySyncedLocked() {
+	if m.syncCh != nil {
+		close(m.syncCh)
+		m.syncCh = nil
+	}
+}
+
+func (m *Manager) syncWaitChLocked() <-chan struct{} {
+	if m.syncCh == nil {
+		m.syncCh = make(chan struct{})
+	}
+	return m.syncCh
 }
 
 // RequestSync pushes the buffer next pass, skipping debounce; pair
@@ -323,19 +353,18 @@ func (m *Manager) RequestSync(uri string) {
 // WaitSynced blocks until version is sent (sync loop writes sentVersion).
 func (m *Manager) WaitSynced(ctx context.Context, uri string, version uint64) bool {
 	for {
-		td := m.doc(uri)
-		if td != nil {
-			m.mu.Lock()
-			ok := td.opened && td.sentVersion >= version
+		m.mu.Lock()
+		td := m.docs[uri]
+		if td != nil && td.opened && td.sentVersion >= version {
 			m.mu.Unlock()
-			if ok {
-				return true
-			}
+			return true
 		}
+		ch := m.syncWaitChLocked()
+		m.mu.Unlock()
 		select {
 		case <-ctx.Done():
 			return false
-		case <-time.After(10 * time.Millisecond):
+		case <-ch:
 		}
 	}
 }

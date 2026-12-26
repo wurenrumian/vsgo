@@ -1,7 +1,6 @@
 package gitsvc
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -95,6 +94,8 @@ func missingObjectError(err error) bool {
 	for _, marker := range []string{
 		"does not exist in '",
 		"exists on disk, but not in '",
+		"but not at stage ",
+		"does not exist (neither on disk nor in the index)",
 		"invalid object name",
 		"not a valid object name",
 		"bad revision",
@@ -110,7 +111,7 @@ func missingObjectError(err error) bool {
 
 func parseLog(out []byte) []LogCommit {
 	var commits []LogCommit
-	for _, rec := range strings.Split(string(out), "\x00") {
+	for rec := range strings.SplitSeq(string(out), "\x00") {
 		if rec == "" {
 			continue
 		}
@@ -137,7 +138,7 @@ func parseLogRefs(raw string) []GitRef {
 		return nil
 	}
 	var refs []GitRef
-	for _, part := range strings.Split(raw, ",") {
+	for part := range strings.SplitSeq(raw, ",") {
 		p := strings.TrimSpace(part)
 		if p == "" {
 			continue
@@ -227,7 +228,7 @@ func parseBlame(out []byte) []BlameLine {
 	var cur *BlameLine // entry being described (points into bySHA)
 	curFinal := 0
 	haveHeader := false // entry header seen since the last content line
-	for _, raw := range strings.Split(string(out), "\n") {
+	for raw := range strings.SplitSeq(string(out), "\n") {
 		switch {
 		case strings.HasPrefix(raw, "\t"):
 			var bl BlameLine
@@ -485,7 +486,7 @@ func (s *Service) CommitTextPair(ctx context.Context, rev, rel string) (string, 
 	if !curOK && !parOK {
 		return "", "", fmt.Errorf("path %s not in commit %s", rel, rev)
 	}
-	if (curOK && bytes.IndexByte([]byte(cur), 0) >= 0) || (parOK && bytes.IndexByte([]byte(par), 0) >= 0) {
+	if (curOK && strings.IndexByte(cur, 0) >= 0) || (parOK && strings.IndexByte(par, 0) >= 0) {
 		return "", "", ErrBinaryFile
 	}
 	if !curOK {

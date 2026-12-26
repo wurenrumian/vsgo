@@ -250,7 +250,7 @@ func parseSSHConfigBlocks(content, dir string, depth int, visited map[string]boo
 			curIn = true
 		}
 	}
-	for _, raw := range strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
+	for raw := range strings.SplitSeq(strings.ReplaceAll(content, "\r\n", "\n"), "\n") {
 		line := strings.TrimSpace(raw)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
@@ -278,7 +278,7 @@ func parseSSHConfigBlocks(content, dir string, depth int, visited map[string]boo
 			if !(len(curOwn) == 1 && curOwn[0] == "*") {
 				incParent = cloneConds(parentConds, curOwn)
 			}
-			for _, pattern := range strings.Fields(value) {
+			for pattern := range strings.FieldsSeq(value) {
 				if strings.HasPrefix(pattern, "~\\") {
 					pattern = "~/" + pattern[2:]
 				}
@@ -383,8 +383,8 @@ func firstField(s string) string {
 
 func splitHostPatterns(value string) []string {
 	var out []string
-	for _, f := range strings.Fields(value) {
-		for _, p := range strings.Split(f, ",") {
+	for f := range strings.FieldsSeq(value) {
+		for p := range strings.SplitSeq(f, ",") {
 			if p = strings.TrimSpace(p); p != "" {
 				out = append(out, p)
 			}

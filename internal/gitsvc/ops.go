@@ -100,7 +100,7 @@ func (s *Service) Branches(ctx context.Context) ([]Branch, error) {
 
 func parseBranches(out []byte) []Branch {
 	var branches []Branch
-	for _, line := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
+	for line := range strings.SplitSeq(strings.TrimRight(string(out), "\n"), "\n") {
 		if line == "" {
 			continue
 		}
@@ -274,6 +274,8 @@ func (s *Service) Fetch(ctx context.Context) error {
 
 // Pull fast-forwards only; divergence is an error, never a merge.
 func (s *Service) Pull(ctx context.Context) error {
+	s.net.Lock()
+	defer s.net.Unlock()
 	s.cmd.Lock()
 	defer s.cmd.Unlock()
 	remotes, err := s.remotes(ctx)

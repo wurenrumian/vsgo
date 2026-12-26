@@ -68,6 +68,7 @@ type Manager struct {
 	// forceSync URIs skip the 120ms debounce on the next sync pass.
 	forceSync map[string]bool
 	wakeCh    chan struct{}
+	syncCh    chan struct{}
 	servers   map[string]*server
 	// disabled (trust gate): blocks starts, reversible; docs stay tracked.
 	disabled bool

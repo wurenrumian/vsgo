@@ -136,8 +136,7 @@ func hostKeyCallback(cfg SSHConfig) (ssh.HostKeyCallback, *hostKeyRecorder, erro
 	return func(hostport string, remote net.Addr, key ssh.PublicKey) error {
 		if err := cb(hostport, remote, key); err != nil {
 			addr := callbackAddr(hostport, remote)
-			var ke *knownhosts.KeyError
-			if errors.As(err, &ke) {
+			if ke, ok := errors.AsType[*knownhosts.KeyError](err); ok {
 				if len(ke.Want) == 0 {
 					typed := &UnknownHostKeyError{
 						Addr:        addr,
@@ -194,7 +193,7 @@ func WriteKnownHost(path string, addr string, key ssh.PublicKey) error {
 	if err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("ssh: known_hosts read: %w", err)
 	}
-	for _, l := range strings.Split(string(existing), "\n") {
+	for l := range strings.SplitSeq(string(existing), "\n") {
 		if strings.TrimRight(l, "\r") == line {
 			return nil // already trusted: idempotent
 		}
@@ -231,7 +230,9 @@ func knownHostCandidates(addr string) []string {
 	}
 	add(knownhosts.Normalize(addr))
 	if h, port, err := net.SplitHostPort(addr); err == nil {
-		add(h)
+		if port == "" || port == "22" {
+			add(h)
+		}
 		add("[" + h + "]:" + port)
 	} else {
 		add(addr)
@@ -261,7 +262,7 @@ func hashedHostMatches(entryHost, candidate string) bool {
 
 // knownHostEntryMatches reports a plaintext or hashed match for addr.
 func knownHostEntryMatches(entryHosts string, candidates []string) bool {
-	for _, a := range strings.Split(entryHosts, ",") {
+	for a := range strings.SplitSeq(entryHosts, ",") {
 		for _, c := range candidates {
 			if a == c || hashedHostMatches(a, c) {
 				return true

@@ -75,7 +75,7 @@ func preparePreviewData(rel string, data []byte) ([]byte, error) {
 	if bytes.HasPrefix(data, utf8BOM) {
 		for trim := 0; trim <= 3; trim++ {
 			cand := data[:max(0, len(data)-trim)]
-			if utf8.Valid(cand[len(utf8BOM):]) {
+			if len(cand) >= len(utf8BOM) && utf8.Valid(cand[len(utf8BOM):]) {
 				return cand, nil
 			}
 		}
@@ -90,8 +90,10 @@ func preparePreviewData(rel string, data []byte) ([]byte, error) {
 		if trim == 0 && truncatedTail {
 			continue // force the trim before any GBK/Win1252 fallback
 		}
-		if _, meta, ok := DecodeText(cand); ok && meta.kind == encGBK {
-			return cand, nil
+		if trim <= 1 {
+			if _, meta, ok := DecodeText(cand); ok && meta.kind == encGBK {
+				return cand, nil
+			}
 		}
 	}
 	if truncatedTail {
@@ -118,36 +120,38 @@ func endsHighSurrogate(data []byte) bool {
 // isTruncatedUTF8Tail reports whether the final bytes are an incomplete
 // UTF-8 sequence (lead byte plus valid continuations, short of its length).
 func isTruncatedUTF8Tail(data []byte) bool {
-	for i := 0; i < len(data); {
-		r, size := utf8.DecodeRune(data[i:])
-		if r == utf8.RuneError && size == 1 {
-			rem := data[i:]
-			if len(rem) > 3 {
-				return false
+	n := len(data)
+	if n == 0 || utf8.Valid(data) {
+		return false
+	}
+	for tailLen := 1; tailLen <= 3 && tailLen <= n; tailLen++ {
+		start := n - tailLen
+		rem := data[start:]
+		lead := rem[0]
+		var need int
+		switch {
+		case lead >= 0xF0:
+			need = 4
+		case lead >= 0xE0:
+			need = 3
+		case lead >= 0xC0:
+			need = 2
+		default:
+			continue
+		}
+		if tailLen >= need {
+			continue
+		}
+		okCont := true
+		for _, b := range rem[1:] {
+			if b&0xC0 != 0x80 {
+				okCont = false
+				break
 			}
-			lead := rem[0]
-			var need int
-			switch {
-			case lead >= 0xF0:
-				need = 4
-			case lead >= 0xE0:
-				need = 3
-			case lead >= 0xC0:
-				need = 2
-			default:
-				return false
-			}
-			if len(rem) >= need {
-				return false
-			}
-			for _, b := range rem[1:] {
-				if b&0xC0 != 0x80 {
-					return false
-				}
-			}
+		}
+		if okCont && utf8.Valid(data[:start]) {
 			return true
 		}
-		i += size
 	}
 	return false
 }

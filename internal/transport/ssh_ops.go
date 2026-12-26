@@ -43,12 +43,27 @@ func runWithCtx[T any](ctx context.Context, fn func() (T, error)) (T, error) {
 	}
 }
 
+func (s *SSH) relToAbsStrict(rel string) (string, string, error) {
+	cleaned, err := CleanRel(rel)
+	if err != nil {
+		return "", "", err
+	}
+	if cleaned == "." {
+		return cleaned, s.root, nil
+	}
+	return cleaned, path.Join(s.root, cleaned), nil
+}
+
 func (s *SSH) List(ctx context.Context, rel string) ([]DirEntry, error) {
 	if s.closed.Load() {
 		return nil, errClosed
 	}
+	cleaned, absDir, err := s.relToAbsStrict(rel)
+	if err != nil {
+		return nil, err
+	}
 	return runWithCtx(ctx, func() ([]DirEntry, error) {
-		fis, err := s.sftp.ReadDir(s.RelToAbs(rel))
+		fis, err := s.sftp.ReadDir(absDir)
 		if err != nil {
 			return nil, err
 		}
@@ -60,7 +75,7 @@ func (s *SSH) List(ctx context.Context, rel string) ([]DirEntry, error) {
 			isDir, size := fi.IsDir(), fi.Size()
 			if fi.Mode()&os.ModeSymlink != 0 {
 				// Follow symlinks so a linked directory lists as a directory.
-				if tgt, err := s.sftp.Stat(s.RelToAbs(path.Join(rel, fi.Name()))); err == nil {
+				if tgt, err := s.sftp.Stat(s.RelToAbs(path.Join(cleaned, fi.Name()))); err == nil {
 					isDir, size = tgt.IsDir(), tgt.Size()
 				}
 			}
@@ -74,8 +89,12 @@ func (s *SSH) Stat(ctx context.Context, rel string) (Info, error) {
 	if s.closed.Load() {
 		return Info{}, errClosed
 	}
+	_, abs, err := s.relToAbsStrict(rel)
+	if err != nil {
+		return Info{}, err
+	}
 	return runWithCtx(ctx, func() (Info, error) {
-		fi, err := s.sftp.Stat(s.RelToAbs(rel))
+		fi, err := s.sftp.Stat(abs)
 		if err != nil {
 			return Info{}, err
 		}
@@ -107,12 +126,16 @@ func (s *SSH) ReadWithInfo(ctx context.Context, rel string, maxBytes int64) ([]b
 	if s.closed.Load() {
 		return nil, Info{}, errClosed
 	}
+	_, abs, err := s.relToAbsStrict(rel)
+	if err != nil {
+		return nil, Info{}, err
+	}
 	type res struct {
 		data []byte
 		info Info
 	}
 	r, err := runWithCtx(ctx, func() (res, error) {
-		f, err := s.sftp.Open(s.RelToAbs(rel))
+		f, err := s.sftp.Open(abs)
 		if err != nil {
 			return res{}, err
 		}
@@ -151,8 +174,12 @@ func (s *SSH) Read(ctx context.Context, rel string) ([]byte, error) {
 	if s.closed.Load() {
 		return nil, errClosed
 	}
+	_, abs, err := s.relToAbsStrict(rel)
+	if err != nil {
+		return nil, err
+	}
 	return runWithCtx(ctx, func() ([]byte, error) {
-		return s.ReadAbs(s.RelToAbs(rel))
+		return s.ReadAbs(abs)
 	})
 }
 
@@ -164,7 +191,11 @@ func (s *SSH) ReadPrefix(rel string, n int64) ([]byte, error) {
 	if s.closed.Load() {
 		return nil, errClosed
 	}
-	f, err := s.sftp.Open(s.RelToAbs(rel))
+	_, abs, err := s.relToAbsStrict(rel)
+	if err != nil {
+		return nil, err
+	}
+	f, err := s.sftp.Open(abs)
 	if err != nil {
 		return nil, err
 	}
@@ -176,40 +207,43 @@ func (s *SSH) Write(ctx context.Context, rel string, data []byte) error {
 	if s.closed.Load() {
 		return errClosed
 	}
-	if err := ctxErr(ctx); err != nil {
-		return err
+	cleaned, abs, err := s.relToAbsStrict(rel)
+	if err != nil || cleaned == "." {
+		return fmt.Errorf("write: invalid or root path %q", rel)
 	}
-	abs := s.RelToAbs(rel)
-	dir := path.Dir(abs)
-	tmpName := path.Join(dir, ".vsgo-tmp-"+randomSuffix())
-	f, err := s.sftp.Create(tmpName)
-	if err != nil {
-		return err
-	}
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = s.sftp.Remove(tmpName)
+	_, err = runWithCtx(ctx, func() (struct{}, error) {
+		dir := path.Dir(abs)
+		tmpName := path.Join(dir, ".vsgo-tmp-"+randomSuffix())
+		f, err := s.sftp.Create(tmpName)
+		if err != nil {
+			return struct{}{}, err
 		}
-	}()
-	if _, err := f.Write(data); err != nil {
-		f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := ctxErr(ctx); err != nil {
-		return err
-	}
-	if fi, err := s.sftp.Stat(abs); err == nil {
-		_ = s.sftp.Chmod(tmpName, fi.Mode().Perm())
-	}
-	if err := s.renameOver(tmpName, abs); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
+		cleanup := true
+		defer func() {
+			if cleanup {
+				_ = s.sftp.Remove(tmpName)
+			}
+		}()
+		if _, err := f.Write(data); err != nil {
+			f.Close()
+			return struct{}{}, err
+		}
+		if err := f.Close(); err != nil {
+			return struct{}{}, err
+		}
+		if err := ctxErr(ctx); err != nil {
+			return struct{}{}, err
+		}
+		if fi, err := s.sftp.Stat(abs); err == nil {
+			_ = s.sftp.Chmod(tmpName, fi.Mode().Perm())
+		}
+		if err := s.renameOver(tmpName, abs); err != nil {
+			return struct{}{}, err
+		}
+		cleanup = false
+		return struct{}{}, nil
+	})
+	return err
 }
 
 // renameOver overwrites: posix-rename extension, else backup swap
@@ -249,7 +283,11 @@ func (s *SSH) MkdirAll(rel string) error {
 	if s.closed.Load() {
 		return errClosed
 	}
-	return s.sftp.MkdirAll(s.RelToAbs(rel))
+	_, abs, err := s.relToAbsStrict(rel)
+	if err != nil {
+		return err
+	}
+	return s.sftp.MkdirAll(abs)
 }
 
 // Remove refuses empty/root/escaping/absolute rels before any SFTP
@@ -262,10 +300,10 @@ func (s *SSH) Remove(ctx context.Context, rel string) error {
 	if s.closed.Load() {
 		return errClosed
 	}
-	if err := ctxErr(ctx); err != nil {
-		return err
-	}
-	return s.sftp.RemoveAll(path.Join(s.root, cleaned))
+	_, err = runWithCtx(ctx, func() (struct{}, error) {
+		return struct{}{}, s.sftp.RemoveAll(path.Join(s.root, cleaned))
+	})
+	return err
 }
 
 func (s *SSH) Rename(oldRel, newRel string) error {
@@ -483,8 +521,7 @@ func (s *SSH) probeCommandPath(ctx context.Context, name string) (string, bool) 
 	if err != nil {
 		// A clean remote exit means the script ran and found nothing;
 		// anything else is a transport failure and must not be cached.
-		var exitErr *ssh.ExitError
-		if errors.As(err, &exitErr) {
+		if _, ok := errors.AsType[*ssh.ExitError](err); ok {
 			return "", true
 		}
 		return "", false
@@ -523,9 +560,7 @@ func (s *SSH) probeCommandScript(name string) string {
 		b.WriteString(shellQuote(cand))
 	}
 	b.WriteString("; do if [ -x \"$p\" ]; then printf '%s\\n' \"$p\"; exit 0; fi; done\n")
-	if !strings.ContainsAny(name, "'\"\\;$` \t\n") {
-		b.WriteString(fmt.Sprintf("for f in %s/.nvm/versions/node/*/bin/%s; do if [ -x \"$f\" ]; then printf '%%s\\n' \"$f\"; exit 0; fi; done\n", shellQuote(s.home), name))
-	}
+	b.WriteString(fmt.Sprintf("for f in %s/.nvm/versions/node/*/bin/%s; do if [ -x \"$f\" ]; then printf '%%s\\n' \"$f\"; exit 0; fi; done\n", shellQuote(s.home), shellQuote(name)))
 	b.WriteString("exit 0\n")
 	return b.String()
 }

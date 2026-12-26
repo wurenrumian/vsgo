@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"vsgo/internal/procutil"
@@ -128,11 +129,26 @@ func ctxErr(ctx context.Context) error {
 	return nil
 }
 
+func (l *Local) relToAbsStrict(rel string) (string, string, error) {
+	cleaned, err := CleanRel(rel)
+	if err != nil {
+		return "", "", err
+	}
+	if cleaned == "." {
+		return cleaned, l.root, nil
+	}
+	return cleaned, filepath.Join(l.root, filepath.FromSlash(cleaned)), nil
+}
+
 func (l *Local) List(ctx context.Context, rel string) ([]DirEntry, error) {
 	if err := ctxErr(ctx); err != nil {
 		return nil, err
 	}
-	ents, err := os.ReadDir(l.RelToAbs(rel))
+	_, absDir, err := l.relToAbsStrict(rel)
+	if err != nil {
+		return nil, err
+	}
+	ents, err := os.ReadDir(absDir)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +164,7 @@ func (l *Local) List(ctx context.Context, rel string) ([]DirEntry, error) {
 		isDir, size := e.IsDir(), info.Size()
 		if e.Type()&os.ModeSymlink != 0 {
 			// Follow symlinks so a linked directory lists as a directory.
-			if tgt, err := os.Stat(l.RelToAbs(rel + "/" + e.Name())); err == nil {
+			if tgt, err := os.Stat(filepath.Join(absDir, e.Name())); err == nil {
 				isDir, size = tgt.IsDir(), tgt.Size()
 			}
 		}
@@ -161,7 +177,11 @@ func (l *Local) Stat(ctx context.Context, rel string) (Info, error) {
 	if err := ctxErr(ctx); err != nil {
 		return Info{}, err
 	}
-	fi, err := os.Stat(l.RelToAbs(rel))
+	_, abs, err := l.relToAbsStrict(rel)
+	if err != nil {
+		return Info{}, err
+	}
+	fi, err := os.Stat(abs)
 	if err != nil {
 		return Info{}, err
 	}
@@ -172,7 +192,11 @@ func (l *Local) Read(ctx context.Context, rel string) ([]byte, error) {
 	if err := ctxErr(ctx); err != nil {
 		return nil, err
 	}
-	return os.ReadFile(l.RelToAbs(rel))
+	_, abs, err := l.relToAbsStrict(rel)
+	if err != nil {
+		return nil, err
+	}
+	return os.ReadFile(abs)
 }
 
 // ReadPrefix reads at most n bytes from the start of rel.
@@ -180,7 +204,11 @@ func (l *Local) ReadPrefix(rel string, n int64) ([]byte, error) {
 	if n <= 0 {
 		return nil, nil
 	}
-	f, err := os.Open(l.RelToAbs(rel))
+	_, abs, err := l.relToAbsStrict(rel)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(abs)
 	if err != nil {
 		return nil, err
 	}
@@ -192,7 +220,10 @@ func (l *Local) Write(ctx context.Context, rel string, data []byte) error {
 	if err := ctxErr(ctx); err != nil {
 		return err
 	}
-	abs := l.RelToAbs(rel)
+	cleaned, abs, err := l.relToAbsStrict(rel)
+	if err != nil || cleaned == "." {
+		return fmt.Errorf("write: invalid or root path %q", rel)
+	}
 	dir := filepath.Dir(abs)
 	tmp, err := os.CreateTemp(dir, ".vsgo-tmp-*")
 	if err != nil {
@@ -216,7 +247,13 @@ func (l *Local) Write(ctx context.Context, rel string, data []byte) error {
 	return os.Rename(tmpName, abs)
 }
 
-func (l *Local) MkdirAll(rel string) error { return os.MkdirAll(l.RelToAbs(rel), 0o755) }
+func (l *Local) MkdirAll(rel string) error {
+	_, abs, err := l.relToAbsStrict(rel)
+	if err != nil {
+		return err
+	}
+	return os.MkdirAll(abs, 0o755)
+}
 
 // Remove deletes rel under the root; empty/root/escaping/absolute
 // rels are refused before any filesystem call.
@@ -261,9 +298,16 @@ func gitEnv(environ []string) []string {
 	type kv struct{ key, val string }
 	forced := []kv{{"GIT_TERMINAL_PROMPT", "GIT_TERMINAL_PROMPT=0"}, {"GIT_EDITOR", "GIT_EDITOR=true"}}
 	defaults := []kv{{"GIT_SSH_COMMAND", "GIT_SSH_COMMAND=ssh -oBatchMode=yes"}, {"LC_ALL", "LC_ALL=C"}}
+	normKey := func(k string) string {
+		if runtime.GOOS == "windows" {
+			return strings.ToUpper(k)
+		}
+		return k
+	}
 	isForced := func(key string) (string, bool) {
+		nk := normKey(key)
 		for _, p := range forced {
-			if p.key == key {
+			if normKey(p.key) == nk {
 				return p.val, true
 			}
 		}
@@ -273,13 +317,14 @@ func gitEnv(environ []string) []string {
 	out := make([]string, 0, len(environ)+len(forced)+len(defaults))
 	for _, e := range environ {
 		key := e
-		if i := strings.IndexByte(e, '='); i >= 0 {
-			key = e[:i]
+		if before, _, ok := strings.Cut(e, "="); ok {
+			key = before
 		}
-		if seen[key] {
+		nk := normKey(key)
+		if seen[nk] {
 			continue
 		}
-		seen[key] = true
+		seen[nk] = true
 		if v, ok := isForced(key); ok {
 			out = append(out, v)
 		} else {
@@ -287,12 +332,12 @@ func gitEnv(environ []string) []string {
 		}
 	}
 	for _, p := range forced {
-		if !seen[p.key] {
+		if !seen[normKey(p.key)] {
 			out = append(out, p.val)
 		}
 	}
 	for _, p := range defaults {
-		if !seen[p.key] {
+		if !seen[normKey(p.key)] {
 			out = append(out, p.val)
 		}
 	}
@@ -300,11 +345,15 @@ func gitEnv(environ []string) []string {
 }
 
 func (l *Local) Run(ctx context.Context, dirRel, name string, args ...string) ([]byte, error) {
+	_, absDir, err := l.relToAbsStrict(dirRel)
+	if err != nil {
+		return nil, err
+	}
 	cmd := procutil.NoWindow(exec.CommandContext(ctx, name, args...))
 	if isGitCommand(name) {
 		cmd.Env = gitEnv(os.Environ())
 	}
-	cmd.Dir = l.RelToAbs(dirRel)
+	cmd.Dir = absDir
 	out, err := cmd.Output()
 	if err != nil {
 		if ee, ok := err.(*exec.ExitError); ok {
@@ -316,11 +365,15 @@ func (l *Local) Run(ctx context.Context, dirRel, name string, args ...string) ([
 }
 
 func (l *Local) Launch(ctx context.Context, dirRel, name string, args ...string) (io.WriteCloser, io.Reader, func() error, error) {
+	_, absDir, err := l.relToAbsStrict(dirRel)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	cmd := procutil.NoWindow(exec.CommandContext(ctx, name, args...))
 	if isGitCommand(name) {
 		cmd.Env = gitEnv(os.Environ())
 	}
-	cmd.Dir = l.RelToAbs(dirRel)
+	cmd.Dir = absDir
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, nil, nil, err

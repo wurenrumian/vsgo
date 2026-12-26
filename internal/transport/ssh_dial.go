@@ -11,6 +11,7 @@ import (
 	osuser "os/user"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -265,12 +266,12 @@ func sshAuthMethods(cfg SSHConfig) ([]ssh.AuthMethod, io.Closer, string, error) 
 }
 
 func expandHome(p string) string {
-	if p == "~" || strings.HasPrefix(p, "~/") {
+	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
 		if home, err := os.UserHomeDir(); err == nil {
 			if p == "~" {
 				return home
 			}
-			return home + p[1:]
+			return filepath.Join(home, p[2:])
 		}
 	}
 	return p
@@ -356,8 +357,8 @@ func NewSSHContext(ctx context.Context, cfg SSHConfig) (*SSH, error) {
 	jumpsKept := false
 	defer func() {
 		if !jumpsKept {
-			for i := len(jumpConns) - 1; i >= 0; i-- {
-				_ = jumpConns[i].Close()
+			for _, jumpConn := range slices.Backward(jumpConns) {
+				_ = jumpConn.Close()
 			}
 			for _, ac := range jumpAgentConns {
 				_ = ac.Close()

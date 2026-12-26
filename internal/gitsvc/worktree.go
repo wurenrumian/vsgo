@@ -28,7 +28,7 @@ func ParseWorktreeList(out []byte) []Worktree {
 			cur = nil
 		}
 	}
-	for _, line := range strings.Split(string(out), "\n") {
+	for line := range strings.SplitSeq(string(out), "\n") {
 		line = strings.TrimRight(line, "\r")
 		if line == "" {
 			flush()

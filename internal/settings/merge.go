@@ -125,6 +125,9 @@ func MapKeyEqual(x, y map[string]json.RawMessage, k string) bool {
 	if !xok {
 		return true
 	}
+	if bytes.Equal(xv, yv) {
+		return true
+	}
 	return CanonicalRaw(xv) == CanonicalRaw(yv)
 }
 

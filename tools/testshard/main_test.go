@@ -9,7 +9,7 @@ import (
 
 func TestSplitRunPatternStaysUnderWindowsLimit(t *testing.T) {
 	var names []string
-	for i := 0; i < 400; i++ {
+	for i := range 400 {
 		names = append(names, "TestVeryLongGeneratedName_"+strings.Repeat("abcdefghij", 2)+"_"+strconv.Itoa(i))
 	}
 	pats := splitRunPattern(names)
@@ -59,5 +59,25 @@ func TestEnvWithProcsReplacesCaseInsensitively(t *testing.T) {
 	}
 	if len(matches) != 1 || matches[0] != "GOMAXPROCS=2" {
 		t.Fatalf("GOMAXPROCS entries = %v, want only GOMAXPROCS=2", matches)
+	}
+}
+
+func TestParseListOutputAndShardNames(t *testing.T) {
+	raw := []byte("TestAlpha\nok\tvsgo/internal/app\n  TestBeta  \nTest Gamma\nBenchmarkFoo\nTestDelta\n")
+	names := parseListOutput(raw)
+	want := []string{"TestAlpha", "TestBeta", "TestDelta"}
+	if strings.Join(names, ",") != strings.Join(want, ",") {
+		t.Fatalf("parseListOutput = %v, want %v", names, want)
+	}
+	shards := shardNames(names, 5)
+	if len(shards) != 3 {
+		t.Fatalf("shardNames(3 items, 5 shards) = %d shards, want 3", len(shards))
+	}
+	total := 0
+	for _, sh := range shards {
+		total += len(sh)
+	}
+	if total != len(names) {
+		t.Fatalf("sharded total = %d, want %d", total, len(names))
 	}
 }

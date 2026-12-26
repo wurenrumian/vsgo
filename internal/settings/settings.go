@@ -550,7 +550,7 @@ func WriteFileAtomic(path string, data []byte, pattern string) error {
 // reader or another atomic writer may hold the destination briefly.
 func renameWithRetry(oldName, newName string) error {
 	var err error
-	for attempt := 0; attempt < 8; attempt++ {
+	for attempt := range 8 {
 		if err = os.Rename(oldName, newName); err == nil {
 			return nil
 		}
@@ -638,10 +638,17 @@ func ParseFolderPrefs(data []byte) (FolderPrefs, error) {
 		return FolderPrefs{}, err
 	}
 	guidesRaw, hasGuidesKey := present["columnGuides"]
-	delete(present, "columnGuides")
 	overridesRaw, hasOverridesKey := present["serverOverrides"]
-	delete(present, "serverOverrides")
-	filtered, err := json.Marshal(present)
+	allowed := make(map[string]json.RawMessage, len(present))
+	for k, v := range present {
+		if k == "columnGuides" || k == "serverOverrides" {
+			continue
+		}
+		if folderKeysSet[k] {
+			allowed[k] = v
+		}
+	}
+	filtered, err := json.Marshal(allowed)
 	if err != nil {
 		return FolderPrefs{}, err
 	}
@@ -724,7 +731,7 @@ func MonoFallback(stored string) string {
 	if trimmed == "" {
 		return ""
 	}
-	for _, tok := range strings.Split(trimmed, ",") {
+	for tok := range strings.SplitSeq(trimmed, ",") {
 		name := strings.TrimSpace(tok)
 		name = strings.Trim(name, `"'`)
 		name = strings.TrimSpace(name)

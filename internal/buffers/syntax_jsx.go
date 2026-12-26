@@ -45,10 +45,7 @@ type jsxState struct {
 
 func decodeJSXState(s uint64) jsxState {
 	var st jsxState
-	st.depth = int((s >> jsxDepthShift) & 0x7)
-	if st.depth > jsxCtxMax {
-		st.depth = jsxCtxMax
-	}
+	st.depth = min(int((s>>jsxDepthShift)&0x7), jsxCtxMax)
 	for i := 0; i < st.depth; i++ {
 		st.ctx[i] = uint8((s >> (jsxCtxShift + jsxCtxBits*i)) & 0x3)
 	}

@@ -268,7 +268,7 @@ func TestJSXMinifiedSiblingsTokenizeWithoutTailRescan(t *testing.T) {
 	var b strings.Builder
 	b.WriteString("const x = [")
 	const n = 300
-	for i := 0; i < n; i++ {
+	for i := range n {
 		if i > 0 {
 			b.WriteByte(',')
 		}

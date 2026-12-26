@@ -238,8 +238,8 @@ func (s *Service) toProject(repoRel string) (string, bool) {
 	if repoRel == prefix {
 		return ".", true
 	}
-	if strings.HasPrefix(repoRel, prefix+"/") {
-		return strings.TrimPrefix(repoRel, prefix+"/"), true
+	if after, ok := strings.CutPrefix(repoRel, prefix+"/"); ok {
+		return after, true
 	}
 	return "", false
 }
@@ -400,13 +400,13 @@ func (s *Service) DiffText(ctx context.Context, rel string) (string, error) {
 
 // FileList returns tracked + untracked (not ignored) rel files.
 func (s *Service) FileList(ctx context.Context) ([]string, bool) {
-	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("ls-files", "-z", "--cached", "--others", "--exclude-standard")...)
+	out, err := s.t.Run(ctx, ".", "git", safeReadArgs("ls-files", "-z", "--full-name", "--cached", "--others", "--exclude-standard")...)
 	if err != nil {
 		return nil, false
 	}
 	_ = s.projectPrefix(ctx)
 	var files []string
-	for _, f := range strings.Split(string(out), "\x00") {
+	for f := range strings.SplitSeq(string(out), "\x00") {
 		if f == "" {
 			continue
 		}

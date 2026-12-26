@@ -188,19 +188,15 @@ func TestManagerConcurrentPollVsEditRace(t *testing.T) {
 	}
 	var wg sync.WaitGroup
 	for range 3 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 60 {
 				_ = m.Docs()
 				_, _ = m.FetchExternal(da)
 				_, _ = m.Get("a.txt")
 			}
-		}()
+		})
 	}
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for range 60 {
 			for _, rel := range []string{"b.txt", "c.txt"} {
 				if d, err := m.Open(rel); err == nil {
@@ -210,7 +206,7 @@ func TestManagerConcurrentPollVsEditRace(t *testing.T) {
 			}
 			_ = m.Save(da)
 		}
-	}()
+	})
 	wg.Wait()
 }
 

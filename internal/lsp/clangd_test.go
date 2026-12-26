@@ -451,8 +451,7 @@ func TestClangdCUDAHeaderIntegration(t *testing.T) {
 				}
 			}
 			defer mgr.Close()
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
+			ctx := t.Context()
 			mgr.Track(doc)
 			go mgr.SyncLoop(ctx)
 
