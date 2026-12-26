@@ -9,7 +9,7 @@
 | app 分片 | `go run ./tools/testshard -n 4 ./internal/app -short` | 本地需要 app 全量时用多核 |
 | 全量 | `go test ./...` | CI 权威门禁；本地只在生产行为/跨包变更或发版前跑 |
 
-`internal/app` 现含 1,050+ 个顶层测试。`tools/testshard` 先用 `go test -c` 预编译一次测试
+`internal/app` 现含 1,150+ 个顶层测试。`tools/testshard` 先用 `go test -c` 预编译一次测试
 二进制，再把顶层测试按名字分成 N 个独立进程并发执行（每个进程以包目录为工作目录，环境与
 `go test` 一致）；单个分片的 `-run` 模式若超过 12KB 会自动拆成多段顺序执行，避开 Windows
 32KB 命令行上限。4 是当前测试过的稳定默认值，更高分片数会放大 Windows 句柄清理和墙钟断言，
@@ -110,7 +110,7 @@ VSGO_GALLERY=gallery go test ./internal/app -run TestScreenshotUI -count=1
 ```
 
 - `VSGO_REPO_DIR` + `VSGO_SHOT`：单图；`VSGO_VIEW` 取 `editor`、`search`、`picker`、
-  `settings`、`keybindings`，默认是真实仓库的 Source Control 视图。
+  `settings`、`keybindings`，默认是真实仓库的 Source Control 视图。附加开发调试变量：`VSGO_SHOT_W`/`VSGO_SHOT_H`（画布尺寸）、`VSGO_SHOT_FILE`/`VSGO_SHOT_LINE`/`VSGO_SHOT_CAT`/`VSGO_SHOT_QUERY` 与 `VSGO_VERIFY_SHOTS`（像素对比度截图输出目录）。
 - `VSGO_GALLERY`：一次输出 welcome/explorer/search-empty/source-control/problems/errors/
   ssh-panel/settings/commands/keybindings 十张状态图。
 - 截图只读真实仓库代码，不写设置；README 的 `assets/readme/*.png` 由上述命令生成。
@@ -119,7 +119,7 @@ VSGO_GALLERY=gallery go test ./internal/app -run TestScreenshotUI -count=1
 ## CI
 
 - 触发：`push` 仅 `master` 分支 + `pull_request`（tag 发版由 `release.yml` 负责，避免双跑）。
-- Linux：`go test -race . ./internal/... ./tools/...`；Windows：非 app 包 `go test`，app 用
+- Linux：`go test -race . ./internal/... ./tools/...` + `go mod tidy -diff`；Windows：非 app 包 `go test -count=1`，app 用
   `tools/testshard -n 4 ./internal/app` 跑无 `-short` 全量。
 - 另有 `gofmt`（`git archive HEAD` 提取已提交 LF blob 后一次 `gofmt -l`）、`go vet`、
   `go tool mygo vet .`、`go tool mygo i18n check -generated`、`staticcheck`。
@@ -129,8 +129,8 @@ VSGO_GALLERY=gallery go test ./internal/app -run TestScreenshotUI -count=1
 ## 发布流程
 
 `release.yml` 由 `v*` tag 或 `workflow_dispatch`（必填已存在的 `tag` 输入）触发：
-`verify` 创建 draft Release；`build-all`（Linux/macOS 交叉编译）与 `setup-windows` 上传核心
-产物；`package-macos` 在 `macos-latest` 上补 `.dmg`/`.pkg`；`publish` 等待三者后校验精确资产、
-校验和与更新清单再把 draft 转正，仅显式 `workflow_dispatch` `allow_partial=true` 才允许省略
-macOS 产物并在 Release 说明标注。无私钥时跳过 `update-*.json` 上传；`SHA256SUMS-windows.txt`
+`verify` 创建 draft Release；`build-all`（Linux/macOS 交叉编译）与 `setup-windows`（先跑 Windows 全量测试再构建安装包）上传核心
+产物；`package-macos` 在 `macos-latest` 上补 `.dmg`/`.pkg`；`publish` 等待三者后下载产物并调 `tools/releasecheck -verify-hashes` 校验精确资产、
+真实 SHA-256 校验和与更新清单再把 draft 转正，仅显式 `workflow_dispatch` `allow_partial=true` 才允许省略
+macOS `.dmg`/`.pkg` 并在 Release 说明标注。无私钥时跳过 `update-*.json` 上传；`SHA256SUMS-windows.txt`
 固定 LF 换行。

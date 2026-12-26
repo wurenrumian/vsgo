@@ -280,6 +280,15 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Install ripgrep
+        run: choco install ripgrep -y --no-progress
+
+      - name: Tests (Windows, sharded app)
+        run: |
+          $pkgs = go list ./... | Where-Object { $_ -notmatch '/internal/app$' }
+          go test -count=1 @pkgs
+          go run ./tools/testshard -n 4 ./internal/app
+
       - name: Build (mygo, incl. NSIS setup.exe)
         env:
           MYGO_UPDATER_PRIVATE_KEY: ${{ secrets.MYGO_UPDATER_PRIVATE_KEY }}
@@ -376,8 +385,8 @@ jobs:
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
           gh release view "$TAG" --json assets > "$tmp/assets.json"
-          gh release download "$TAG" -D "$tmp" -p 'SHA256SUMS-*.txt' -p 'update-*.json' || true
-          args=(-tag "$TAG" -assets "$tmp/assets.json" -dir "$tmp")
+          gh release download "$TAG" -D "$tmp"
+          args=(-tag "$TAG" -assets "$tmp/assets.json" -dir "$tmp" -verify-hashes)
           if [ "$HAS_SIGNING_KEY" = "true" ]; then
             args+=(-signing)
           fi

@@ -65,14 +65,7 @@ func buildFixture(t *testing.T, ver string, includeMac, includeSigning bool) (st
 			{"windows-amd64", fmt.Sprintf("vsgo-%s-windows-amd64.tar.gz", ver), 200, []updateDelta{
 				{From: "1.7.0", URL: "https://example.com/" + deltaWin, Size: 50, Signature: "sig"},
 			}},
-		}
-		if includeMac {
-			plats = append(plats, struct {
-				name   string
-				target string
-				size   int64
-				deltas []updateDelta
-			}{"darwin-arm64", fmt.Sprintf("vsgo-%s-darwin-arm64.tar.gz", ver), 150, nil})
+			{"darwin-arm64", fmt.Sprintf("vsgo-%s-darwin-arm64.tar.gz", ver), 150, nil},
 		}
 		for _, p := range plats {
 			m := updateManifest{
@@ -189,6 +182,14 @@ func TestVerifyReleaseChecksumAndManifestFailures(t *testing.T) {
 		_, err := verifyRelease(checkOptions{Tag: "v2.0.0", AssetsPath: assetsPath, FilesDir: dir, Signing: true})
 		if err == nil || !strings.Contains(err.Error(), "size mismatch") {
 			t.Fatalf("want size mismatch error, got: %v", err)
+		}
+	})
+
+	t.Run("verify_hashes_requires_local_files", func(t *testing.T) {
+		dir, assetsPath, _ := buildFixture(t, "2.0.0", true, false)
+		_, err := verifyRelease(checkOptions{Tag: "v2.0.0", AssetsPath: assetsPath, FilesDir: dir, VerifyHashes: true})
+		if err == nil || !strings.Contains(err.Error(), "vsgo.exe") {
+			t.Fatalf("want missing local file error under VerifyHashes, got: %v", err)
 		}
 	})
 }

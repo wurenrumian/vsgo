@@ -67,6 +67,10 @@ jobs:
       # staticcheck is pinned via the go.mod tool directive
       # (honnef.co/go/tools v0.8.2). The pre-existing findings were
       # cleaned up with the batch-1 integration, so this is a hard gate.
+      - name: go mod tidy check (Linux)
+        if: runner.os == 'Linux'
+        run: go mod tidy -diff
+
       - name: staticcheck
         run: go tool staticcheck ./...
 
@@ -101,5 +105,5 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           $pkgs = go list ./... | Where-Object { $_ -notmatch '/internal/app$' }
-          go test @pkgs
+          go test -count=1 @pkgs
           go run ./tools/testshard -n 4 ./internal/app

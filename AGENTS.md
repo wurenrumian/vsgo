@@ -10,6 +10,8 @@
 | `internal/app` | 编辑器外壳：窗口信号、按域拆分的视图/编辑/Git/SSH/设置 UI、命令接线、主题与图标（详见 `docs/ARCHITECTURE.md`）。 |
 | `internal/settings` | 独立设置存储/合并层：数据模型、规范化、原子分区读写（`settings.json`/`state.json`）、3-way 合并与自写哈希抑制。 |
 | `internal/keybindings` | 独立键位纯逻辑层：`keybindings.json` 条目模型、保格式数组读写、按键 token 解析与冲突分类。 |
+| `internal/langid` | 扩展名 → LSP languageID 纯映射；`buffers` 与 `lsp` 共用，避免横向依赖。 |
+| `internal/locales` | 多语言消息目录（`en.json`/`zh-Hans.json` 及 `mygo generate` 生成的强类型访问器 `catalog_gen.go`）。 |
 | `internal/lsp` | LSP 管理：服务器进程拉起/熔断与回退链、JSON-RPC、文档同步（Full/Incremental）、UTF-16↔UTF-8 位置换算、诊断/悬停/补全/定义/引用/格式化/重命名/大纲。 |
 | `internal/gitsvc` | Git：对"项目所在机器"（本地或远程）执行 git，porcelain v2 状态解析、分支、stage/unstage/discard、commit、stash、blame/history、hunk 与 diff base。 |
 | `internal/transport` | 传输抽象："项目文件所在机器"。本地实现走 os/exec，SSH 实现走 SFTP + Exec（agent/密钥/密码/keyboard-interactive、known_hosts、保活与原子 `ConnState`）。其上层只见相对路径 + 正斜杠。 |
@@ -18,6 +20,7 @@
 | `internal/bg` | 后台任务基础设施：`bg.Go` 统一 panic 恢复与崩溃日志回调、`bg.Gen`/`Ticket` 代数守卫。 |
 | `internal/launch` | 启动纯逻辑：CLI 旗标解析、`:line[:col]` 路径分类、`vsgo://` 深链与跨通道打开去重。 |
 | `internal/procutil` | 子进程启动（主要是 Windows）：CREATE_NO_WINDOW + HideWindow，防 gopls/git/rg 闪控制台窗。 |
+| `tools/testshard` / `tools/releasecheck` | 测试多进程分片器（Windows CI 与本地 app 全量）与发布资产/SHA-256/更新清单门禁校验工具。 |
 
 构建配置：`mygo.json`（name/identifier/version/out）。identifier 为
 `io.github.wurenrumian.vsgo`；`main.go` 通过 `//go:embed mygo.json` 读取版本号。

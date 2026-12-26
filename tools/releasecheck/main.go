@@ -46,6 +46,7 @@ type checkOptions struct {
 	FilesDir     string
 	Signing      bool
 	AllowPartial bool
+	VerifyHashes bool
 }
 
 func requiredAssets(ver string, allowPartial bool) (core []string, macOS []string, sums []string) {
@@ -72,15 +73,12 @@ func requiredAssets(ver string, allowPartial bool) (core []string, macOS []strin
 	return core, macOS, sums
 }
 
-func requiredManifests(allowPartial bool) []string {
-	out := []string{
+func requiredManifests() []string {
+	return []string{
 		"update-linux-amd64.json",
 		"update-windows-amd64.json",
+		"update-darwin-arm64.json",
 	}
-	if !allowPartial {
-		out = append(out, "update-darwin-arm64.json")
-	}
-	return out
 }
 
 func urlBaseName(raw string) (string, error) {
@@ -95,7 +93,7 @@ func urlBaseName(raw string) (string, error) {
 	return base, nil
 }
 
-func verifyChecksumFile(sumPath string, assets map[string]releaseAsset, filesDir string) error {
+func verifyChecksumFile(sumPath string, assets map[string]releaseAsset, filesDir string, requireLocal bool) error {
 	f, err := os.Open(sumPath)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", filepath.Base(sumPath), err)
@@ -137,7 +135,7 @@ func verifyChecksumFile(sumPath string, assets map[string]releaseAsset, filesDir
 		localPath := filepath.Join(filesDir, name)
 		lf, err := os.Open(localPath)
 		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
+			if errors.Is(err, os.ErrNotExist) && !requireLocal {
 				continue
 			}
 			errs = append(errs, fmt.Errorf("%s: open %s: %w", filepath.Base(sumPath), name, err))
@@ -241,7 +239,7 @@ func verifyRelease(opts checkOptions) (warnings []string, err error) {
 	}
 	required = append(required, sums...)
 	if opts.Signing {
-		required = append(required, requiredManifests(opts.AllowPartial)...)
+		required = append(required, requiredManifests()...)
 	}
 
 	var errs []error
@@ -268,13 +266,13 @@ func verifyRelease(opts checkOptions) (warnings []string, err error) {
 		if _, ok := assets[sumName]; !ok {
 			continue
 		}
-		if err := verifyChecksumFile(filepath.Join(opts.FilesDir, sumName), assets, opts.FilesDir); err != nil {
+		if err := verifyChecksumFile(filepath.Join(opts.FilesDir, sumName), assets, opts.FilesDir, opts.VerifyHashes); err != nil {
 			errs = append(errs, err)
 		}
 	}
 
 	if opts.Signing {
-		for _, mName := range requiredManifests(opts.AllowPartial) {
+		for _, mName := range requiredManifests() {
 			if _, ok := assets[mName]; !ok {
 				continue
 			}
@@ -293,6 +291,7 @@ func main() {
 	filesDir := flag.String("dir", ".", "directory containing downloaded SHA256SUMS-*.txt and update-*.json")
 	signing := flag.Bool("signing", false, "require and verify update-*.json manifests")
 	allowPartial := flag.Bool("allow-partial", false, "allow macOS .dmg/.pkg assets to be omitted (explicit partial release)")
+	verifyHashes := flag.Bool("verify-hashes", false, "require every checksummed asset to exist in -dir and verify its SHA-256")
 	flag.Parse()
 
 	warnings, err := verifyRelease(checkOptions{
@@ -301,6 +300,7 @@ func main() {
 		FilesDir:     *filesDir,
 		Signing:      *signing,
 		AllowPartial: *allowPartial,
+		VerifyHashes: *verifyHashes,
 	})
 	for _, w := range warnings {
 		fmt.Fprintln(os.Stderr, "::warning::"+w)
