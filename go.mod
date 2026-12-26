@@ -10,11 +10,11 @@ tool (
 require (
 	github.com/Broderick-Westrope/pele-go v0.2.0
 	github.com/Microsoft/go-winio v0.6.4
-	github.com/egoist/mygo v1.0.0-beta.14
-	github.com/fsnotify/fsnotify v1.9.0
+	github.com/egoist/mygo v1.0.0-beta.16
+	github.com/fsnotify/fsnotify v1.10.1
 	github.com/pkg/sftp v1.13.13
-	golang.org/x/crypto v0.57.0
-	golang.org/x/text v0.43.0
+	golang.org/x/crypto v0.62.0
+	golang.org/x/text v0.45.0
 )
 
 require (
@@ -29,10 +29,9 @@ require (
 	go.digitalxero.dev/rpm v0.3.4 // indirect
 	golang.org/x/exp/typeparams v0.0.0-20231108232855-2478ac86f678 // indirect
 	golang.org/x/image v0.46.0 // indirect
-	golang.org/x/mod v0.41.0 // indirect
-	golang.org/x/net v0.59.0 // indirect
-	golang.org/x/sync v0.24.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/tools v0.51.0 // indirect
+	golang.org/x/mod v0.43.0 // indirect
+	golang.org/x/sync v0.25.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/tools v0.53.0 // indirect
 	honnef.co/go/tools v0.8.2 // indirect
 )
