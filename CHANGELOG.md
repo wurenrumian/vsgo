@@ -3,6 +3,26 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 格式，版本号见
 `mygo.json` 的 `version`。
 
+## [2.5.0] - 2026-12-26
+
+### 优化
+
+- **MyGo UI 响应式与渲染热路径**：设置页拖动窗口改用 `winSize.Peek()` 消除逐像素整行重建，行 hover 与分类导航改用原生 `GroupHover` / `s.Hover` / `s.Checked` 并缓存等宽字体枚举；收窄 `DynamicOn` 依赖键，为搜索统计与高亮行、树展开索引、状态栏行列/选区计数（零大字符串拷贝）、快速打开候选集、Commit 统计引入细粒度 `ui.NewMemo`；远程目录浏览器与 SCM Hunks 改为 `ui.List` 虚拟列表，快捷键行补齐 `Equal` 与估算行高，minimap 复用 `*image.RGBA` 缓冲，sticky scroll 结果缓存，Mermaid 预览防抖定时器按 surface 绑定清理。
+- **并发与性能加固**：远程 Reload/Save 拆分为后台 I/O 与 UI 态回写两阶段；LSP 多服务并发关闭并加 1500ms watchdog、取消请求异步发送、`lineDiff` 零分配前后缀扫描、`WaitSynced` 改用事件广播、兼容 LSP 3.17 `WorkspaceFolder` glob 语法、`compile_commands.json` 增加 32 MiB 上限；`encodeRunes` 改为栈缓冲流式转码；`kidsOf` 预计算小写排序键；Git `Pull` 统一先锁 `net` 再锁 `cmd`；`MapKeyEqual` 增加 `bytes.Equal` 快路径；`ParseFolderPrefs` 按白名单过滤目录级键。
+- **依赖升级与框架适配**：升级 `mygo v1.0.0-beta.14 → v1.0.0-beta.16`、`fsnotify v1.9.0 → v1.10.1`、`x/crypto v0.57.0 → v0.62.0`、`x/text v0.43.0 → v0.45.0`；适配 `markdown.Options.OnLink` 新签名，`DiffView` 外层使用非虚拟 `ui.Column` 包裹以保留平滑滚轮、缩放与水平滚动透传。
+- **代码现代化与去重**：全仓执行 `go fix ./...` 与 `gofmt`；`settings_rows.go` 四个 32 分支 switch 合并为查表（净删约 240 行）；拆分 `motion_test.go` 为 `motion_test.go` 与 `motion_workbench_test.go`；测试子进程补齐 `procutil.NoWindow`。
+
+### 修复
+
+- **传输安全与路径隔离**：SSH nvm 探测参数改用 `shellQuote` 防注入；本地/SSH 统一经 `relToAbsStrict` 拦截路径穿越并禁止根目录写操作；修复 `List(ctx, "")` 的 symlink 路径拼接与 Windows `gitEnv` 大小写去重；非 22 端口不再匹配裸主机名；`expandHome` 兼容 Windows `~\…`；`Write`/`Remove` 补齐取消支持。
+- **编辑器与工作台**：受限模式 LSP 高亮改为静默跳过并忽略二进制文件，不再每次按键/点击弹 toast；修复 `kbCountsMemo` 比较器反转；替换/全部替换补齐只读、截断、二进制与外部未保存文档拦截；`FinishSaveAs` 增加版本守卫防止另存期间新编辑被误标保存；修复 UTF-16 不可表示字符替换字节；远程重连补齐归属校验与取消回滚、跨窗拖拽存活校验、LSP 请求超时与取消静默；信任切换及远程目录配置同步刷新 LSP 与目录；`openProjectIntent` 失败短路；Git 写操作提前受限拦截，丢弃未跟踪文件同步关闭缓冲并刷新树。
+- **后端正确性**：`parseLocations` 空数组不再误报 JSON 解析错误；`FileList` 增加 `--full-name` 修复 git 子目录项目 Quick Open 路径错位；`ConflictStages` 仅忽略明确缺失对象错误；修复 `settingsMod` 跨 goroutine 数据竞争、`refreshGit` 覆盖取消与退出清理；清理未使用的 `documentSymbols`；补齐 `Pull`/历史与图谱详情取消传播及窗口/项目切换残留任务清理。
+
+### 工程
+
+- 新增 `langid`、`parseLocations`、传输安全、git 子目录、save/reload 竞争、app 审计回归等 6 个专项测试文件，并扩充分片器与键位测试；同步更新 `AGENTS.md` 与 `docs/TESTING.md`。
+- CI 增加 `go mod tidy -diff` 检查与 Windows `-count=1`；Release 增加 Windows 测试前置门禁、`releasecheck -verify-hashes` 真实产物哈希校验，以及签名发布时强制校验 darwin 更新清单。
+
 ## [2.3.1] - 2026-12-25
 
 ### 新增
