@@ -330,33 +330,31 @@ func newApp(hub *runtimeHub) *App {
 		themeMode = strings.ToLower(strings.TrimSpace(os.Getenv("VSGO_THEME")))
 	}
 	a := &App{
-		settings:        st,
-		settingsFile:    settingsFile,
-		hub:             hub,
-		themeMode:       ui.NewSignal(themeMode),
-		uiDensity:       ui.NewSignal(normalizeUIDensity(st.UiDensity)),
-		minimapOn:       ui.NewSignal(st.EditorMinimap != nil && *st.EditorMinimap),
-		hasProject:      ui.NewSignal(false),
-		treeSel:         ui.NewSignal(""),
-		treeMulti:       ui.NewSet[string](),
-		treeRenameRel:   ui.NewSignal(""),
-		treeRenameInput: ui.NewSignal(""),
-		treeOpen:        ui.NewSet[string](),
-		treeViewOpen:    ui.NewSet[string](),
-		treeCollapsing:  map[string]time.Time{},
-		treeCollapseVer: ui.NewSignal(0),
-		projectName:     ui.NewSignal(""),
-		rootsVersion:    ui.NewSignal(0),
-		tabs:            ui.NewSignalFunc([]*buffers.Doc(nil), func(a, b []*buffers.Doc) bool { return slices.Equal(a, b) }),
-		activeRel:       ui.NewSignal(""),
-		diagCount:       ui.NewSignal(0),
-		showProblems:    ui.NewSignal(false),
-		refsPanelState: refsPanelState{
-			showRefs:  ui.NewSignal(false),
-			refsTitle: ui.NewSignal("References"),
-			refsItems: ui.NewSignalFunc([]refItem(nil), func(a, b []refItem) bool { return false }),
-			refsSel:   ui.NewSignal(""),
-		},
+		settings:         st,
+		settingsFile:     settingsFile,
+		hub:              hub,
+		themeMode:        ui.NewSignal(themeMode),
+		uiDensity:        ui.NewSignal(normalizeUIDensity(st.UiDensity)),
+		minimapOn:        ui.NewSignal(st.EditorMinimap != nil && *st.EditorMinimap),
+		hasProject:       ui.NewSignal(false),
+		treeSel:          ui.NewSignal(""),
+		treeMulti:        ui.NewSet[string](),
+		treeRenameRel:    ui.NewSignal(""),
+		treeRenameInput:  ui.NewSignal(""),
+		treeOpen:         ui.NewSet[string](),
+		treeViewOpen:     ui.NewSet[string](),
+		treeCollapsing:   map[string]time.Time{},
+		treeCollapseVer:  ui.NewSignal(0),
+		projectName:      ui.NewSignal(""),
+		rootsVersion:     ui.NewSignal(0),
+		tabs:             ui.NewSignalFunc([]*buffers.Doc(nil), func(a, b []*buffers.Doc) bool { return slices.Equal(a, b) }),
+		activeRel:        ui.NewSignal(""),
+		diagCount:        ui.NewSignal(0),
+		showProblems:     ui.NewSignal(false),
+		showRefs:         ui.NewSignal(false),
+		refsTitle:        ui.NewSignal("References"),
+		refsItems:        ui.NewSignalFunc([]refItem(nil), func(a, b []refItem) bool { return false }),
+		refsSel:          ui.NewSignal(""),
 		bottomTab:        ui.NewSignal(""),
 		problemsVer:      ui.NewSignal(0),
 		problemSel:       ui.NewSignal(""),
@@ -368,74 +366,62 @@ func newApp(hub *runtimeHub) *App {
 		remoteState:      ui.NewSignal(""),
 		remoteDialTarget: ui.NewSignal(""),
 		treeLoading:      ui.NewSignal(false),
-		resizeDragState: resizeDragState{
-			sidebarW:      ui.NewSignal[float32](sidebarDefaultWidth),
-			bottomPanelH:  ui.NewSignal[float32](bottomPanelDefaultHeight),
-			gripSideHot:   ui.NewSignal(false),
-			gripBottomHot: ui.NewSignal(false),
-		},
-		wired:         map[string]bool{},
-		wiredStates:   map[*editor.State]bool{},
-		lspSeq:        map[*editor.State]uint64{},
-		lspCancels:    map[*editor.State]context.CancelFunc{},
-		pendingGoto:   map[string]pendingJumpPos{},
-		pendingScroll: map[string]int{},
-		activity:      ui.NewSignal("explorer"),
-		sshUIState: sshUIState{
-			sshOpen: ui.NewSignal(false),
-			sshHost: ui.NewSignal(""),
-			sshUser: ui.NewSignal(""),
-			sshPort: ui.NewSignal(""), // empty = unset so an ssh_config Port can fill it; transport defaults 0 to 22
-			sshKey:  ui.NewSignal(""),
-			sshPass: ui.NewSignal(""),
-			sshRoot: ui.NewSignal("."),
-		},
-		treeRootOpen: ui.NewSignal(true),
-		promptOverlayState: promptOverlayState{
-			promptOpen:  ui.NewSignal(false),
-			promptTitle: ui.NewSignal(""),
-			promptInput: ui.NewSignal(""),
-			renameOpen:  ui.NewSignal(false),
-			renameInput: ui.NewSignal(""),
-		},
-		pickerUIState: pickerUIState{
-			pickerOpen:    ui.NewSignal(false),
-			pickerQuery:   ui.NewSignal(""),
-			pickerMode:    ui.NewSignal("files"),
-			pickerSel:     ui.NewSignal(""),
-			fileCandsVer:  ui.NewSignal(0),
-			mruVer:        ui.NewSignal(0),
-			cmdRecentVer:  ui.NewSignal(0),
-			symVer:        ui.NewSignal(0),
-			pickerLoading: ui.NewSignal(false),
-		},
-		bundlesVer:    ui.NewSignal(0),
-		projectsOpen:  ui.NewSignal(false),
-		settingsOpen:  ui.NewSignal(false),
-		settingsQuery: ui.NewSignal(""),
-		kbPageState: kbPageState{
-			kbReloadVer:     ui.NewSignal(0),
-			kbDataVer:       ui.NewSignal(0),
-			kbPageOpen:      ui.NewSignal(false),
-			kbPageQuery:     ui.NewSignal(""),
-			kbRecordingID:   ui.NewSignal(""),
-			kbPageView:      ui.NewSignal(0),
-			kbOnlyConflicts: ui.NewSignal(false),
-			kbSelID:         ui.NewSignal(""),
-			kbRecErr:        ui.NewSignal(""),
-			kbRecEls:        map[string]*ui.ShortcutRecorderElement{},
-			kbRecSigs:       map[string]*ui.Signal[ui.KeyShortcut]{},
-		},
-		sidebarVisible: ui.NewSignal(!st.SidebarHidden),
-		editorOnly:     ui.NewSignal(false),
-		docSymsVer:     ui.NewSignal(0),
-		previewMediaState: previewMediaState{
-			mdPreview:      ui.NewSignal(false),
-			imageVer:       ui.NewSignal(0),
-			imageCache:     map[imageCacheKey]imageCacheEntry{},
-			mermaidPending: map[string]bool{},
-			previewVer:     ui.NewSignal(0),
-		},
+		sidebarW:         ui.NewSignal[float32](sidebarDefaultWidth),
+		bottomPanelH:     ui.NewSignal[float32](bottomPanelDefaultHeight),
+		gripSideHot:      ui.NewSignal(false),
+		gripBottomHot:    ui.NewSignal(false),
+		wired:            map[string]bool{},
+		wiredStates:      map[*editor.State]bool{},
+		lspSeq:           map[*editor.State]uint64{},
+		lspCancels:       map[*editor.State]context.CancelFunc{},
+		pendingGoto:      map[string]pendingJumpPos{},
+		pendingScroll:    map[string]int{},
+		activity:         ui.NewSignal("explorer"),
+		sshOpen:          ui.NewSignal(false),
+		sshHost:          ui.NewSignal(""),
+		sshUser:          ui.NewSignal(""),
+		sshPort:          ui.NewSignal(""), // empty = unset so an ssh_config Port can fill it; transport defaults 0 to 22
+		sshKey:           ui.NewSignal(""),
+		sshPass:          ui.NewSignal(""),
+		sshRoot:          ui.NewSignal("."),
+		treeRootOpen:     ui.NewSignal(true),
+		promptOpen:       ui.NewSignal(false),
+		promptTitle:      ui.NewSignal(""),
+		promptInput:      ui.NewSignal(""),
+		renameOpen:       ui.NewSignal(false),
+		renameInput:      ui.NewSignal(""),
+		pickerOpen:       ui.NewSignal(false),
+		pickerQuery:      ui.NewSignal(""),
+		pickerMode:       ui.NewSignal("files"),
+		pickerSel:        ui.NewSignal(""),
+		fileCandsVer:     ui.NewSignal(0),
+		mruVer:           ui.NewSignal(0),
+		cmdRecentVer:     ui.NewSignal(0),
+		symVer:           ui.NewSignal(0),
+		pickerLoading:    ui.NewSignal(false),
+		bundlesVer:       ui.NewSignal(0),
+		projectsOpen:     ui.NewSignal(false),
+		settingsOpen:     ui.NewSignal(false),
+		settingsQuery:    ui.NewSignal(""),
+		kbReloadVer:      ui.NewSignal(0),
+		kbDataVer:        ui.NewSignal(0),
+		kbPageOpen:       ui.NewSignal(false),
+		kbPageQuery:      ui.NewSignal(""),
+		kbRecordingID:    ui.NewSignal(""),
+		kbPageView:       ui.NewSignal(0),
+		kbOnlyConflicts:  ui.NewSignal(false),
+		kbSelID:          ui.NewSignal(""),
+		kbRecErr:         ui.NewSignal(""),
+		kbRecEls:         map[string]*ui.ShortcutRecorderElement{},
+		kbRecSigs:        map[string]*ui.Signal[ui.KeyShortcut]{},
+		sidebarVisible:   ui.NewSignal(!st.SidebarHidden),
+		editorOnly:       ui.NewSignal(false),
+		docSymsVer:       ui.NewSignal(0),
+		mdPreview:        ui.NewSignal(false),
+		imageVer:         ui.NewSignal(0),
+		imageCache:       map[imageCacheKey]imageCacheEntry{},
+		mermaidPending:   map[string]bool{},
+		previewVer:       ui.NewSignal(0),
 	}
 	a.initKBCaches()
 	a.rootCtx, a.rootCancel = context.WithCancel(context.Background())
@@ -547,9 +533,12 @@ func newApp(hub *runtimeHub) *App {
 		return buildProblemRows(a.problemGroups())
 	}, func(x, y []problemRow) bool { return slices.Equal(x, y) })
 	_ = a.problemFilterState() // eagerly init problemFilter/problemFilterMemo on App (lazy fallback covers bare test literals)
+	filePickBaseMemo := ui.NewMemoFunc(func() []pickItem {
+		_ = a.fileCandsVer.Get()
+		_ = a.mruVer.Get()
+		return pickItemsFromFiles(a.fileCands, a.mru)
+	}, func(a, b []pickItem) bool { return false })
 	a.pickerItems = ui.NewMemoFunc(func() []pickItem {
-		_ = a.fileCandsVer.Get() // candidates arrived: recompute
-		_ = a.mruVer.Get()       // recent files reordered: recompute
 		if a.cmdRecentVer != nil {
 			_ = a.cmdRecentVer.Get() // command recents changed: recompute
 		}
@@ -593,11 +582,14 @@ func newApp(hub *runtimeHub) *App {
 			fq, line, col := splitFileQueryLocation(query)
 			var items []pickItem
 			if strings.TrimSpace(fq) == "" {
+				_ = a.fileCandsVer.Get()
+				_ = a.mruVer.Get()
 				items = pickItemsFromFilesRecent(a.fileCands, a.mru)
 			} else {
-				items = filterPickItems(pickItemsFromFiles(a.fileCands, a.mru), fq)
+				items = filterPickItems(filePickBaseMemo.Get(), fq)
 			}
 			if line > 0 {
+				items = slices.Clone(items)
 				for i := range items {
 					items[i].Line = line
 					items[i].Col = col

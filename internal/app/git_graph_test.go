@@ -14,6 +14,7 @@ import (
 
 	"vsgo/internal/gitsvc"
 	"vsgo/internal/locales"
+	"vsgo/internal/procutil"
 	"vsgo/internal/transport"
 )
 
@@ -31,7 +32,7 @@ func TestGitGraphRowsLinear(t *testing.T) {
 			t.Fatalf("row %d = lane %d lanes %d, want 0/1", i, r.Lane, r.Lanes)
 		}
 	}
-	for i := 0; i < 2; i++ {
+	for i := range 2 {
 		if len(rows[i].Parents) != 1 || rows[i].Parents[0] != 0 {
 			t.Fatalf("row %d parents = %v, want [0]", i, rows[i].Parents)
 		}
@@ -210,7 +211,7 @@ func TestGitGraphTabOpenFilterSelectInspector(t *testing.T) {
 	dir := tempDirRetry(t)
 	run := func(args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", args...)
+		cmd := procutil.NoWindow(exec.Command("git", args...))
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(),
 			"GIT_AUTHOR_NAME=Tester",

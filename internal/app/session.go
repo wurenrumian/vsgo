@@ -105,7 +105,9 @@ func (a *App) restoreLastProject() {
 		})
 		a.dialSSHHandled(cfg, func(t transport.Transport) {
 			a.endRemoteDial(dialSeq)
-			a.openProjectIntent(t, trustIntentRestore)
+			if !a.openProjectIntent(t, trustIntentRestore) {
+				return
+			}
 			a.markRemoteConnected(cfg, last.Host, t)
 			a.serverText.Set("SSH " + a.remoteHost.Peek())
 		}, func(err error) {

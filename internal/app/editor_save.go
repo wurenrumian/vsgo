@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"time"
 
@@ -362,7 +363,11 @@ func (a *App) startSaveChain(bundle *projectBundle, d *buffers.Doc, steps []save
 		finish := func(stepName string, stepErr error) {
 			a.postRun(func() {
 				delete(a.saveChainInFlight, d)
-				if stepErr != nil {
+				if bundle != nil && bundle.destroyed {
+					a.clearPendingSave(d, false)
+					return
+				}
+				if stepErr != nil && !errors.Is(stepErr, context.Canceled) {
 					a.toastRateLimited(locales.ToastSaveStepFailed(stepName, stepErr.Error()))
 				}
 				owner := a.bufs
@@ -429,13 +434,20 @@ func (a *App) startSaveChain(bundle *projectBundle, d *buffers.Doc, steps []save
 				}
 				a.applyEditsThenGuard(edits, stillValid, func() { done <- true })
 			})
+			stepTimer := time.NewTimer(saveStepTimeout)
 			select {
 			case ok := <-done:
+				stepTimer.Stop()
 				if !ok {
 					finish("", nil)
 					return
 				}
-			case <-time.After(saveStepTimeout):
+			case <-ctx.Done():
+				stepTimer.Stop()
+				aborted.Store(true)
+				finish(step.name, ctx.Err())
+				return
+			case <-stepTimer.C:
 				aborted.Store(true)
 				finish(step.name, context.DeadlineExceeded)
 				return
@@ -531,6 +543,39 @@ func (a *App) saveDocBundlePlain(b *projectBundle, d *buffers.Doc) {
 	}
 	if cur, open := b.bufs.Get(d.Rel); !open || cur != d {
 		return // closed mid-chain: never write
+	}
+	if b.t != nil && !isLocalTransport(b.t) {
+		bufs := b.bufs
+		lspm := b.lspm
+		rel := d.Rel
+		uri := d.URI()
+		ctx := b.ctx
+		if ctx == nil {
+			ctx = a.rootContext()
+		}
+		bg.Go(func() {
+			sw, err := bufs.WriteSaveContext(ctx, d)
+			a.postRun(func() {
+				if b.destroyed {
+					return
+				}
+				if err != nil {
+					name := b.desc.Label()
+					if name == "" {
+						name = b.key
+					}
+					a.toastError(locales.ToastSaveBundleError(name, err.Error()))
+					return
+				}
+				if cur, open := bufs.Get(rel); open && cur == d {
+					bufs.FinishSave(d, sw)
+				}
+				if lspm != nil {
+					lspm.DidSave(uri)
+				}
+			})
+		})
+		return
 	}
 	if err := b.bufs.Save(d); err != nil {
 		name := b.desc.Label()

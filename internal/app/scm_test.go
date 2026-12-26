@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"vsgo/internal/procutil"
 )
 
 // statusOf returns the current status for a fixture path.
@@ -226,7 +228,7 @@ func TestSCMBranchSwitch(t *testing.T) {
 	skipIfShort(t)
 	a, tt := openGitFixture(t)
 	dir := a.proj.T.RootAbs()
-	cmd := exec.Command("git", "-C", dir, "branch", "feature")
+	cmd := procutil.NoWindow(exec.Command("git", "-C", dir, "branch", "feature"))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("git branch: %v\n%s", err, out)
 	}

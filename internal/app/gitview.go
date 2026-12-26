@@ -251,9 +251,11 @@ func (a *App) gitView() {
 							ui.Text(func() string {
 								return locales.GitHunksCount(fmt.Sprint(len(a.gitState.hunks.Get())))
 							}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText), s.Padding(2, 0, 0))
-							ui.Dynamic(func() {
-								for _, h := range a.gitState.hunks.Get() {
-									h := h
+							ui.List(a.gitState.hunks,
+								func(h gitsvc.Hunk) string {
+									return fmt.Sprintf("%d:%d:%d:%d", h.OldStart, h.OldLines, h.NewStart, h.NewLines)
+								},
+								func(h gitsvc.Hunk, _ ui.ListRow) {
 									ui.Row().Style(s.Gap(4), s.Align(s.Center)).Children(func() {
 										ui.Row().Style(s.Grow(1), s.MinWidth(0), s.Padding(2, 4), s.Radius(radiusControl),
 											s.Cursor(s.CursorPointer), s.Hover(s.Background(colChromeHover)), ui.Animate(motionMicro)).
@@ -266,8 +268,9 @@ func (a *App) gitView() {
 										a.scmAction(locales.GitStageHunk(), func() { a.gitStageHunk(h) })
 										a.scmAction(locales.GitRevertHunk(), func() { a.gitRevertHunk(h) })
 									})
-								}
-							})
+								}).Style(s.Width(s.Fill), s.Height(func() float32 {
+								return min(float32(len(a.gitState.hunks.Get()))*24+4, 168)
+							})).RowHeight(24)
 						})
 					})
 				})

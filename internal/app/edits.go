@@ -3,6 +3,7 @@ package app
 import (
 	"path"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -136,7 +137,7 @@ func (m *searchMatcher) findLiteralASCIIFold(line string) (int, int, bool) {
 	n := len(q)
 	for i := 0; i+n <= len(line); i++ {
 		match := true
-		for k := 0; k < n; k++ {
+		for k := range n {
 			if lowerASCII(line[i+k]) != lowerASCII(q[k]) {
 				match = false
 				break
@@ -154,7 +155,7 @@ func (m *searchMatcher) findLiteralFold(line string) (int, int, bool) {
 	for start := 0; start < len(line); {
 		pos := start
 		match := true
-		for k := 0; k < qn; k++ {
+		for k := range qn {
 			if pos >= len(line) {
 				match = false
 				break
@@ -439,8 +440,8 @@ func replaceMatchesInBuffer(d *buffers.Doc, re *regexp.Regexp, with string, expa
 		return 0
 	}
 	d.Buffer.Transact(func() {
-		for i := len(edits) - 1; i >= 0; i-- {
-			e := edits[i]
+		for _, e := range slices.Backward(edits) {
+
 			d.Buffer.Edit(editor.Edit{Start: e.start, End: e.end, Text: e.text})
 		}
 	})

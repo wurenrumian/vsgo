@@ -74,6 +74,8 @@ func (a *App) decideBundleTrust(b *projectBundle) {
 		a.syncBundleLSPCommandOverride(b)
 		applyBundleLSPDisabled(b)
 	}
+	a.refreshLSPBundleSnapshot(b)
+	a.invalidateLSPFolderCache(b)
 }
 
 // testLSPEnabled lets the real-gopls integration tests opt back in:
@@ -114,25 +116,32 @@ func (a *App) trustBundle(b *projectBundle) {
 	b.trusted = true
 	b.trustDecided = true
 	a.markProjectTrusted(b.key, true)
+	a.refreshLSPBundleSnapshot(b)
+	a.invalidateLSPFolderCache(b)
 	if b.t != nil {
 		if _, isLocal := b.t.(*transport.Local); !isLocal {
-			if b.lspm != nil {
-				a.syncBundleLSPCommandOverride(b)
-				applyBundleLSPDisabled(b)
-			}
 			t := b.t
+			ctx := b.ctx
+			if ctx == nil {
+				ctx = a.rootContext()
+			}
 			bg.Go(func() {
-				prefs := loadFolderPrefs(t)
+				prefs := loadFolderPrefsCtx(ctx, t)
 				a.postRun(func() {
-					if b.destroyed {
+					if b.destroyed || !b.trusted || b.t != t || ctx.Err() != nil {
 						return
 					}
 					changedOverrides := !maps.Equal(b.folder.ServerOverrides, prefs.ServerOverrides)
 					b.folder = prefs
-					a.syncBundleLSPCommandOverride(b)
-					if changedOverrides && b.lspm != nil {
-						lspm := b.lspm
-						bg.Go(func() { lspm.StopServers() })
+					a.refreshLSPBundleSnapshot(b)
+					a.invalidateLSPFolderCache(b)
+					if b.lspm != nil {
+						a.syncBundleLSPCommandOverride(b)
+						applyBundleLSPDisabled(b)
+						if changedOverrides {
+							lspm := b.lspm
+							bg.Go(func() { lspm.StopServers() })
+						}
 					}
 					if b == a.activeBundle {
 						a.folder = prefs
@@ -143,6 +152,8 @@ func (a *App) trustBundle(b *projectBundle) {
 			})
 		} else {
 			b.folder = loadFolderPrefs(b.t)
+			a.refreshLSPBundleSnapshot(b)
+			a.invalidateLSPFolderCache(b)
 			if b.lspm != nil {
 				a.syncBundleLSPCommandOverride(b)
 				applyBundleLSPDisabled(b)
@@ -175,6 +186,8 @@ func (a *App) restrictBundle(b *projectBundle) {
 	b.trusted = false
 	b.trustDecided = true
 	a.markProjectTrusted(b.key, false)
+	a.refreshLSPBundleSnapshot(b)
+	a.invalidateLSPFolderCache(b)
 	if b.lspm != nil {
 		lspm := b.lspm
 		lspm.SetDisabled(true)

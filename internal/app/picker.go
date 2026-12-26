@@ -118,10 +118,7 @@ func (a *App) linePickItems(query string) []pickItem {
 			col = max(1, c)
 		}
 	}
-	total := d.Snapshot().LineCount()
-	if total < 1 {
-		total = 1
-	}
+	total := max(d.Snapshot().LineCount(), 1)
 	n = max(1, min(n, total))
 	title := locales.PickerGoToLine(strconv.Itoa(n))
 	id := fmt.Sprintf("line:%d", n)
@@ -555,10 +552,7 @@ func (a *App) stepPicker(delta int) {
 	if len(items) == 0 {
 		return
 	}
-	i := a.pickerSelectedIndex(items) + delta
-	if i < 0 {
-		i = 0
-	}
+	i := max(a.pickerSelectedIndex(items)+delta, 0)
 	if i > len(items)-1 {
 		i = len(items) - 1
 	}
@@ -620,10 +614,7 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 		}
 		if d, ok := a.bufs.Get(it.Rel); ok {
 			snap := d.Snapshot()
-			total := snap.LineCount()
-			if total < 1 {
-				total = 1
-			}
+			total := max(snap.LineCount(), 1)
 			line = max(1, min(line, total))
 			if col > 0 {
 				lineLen := len(snap.Line(line - 1))

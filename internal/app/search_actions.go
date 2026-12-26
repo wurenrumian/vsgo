@@ -146,7 +146,7 @@ type searchOptions struct {
 // splitSearchPatterns splits a comma-separated glob list.
 func splitSearchPatterns(s string) []string {
 	var out []string
-	for _, p := range strings.Split(s, ",") {
+	for p := range strings.SplitSeq(s, ",") {
 		if p = strings.TrimSpace(p); p != "" {
 			out = append(out, p)
 		}
@@ -499,7 +499,7 @@ func parseRgOutput(out string, limit int) []searchHit {
 	if limit <= 0 {
 		return hits
 	}
-	for _, line := range strings.Split(out, "\n") {
+	for line := range strings.SplitSeq(out, "\n") {
 		hit, ok := parseRgLine(line)
 		if !ok {
 			continue

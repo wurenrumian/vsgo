@@ -100,8 +100,14 @@ func (a *App) gitDiscardRel(rel string) {
 					a.toastError(locales.ToastDeleteError(err.Error()))
 					return
 				}
+				if a.bufs != nil {
+					if _, open := a.bufs.Get(rel); open {
+						a.closeDocNoConfirm(rel)
+					}
+				}
 				a.gitState.sel.Set("")
 				a.pruneMRU(rel)
+				a.invalidateTree()
 				a.refreshGitSoon()
 			})
 		})
@@ -399,6 +405,9 @@ func (a *App) gitUpdateAllSubmodules() {
 
 // gitAddWorktree prompts for a path and adds a worktree there.
 func (a *App) gitAddWorktree() {
+	if a.gitWriteBlocked() {
+		return
+	}
 	a.openPrompt(locales.DialogAddWorktreePath(), "", func(p string) {
 		p = strings.TrimSpace(p)
 		if p == "" {
@@ -413,7 +422,7 @@ func (a *App) gitAddWorktree() {
 // gitRemoveWorktree confirms then removes a linked worktree; the
 // main worktree is never offered for removal.
 func (a *App) gitRemoveWorktree(wt gitsvc.Worktree) {
-	if wt.Main || wt.Path == "" {
+	if wt.Main || wt.Path == "" || a.gitWriteBlocked() {
 		return
 	}
 	if !confirmAction(a, locales.DialogRemoveWorktreeConfirm(wt.Path), locales.DialogRemoveWorktree()) {
@@ -440,6 +449,9 @@ func (a *App) gitCheckout(branch string) {
 // newBranch prompts for a branch name and creates it from start
 // ("" = HEAD), switching to it. Service validation surfaces via toast.
 func (a *App) newBranch(start string) {
+	if a.gitWriteBlocked() {
+		return
+	}
 	title := locales.DialogNewBranch()
 	if start != "" {
 		title = locales.DialogNewBranchFrom(start)
@@ -468,7 +480,7 @@ func (a *App) deleteBranch(b gitsvc.Branch) {
 		a.deleteRemoteBranch(b)
 		return
 	}
-	if b.Current || b.Name == "" || a.git == nil {
+	if b.Current || b.Name == "" || a.git == nil || a.gitWriteBlocked() {
 		return
 	}
 	if !confirmAction(a, locales.DialogDeleteBranchConfirm(b.Name), locales.DialogDeleteBranch()) {
@@ -505,7 +517,7 @@ func (a *App) deleteBranch(b gitsvc.Branch) {
 
 func (a *App) deleteRemoteBranch(b gitsvc.Branch) {
 	remote, branch, ok := gitsvc.SplitRemoteBranch(b.Name)
-	if !ok || a.git == nil {
+	if !ok || a.git == nil || a.gitWriteBlocked() {
 		return
 	}
 	if !confirmAction(a, locales.DialogDeleteRemoteBranchConfirm(remote, branch), locales.DialogDeleteRemoteBranch()) {
@@ -700,13 +712,20 @@ func (a *App) refreshGit() {
 		bundle.attachMissingOnly = false
 	}
 	git := a.git
-	ctx := a.gitCtx()
+	if a.gitState.refreshCancel != nil {
+		a.gitState.refreshCancel()
+		a.gitState.refreshCancel = nil
+	}
+	parentCtx := a.gitCtx()
+	ctx, cancel := context.WithCancel(parentCtx)
+	a.gitState.refreshCancel = cancel
 	ticket := a.gitState.refreshGen.Next()
 	var t transport.Transport
 	if a.proj != nil {
 		t = a.proj.T
 	}
 	run := func() {
+		defer cancel()
 		start := time.Now()
 		st := git.Refresh(ctx)
 		lost := false
@@ -732,9 +751,11 @@ func (a *App) refreshGit() {
 			}
 		}
 		if ctx.Err() != nil {
-			cancelErr := ctx.Err()
-			a.postRun(func() { a.recordOpErrorLimited("git status", "exec", start, cancelErr) })
-			return // project switched/torn down mid-refresh: publish nothing
+			if parentCtx.Err() != nil {
+				cancelErr := parentCtx.Err()
+				a.postRun(func() { a.recordOpErrorLimited("git status", "exec", start, cancelErr) })
+			}
+			return // superseded by newer refresh or project switched/torn down
 		}
 		a.postRun(func() {
 			if !ticket.Current() {
@@ -746,7 +767,7 @@ func (a *App) refreshGit() {
 			if !a.bundleIsActive(bundle) {
 				return
 			}
-			if ctx.Err() != nil {
+			if parentCtx.Err() != nil {
 				return // transport was rebuilt/reconnected while this refresh ran
 			}
 			if a.gitState != nil && a.gitState.loading != nil {
@@ -766,8 +787,8 @@ func (a *App) refreshGit() {
 				a.gitState.unstagedNumstat.Set(unstagedNS)
 			}
 			if a.activity.Peek() == "git" {
-				a.loadSubmodules(bundle, git, ctx)
-				a.loadWorktrees(bundle, git, ctx)
+				a.loadSubmodules(bundle, git, parentCtx)
+				a.loadWorktrees(bundle, git, parentCtx)
 			}
 			if sel := a.gitState.sel.Peek(); sel != "" {
 				a.loadFileHunks(sel)

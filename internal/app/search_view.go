@@ -113,6 +113,17 @@ func (a *App) searchView() {
 				a.searchToggle("ab", a.search.word, locales.SearchToggleWord())
 				a.searchToggle(".*", a.search.regex, locales.SearchToggleRegex())
 			})
+			searchFileCount := ui.NewMemo(func() int {
+				hits := a.search.results.Get()
+				if len(hits) == 0 {
+					return 0
+				}
+				files := make(map[string]struct{}, 16)
+				for _, h := range hits {
+					files[h.Rel] = struct{}{}
+				}
+				return len(files)
+			})
 			ui.Text(func() string {
 				hits := a.search.results.Get()
 				if len(hits) == 0 {
@@ -122,24 +133,21 @@ func (a *App) searchView() {
 				if a.search.running.Get() {
 					return locales.SearchStatusSearching()
 				}
-				files := map[string]bool{}
-				for _, h := range hits {
-					files[h.Rel] = true
-				}
 				n := fmt.Sprint(len(hits))
 				if a.search.capped.Get() {
 					n += "+"
 				}
-				if len(files) == 1 {
+				fc := searchFileCount.Get()
+				if fc == 1 {
 					return locales.SearchResultsOneFile(n)
 				}
-				return locales.SearchResultsManyFiles(n, fmt.Sprint(len(files)))
+				return locales.SearchResultsManyFiles(n, fmt.Sprint(fc))
 			}).Style(s.FontSize(11), s.TextColor(colChromeMuted), s.SingleLine(true), s.Grow(1), s.MinWidth(0), s.TextAlign(s.End)).
 				ContentTransition(motionContentNumeric)
 			ui.Show(func() bool { return len(a.search.results.Get()) > 0 }, func() {
-				allCollapsed := func() bool { return a.allSearchFilesCollapsed() }
+				allCollapsedMemo := ui.NewMemo(func() bool { return a.allSearchFilesCollapsed() })
 				tip := func() string {
-					if allCollapsed() {
+					if allCollapsedMemo.Get() {
 						return locales.SearchExpandAll()
 					}
 					return locales.SearchCollapseAll()
@@ -149,13 +157,12 @@ func (a *App) searchView() {
 					s.Justify(s.Center), s.Align(s.Center), s.NoShrink(true), ui.Animate(motionMicro)).
 					FocusRing(false).Label(tip).Tooltip(tip).
 					Children(func() {
-						ui.Dynamic(func() {
-							ico := iconCollapseAll
-							if allCollapsed() {
-								ico = iconExpandAll
+						ui.Icon(func() *ui.SVG {
+							if allCollapsedMemo.Get() {
+								return iconExpandAll
 							}
-							ui.Icon(ico).Style(s.Width(14), s.Height(14), s.TextColor(colChromeMuted))
-						})
+							return iconCollapseAll
+						}).Style(s.Width(14), s.Height(14), s.TextColor(colChromeMuted))
 					}).
 					OnClick(func() { a.toggleCollapseAllSearchFiles() })
 			})
@@ -171,8 +178,8 @@ func (a *App) searchView() {
 				in.Style(s.Grow(1), s.MinWidth(0), s.Height(24), s.Radius(radiusControl), s.BorderWidth(0), s.Background(colInputBG), ui.Animate(motionTheme))
 			}
 		}
-		ui.Dynamic(func() {
-			if a.windowNarrow() {
+		ui.DynamicOn(func() bool { return a.windowNarrow() }, func(narrow bool) {
+			if narrow {
 				ui.Column().Style(s.Gap(4)).Children(func() {
 					filterInput(a.search.include, locales.SearchIncludePlaceholder(), true)
 					filterInput(a.search.exclude, locales.SearchExcludePlaceholder(), true)
@@ -315,19 +322,27 @@ func (a *App) searchView() {
 					ui.Show(func() bool {
 						return a.search.preview != nil && a.search.preview.Get().active()
 					}, func() {
+						type previewLine struct {
+							newLine string
+							ok      bool
+						}
+						prevLineMemo := ui.NewMemo(func() previewLine {
+							nl, ok := a.search.preview.Get().line(row.Text)
+							return previewLine{newLine: nl, ok: ok}
+						})
 						ui.Column().Style(styleCollapseVertMotion, s.Gap(2), s.Width(s.Fill), s.Padding(0, 0, 0, 34)).Children(func() {
 							ui.Text(func() string {
-								if _, ok := a.search.preview.Get().line(row.Text); !ok {
+								if !prevLineMemo.Get().ok {
 									return ""
 								}
 								return "− " + row.Text
 							}).Style(s.Font("monospace"), s.FontSize(11), s.TextColor(colError), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 							ui.Text(func() string {
-								newLine, ok := a.search.preview.Get().line(row.Text)
-								if !ok {
+								pl := prevLineMemo.Get()
+								if !pl.ok {
 									return ""
 								}
-								return "+ " + newLine
+								return "+ " + pl.newLine
 							}).Style(s.Font("monospace"), s.FontSize(11), s.FontWeight(s.Bold), s.TextColor(s.LightDark(s.Hex("#1a7f1a"), s.Hex("#4ec94e"))), s.SingleLine(true), s.Grow(1), s.MinWidth(0))
 						})
 					})

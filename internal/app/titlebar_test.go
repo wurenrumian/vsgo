@@ -2,6 +2,7 @@ package app
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -109,12 +110,7 @@ func TestTitleBarRightButtonsFoldNarrow(t *testing.T) {
 	tt := ui.NewTester(a.View, 800, 700)
 	tt.Advance(100 * time.Millisecond)
 	hasExact := func(want string) bool {
-		for _, got := range tt.Texts() {
-			if got == want {
-				return true
-			}
-		}
-		return false
+		return slices.Contains(tt.Texts(), want)
 	}
 	for _, gone := range []string{"Commands", "Theme"} {
 		if hasExact(gone) {

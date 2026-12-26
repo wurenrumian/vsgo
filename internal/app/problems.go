@@ -437,8 +437,8 @@ func (a *App) gotoDiagnostic(delta int) {
 				}
 			}
 		} else {
-			for i := len(flat) - 1; i >= 0; i-- {
-				if flat[i].Rel == d.Rel && flat[i].Diag.Start < off {
+			for i, f := range slices.Backward(flat) {
+				if f.Rel == d.Rel && f.Diag.Start < off {
 					idx = i
 					break
 				}
@@ -448,8 +448,8 @@ func (a *App) gotoDiagnostic(delta int) {
 					idx = (firstInFile - 1 + len(flat)) % len(flat)
 				} else {
 					idx = len(flat) - 1
-					for i := len(flat) - 1; i >= 0; i-- {
-						if flat[i].Rel < d.Rel {
+					for i, f := range slices.Backward(flat) {
+						if f.Rel < d.Rel {
 							idx = i
 							break
 						}

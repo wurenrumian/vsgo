@@ -3,6 +3,7 @@ package app
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -65,9 +66,7 @@ func mergeConfigValue(base, overlay any) any {
 		return overlay
 	}
 	merged := make(map[string]any, len(bm)+len(om))
-	for k, v := range bm {
-		merged[k] = v
-	}
+	maps.Copy(merged, bm)
 	for k, v := range om {
 		if prev, exists := merged[k]; exists {
 			merged[k] = mergeConfigValue(prev, v)
@@ -216,9 +215,7 @@ func (a *App) folderSettingsCached(snap *lspBundleSnapshot, t transport.Transpor
 func (a *App) effectiveConfigMap(b *projectBundle) map[string]any {
 	_, userDecoded := a.lspUserSnapshot()
 	out := make(map[string]any, len(userDecoded))
-	for k, v := range userDecoded {
-		out[k] = v
-	}
+	maps.Copy(out, userDecoded)
 	if b == nil {
 		return out
 	}

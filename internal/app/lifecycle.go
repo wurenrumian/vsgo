@@ -53,14 +53,12 @@ func (a *App) stopSearchAndWSTimers() {
 			a.search.cancel()
 			a.search.cancel = nil
 		}
+		a.search.headerClick.cancel()
+		a.CancelReplaceAll()
 	}
 	if a.wsSymTimer != nil {
 		a.wsSymTimer.Stop()
 		a.wsSymTimer = nil
-	}
-	if a.mdPreviewDebounce != nil {
-		a.mdPreviewDebounce.Stop()
-		a.mdPreviewDebounce = nil
 	}
 	a.stopDocHighlights()
 }
@@ -364,6 +362,7 @@ func (a *App) destroyBundleMode(b *projectBundle, persist bool) bool {
 	}
 	b.active.Store(false)
 	b.destroyed = true
+	b.destroyedAtomic.Store(true)
 	b.built = false
 	for i, x := range a.bundles {
 		if x == b {
@@ -426,6 +425,14 @@ func (a *App) stopBackgroundTimersAndDialogs() {
 	if a.gitState != nil && a.gitState.timer != nil {
 		a.gitState.timer.Stop()
 		a.gitState.timer = nil
+	}
+	if a.gitState != nil && a.gitState.refreshCancel != nil {
+		a.gitState.refreshCancel()
+		a.gitState.refreshCancel = nil
+	}
+	if a.treeCollapseLoop != nil {
+		a.treeCollapseLoop.Stop()
+		a.treeCollapseLoop = nil
 	}
 	a.stopSearchAndWSTimers()
 	if a.sshDialCancel != nil {

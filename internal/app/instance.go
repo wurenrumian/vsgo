@@ -1,6 +1,7 @@
 package app
 
 import (
+	"maps"
 	"path/filepath"
 	"strings"
 
@@ -46,9 +47,7 @@ func (a *App) seedPendingFilePos(pos map[string]editor.Pos) {
 	if a.pendingFilePos == nil {
 		a.pendingFilePos = map[string]editor.Pos{}
 	}
-	for f, p := range pos {
-		a.pendingFilePos[f] = p
-	}
+	maps.Copy(a.pendingFilePos, pos)
 }
 
 // takePendingFilePos consumes the landing for abs; the zero landing

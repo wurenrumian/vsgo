@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 
@@ -827,10 +828,8 @@ func (a *App) keybindingConflicts() []keybindingConflict {
 			groups[k] = g
 			order = append(order, k)
 		}
-		for _, q := range g.parties {
-			if q == p {
-				return // exact duplicate party
-			}
+		if slices.Contains(g.parties, p) {
+			return // exact duplicate party
 		}
 		g.parties = append(g.parties, p)
 	}

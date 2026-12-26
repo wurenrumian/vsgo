@@ -286,6 +286,7 @@ func (a *App) loadGitGraphCommitDetail(hash string) {
 		a.gitState.graphDetailLoading.Set(true)
 	}
 	bg.Go(func() {
+		defer cancel()
 		var (
 			text    string
 			err     error
@@ -659,7 +660,11 @@ func (a *App) gitGraphDetailInspector() {
 					ui.Dynamic(func() {
 						commits := a.gitState.graphCommits.Get()
 						info := parseCommitStat(a.gitState.graphDetail.Get())
-						c, hasCommit := gitGraphCommitByHash(a.gitGraphModel(), sel)
+						var sourceModel commitListModel
+						if a.gitState.graphSourceMemo != nil {
+							sourceModel = a.gitState.graphSourceMemo.Get()
+						}
+						c, hasCommit := gitGraphCommitByHash(sourceModel, sel)
 						if !hasCommit {
 							for _, cand := range commits {
 								if cand.Hash == sel {
@@ -740,20 +745,25 @@ func (a *App) gitGraphDetailInspector() {
 					})
 
 					ui.Show(func() bool { return len(a.gitState.graphDetailFiles.Get()) > 0 }, func() {
+						type diffTotals struct{ add, del int }
+						totalsMemo := ui.NewMemo(func() diffTotals {
+							add, del := commitNumstatTotals(a.gitState.graphDetailNumstat.Get())
+							return diffTotals{add: add, del: del}
+						})
 						ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
 							ui.Text(func() string {
 								return locales.GitGraphFilesCount(strconv.Itoa(len(a.gitState.graphDetailFiles.Get())))
 							}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText))
 							ui.Box().Style(s.Grow(1))
 							ui.Text(func() string {
-								add, _ := commitNumstatTotals(a.gitState.graphDetailNumstat.Get())
+								add := totalsMemo.Get().add
 								if add == 0 {
 									return ""
 								}
 								return fmt.Sprintf("+%d", add)
 							}).Style(s.FontSize(11), s.TextColor(colorAdded), s.NoShrink(true)).ContentTransition(motionContentNumeric)
 							ui.Text(func() string {
-								_, del := commitNumstatTotals(a.gitState.graphDetailNumstat.Get())
+								del := totalsMemo.Get().del
 								if del == 0 {
 									return ""
 								}

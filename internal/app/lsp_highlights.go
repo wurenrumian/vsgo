@@ -31,7 +31,7 @@ func (a *App) stopDocHighlights() {
 // scheduleDocHighlights debounces a semantic documentHighlight request for
 // the caret in st and paints read/write occurrences via st.TextBackgrounds.
 func (a *App) scheduleDocHighlights(d *buffers.Doc, st *editor.State) {
-	if a.lspBlocked() || d == nil || st == nil || d.Buffer == nil || d.External() || d.Untitled() || d.IsImage || d.Truncated {
+	if !a.activeTrusted() || d == nil || st == nil || d.Buffer == nil || d.External() || d.Untitled() || d.IsImage || d.IsBinary || d.Truncated {
 		return
 	}
 	if a.lspm == nil && a.docHLSource == nil {
@@ -54,7 +54,7 @@ func (a *App) scheduleDocHighlights(d *buffers.Doc, st *editor.State) {
 }
 
 func (a *App) fetchDocHighlights(d *buffers.Doc, st *editor.State, tk bg.Ticket) {
-	if a.lspBlocked() || d == nil || st == nil || d.Buffer == nil {
+	if !a.activeTrusted() || d == nil || st == nil || d.Buffer == nil {
 		return
 	}
 	mgr := a.lspm

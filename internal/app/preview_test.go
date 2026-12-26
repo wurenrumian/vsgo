@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -676,12 +677,7 @@ func TestTabContextMenuCloseOthers(t *testing.T) {
 }
 
 func menuHas(menu []string, item string) bool {
-	for _, m := range menu {
-		if m == item {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(menu, item)
 }
 
 // Tab context menu: Keep Open pins a floating preview tab.

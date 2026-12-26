@@ -317,7 +317,10 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 			a.recordOpSuccess("ssh dial", start)
 			a.sshOpen.Set(false)
 			a.clearTrustPrompt()
-			a.openProjectIntent(t, trustIntentExplicitRemote)
+			if !a.openProjectIntent(t, trustIntentExplicitRemote) {
+				a.remoteState.Set(prevState)
+				return
+			}
 			a.recordRecent(RecentProject{
 				Kind: "ssh", Host: originalHost, User: cfg.User, Port: cfg.Port,
 				Key: cfg.IdentityFile, Root: t.RootAbs(),
@@ -512,7 +515,10 @@ func (a *App) openRecentSSH(r RecentProject) {
 	dialSeq := a.beginRemoteDial(remoteHostLabel(cfg.User, r.Host))
 	a.dialSSHHandled(cfg, func(t transport.Transport) {
 		a.endRemoteDial(dialSeq)
-		a.openProjectIntent(t, trustIntentExplicitRemote)
+		if !a.openProjectIntent(t, trustIntentExplicitRemote) {
+			a.remoteState.Set(prevState)
+			return
+		}
 		a.recordRecent(r)
 		a.markRemoteConnected(cfg, r.Host, t)
 		a.serverText.Set("SSH " + a.remoteHost.Peek())

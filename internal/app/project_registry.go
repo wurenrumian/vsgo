@@ -134,7 +134,12 @@ func (h *runtimeHub) notifyProjectRegistryChanged(src *App) {
 		if other == nil || other == src {
 			continue
 		}
-		other.postRun(func() { other.bumpBundlesVer() })
+		o := other
+		o.postRun(func() {
+			if o.rootContext().Err() == nil {
+				o.bumpBundlesVer()
+			}
+		})
 	}
 }
 

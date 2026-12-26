@@ -96,7 +96,6 @@ func (a *App) kbRecSig(cmdID string) *ui.Signal[ui.KeyShortcut] {
 func (a *App) buildKbRows() []kbCommandRow {
 	conflicts := map[string]*keybindingConflict{}
 	for _, c := range a.keybindingConflicts() {
-		c := c
 		conflicts[c.Chord] = &c
 	}
 	rows := make([]kbCommandRow, 0)
@@ -171,7 +170,6 @@ type editorKbRow struct {
 func (a *App) buildEditorKbRows() []editorKbRow {
 	conflicts := map[string]*keybindingConflict{}
 	for _, c := range a.keybindingConflicts() {
-		c := c
 		conflicts[c.Chord] = &c
 	}
 	firstDefault := map[editor.Command][]chordPart{}
@@ -684,6 +682,7 @@ func (a *App) keybindingsCard() {
 								a.kbRowEl(d.Row.App, d.Row)
 							}
 						}).Style(s.Grow(1), s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0)).
+						EstimatedRowHeight(36).
 						MoveAnimation(motionListMove)
 					a.kbListEl = list
 				})
@@ -694,21 +693,21 @@ func (a *App) keybindingsCard() {
 				c := a.kbCountsCached()
 				return locales.KeybindingsFooterCounts(strconv.Itoa(c.Total), strconv.Itoa(c.Custom))
 			}).Style(s.FontSize(12), s.TextColor(colChromeMuted), s.SingleLine(true)).ContentTransition(motionContentNumeric).Label("kb-footer-counts")
-			ui.Dynamic(func() {
-				on := a.kbOnlyConflictsSig().Get()
-				c := a.kbCountsCached()
-				label := locales.KeybindingsConflictsCount(strconv.Itoa(c.Conflicts))
-				btn := ui.Button(label).Style(styleBoxButton, s.Height(28), s.Padding(0, 10), s.FontSize(12)).
-					Label(label).Tooltip(locales.KeybindingsConflictsTip()).
-					OnClick(func() { a.kbOnlyConflictsSig().Set(!a.kbOnlyConflictsSig().Peek()) })
-				if on {
-					btn.Style(s.Background(colChromePressed), s.TextColor(colChromeText))
-					btn.Tooltip(locales.KeybindingsAllTip())
-				}
-				if c.Conflicts == 0 {
-					btn.Disabled(true)
-				}
-			})
+			conflictsLabel := func() string {
+				return locales.KeybindingsConflictsCount(strconv.Itoa(a.kbCountsCached().Conflicts))
+			}
+			ui.Button(conflictsLabel).Style(
+				styleBoxButton, s.Height(28), s.Padding(0, 10), s.FontSize(12),
+				s.When(a.kbOnlyConflictsSig(), s.Background(colChromePressed), s.TextColor(colChromeText)),
+			).Label(conflictsLabel).
+				Tooltip(func() string {
+					if a.kbOnlyConflictsSig().Get() {
+						return locales.KeybindingsAllTip()
+					}
+					return locales.KeybindingsConflictsTip()
+				}).
+				Disabled(func() bool { return a.kbCountsCached().Conflicts == 0 }).
+				OnClick(func() { a.kbOnlyConflictsSig().Set(!a.kbOnlyConflictsSig().Peek()) })
 			ui.Row().Style(s.Grow(1))
 			kbPath := keybindingsPath()
 			openJSON := ui.Button(locales.KeybindingsOpenJson()).Style(styleBoxButton, s.Height(28)).
@@ -723,15 +722,13 @@ func (a *App) keybindingsCard() {
 			if kbPath == "" {
 				openJSON.Disabled(true)
 			}
-			ui.Dynamic(func() {
-				_ = a.kbReloadVer.Get()
-				btn := ui.Button(locales.KeybindingsResetAll()).Style(styleBoxButton, s.Height(28)).
-					Label("Reset All").Tooltip(locales.KeybindingsResetTip()).
-					OnClick(func() { a.kbResetAll() })
-				if !a.kbHasOverrides() {
-					btn.Disabled(true)
-				}
-			})
+			ui.Button(locales.KeybindingsResetAll()).Style(styleBoxButton, s.Height(28)).
+				Label("Reset All").Tooltip(locales.KeybindingsResetTip()).
+				Disabled(func() bool {
+					_ = a.kbReloadVer.Get()
+					return !a.kbHasOverrides()
+				}).
+				OnClick(func() { a.kbResetAll() })
 			ui.Button(locales.KeybindingsClose()).Style(styleBoxButton, s.Height(28)).
 				Label("Close").Tooltip(locales.KeybindingsCloseTooltip()).
 				OnClick(func() { a.closeKeybindingsPage() })

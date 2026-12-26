@@ -21,7 +21,7 @@ func baseWarmRev(ctx context.Context, b *projectBundle, git *gitsvc.Service, gen
 		return rev, true
 	}
 	rev, known := git.HeadRev(ctx)
-	if ctx.Err() != nil || !known || b.destroyed || b.baseGen.Load() != gen {
+	if ctx.Err() != nil || !known || b.destroyedAtomic.Load() || b.baseGen.Load() != gen {
 		return "", false
 	}
 	b.setBaseHeadRev(rev, true)
@@ -33,7 +33,7 @@ func baseWarmRev(ctx context.Context, b *projectBundle, git *gitsvc.Service, gen
 // on the first frame, avoiding the framework's +6px gutter shift when an
 // async base lands after the text is already on screen.
 func prefetchBaseRel(ctx context.Context, b *projectBundle, git *gitsvc.Service, rel string) {
-	if b == nil || git == nil || rel == "" || b.destroyed {
+	if b == nil || git == nil || rel == "" || b.destroyedAtomic.Load() {
 		return
 	}
 	if _, _, hit := b.cachedBase(rel); hit {
@@ -48,7 +48,7 @@ func prefetchBaseRel(ctx context.Context, b *projectBundle, git *gitsvc.Service,
 		return
 	}
 	text, ok := git.BaseText(ctx, rel)
-	if ctx.Err() != nil || b.destroyed || b.baseGen.Load() != gen {
+	if ctx.Err() != nil || b.destroyedAtomic.Load() || b.baseGen.Load() != gen {
 		return
 	}
 	b.storeBaseAt(rel, text, ok, rev, true)
@@ -57,7 +57,7 @@ func prefetchBaseRel(ctx context.Context, b *projectBundle, git *gitsvc.Service,
 // prefetchBaseRels warms rels' HEAD bases concurrently (bounded) off the
 // UI thread, sharing one HEAD rev lookup for the whole batch.
 func prefetchBaseRels(ctx context.Context, b *projectBundle, git *gitsvc.Service, rels []string, limit int) {
-	if b == nil || git == nil || len(rels) == 0 || b.destroyed {
+	if b == nil || git == nil || len(rels) == 0 || b.destroyedAtomic.Load() {
 		return
 	}
 	gen := b.baseGen.Load()
@@ -91,7 +91,7 @@ func prefetchBaseRels(ctx context.Context, b *projectBundle, git *gitsvc.Service
 				return
 			}
 			text, ok := git.BaseText(ctx, rel)
-			if ctx.Err() != nil || b.destroyed || b.baseGen.Load() != gen {
+			if ctx.Err() != nil || b.destroyedAtomic.Load() || b.baseGen.Load() != gen {
 				return
 			}
 			b.storeBaseAt(rel, text, ok, rev, true)

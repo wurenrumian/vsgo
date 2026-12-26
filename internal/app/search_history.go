@@ -18,10 +18,7 @@ func cycleSearchHistory(hist []string, idx int, draft string, older bool) (strin
 		return "", idx, false
 	}
 	if older {
-		ni := idx + 1
-		if ni < 0 {
-			ni = 0
-		}
+		ni := max(idx+1, 0)
 		if ni >= len(hist) {
 			ni = len(hist) - 1
 		}

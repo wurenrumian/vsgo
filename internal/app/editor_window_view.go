@@ -82,20 +82,29 @@ func (a *App) editorWindowView(ew *editorWindow) {
 		})
 		ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.Padding(0, 8, 8, 8)).Role(ui.RoleMain).Label("Editor").Children(func() {
 			ui.Column().Style(editorPane).Children(func() {
-				ui.Dynamic(func() {
+				type ewActiveKey struct {
+					rel   string
+					state *editor.State
+				}
+				ui.DynamicOn(func() ewActiveKey {
 					if ew.ver != nil {
 						_ = ew.ver.Get()
 					}
 					t := ew.activeTab()
-					if t == nil || t.state == nil {
+					if t == nil {
+						return ewActiveKey{}
+					}
+					return ewActiveKey{rel: t.rel, state: t.state}
+				}, func(k ewActiveKey) {
+					if k.state == nil {
 						ui.Text(locales.FileNoLongerOpen()).Style(mutedText)
 						return
 					}
-					el := editor.View(t.state).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
-					attachEditorSmoothScroll(el, t.state, a.zoomBy)
+					el := editor.View(k.state).Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MarginTop(2), s.Cursor(s.CursorPointer))
+					attachEditorSmoothScroll(el, k.state, a.zoomBy)
 					ew.el = el
-					if ew.elRel != t.rel {
-						ew.elRel = t.rel
+					if ew.elRel != k.rel {
+						ew.elRel = k.rel
 						el.Focus()
 					}
 				})

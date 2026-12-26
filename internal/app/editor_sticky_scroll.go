@@ -252,6 +252,7 @@ type stickyController struct {
 	memoFirst    int
 	memoVer      uint64
 	memoOK       bool
+	memoKey      string
 	memoCount    int
 	memoDepth    int
 	memoSymCount int
@@ -412,7 +413,7 @@ func (c *stickyController) compute(a *App) ([]stickyPin, string) {
 	depth := a.effectiveEditorStickyScrollDepth()
 	symCount := len(a.docSyms[doc.Rel])
 	if c.memoOK && c.memoFirst == fv && c.memoVer == ver && c.memoCount == count && c.memoDepth == depth && c.memoSymCount == symCount {
-		return c.pins, stickyPinsKey(c.pins)
+		return c.pins, c.memoKey
 	}
 	pins := stickyPinsFromSymbols(a.docSyms[doc.Rel], snap, fv, depth)
 	if len(pins) == 0 {
@@ -433,8 +434,9 @@ func (c *stickyController) compute(a *App) ([]stickyPin, string) {
 		pins = c.index.pinsFor(fv, depth)
 	}
 	c.pins = pins
+	c.memoKey = stickyPinsKey(pins)
 	c.memoFirst, c.memoVer, c.memoCount, c.memoDepth, c.memoSymCount, c.memoOK = fv, ver, count, depth, symCount, true
-	return pins, stickyPinsKey(pins)
+	return pins, c.memoKey
 }
 
 func (a *App) stickyOverlay(ctrl *stickyController, st *editor.State, doc *buffers.Doc) {
@@ -443,8 +445,13 @@ func (a *App) stickyOverlay(ctrl *stickyController, st *editor.State, doc *buffe
 		// Rebuild only when the published pin key changes (scroll and
 		// settings push it via ctrl.sig); reading st.Version here would
 		// rebuild the overlay on every keystroke/cursor move.
-		_ = ctrl.sig.Get()
-		pins, _ := ctrl.compute(a)
+		sigKey := ctrl.sig.Get()
+		var pins []stickyPin
+		if ctrl.memoOK && ctrl.memoKey == sigKey {
+			pins = ctrl.pins
+		} else {
+			pins, _ = ctrl.compute(a)
+		}
 		if len(pins) == 0 {
 			return
 		}
@@ -462,7 +469,6 @@ func (a *App) stickyOverlay(ctrl *stickyController, st *editor.State, doc *buffe
 		ui.Column().Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Right(0), s.ZIndex(30),
 			ui.Animate(motionFade), s.Enter(s.Opacity(0))).Label("sticky-overlay").Children(func() {
 			for _, pin := range pins {
-				pin := pin
 				ui.Row().Style(s.Height(lineH), s.Padding(0, 8, 0, left), s.Align(s.Center),
 					s.Background(colStickyBG), s.Hover(s.Background(colChromeHover)), ui.Animate(motionMicro), s.Cursor(s.CursorPointer)).
 					Label(fmt.Sprintf("sticky:%d", pin.line)).

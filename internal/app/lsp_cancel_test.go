@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,12 +48,7 @@ func (t *slowLSPTransport) LookPath(name string) bool { return name == "gopls" }
 func (t *slowLSPTransport) saw(method string) bool {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for _, m := range t.calls {
-		if m == method {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(t.calls, method)
 }
 
 func (t *slowLSPTransport) setFail(method string) {

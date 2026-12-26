@@ -35,326 +35,86 @@ func (r settingsRow) EnglishHint() string {
 }
 func (r settingsRow) Category() string { return r.Field.Category }
 
+type settingsRowText struct {
+	title   func() string
+	enTitle func(locales.Messages) string
+	hint    func() string
+	enHint  func(locales.Messages) string
+}
+
+var settingsRowTexts = map[string]settingsRowText{
+	"themeMode":               {locales.SettingsRowThemeMode, locales.Messages.SettingsRowThemeMode, locales.SettingsRowHintThemeMode, locales.Messages.SettingsRowHintThemeMode},
+	"appIcon":                 {locales.SettingsRowAppIcon, locales.Messages.SettingsRowAppIcon, locales.SettingsRowHintAppIcon, locales.Messages.SettingsRowHintAppIcon},
+	"locale":                  {locales.SettingsRowLocale, locales.Messages.SettingsRowLocale, locales.SettingsRowHintLocale, locales.Messages.SettingsRowHintLocale},
+	"editorSoftWrap":          {locales.SettingsRowEditorSoftWrap, locales.Messages.SettingsRowEditorSoftWrap, locales.SettingsRowHintEditorSoftWrap, locales.Messages.SettingsRowHintEditorSoftWrap},
+	"editorTabSize":           {locales.SettingsRowEditorTabSize, locales.Messages.SettingsRowEditorTabSize, locales.SettingsRowHintEditorTabSize, locales.Messages.SettingsRowHintEditorTabSize},
+	"editorFontSize":          {locales.SettingsRowEditorFontSize, locales.Messages.SettingsRowEditorFontSize, locales.SettingsRowHintEditorFontSize, locales.Messages.SettingsRowHintEditorFontSize},
+	"uiFontSize":              {locales.SettingsRowUiFontSize, locales.Messages.SettingsRowUiFontSize, locales.SettingsRowHintUiFontSize, locales.Messages.SettingsRowHintUiFontSize},
+	"uiFontFamily":            {locales.SettingsRowUiFontFamily, locales.Messages.SettingsRowUiFontFamily, locales.SettingsRowHintUiFontFamily, locales.Messages.SettingsRowHintUiFontFamily},
+	"uiDensity":               {locales.SettingsRowUiDensity, locales.Messages.SettingsRowUiDensity, locales.SettingsRowHintUiDensity, locales.Messages.SettingsRowHintUiDensity},
+	"sidebarHidden":           {locales.SettingsRowSidebarHidden, locales.Messages.SettingsRowSidebarHidden, locales.SettingsRowHintSidebarHidden, locales.Messages.SettingsRowHintSidebarHidden},
+	"editorFontFamily":        {locales.SettingsRowEditorFontFamily, locales.Messages.SettingsRowEditorFontFamily, locales.SettingsRowHintEditorFontFamily, locales.Messages.SettingsRowHintEditorFontFamily},
+	"editorFontWeight":        {locales.SettingsRowEditorFontWeight, locales.Messages.SettingsRowEditorFontWeight, locales.SettingsRowHintEditorFontWeight, locales.Messages.SettingsRowHintEditorFontWeight},
+	"editorLineHeight":        {locales.SettingsRowEditorLineHeight, locales.Messages.SettingsRowEditorLineHeight, locales.SettingsRowHintEditorLineHeight, locales.Messages.SettingsRowHintEditorLineHeight},
+	"editorFontFeatures":      {locales.SettingsRowEditorFontFeatures, locales.Messages.SettingsRowEditorFontFeatures, locales.SettingsRowHintEditorFontFeatures, locales.Messages.SettingsRowHintEditorFontFeatures},
+	"columnGuides":            {locales.SettingsRowColumnGuides, locales.Messages.SettingsRowColumnGuides, locales.SettingsRowHintColumnGuides, locales.Messages.SettingsRowHintColumnGuides},
+	"previewMermaid":          {locales.SettingsRowPreviewMermaid, locales.Messages.SettingsRowPreviewMermaid, locales.SettingsRowHintPreviewMermaid, locales.Messages.SettingsRowHintPreviewMermaid},
+	"markdownPreviewMode":     {locales.SettingsRowMarkdownPreviewMode, locales.Messages.SettingsRowMarkdownPreviewMode, locales.SettingsRowHintMarkdownPreviewMode, locales.Messages.SettingsRowHintMarkdownPreviewMode},
+	"editorStickyScroll":      {locales.SettingsRowEditorStickyScroll, locales.Messages.SettingsRowEditorStickyScroll, locales.SettingsRowHintEditorStickyScroll, locales.Messages.SettingsRowHintEditorStickyScroll},
+	"editorStickyScrollDepth": {locales.SettingsRowEditorStickyScrollDepth, locales.Messages.SettingsRowEditorStickyScrollDepth, locales.SettingsRowHintEditorStickyScrollDepth, locales.Messages.SettingsRowHintEditorStickyScrollDepth},
+	"editorMinimap":           {locales.SettingsRowEditorMinimap, locales.Messages.SettingsRowEditorMinimap, locales.SettingsRowHintEditorMinimap, locales.Messages.SettingsRowHintEditorMinimap},
+	"formatOnSave":            {locales.SettingsRowFormatOnSave, locales.Messages.SettingsRowFormatOnSave, locales.SettingsRowHintFormatOnSave, locales.Messages.SettingsRowHintFormatOnSave},
+	"organizeImportsOnSave":   {locales.SettingsRowOrganizeImportsOnSave, locales.Messages.SettingsRowOrganizeImportsOnSave, locales.SettingsRowHintOrganizeImportsOnSave, locales.Messages.SettingsRowHintOrganizeImportsOnSave},
+	"fixAllOnSave":            {locales.SettingsRowFixAllOnSave, locales.Messages.SettingsRowFixAllOnSave, locales.SettingsRowHintFixAllOnSave, locales.Messages.SettingsRowHintFixAllOnSave},
+	"autoSave":                {locales.SettingsRowAutoSave, locales.Messages.SettingsRowAutoSave, locales.SettingsRowHintAutoSave, locales.Messages.SettingsRowHintAutoSave},
+	"searchOpenMode":          {locales.SettingsRowSearchOpenMode, locales.Messages.SettingsRowSearchOpenMode, locales.SettingsRowHintSearchOpenMode, locales.Messages.SettingsRowHintSearchOpenMode},
+	"scmAllBranches":          {locales.SettingsRowScmAllBranches, locales.Messages.SettingsRowScmAllBranches, locales.SettingsRowHintScmAllBranches, locales.Messages.SettingsRowHintScmAllBranches},
+	"confirmBeforeQuit":       {locales.SettingsRowConfirmBeforeQuit, locales.Messages.SettingsRowConfirmBeforeQuit, locales.SettingsRowHintConfirmBeforeQuit, locales.Messages.SettingsRowHintConfirmBeforeQuit},
+	"restoreLastProject":      {locales.SettingsRowRestoreLastProject, locales.Messages.SettingsRowRestoreLastProject, locales.SettingsRowHintRestoreLastProject, locales.Messages.SettingsRowHintRestoreLastProject},
+	"explorerAutoReveal":      {locales.SettingsRowExplorerAutoReveal, locales.Messages.SettingsRowExplorerAutoReveal, locales.SettingsRowHintExplorerAutoReveal, locales.Messages.SettingsRowHintExplorerAutoReveal},
+	"updatesAutoCheck":        {locales.SettingsRowUpdatesAutoCheck, locales.Messages.SettingsRowUpdatesAutoCheck, locales.SettingsRowHintUpdatesAutoCheck, locales.Messages.SettingsRowHintUpdatesAutoCheck},
+	"updatesAutoDownload":     {locales.SettingsRowUpdatesAutoDownload, locales.Messages.SettingsRowUpdatesAutoDownload, locales.SettingsRowHintUpdatesAutoDownload, locales.Messages.SettingsRowHintUpdatesAutoDownload},
+	updateLastCheckedRowKey:   {locales.SettingsRowUpdatesLastChecked, locales.Messages.SettingsRowUpdatesLastChecked, locales.SettingsRowHintUpdatesLastChecked, locales.Messages.SettingsRowHintUpdatesLastChecked},
+	updateCheckNowRowKey:      {locales.SettingsRowUpdatesCheckNow, locales.Messages.SettingsRowUpdatesCheckNow, locales.SettingsRowHintUpdatesCheckNow, locales.Messages.SettingsRowHintUpdatesCheckNow},
+	zoomRowKey:                {locales.SettingsRowZoom, locales.Messages.SettingsRowZoom, nil, nil},
+	kbRowKey:                  {locales.SettingsRowKeyboardShortcuts, locales.Messages.SettingsRowKeyboardShortcuts, locales.SettingsRowHintKeyboardShortcuts, locales.Messages.SettingsRowHintKeyboardShortcuts},
+	"searchHistory":           {locales.SettingsRowSearchHistory, locales.Messages.SettingsRowSearchHistory, locales.SettingsRowHintSearchHistory, locales.Messages.SettingsRowHintSearchHistory},
+}
+
 // settingsRowTitle is the localized row title; unknown keys fall
 // back to the camelCase humanization.
 func settingsRowTitle(key string) string {
-	switch key {
-	case "themeMode":
-		return locales.SettingsRowThemeMode()
-	case "appIcon":
-		return locales.SettingsRowAppIcon()
-	case "locale":
-		return locales.SettingsRowLocale()
-	case "editorSoftWrap":
-		return locales.SettingsRowEditorSoftWrap()
-	case "editorTabSize":
-		return locales.SettingsRowEditorTabSize()
-	case "editorFontSize":
-		return locales.SettingsRowEditorFontSize()
-	case "uiFontSize":
-		return locales.SettingsRowUiFontSize()
-	case "uiFontFamily":
-		return locales.SettingsRowUiFontFamily()
-	case "uiDensity":
-		return locales.SettingsRowUiDensity()
-	case "sidebarHidden":
-		return locales.SettingsRowSidebarHidden()
-	case "editorFontFamily":
-		return locales.SettingsRowEditorFontFamily()
-	case "editorFontWeight":
-		return locales.SettingsRowEditorFontWeight()
-	case "editorLineHeight":
-		return locales.SettingsRowEditorLineHeight()
-	case "editorFontFeatures":
-		return locales.SettingsRowEditorFontFeatures()
-	case "columnGuides":
-		return locales.SettingsRowColumnGuides()
-	case "previewMermaid":
-		return locales.SettingsRowPreviewMermaid()
-	case "markdownPreviewMode":
-		return locales.SettingsRowMarkdownPreviewMode()
-	case "editorStickyScroll":
-		return locales.SettingsRowEditorStickyScroll()
-	case "editorStickyScrollDepth":
-		return locales.SettingsRowEditorStickyScrollDepth()
-	case "editorMinimap":
-		return locales.SettingsRowEditorMinimap()
-	case "formatOnSave":
-		return locales.SettingsRowFormatOnSave()
-	case "organizeImportsOnSave":
-		return locales.SettingsRowOrganizeImportsOnSave()
-	case "fixAllOnSave":
-		return locales.SettingsRowFixAllOnSave()
-	case "autoSave":
-		return locales.SettingsRowAutoSave()
-	case "searchOpenMode":
-		return locales.SettingsRowSearchOpenMode()
-	case "scmAllBranches":
-		return locales.SettingsRowScmAllBranches()
-	case "confirmBeforeQuit":
-		return locales.SettingsRowConfirmBeforeQuit()
-	case "restoreLastProject":
-		return locales.SettingsRowRestoreLastProject()
-	case "explorerAutoReveal":
-		return locales.SettingsRowExplorerAutoReveal()
-	case "updatesAutoCheck":
-		return locales.SettingsRowUpdatesAutoCheck()
-	case "updatesAutoDownload":
-		return locales.SettingsRowUpdatesAutoDownload()
-	case updateLastCheckedRowKey:
-		return locales.SettingsRowUpdatesLastChecked()
-	case updateCheckNowRowKey:
-		return locales.SettingsRowUpdatesCheckNow()
-	case zoomRowKey:
-		return locales.SettingsRowZoom()
-	case kbRowKey:
-		return locales.SettingsRowKeyboardShortcuts()
-	case "searchHistory":
-		return locales.SettingsRowSearchHistory()
-	default:
-		return humanizeSettingsRowKey(key)
+	if t, ok := settingsRowTexts[key]; ok && t.title != nil {
+		return t.title()
 	}
+	return humanizeSettingsRowKey(key)
 }
 
 // settingsRowEnglishTitle is the source-language title regardless
 // of UI locale, kept so search matches in both languages.
 func settingsRowEnglishTitle(key string) string {
-	en := locales.In("en")
-	switch key {
-	case "themeMode":
-		return en.SettingsRowThemeMode()
-	case "appIcon":
-		return en.SettingsRowAppIcon()
-	case "locale":
-		return en.SettingsRowLocale()
-	case "editorSoftWrap":
-		return en.SettingsRowEditorSoftWrap()
-	case "editorTabSize":
-		return en.SettingsRowEditorTabSize()
-	case "editorFontSize":
-		return en.SettingsRowEditorFontSize()
-	case "uiFontSize":
-		return en.SettingsRowUiFontSize()
-	case "uiFontFamily":
-		return en.SettingsRowUiFontFamily()
-	case "uiDensity":
-		return en.SettingsRowUiDensity()
-	case "sidebarHidden":
-		return en.SettingsRowSidebarHidden()
-	case "editorFontFamily":
-		return en.SettingsRowEditorFontFamily()
-	case "editorFontWeight":
-		return en.SettingsRowEditorFontWeight()
-	case "editorLineHeight":
-		return en.SettingsRowEditorLineHeight()
-	case "editorFontFeatures":
-		return en.SettingsRowEditorFontFeatures()
-	case "columnGuides":
-		return en.SettingsRowColumnGuides()
-	case "previewMermaid":
-		return en.SettingsRowPreviewMermaid()
-	case "markdownPreviewMode":
-		return en.SettingsRowMarkdownPreviewMode()
-	case "editorStickyScroll":
-		return en.SettingsRowEditorStickyScroll()
-	case "editorStickyScrollDepth":
-		return en.SettingsRowEditorStickyScrollDepth()
-	case "editorMinimap":
-		return en.SettingsRowEditorMinimap()
-	case "formatOnSave":
-		return en.SettingsRowFormatOnSave()
-	case "organizeImportsOnSave":
-		return en.SettingsRowOrganizeImportsOnSave()
-	case "fixAllOnSave":
-		return en.SettingsRowFixAllOnSave()
-	case "autoSave":
-		return en.SettingsRowAutoSave()
-	case "searchOpenMode":
-		return en.SettingsRowSearchOpenMode()
-	case "scmAllBranches":
-		return en.SettingsRowScmAllBranches()
-	case "confirmBeforeQuit":
-		return en.SettingsRowConfirmBeforeQuit()
-	case "restoreLastProject":
-		return en.SettingsRowRestoreLastProject()
-	case "explorerAutoReveal":
-		return en.SettingsRowExplorerAutoReveal()
-	case "updatesAutoCheck":
-		return en.SettingsRowUpdatesAutoCheck()
-	case "updatesAutoDownload":
-		return en.SettingsRowUpdatesAutoDownload()
-	case updateLastCheckedRowKey:
-		return en.SettingsRowUpdatesLastChecked()
-	case updateCheckNowRowKey:
-		return en.SettingsRowUpdatesCheckNow()
-	case zoomRowKey:
-		return en.SettingsRowZoom()
-	case kbRowKey:
-		return en.SettingsRowKeyboardShortcuts()
-	case "searchHistory":
-		return en.SettingsRowSearchHistory()
-	default:
-		return humanizeSettingsRowKey(key)
+	if t, ok := settingsRowTexts[key]; ok && t.enTitle != nil {
+		return t.enTitle(locales.In("en"))
 	}
+	return humanizeSettingsRowKey(key)
 }
 
 // settingsRowHint is the localized hint; the manual zoom row carries
 // its hint on the row because it embeds live key texts.
 func settingsRowHint(key string) string {
-	switch key {
-	case "themeMode":
-		return locales.SettingsRowHintThemeMode()
-	case "appIcon":
-		return locales.SettingsRowHintAppIcon()
-	case "locale":
-		return locales.SettingsRowHintLocale()
-	case "editorSoftWrap":
-		return locales.SettingsRowHintEditorSoftWrap()
-	case "editorTabSize":
-		return locales.SettingsRowHintEditorTabSize()
-	case "editorFontSize":
-		return locales.SettingsRowHintEditorFontSize()
-	case "uiFontSize":
-		return locales.SettingsRowHintUiFontSize()
-	case "uiFontFamily":
-		return locales.SettingsRowHintUiFontFamily()
-	case "uiDensity":
-		return locales.SettingsRowHintUiDensity()
-	case "sidebarHidden":
-		return locales.SettingsRowHintSidebarHidden()
-	case "editorFontFamily":
-		return locales.SettingsRowHintEditorFontFamily()
-	case "editorFontWeight":
-		return locales.SettingsRowHintEditorFontWeight()
-	case "editorLineHeight":
-		return locales.SettingsRowHintEditorLineHeight()
-	case "editorFontFeatures":
-		return locales.SettingsRowHintEditorFontFeatures()
-	case "columnGuides":
-		return locales.SettingsRowHintColumnGuides()
-	case "previewMermaid":
-		return locales.SettingsRowHintPreviewMermaid()
-	case "markdownPreviewMode":
-		return locales.SettingsRowHintMarkdownPreviewMode()
-	case "editorStickyScroll":
-		return locales.SettingsRowHintEditorStickyScroll()
-	case "editorStickyScrollDepth":
-		return locales.SettingsRowHintEditorStickyScrollDepth()
-	case "editorMinimap":
-		return locales.SettingsRowHintEditorMinimap()
-	case "formatOnSave":
-		return locales.SettingsRowHintFormatOnSave()
-	case "organizeImportsOnSave":
-		return locales.SettingsRowHintOrganizeImportsOnSave()
-	case "fixAllOnSave":
-		return locales.SettingsRowHintFixAllOnSave()
-	case "autoSave":
-		return locales.SettingsRowHintAutoSave()
-	case "searchOpenMode":
-		return locales.SettingsRowHintSearchOpenMode()
-	case "scmAllBranches":
-		return locales.SettingsRowHintScmAllBranches()
-	case "confirmBeforeQuit":
-		return locales.SettingsRowHintConfirmBeforeQuit()
-	case "restoreLastProject":
-		return locales.SettingsRowHintRestoreLastProject()
-	case "explorerAutoReveal":
-		return locales.SettingsRowHintExplorerAutoReveal()
-	case kbRowKey:
-		return locales.SettingsRowHintKeyboardShortcuts()
-	case "searchHistory":
-		return locales.SettingsRowHintSearchHistory()
-	case "updatesAutoCheck":
-		return locales.SettingsRowHintUpdatesAutoCheck()
-	case "updatesAutoDownload":
-		return locales.SettingsRowHintUpdatesAutoDownload()
-	case updateLastCheckedRowKey:
-		return locales.SettingsRowHintUpdatesLastChecked()
-	case updateCheckNowRowKey:
-		return locales.SettingsRowHintUpdatesCheckNow()
-	default:
-		return ""
+	if t, ok := settingsRowTexts[key]; ok && t.hint != nil {
+		return t.hint()
 	}
+	return ""
 }
 
 // settingsRowEnglishHint is the source-language hint regardless of
 // UI locale, kept so search matches in both languages.
 func settingsRowEnglishHint(key string) string {
-	en := locales.In("en")
-	switch key {
-	case "themeMode":
-		return en.SettingsRowHintThemeMode()
-	case "appIcon":
-		return en.SettingsRowHintAppIcon()
-	case "locale":
-		return en.SettingsRowHintLocale()
-	case "editorSoftWrap":
-		return en.SettingsRowHintEditorSoftWrap()
-	case "editorTabSize":
-		return en.SettingsRowHintEditorTabSize()
-	case "editorFontSize":
-		return en.SettingsRowHintEditorFontSize()
-	case "uiFontSize":
-		return en.SettingsRowHintUiFontSize()
-	case "uiFontFamily":
-		return en.SettingsRowHintUiFontFamily()
-	case "uiDensity":
-		return en.SettingsRowHintUiDensity()
-	case "sidebarHidden":
-		return en.SettingsRowHintSidebarHidden()
-	case "editorFontFamily":
-		return en.SettingsRowHintEditorFontFamily()
-	case "editorFontWeight":
-		return en.SettingsRowHintEditorFontWeight()
-	case "editorLineHeight":
-		return en.SettingsRowHintEditorLineHeight()
-	case "editorFontFeatures":
-		return en.SettingsRowHintEditorFontFeatures()
-	case "columnGuides":
-		return en.SettingsRowHintColumnGuides()
-	case "previewMermaid":
-		return en.SettingsRowHintPreviewMermaid()
-	case "markdownPreviewMode":
-		return en.SettingsRowHintMarkdownPreviewMode()
-	case "editorStickyScroll":
-		return en.SettingsRowHintEditorStickyScroll()
-	case "editorStickyScrollDepth":
-		return en.SettingsRowHintEditorStickyScrollDepth()
-	case "editorMinimap":
-		return en.SettingsRowHintEditorMinimap()
-	case "formatOnSave":
-		return en.SettingsRowHintFormatOnSave()
-	case "organizeImportsOnSave":
-		return en.SettingsRowHintOrganizeImportsOnSave()
-	case "fixAllOnSave":
-		return en.SettingsRowHintFixAllOnSave()
-	case "autoSave":
-		return en.SettingsRowHintAutoSave()
-	case "searchOpenMode":
-		return en.SettingsRowHintSearchOpenMode()
-	case "scmAllBranches":
-		return en.SettingsRowHintScmAllBranches()
-	case "confirmBeforeQuit":
-		return en.SettingsRowHintConfirmBeforeQuit()
-	case "restoreLastProject":
-		return en.SettingsRowHintRestoreLastProject()
-	case "explorerAutoReveal":
-		return en.SettingsRowHintExplorerAutoReveal()
-	case kbRowKey:
-		return en.SettingsRowHintKeyboardShortcuts()
-	case "updatesAutoCheck":
-		return en.SettingsRowHintUpdatesAutoCheck()
-	case "searchHistory":
-		return en.SettingsRowHintSearchHistory()
-	case "updatesAutoDownload":
-		return en.SettingsRowHintUpdatesAutoDownload()
-	case updateLastCheckedRowKey:
-		return en.SettingsRowHintUpdatesLastChecked()
-	case updateCheckNowRowKey:
-		return en.SettingsRowHintUpdatesCheckNow()
-	default:
-		return ""
+	if t, ok := settingsRowTexts[key]; ok && t.enHint != nil {
+		return t.enHint(locales.In("en"))
 	}
+	return ""
 }
 
 func humanizeSettingsRowKey(key string) string {

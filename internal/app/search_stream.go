@@ -26,17 +26,17 @@ func parseRgLine(line string) (searchHit, bool) {
 		return searchHit{}, false
 	}
 	rest := line[idx+1:]
-	colon := strings.Index(rest, ":")
-	if colon < 0 {
+	before, after, ok := strings.Cut(rest, ":")
+	if !ok {
 		return searchHit{}, false
 	}
-	n, err := strconv.Atoi(rest[:colon])
+	n, err := strconv.Atoi(before)
 	if err != nil {
 		return searchHit{}, false
 	}
 	rel := strings.ReplaceAll(line[:idx], "\\", "/")
 	rel = strings.TrimPrefix(rel, "./")
-	text := rest[colon+1:]
+	text := after
 	lead := 0
 	for lead < len(text) && (text[lead] == ' ' || text[lead] == '\t') {
 		lead++

@@ -328,7 +328,7 @@ func TestRemoteFolderBrowserBoundedAndSorted(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for i := 0; i < 30; i++ {
+	for i := range 30 {
 		if err := os.MkdirAll(filepath.Join(dir, fmt.Sprintf("d%02d", i)), 0o755); err != nil {
 			t.Fatal(err)
 		}

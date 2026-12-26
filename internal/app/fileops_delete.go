@@ -208,14 +208,15 @@ func (a *App) deleteNodes(nodes []workspace.Node) {
 	bundle := a.activeBundle
 	_, isLocal := t.(*transport.Local)
 	canRecycle := supportsRecycleBin(isLocal)
-	msg := locales.DialogDeleteSelectedItems(strconv.Itoa(len(nodes)))
+	var msg strings.Builder
+	msg.WriteString(locales.DialogDeleteSelectedItems(strconv.Itoa(len(nodes))))
 	for _, n := range nodes {
 		if n.IsDir {
-			msg += locales.DialogDeleteFoldersContents()
+			msg.WriteString(locales.DialogDeleteFoldersContents())
 			break
 		}
 	}
-	if !confirmAction(a, msg, locales.DialogDelete()) {
+	if !confirmAction(a, msg.String(), locales.DialogDelete()) {
 		return
 	}
 	if a.bufs != nil {

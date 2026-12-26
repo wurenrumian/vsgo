@@ -443,7 +443,7 @@ func (a *App) restartLanguageServers() {
 				return
 			}
 			for _, d := range a.bufs.Docs() {
-				if d.External() || d.Untitled() || d.IsImage || d.Truncated {
+				if d.External() || d.Untitled() || d.IsImage || d.IsBinary || d.Truncated {
 					continue
 				}
 				lspm.Track(d)

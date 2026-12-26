@@ -247,10 +247,16 @@ func (a *App) reopenTabInWindow(target *App, g *editorGroup, t groupTab) bool {
 				return
 			}
 			target.applyTabViewSnapshot(t.Rel, snap)
-			a.detachTabForMove(g, t)
+			if a.bundleIsActive(bundle) {
+				a.detachTabForMove(g, t)
+			}
 			finish()
 		})
 	case tabMoveTransfer:
+		if !target.retireBundlesForOpen() {
+			a.toastMsg(locales.ToastReopenCanceled())
+			return false
+		}
 		a.detachTabForMove(g, t)
 		a.flushSessionAndSettings()
 		a.closeBundle(bundle)

@@ -223,19 +223,15 @@ func TestEffectiveConfigMapConcurrentRefreshRace(t *testing.T) {
 	a.refreshLSPUserSnapshot()
 	var wg sync.WaitGroup
 	for range 3 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			for range 100 {
 				_ = a.effectiveConfigMap(nil)
 				fn := a.lspConfigurationFunc(nil)
 				_ = fn("themeMode")
 			}
-		}()
+		})
 	}
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	wg.Go(func() {
 		for i := range 100 {
 			if i%2 == 0 {
 				a.settings.ThemeMode = "dark"
@@ -244,7 +240,7 @@ func TestEffectiveConfigMapConcurrentRefreshRace(t *testing.T) {
 			}
 			a.refreshLSPUserSnapshot()
 		}
-	}()
+	})
 	wg.Wait()
 }
 

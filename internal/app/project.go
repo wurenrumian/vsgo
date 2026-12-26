@@ -20,19 +20,20 @@ func (a *App) openProject(t transport.Transport) {
 	a.openProjectIntent(t, intentForTransport(t))
 }
 
-// openProjectIntent opens a transport with an explicit trust intent.
-func (a *App) openProjectIntent(t transport.Transport, intent trustIntent) {
+// openProjectIntent opens a transport with an explicit trust intent and
+// reports whether the transport's project became active in a.
+func (a *App) openProjectIntent(t transport.Transport, intent trustIntent) bool {
 	key := projectKeyFor(t)
 	if a.focusProjectOwner(key) {
 		_ = t.Close()
-		return
+		return false
 	}
 	if owner := a.ensureHub().claimProject(a.slotID(), key); owner != a.slotID() {
 		if app := a.ownerAppForKey(key); app != nil && app != a {
 			a.Orchestrator().activateSlot(app.slotID())
 			app.activateBundleByKey(key)
 			_ = t.Close()
-			return
+			return false
 		}
 		// Stale owner (window vanished without releasing): take it.
 		a.ensureHub().releaseProject(owner, key)
@@ -47,18 +48,19 @@ func (a *App) openProjectIntent(t transport.Transport, intent trustIntent) {
 			a.trustBundle(existing)
 		}
 		a.activateBundle(existing)
-		return
+		return true
 	}
 	// One project per window: the incoming project takes the window,
 	// so the current bundle is settled and retired first.
 	if !a.retireBundlesForOpen() {
 		a.ensureHub().releaseProject(a.slotID(), key)
 		_ = t.Close()
-		return
+		return false
 	}
 	b := a.buildBundleIntent(t, descForTransport(t), intent)
 	a.activateBundle(b)
 	a.enforceBundleLimit()
+	return true
 }
 
 // retireBundlesForOpen closes the window's current project before a new
@@ -472,6 +474,7 @@ func (a *App) redialRemote(cfg transport.SSHConfig, label string, docs []remoteD
 
 // redialRemoteVariant is redialRemote plus the automatic-reconnect
 func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []remoteDocSnapshot, active string, preserveDirty bool, successToast func(host string) string, errPrefix string, guard func() bool, onFailure func(error)) {
+	prevState := a.remoteState.Peek()
 	a.remoteState.Set(remoteStateReconnecting)
 	a.dialSSHHandled(cfg, func(t transport.Transport) {
 		if guard != nil && !guard() {
@@ -480,15 +483,17 @@ func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []
 		}
 		if !preserveDirty && !a.settleBeforeProjectSwitch() {
 			_ = t.Close()
-			a.remoteState.Set(remoteStateConnected) // old session never went away
+			a.remoteState.Set(prevState)
 			return
 		}
 		var layout *settings.LayoutSnapshot
 		preserveTarget := (*projectBundle)(nil)
+		captureLiveDocs := false
 		if preserveDirty {
 			if docs == nil {
-				// Capture AFTER the dial succeeded, on the UI
+				// Capture AFTER the dial succeeded, on the UI thread.
 				docs, active = a.captureRemoteDocs(), a.activeRel.Peek()
+				captureLiveDocs = true
 			}
 			layout = a.captureLayoutSnapshot()
 			preserveTarget = a.activeBundle
@@ -496,6 +501,11 @@ func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []
 		apply := func(fetches []remoteRestoreFetch) {
 			if preserveDirty {
 				if b := a.activeBundle; b != nil {
+					if captureLiveDocs {
+						// Re-snapshot live dirty buffers so edits typed during prefetch survive.
+						docs, active = a.captureRemoteDocs(), a.activeRel.Peek()
+						layout = a.captureLayoutSnapshot()
+					}
 					// swap in place, documents/snapshots survive.
 					a.rebuildBundleTransport(b, t)
 					a.restoreRemoteDocsFrom(docs, active, fetches)
@@ -522,10 +532,27 @@ func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []
 					return
 				}
 			}
+			targetKey := projectKeyFor(t)
+			if a.focusProjectOwner(targetKey) {
+				_ = t.Close()
+				a.remoteState.Set(prevState)
+				return
+			}
+			if owner := a.ensureHub().claimProject(a.slotID(), targetKey); owner != a.slotID() {
+				if app := a.ownerAppForKey(targetKey); app != nil && app != a {
+					a.Orchestrator().activateSlot(app.slotID())
+					app.activateBundleByKey(targetKey)
+					_ = t.Close()
+					a.remoteState.Set(prevState)
+					return
+				}
+				a.ensureHub().releaseProject(owner, targetKey)
+				a.ensureHub().claimProject(a.slotID(), targetKey)
+			}
 			oldB := a.activeBundle
 			var nb *projectBundle
 			conn := t
-			if existing := a.bundleByKey(projectKeyFor(t)); existing != nil {
+			if existing := a.bundleByKey(targetKey); existing != nil {
 				// Target root already resident (switch to "." or a
 				// subfolder): reuse its services and documents. Rebuilding
 				// its transport would discard resident docs, so keep it

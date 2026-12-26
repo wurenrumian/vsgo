@@ -365,6 +365,10 @@ func (a *App) ReplaceInFile(rel string) {
 		return
 	}
 	if d, ok := a.bufs.Get(rel); ok {
+		if d.Truncated || d.IsImage || d.IsBinary || d.External() || (d.State != nil && d.State.ReadOnly) {
+			a.toldReplaced(0, 0)
+			return
+		}
 		n := 0
 		if expand {
 			n = replaceRegexInBuffer(d, re, with)

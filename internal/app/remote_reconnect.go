@@ -54,7 +54,11 @@ func (a *App) onRemoteTransportDisconnected(b *projectBundle, err error) {
 		return
 	}
 	if err != nil {
-		a.sshLogf("ssh: connection to %s lost: %v", a.remoteHost.Peek(), err)
+		host := b.remoteLabel
+		if host == "" {
+			host = a.remoteHost.Peek()
+		}
+		a.sshLogf("ssh: connection to %s lost: %v", host, err)
 	}
 	if a.bundleIsActive(b) {
 		a.noteRemoteConnectionLost(b)

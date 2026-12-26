@@ -81,7 +81,7 @@ func parseCommitStat(text string) commitInfo {
 		}
 	}
 	var lines []string
-	for _, ln := range strings.Split(text, "\n") {
+	for ln := range strings.SplitSeq(text, "\n") {
 		if strings.TrimSpace(ln) != "" {
 			lines = append(lines, ln)
 		}
@@ -192,6 +192,7 @@ func (a *App) showCommitStat(hash string) {
 	ctx, cancel := context.WithCancel(a.gitCtx())
 	a.gitState.commitStatCancel = cancel
 	bg.Go(func() {
+		defer cancel()
 		var (
 			text    string
 			err     error
@@ -380,6 +381,7 @@ func (a *App) loadFileHunks(rel string) {
 	ctx, cancel := context.WithCancel(a.gitCtx())
 	a.gitState.hunksCancel = cancel
 	bg.Go(func() {
+		defer cancel()
 		hs, err := git.FileHunks(ctx, rel)
 		a.postRun(func() {
 			if !ticket.Current() || !a.bundleIsActive(bundle) {

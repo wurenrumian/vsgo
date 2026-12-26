@@ -29,9 +29,9 @@ func (a *App) initKBCaches() {
 		}
 		return rows
 	}, func(x, y []kbUnifiedRow) bool { return false })
-	a.kbCountsMemo = ui.NewMemoFunc(func() kbPageCounts {
+	a.kbCountsMemo = ui.NewMemo(func() kbPageCounts {
 		return kbCounts(a.kbUnifiedAll())
-	}, func(x, y kbPageCounts) bool { return x != y })
+	})
 	a.kbRowsMemo = ui.NewMemoFunc(func() []kbDisplayRow {
 		return buildKBDisplayRows(a.kbFilteredUnified(), a.kbViewSig().Get())
 	}, func(x, y []kbDisplayRow) bool { return false })

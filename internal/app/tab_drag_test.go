@@ -299,14 +299,14 @@ func absf(v float32) float32 {
 
 func TestTabDragAutoScrollsLongStrip(t *testing.T) {
 	dir := writeViewsFixture(t)
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		rel := filepath.Join("tabfile" + string(rune('a'+i)) + ".txt")
 		if err := os.WriteFile(filepath.Join(dir, rel), []byte("line\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
 	a, tt := openViewsApp(t, dir)
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		rel := "tabfile" + string(rune('a'+i)) + ".txt"
 		if a.openRel(rel, nil, false) == nil {
 			t.Fatalf("openRel(%s) nil", rel)

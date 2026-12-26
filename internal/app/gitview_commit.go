@@ -104,12 +104,20 @@ func (a *App) commitStatOverlay() {
 					}, func() {
 						loadingLine(locales.ScmCommitLoading())
 					})
+					statMemo := ui.NewMemo(func() commitInfo {
+						return parseCommitStat(a.gitState.commitStat.Get())
+					})
+					type commitTotals struct{ add, del int }
+					totalsMemo := ui.NewMemo(func() commitTotals {
+						add, del := commitNumstatTotals(a.getCommitNumstat())
+						return commitTotals{add: add, del: del}
+					})
 					ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 						ui.Text(func() string {
-							return parseCommitStat(a.gitState.commitStat.Get()).Subject
+							return statMemo.Get().Subject
 						}).Style(s.FontSize(14), s.FontWeight(s.Bold), s.TextColor(colChromeText))
 						ui.Text(func() string {
-							info := parseCommitStat(a.gitState.commitStat.Get())
+							info := statMemo.Get()
 							var parts []string
 							for _, p := range []string{info.Short, info.Author, info.Date} {
 								if p != "" {
@@ -118,13 +126,13 @@ func (a *App) commitStatOverlay() {
 							}
 							return strings.Join(parts, " · ")
 						}).Style(s.FontSize(11), s.TextColor(colChromeMuted))
-						ui.Show(func() bool { return parseCommitStat(a.gitState.commitStat.Get()).Body != "" }, func() {
+						ui.Show(func() bool { return statMemo.Get().Body != "" }, func() {
 							ui.Text(func() string {
-								return parseCommitStat(a.gitState.commitStat.Get()).Body
+								return statMemo.Get().Body
 							}).Style(s.FontSize(12), s.TextColor(colChromeText), s.Padding(4, 0))
 						})
 						ui.Text(func() string {
-							return parseCommitStat(a.gitState.commitStat.Get()).Summary
+							return statMemo.Get().Summary
 						}).Style(s.FontSize(12), s.TextColor(colChromeMuted))
 						ui.Show(func() bool { return len(a.gitState.commitFiles.Get()) > 0 }, func() {
 							ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -133,14 +141,14 @@ func (a *App) commitStatOverlay() {
 								}).Style(s.FontWeight(s.Bold), s.FontSize(12), s.TextColor(colChromeText))
 								ui.Box().Style(s.Grow(1))
 								ui.Text(func() string {
-									add, _ := commitNumstatTotals(a.getCommitNumstat())
+									add := totalsMemo.Get().add
 									if add == 0 {
 										return ""
 									}
 									return fmt.Sprintf("+%d", add)
 								}).Style(s.FontSize(11), s.TextColor(colorAdded), s.NoShrink(true))
 								ui.Text(func() string {
-									_, del := commitNumstatTotals(a.getCommitNumstat())
+									del := totalsMemo.Get().del
 									if del == 0 {
 										return ""
 									}

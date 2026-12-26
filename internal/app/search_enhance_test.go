@@ -271,7 +271,7 @@ func TestSearchResultsDiscardStaleGeneration(t *testing.T) {
 func TestSearchResultCap(t *testing.T) {
 	a := New()
 	var b strings.Builder
-	for i := 0; i < searchMaxHits+5; i++ {
+	for i := range searchMaxHits + 5 {
 		fmt.Fprintf(&b, "f%04d.go:1:line %d\n", i, i)
 	}
 	gen := a.beginSearch()

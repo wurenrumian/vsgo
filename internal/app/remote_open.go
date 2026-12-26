@@ -191,35 +191,43 @@ func (a *App) remoteFolderBrowserView() {
 			ui.Show(func() bool { return a.remoteBrowse.err.Get() != "" }, func() {
 				ui.Text(a.remoteBrowse.err).Style(s.FontSize(12), s.TextColor(colError))
 			})
-			ui.ScrollView().Style(s.Height(240), s.Width(s.Fill)).Children(func() {
-				ui.DynamicOn(func() string { return a.remoteBrowse.path.Get() }, func(string) {
-					ui.Column().Style(s.Width(s.Fill), styleViewSwitchMotion).Children(func() {
-						ui.Dynamic(func() {
-							ui.Show(func() bool { return a.remoteBrowse.path.Get() != "." }, func() {
-								cur := cleanRemoteBrowseRel(a.remoteBrowse.path.Peek())
-								a.browseDirRow(path.Dir(cur), "..", "remoteUp", false, func() {
-									a.navigateRemoteBrowser(path.Dir(cur))
-								})
-							})
-							for _, e := range a.remoteBrowse.entries.Get() {
-								e := e
-								cur := cleanRemoteBrowseRel(a.remoteBrowse.path.Peek())
-								rel := e.Name
-								if cur != "." {
-									rel = path.Join(cur, e.Name)
-								}
-								a.browseDirRow(rel, e.Name, "remoteDir:"+rel, true, func() {
-									a.navigateRemoteBrowser(rel)
-								})
-							}
-							ui.Show(func() bool {
-								return !a.remoteBrowse.loading.Get() && a.remoteBrowse.err.Get() == "" && len(a.remoteBrowse.entries.Get()) == 0
-							}, func() {
-								ui.Text(locales.RemoteBrowserNoSubfolders()).Style(mutedText)
-							})
+			type remoteDirItem struct {
+				key      string
+				rel      string
+				name     string
+				label    string
+				isFolder bool
+			}
+			remoteDirRows := ui.NewMemoFunc(func() []remoteDirItem {
+				cur := cleanRemoteBrowseRel(a.remoteBrowse.path.Get())
+				entries := a.remoteBrowse.entries.Get()
+				out := make([]remoteDirItem, 0, len(entries)+1)
+				if cur != "." {
+					parent := path.Dir(cur)
+					out = append(out, remoteDirItem{key: "..", rel: parent, name: "..", label: "remoteUp", isFolder: false})
+				}
+				for _, e := range entries {
+					rel := e.Name
+					if cur != "." {
+						rel = path.Join(cur, e.Name)
+					}
+					out = append(out, remoteDirItem{key: rel, rel: rel, name: e.Name, label: "remoteDir:" + rel, isFolder: true})
+				}
+				return out
+			}, slices.Equal)
+			ui.Show(func() bool { return len(remoteDirRows.Get()) > 0 }, func() {
+				ui.List(remoteDirRows,
+					func(it remoteDirItem) string { return it.key },
+					func(it remoteDirItem, _ ui.ListRow) {
+						a.browseDirRow(it.rel, it.name, it.label, it.isFolder, func() {
+							a.navigateRemoteBrowser(it.rel)
 						})
-					})
-				})
+					}).Style(s.Height(240), s.Width(s.Fill)).RowHeight(28)
+			})
+			ui.Show(func() bool {
+				return !a.remoteBrowse.loading.Get() && a.remoteBrowse.err.Get() == "" && len(a.remoteBrowse.entries.Get()) == 0
+			}, func() {
+				ui.Text(locales.RemoteBrowserNoSubfolders()).Style(mutedText)
 			})
 			input := ui.TextInput(a.remoteBrowseAbs)
 			input.Placeholder(locales.RemotePlaceholderAbsPath())
@@ -431,6 +439,7 @@ func (a *App) jumpNeedsPreload(loc lsp.Location) bool {
 // preloadAndJump fetches the target off the UI thread and lands the
 // jump once the doc is installed, so remote navigation never stalls.
 func (a *App) preloadAndJump(loc lsp.Location, pin bool) {
+	ticket := a.remoteOpenGen.Next()
 	bundle := a.activeBundle
 	bufs := a.bufs
 	t := a.proj.T
@@ -441,7 +450,7 @@ func (a *App) preloadAndJump(loc lsp.Location, pin bool) {
 			prefetchBaseRel(ctx, bundle, bundle.git, pf.rel)
 		}
 		a.postRun(func() {
-			if !a.bundleIsActive(bundle) || a.bufs != bufs || a.proj == nil || a.proj.T != t {
+			if !ticket.Current() || !a.bundleIsActive(bundle) || a.bufs != bufs || a.proj == nil || a.proj.T != t {
 				return
 			}
 			if pf.ok {

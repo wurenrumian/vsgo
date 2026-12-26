@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -156,7 +157,6 @@ func (a *App) sshPanel() {
 						ui.Column().Style(s.Gap(4)).Children(func() {
 							ui.Text(locales.SshRecentHosts()).Style(mutedText)
 							for _, r := range a.sshRecentHosts() {
-								r := r
 								hostRow(iconTerminal, sshRecentLabel(r), "", func() { a.fillSSHFromRecent(r) })
 							}
 						})
@@ -165,12 +165,8 @@ func (a *App) sshPanel() {
 						entries := a.sshImportedHosts.Peek()
 						ui.Column().Style(s.Gap(4)).Children(func() {
 							ui.Text(locales.SshOpensshConfig()).Style(mutedText)
-							shown := len(entries)
-							if shown > sshImportedPanelMax {
-								shown = sshImportedPanelMax
-							}
+							shown := min(len(entries), sshImportedPanelMax)
 							for _, e := range entries[:shown] {
-								e := e
 								hostRow(iconGlobe, sshImportedLabel(e), sshImportedTooltip(e), func() { a.fillSSHFromImported(e) })
 							}
 							if len(entries) > sshImportedPanelMax {
@@ -480,31 +476,37 @@ func (a *App) sshBrowserView() {
 		ui.Show(func() bool { return a.sshBrowse.err.Get() != "" }, func() {
 			ui.Text(a.sshBrowse.err).Style(s.FontSize(12), s.TextColor(colError))
 		})
-		ui.ScrollView().Style(s.Height(168), s.Width(s.Fill)).Children(func() {
-			ui.DynamicOn(func() string { return a.sshBrowse.path.Get() }, func(string) {
-				ui.Column().Style(s.Width(s.Fill), styleViewSwitchMotion).Children(func() {
-					ui.Dynamic(func() {
-						ui.Show(func() bool { return a.sshBrowse.path.Get() != "." }, func() {
-							parent := path.Dir(a.sshBrowse.path.Peek())
-							a.browseDirRow(parent, "..", "..", false, func() {
-								a.navigateSSHBrowser(parent)
-							})
-						})
-						for _, e := range a.sshBrowse.entries.Get() {
-							e := e
-							cur := a.sshBrowse.path.Peek()
-							rel := e.Name
-							if cur != "." {
-								rel = path.Join(cur, e.Name)
-							}
-							a.browseDirRow(rel, e.Name, e.Name, true, func() {
-								a.navigateSSHBrowser(rel)
-							})
-						}
-					})
+		type browseRowItem struct {
+			key      string
+			rel      string
+			name     string
+			label    string
+			isFolder bool
+		}
+		browseRows := ui.NewMemoFunc(func() []browseRowItem {
+			cur := a.sshBrowse.path.Get()
+			entries := a.sshBrowse.entries.Get()
+			out := make([]browseRowItem, 0, len(entries)+1)
+			if cur != "." {
+				parent := path.Dir(cur)
+				out = append(out, browseRowItem{key: "..", rel: parent, name: "..", label: "..", isFolder: false})
+			}
+			for _, e := range entries {
+				rel := e.Name
+				if cur != "." {
+					rel = path.Join(cur, e.Name)
+				}
+				out = append(out, browseRowItem{key: rel, rel: rel, name: e.Name, label: e.Name, isFolder: true})
+			}
+			return out
+		}, slices.Equal)
+		ui.List(browseRows,
+			func(it browseRowItem) string { return it.key },
+			func(it browseRowItem, _ ui.ListRow) {
+				a.browseDirRow(it.rel, it.name, it.label, it.isFolder, func() {
+					a.navigateSSHBrowser(it.rel)
 				})
-			})
-		})
+			}).Style(s.Height(168), s.Width(s.Fill)).RowHeight(28)
 	})
 }
 

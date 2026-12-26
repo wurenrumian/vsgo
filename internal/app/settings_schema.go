@@ -231,10 +231,10 @@ func stateSettingKeys() []string {
 
 // settingsJSONKeys lists the JSON names of all Settings fields
 func settingsJSONKeys() []string {
-	t := reflect.TypeOf(Settings{})
+	t := reflect.TypeFor[Settings]()
 	keys := make([]string, 0, t.NumField())
-	for i := range t.NumField() {
-		tag := t.Field(i).Tag.Get("json")
+	for field := range t.Fields() {
+		tag := field.Tag.Get("json")
 		if tag == "" || tag == "-" {
 			continue
 		}

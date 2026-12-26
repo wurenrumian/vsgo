@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"time"
 
 	"vsgo/internal/bg"
 	"vsgo/internal/locales"
@@ -13,6 +14,9 @@ type hubPublishJob struct {
 	curPrefs    map[string]json.RawMessage
 	curState    map[string]json.RawMessage
 	done        chan struct{}
+	syncMod     bool
+	wrote       bool
+	modTime     time.Time
 }
 
 func (h *runtimeHub) startWorker() {
@@ -66,14 +70,22 @@ func (h *runtimeHub) publishAll(src *App) {
 		return
 	}
 	if runningUnderTest() {
+		job.syncMod = true
 		h.publishJob(job)
+		if job.wrote {
+			src.settingsMod = job.modTime
+		}
 		return
 	}
 	h.startWorker()
 	select {
 	case h.writeCh <- job:
 	case <-h.stopCh:
+		job.syncMod = true
 		h.publishJob(job)
+		if job.wrote {
+			src.settingsMod = job.modTime
+		}
 	}
 }
 
@@ -86,8 +98,12 @@ func (h *runtimeHub) publishAllSync(src *App) {
 	if job == nil {
 		return
 	}
+	job.syncMod = true
 	if runningUnderTest() {
 		h.publishJob(job)
+		if job.wrote {
+			src.settingsMod = job.modTime
+		}
 		return
 	}
 	done := make(chan struct{})
@@ -98,6 +114,9 @@ func (h *runtimeHub) publishAllSync(src *App) {
 		<-done
 	case <-h.stopCh:
 		h.publishJob(job)
+	}
+	if job.wrote {
+		src.settingsMod = job.modTime
 	}
 }
 
@@ -167,18 +186,32 @@ func (h *runtimeHub) publishJob(job *hubPublishJob) {
 		h.saveTimer = nil
 		h.saveSrc = nil
 	}
+	var modTime time.Time
 	if wrote {
 		h.snapPrefs, h.snapState = cloneRawMap(finalPrefs), cloneRawMap(finalState)
 		h.basis[src] = hubBasis{prefs: cloneRawMap(curPrefs), state: cloneRawMap(curState)}
-		src.settingsMod = settingsFileModTime(h.file)
+		modTime = settingsFileModTime(h.file)
+		job.wrote = true
+		job.modTime = modTime
 		h.hash.Store(prefsData)
 	}
 	targets := append([]*App(nil), h.order...)
 	h.mu.Unlock()
 
+	if wrote && !job.syncMod {
+		src.postRun(func() {
+			if src.rootContext().Err() == nil {
+				src.settingsMod = modTime
+			}
+		})
+	}
 	if refusedFuture {
 		msg := locales.ToastSettingsNotSavedNewer(h.file)
-		src.postRun(func() { src.toastMsg(msg) })
+		src.postRun(func() {
+			if src.rootContext().Err() == nil {
+				src.toastMsg(msg)
+			}
+		})
 		return
 	}
 	loaded := settingsFromPartitionMaps(finalPrefs, finalState)
@@ -186,6 +219,11 @@ func (h *runtimeHub) publishJob(job *hubPublishJob) {
 		if other == src {
 			continue
 		}
-		other.postRun(func() { other.applyBroadcast(loaded) })
+		o := other
+		o.postRun(func() {
+			if o.rootContext().Err() == nil {
+				o.applyBroadcast(loaded)
+			}
+		})
 	}
 }

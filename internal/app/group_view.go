@@ -197,10 +197,25 @@ func (a *App) groupView(g *editorGroup) {
 		a.groupTabBar(g)
 		content := ui.Box().Style(s.Grow(1), s.Width(s.Fill), s.Height(s.Fill), s.MinWidth(0), s.MinHeight(0))
 		content.Children(func() {
-			ui.Dynamic(func() {
-				_ = g.Ver.Get()
-				_ = a.imageVer.Get()
-				_ = a.mdPreview.Get()
+			type groupViewKey struct {
+				ver       int
+				imgVer    int
+				mdPreview bool
+			}
+			ui.DynamicOn(func() groupViewKey {
+				k := groupViewKey{ver: g.Ver.Get()}
+				if t, ok := g.activeTab(); ok && a.bufs != nil {
+					if doc, ok := a.bufs.Get(t.Rel); ok && doc != nil {
+						if doc.IsImage {
+							k.imgVer = a.imageVer.Get()
+						}
+						if t.Kind == tabFile && isMarkdownPath(doc.Rel) {
+							k.mdPreview = a.mdPreview.Get() && (a.mdPreviewGroup == 0 || a.mdPreviewGroup == g.ID)
+						}
+					}
+				}
+				return k
+			}, func(groupViewKey) {
 				ui.Column().Style(s.Width(s.Fill), s.Height(s.Fill), s.Grow(1)).Children(func() {
 					a.groupContent(g)
 				})
@@ -500,8 +515,13 @@ func (a *App) groupDiffView(g *editorGroup, t groupTab) {
 				return
 			}
 			a.bindDiffTopBars(cur)
-			el := editor.DiffView(cur).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer), stylePanelFadeMotion)
-			attachDiffSmoothScroll(el, cur, a.zoomBy)
+			// Wrap DiffView in a non-virtual container so OnScroll runs before
+			// the inner side editors' Placer scroll handlers (mygo beta.16+).
+			wrap := ui.Column().Style(s.Grow(1), s.Width(s.Fill), s.MinHeight(0), stylePanelFadeMotion)
+			wrap.Children(func() {
+				editor.DiffView(cur).Style(s.Grow(1), s.Width(s.Fill), s.Cursor(s.CursorPointer))
+			})
+			attachDiffSmoothScroll(wrap, cur, a.zoomBy)
 		})
 	})
 }

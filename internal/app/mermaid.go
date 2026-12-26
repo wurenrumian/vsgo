@@ -231,42 +231,46 @@ func (a *App) mermaidImageSource(srcText string) (ui.ImageSource, float64, float
 	return nil, 0, 0, errMermaidPending
 }
 
-// mermaidDiagramView is one rendered diagram in the Markdown
+// mermaidDiagramView renders one Mermaid diagram in the Markdown preview,
+// scoping previewVersion() reactivity to this diagram slot alone.
 func (a *App) mermaidDiagramView(srcText string) {
-	imgSrc, w, h, err := a.mermaidImageSource(srcText)
-	if errors.Is(err, errMermaidPending) {
-		ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(6),
+	ui.Dynamic(func() {
+		_ = a.previewVersion().Get()
+		imgSrc, w, h, err := a.mermaidImageSource(srcText)
+		if errors.Is(err, errMermaidPending) {
+			ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(6),
+				s.Background(colInputBG), s.Radius(radiusControl), ui.Animate(motionTheme)).Children(func() {
+				ui.Text(strings.TrimSpace(srcText)).Style(s.FontSize(12), s.TextColor(colChromeText))
+				ui.Text(locales.MarkdownRenderingDiagram()).Style(s.FontSize(11), s.TextColor(colChromeText))
+			})
+			return
+		}
+		if err != nil || imgSrc == nil {
+			msg := locales.MermaidRenderFailed()
+			if err != nil {
+				msg = locales.MermaidError(err.Error())
+			}
+			ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(6),
+				s.Background(colInputBG), s.Radius(radiusControl), ui.Animate(motionTheme)).Children(func() {
+				ui.Text(strings.TrimSpace(srcText)).Style(s.FontSize(12), s.TextColor(colChromeText))
+				ui.Text(msg).Style(s.FontSize(11), s.TextColor(colError))
+			})
+			return
+		}
+		boxH := 160.0
+		if w > 0 {
+			boxH = 640 * h / w
+			if boxH < 90 {
+				boxH = 90
+			}
+			if boxH > 560 {
+				boxH = 560
+			}
+		}
+		ui.Column().Style(s.Width(s.Fill), s.Padding(12),
 			s.Background(colInputBG), s.Radius(radiusControl), ui.Animate(motionTheme)).Children(func() {
-			ui.Text(strings.TrimSpace(srcText)).Style(s.FontSize(12), s.TextColor(colChromeText))
-			ui.Text(locales.MarkdownRenderingDiagram()).Style(s.FontSize(11), s.TextColor(colChromeText))
+			img := ui.Image(func() ui.ImageSource { return imgSrc }).Fit(ui.Contain)
+			img.Label("Mermaid diagram").Style(s.Width(s.Fill), s.Height(float32(boxH)))
 		})
-		return
-	}
-	if err != nil || imgSrc == nil {
-		msg := locales.MermaidRenderFailed()
-		if err != nil {
-			msg = locales.MermaidError(err.Error())
-		}
-		ui.Column().Style(s.Width(s.Fill), s.Padding(12), s.Gap(6),
-			s.Background(colInputBG), s.Radius(radiusControl), ui.Animate(motionTheme)).Children(func() {
-			ui.Text(strings.TrimSpace(srcText)).Style(s.FontSize(12), s.TextColor(colChromeText))
-			ui.Text(msg).Style(s.FontSize(11), s.TextColor(colError))
-		})
-		return
-	}
-	boxH := 160.0
-	if w > 0 {
-		boxH = 640 * h / w
-		if boxH < 90 {
-			boxH = 90
-		}
-		if boxH > 560 {
-			boxH = 560
-		}
-	}
-	ui.Column().Style(s.Width(s.Fill), s.Padding(12),
-		s.Background(colInputBG), s.Radius(radiusControl), ui.Animate(motionTheme)).Children(func() {
-		img := ui.Image(func() ui.ImageSource { return imgSrc }).Fit(ui.Contain)
-		img.Label("Mermaid diagram").Style(s.Width(s.Fill), s.Height(float32(boxH)))
 	})
 }

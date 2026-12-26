@@ -451,7 +451,6 @@ func (a *App) welcomeView() {
 			ui.ScrollView().Style(s.MaxWidth(460), s.MaxHeight(220)).Children(func() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 					for _, r := range a.settings.Recent {
-						r := r
 						ui.Button(r.Label()).Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start), ui.Animate(motionMicro)).Tooltip(r.Label()).OnClick(func() {
 							if r.Kind == "ssh" {
 								a.openRecentSSH(r)
@@ -468,29 +467,30 @@ func (a *App) welcomeView() {
 
 const mdPreviewDebounceDelay = 150 * time.Millisecond
 
-func (a *App) scheduleMarkdownPreviewRebuild(fn func()) {
-	if a.mdPreviewDebounce != nil {
-		a.mdPreviewDebounce.Stop()
-	}
-	a.mdPreviewDebounce = bg.AfterFunc(mdPreviewDebounceDelay, func() {
-		a.postRun(fn)
-	})
-}
-
 // markdownSurface renders doc's Markdown (whole-pane preview and
 // preview-tab share it): Mermaid fences as diagrams in place, every
 func (a *App) markdownSurface(g *editorGroup, doc *buffers.Doc, onBack func()) {
 	// Seed from untracked Buffer.Version so groupView's outer Dynamic does not
 	// subscribe to every keystroke; ui.Watch below drives the 150ms debounce.
 	renderedVer := ui.NewSignal(doc.Buffer.Version())
+	var debounceTimer *bg.Timer
+	ui.OnCleanup(func() {
+		if debounceTimer != nil {
+			debounceTimer.Stop()
+			debounceTimer = nil
+		}
+	})
 	ui.Column().Style(editorPane, a.editorPaneFocus(g)).Children(func() {
 		a.breadcrumbs(doc.Rel)
 		ui.Watch(func() uint64 { return doc.State.Version() }, func(ver, prev uint64) {
 			if ver == prev {
 				return
 			}
-			a.scheduleMarkdownPreviewRebuild(func() {
-				renderedVer.Set(ver)
+			if debounceTimer != nil {
+				debounceTimer.Stop()
+			}
+			debounceTimer = bg.AfterFunc(mdPreviewDebounceDelay, func() {
+				a.postRun(func() { renderedVer.Set(ver) })
 			})
 		})
 		ui.Row().Style(s.Padding(2, 8), s.Height(32), s.Align(s.Center), s.Gap(8), s.Background(colEditorBG), ui.Animate(motionTheme)).Children(func() {
@@ -503,7 +503,6 @@ func (a *App) markdownSurface(g *editorGroup, doc *buffers.Doc, onBack func()) {
 			ui.Column().Style(s.Width(s.Fill), s.Padding(16, 24, 24), s.Gap(14)).Children(func() {
 				ui.Dynamic(func() {
 					_ = renderedVer.Get()
-					_ = a.previewVersion().Get()
 					var views []*markdown.ViewElement
 					scrollAnyAnchor := func(name string) bool {
 						for _, v := range views {
@@ -514,7 +513,6 @@ func (a *App) markdownSurface(g *editorGroup, doc *buffers.Doc, onBack func()) {
 						return false
 					}
 					for _, chunk := range splitMermaidChunksFor(doc.Buffer.String(), a.effectivePreviewMermaid()) {
-						chunk := chunk
 						if chunk.diagram {
 							a.mermaidDiagramView(chunk.text)
 							continue
@@ -569,7 +567,10 @@ func (a *App) markdownImageDir(doc *buffers.Doc) string {
 // and http/https/mailto go to the system browser.
 func (a *App) markdownOptions(doc *buffers.Doc, scrollAnchor func(string) bool) *markdown.Options {
 	opts := &markdown.Options{
-		OnLink: func(dest string) { a.handleMarkdownLink(doc, scrollAnchor, dest) },
+		OnLink: func(dest string) bool {
+			a.handleMarkdownLink(doc, scrollAnchor, dest)
+			return true
+		},
 	}
 	if dir := a.markdownImageDir(doc); dir != "" {
 		opts.LoadImage = markdown.FileImages(dir)

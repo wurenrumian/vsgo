@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 
 	s "github.com/egoist/mygo/style"
@@ -84,9 +85,9 @@ func (a *App) sidebarOfflineBanner() {
 // latestSearchError is the newest recorded "search: …" failure, or
 // "" — rg failures already land in the error center via toast.
 func latestSearchError(entries []errorEntry) string {
-	for i := len(entries) - 1; i >= 0; i-- {
-		if strings.HasPrefix(entries[i].Msg, "search:") {
-			return entries[i].Msg
+	for _, entrie := range slices.Backward(entries) {
+		if strings.HasPrefix(entrie.Msg, "search:") {
+			return entrie.Msg
 		}
 	}
 	return ""

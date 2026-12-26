@@ -14,6 +14,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"vsgo/internal/bg"
+	"vsgo/internal/procutil"
 	"vsgo/internal/transport"
 )
 
@@ -30,7 +31,7 @@ func buildGitFixtureTemplate() (string, error) {
 	}
 	registerTemplateDir(dir)
 	run := func(args ...string) error {
-		cmd := exec.Command("git", args...)
+		cmd := procutil.NoWindow(exec.Command("git", args...))
 		cmd.Dir = dir
 		cmd.Env = append(os.Environ(),
 			"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=t@example.com",
@@ -220,7 +221,7 @@ func bgStacks() string {
 	n := runtime.Stack(buf, true)
 	stacks := string(buf[:n])
 	var keep []string
-	for _, g := range strings.Split(stacks, "\n\n") {
+	for g := range strings.SplitSeq(stacks, "\n\n") {
 		if strings.Contains(g, "vsgo/internal/bg.") {
 			keep = append(keep, g)
 		}

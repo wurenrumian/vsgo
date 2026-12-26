@@ -17,7 +17,7 @@ func (a *App) fetchDocSymbols(d *buffers.Doc) {
 	// background fetch must not read a.lspm/a.symbolSource raced
 	symSrc := a.symbolSource
 	lspm := a.lspm
-	if symSrc == nil && lspm == nil {
+	if symSrc == nil && (lspm == nil || !a.activeTrusted()) {
 		return
 	}
 	if a.docSymsRequested == nil {
@@ -86,10 +86,7 @@ func symbolChainAt(syms []lsp.Symbol, line int) []lsp.Symbol {
 			stack = stack[:len(stack)-1]
 		}
 		stack = append(stack, sy)
-		end := sy.EndLine
-		if end < sy.Line {
-			end = sy.Line
-		}
+		end := max(sy.EndLine, sy.Line)
 		if line >= sy.Line && line <= end && len(stack) > len(best) {
 			best = slices.Clone(stack)
 		}
@@ -111,10 +108,7 @@ func symbolSiblings(syms []lsp.Symbol, chain []lsp.Symbol, idx int) []lsp.Symbol
 	if hasParent {
 		parent = chain[idx-1]
 		lo = parent.Line
-		hi = parent.EndLine
-		if hi < lo {
-			hi = lo
-		}
+		hi = max(parent.EndLine, lo)
 	}
 	var out []lsp.Symbol
 	for _, sy := range syms {

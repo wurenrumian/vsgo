@@ -128,7 +128,7 @@ func TestBreadcrumbSymbolSegments(t *testing.T) {
 	// The segment appears in the tree a frame before its rect
 	// settles for hit-testing; retry the click across frames.
 	var clickErr error
-	for i := 0; i < 30; i++ {
+	for range 30 {
 		if clickErr = tt.Click("crumbsym:InnerSym"); clickErr == nil {
 			break
 		}

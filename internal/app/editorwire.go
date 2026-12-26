@@ -777,10 +777,7 @@ func (a *App) gotoLocation(d *buffers.Doc, loc lsp.Location) {
 	if loc.Line >= 0 && loc.Line < snap.LineCount() {
 		line := lsp.TrimLineEnding(snap.Line(loc.Line))
 		if loc.Encoding == "utf-8" {
-			byteCol = loc.Character
-			if byteCol > len(line) {
-				byteCol = len(line)
-			}
+			byteCol = min(loc.Character, len(line))
 		} else {
 			byteCol = lsp.UTF16ColToByteCol(line, loc.Character)
 		}

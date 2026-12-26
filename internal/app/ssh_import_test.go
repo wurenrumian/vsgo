@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -10,12 +11,7 @@ import (
 )
 
 func hasPanelText(texts []string, want string) bool {
-	for _, s := range texts {
-		if s == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(texts, want)
 }
 
 // TestSSHImportedHostsPanel: opening the panel lists the

@@ -71,7 +71,7 @@ func (a *App) saveDocRemoteOpts(d *buffers.Doc, opts saveOptions, steps []saveCh
 						})
 						return
 					}
-					err := owner.ReloadContext(ctx, d)
+					rf, err := owner.FetchReloadContext(ctx, d)
 					a.postRun(func() {
 						delete(a.saveChainInFlight, d)
 						a.clearPendingSave(d, false)
@@ -82,6 +82,7 @@ func (a *App) saveDocRemoteOpts(d *buffers.Doc, opts saveOptions, steps []saveCh
 							return
 						}
 						if a.bundleIsActive(bundle) && a.docStillOpen(owner, rel, d) {
+							owner.ApplyReload(d, rf)
 							a.bumpDocSaveRev(d)
 							a.rootsVersion.Update(func(v int) int { return v + 1 })
 							a.refreshGitSoon()
@@ -120,7 +121,7 @@ func (a *App) saveDocRemoteOpts(d *buffers.Doc, opts saveOptions, steps []saveCh
 			})
 			return
 		}
-		err := owner.SaveContext(ctx, d)
+		sw, err := owner.WriteSaveContext(ctx, d)
 		a.postRun(func() {
 			delete(a.saveChainInFlight, d)
 			if err != nil {
@@ -129,6 +130,9 @@ func (a *App) saveDocRemoteOpts(d *buffers.Doc, opts saveOptions, steps []saveCh
 				}
 				a.settlePendingSave(bundle, owner, rel, d, false)
 				return
+			}
+			if a.docStillOpen(owner, rel, d) {
+				owner.FinishSave(d, sw)
 			}
 			if a.bundleIsActive(bundle) && a.docStillOpen(owner, rel, d) {
 				a.afterSaveHooks(d)

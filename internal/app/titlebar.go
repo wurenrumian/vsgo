@@ -228,12 +228,13 @@ func capsuleChipKey(a *App, v projectCapsuleView) string {
 	return fmt.Sprintf("%s|%s|%t|%t", key, state, a.shortcutIsRemote(v), a.shortcutUntrusted(v))
 }
 
-func (a *App) projectCapsulesRow(width int) {
-	compact := width < 1050
+func (a *App) projectCapsulesRow(compact bool, size ui.Reader[ui.Size]) {
 	// No bundlesVer read here: untracked signal reads in a view body are banned;
 	// the parent DynamicOn key drives structural re-renders, while ui.For keeps
 	// stable chips mounted so their selection colors can transition.
-	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MaxWidth(float32(width*45/100))).Children(func() {
+	ui.Row().Style(s.Gap(6), s.Align(s.Center), s.MaxWidth(func() float32 {
+		return float32(int(size.Get().Width) * 45 / 100)
+	})).Children(func() {
 		ui.For(func() []projectCapsuleView {
 			_ = a.bundlesVer.Get()
 			return a.sharedProjectCapsules()
@@ -296,7 +297,6 @@ func (a *App) projectsPanel() {
 			OverlayShortcut(0, ui.KeyEscape, func() { a.closeProjectsPanel() }).Children(func() {
 			ui.Text(locales.TitlebarOpenProjects()).Style(s.FontSize(13), s.FontWeight(s.Bold), s.TextColor(colChromeText), s.Padding(0, 4))
 			for _, v := range a.sharedProjectCapsules() {
-				v := v
 				own := v.bundle
 				ui.Row().Style(s.Gap(8), s.Align(s.Center), s.Height(32), s.Padding(0, 6)).Children(func() {
 					name := ui.Button(v.name()).Style(styleFlatButton, s.Padding(0, 8))
@@ -412,7 +412,6 @@ func (a *App) titleBar(c *ui.Context) {
 		type capsuleKey struct {
 			fold     bool
 			compact  bool
-			bucketW  int
 			nonempty bool
 		}
 		ui.DynamicOn(func() capsuleKey {
@@ -421,7 +420,6 @@ func (a *App) titleBar(c *ui.Context) {
 			return capsuleKey{
 				fold:     w < 900,
 				compact:  w < 1050,
-				bucketW:  (w / 40) * 40,
 				nonempty: len(a.sharedProjectCapsules()) > 0,
 			}
 		}, func(k capsuleKey) {
@@ -432,7 +430,7 @@ func (a *App) titleBar(c *ui.Context) {
 				a.projectFoldCapsule()
 				return
 			}
-			a.projectCapsulesRow(int(size.Peek().Width))
+			a.projectCapsulesRow(k.compact, size)
 		})
 		ui.Text(func() string {
 			if rel := a.focusedDocRel(); rel != "" && a.bufs != nil {

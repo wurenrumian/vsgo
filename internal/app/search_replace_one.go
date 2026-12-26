@@ -145,6 +145,10 @@ func (a *App) ReplaceSearchHit(id string) {
 		return
 	}
 	if d, ok := a.bufs.Get(hit.Rel); ok {
+		if d.Truncated || d.IsImage || d.IsBinary || d.External() || (d.State != nil && d.State.ReadOnly) {
+			a.toldReplaced(0, 0)
+			return
+		}
 		idx := hit.Line - 1
 		if idx < 0 || d.Buffer == nil || idx >= d.Buffer.LineCount() {
 			a.toldReplaced(0, 1)

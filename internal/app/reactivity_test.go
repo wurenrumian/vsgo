@@ -3,6 +3,7 @@ package app
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -17,7 +18,7 @@ import (
 // window clamping. Each test also asserts the framework's static
 // invariants (tt.Untracked / tt.StaticEffects) stay empty where the
 // scenario mounts no editor widgets (editor mounts report through
-// the framework's own tracking, covered by 's assertions).
+// the framework's own tracking assertions).
 
 func s1AssertClean(t *testing.T, tt *ui.Tester) {
 	t.Helper()
@@ -30,12 +31,7 @@ func s1AssertClean(t *testing.T, tt *ui.Tester) {
 }
 
 func s1HasExact(tt *ui.Tester, s string) bool {
-	for _, txt := range tt.Texts() {
-		if txt == s {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(tt.Texts(), s)
 }
 
 func s1TextsJoin(tt *ui.Tester) string { return strings.Join(tt.Texts(), "\n") }

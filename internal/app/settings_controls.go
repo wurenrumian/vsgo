@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -138,7 +139,6 @@ func (a *App) panelThemeControl(row settingsRow, scope string, overridden bool) 
 	}
 	ui.Row().Style(s.Height(28), s.Padding(2), s.Gap(2), s.Radius(radiusControl), s.Background(colSettingsTrackBG), s.NoShrink(true)).Children(func() {
 		for _, ch := range choices {
-			ch := ch
 			btn := ui.Button("").Style(
 				s.Height(24), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 				s.Background(func() s.Color {
@@ -504,7 +504,7 @@ func (a *App) panelListControl(row settingsRow, scope string, overridden bool) {
 // primary family and fallback tail.
 func splitFontStack(stored string) (primary, fallback string) {
 	var parts []string
-	for _, tok := range strings.Split(stored, ",") {
+	for tok := range strings.SplitSeq(stored, ",") {
 		if t := strings.TrimSpace(tok); t != "" {
 			parts = append(parts, t)
 		}
@@ -521,7 +521,7 @@ func joinFontStack(primary, fallback string) string {
 	if p := strings.TrimSpace(primary); p != "" {
 		parts = append(parts, p)
 	}
-	for _, tok := range strings.Split(fallback, ",") {
+	for tok := range strings.SplitSeq(fallback, ",") {
 		if t := strings.TrimSpace(tok); t != "" {
 			parts = append(parts, t)
 		}
@@ -547,9 +547,9 @@ func (a *App) panelFontFamilyControl(row settingsRow, scope string, overridden b
 	if primary != "" {
 		options = append(options, primary)
 	}
-	for _, fam := range ui.FontFamilies() {
-		if fam.Monospaced && !slices.Contains(options, fam.Name) {
-			options = append(options, fam.Name)
+	for _, name := range cachedMonoFontFamilies() {
+		if !slices.Contains(options, name) {
+			options = append(options, name)
 		}
 	}
 	options = append(options, fontDefaultLabel())
@@ -637,4 +637,20 @@ func visibleLabel(visible bool) string {
 		return locales.SettingsVisible()
 	}
 	return locales.SettingsHidden()
+}
+
+var (
+	monoFontsOnce sync.Once
+	monoFontsList []string
+)
+
+func cachedMonoFontFamilies() []string {
+	monoFontsOnce.Do(func() {
+		for _, fam := range ui.FontFamilies() {
+			if fam.Monospaced && !slices.Contains(monoFontsList, fam.Name) {
+				monoFontsList = append(monoFontsList, fam.Name)
+			}
+		}
+	})
+	return monoFontsList
 }

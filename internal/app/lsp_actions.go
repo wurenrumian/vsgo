@@ -160,7 +160,7 @@ func (a *App) FormatActive() {
 		return
 	}
 	uri := d.URI()
-	ctx := a.lspCtx
+	ctx := a.gitCtx()
 	lspm := a.lspm
 	if lspm == nil {
 		return
@@ -170,7 +170,9 @@ func (a *App) FormatActive() {
 	insertSpaces := insertSpacesForDoc(d)
 	bundle := a.activeBundle
 	bg.Go(func() {
-		edits, err := lspm.Format(ctx, uri, tabSize, insertSpaces)
+		reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		edits, err := lspm.Format(reqCtx, uri, tabSize, insertSpaces)
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
 				return
@@ -180,6 +182,9 @@ func (a *App) FormatActive() {
 				return
 			}
 			if err != nil {
+				if errors.Is(err, context.Canceled) {
+					return
+				}
 				a.toastError(locales.ToastLspFormatError(err.Error()))
 				return
 			}
@@ -206,10 +211,7 @@ func insertSpacesForDoc(d *buffers.Doc) bool {
 
 // wholeDocRange returns the LSP range spanning the entire document.
 func wholeDocRange(d *buffers.Doc) lsp.Range {
-	last := d.Snapshot().LineCount() - 1
-	if last < 0 {
-		last = 0
-	}
+	last := max(d.Snapshot().LineCount()-1, 0)
 	return lsp.Range{StartLine: 0, StartChar: 0, EndLine: last, EndChar: 0}
 }
 
@@ -306,10 +308,7 @@ func wordAtCursor(d *buffers.Doc, st *editor.State) string {
 	}
 	snap := d.Snapshot()
 	text := snap.String()
-	off := st.Cursor()
-	if off > len(text) {
-		off = len(text)
-	}
+	off := min(st.Cursor(), len(text))
 	isWord := func(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
 	start := off
 	for start > 0 {
@@ -341,10 +340,7 @@ func lastRuneOf(s string) (rune, int) {
 	if s == "" {
 		return 0, 0
 	}
-	start := len(s) - 4
-	if start < 0 {
-		start = 0
-	}
+	start := max(len(s)-4, 0)
 	last := start
 	for i := range s[start:] {
 		last = start + i
@@ -388,7 +384,7 @@ func (a *App) ApplyRenamePanel() {
 	if name == "" || doc == nil || doc.External() || doc.IsImage || doc.Untitled() {
 		return
 	}
-	ctx := a.lspCtx
+	ctx := a.gitCtx()
 	lspm := a.lspm
 	if lspm == nil {
 		return
@@ -397,7 +393,9 @@ func (a *App) ApplyRenamePanel() {
 	wantVer := doc.Buffer.Version()
 	bundle := a.activeBundle
 	bg.Go(func() {
-		edits, err := lspm.Rename(ctx, uri, off, name)
+		reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
+		edits, err := lspm.Rename(reqCtx, uri, off, name)
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
 				return
@@ -407,6 +405,9 @@ func (a *App) ApplyRenamePanel() {
 				return
 			}
 			if err != nil {
+				if errors.Is(err, context.Canceled) {
+					return
+				}
 				a.toastError(locales.ToastRenameError(err.Error()))
 				return
 			}
@@ -417,21 +418,41 @@ func (a *App) ApplyRenamePanel() {
 
 // OpenOutline shows document symbols in the locations picker (Ctrl+Shift+O).
 func (a *App) OpenOutline() {
+	if a.lspBlocked() {
+		return
+	}
 	d := a.activeDoc()
 	if d == nil {
 		return
 	}
-	ctx := a.lspCtx
+	ctx := a.gitCtx()
 	uri := d.URI()
 	bundle := a.activeBundle
+	lspm := a.lspm
+	src := a.symbolSource
 	ticket := a.outlineGen.Next()
 	bg.Go(func() {
-		syms, err := a.documentSymbols(ctx, uri)
+		reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		defer cancel()
+		var (
+			syms []lsp.Symbol
+			err  error
+		)
+		if src != nil {
+			syms, err = src(reqCtx, uri)
+		} else if lspm != nil {
+			syms, err = lspm.DocumentSymbols(reqCtx, uri)
+		} else {
+			err = fmt.Errorf("no language server")
+		}
 		a.postRun(func() {
 			if !ticket.Current() || !a.bundleIsActive(bundle) {
 				return
 			}
 			if err != nil {
+				if errors.Is(err, context.Canceled) {
+					return
+				}
 				a.toastError(locales.ToastLspOutlineError(err.Error()))
 				return
 			}
@@ -458,18 +479,6 @@ func (a *App) OpenOutline() {
 			a.focusPickerInput()
 		})
 	})
-}
-
-// documentSymbols returns the outline of uri: through the LSP manager,
-// or through the test seam symbolSource when set.
-func (a *App) documentSymbols(ctx context.Context, uri string) ([]lsp.Symbol, error) {
-	if a.symbolSource != nil {
-		return a.symbolSource(ctx, uri)
-	}
-	if a.lspm == nil {
-		return nil, fmt.Errorf("no language server")
-	}
-	return a.lspm.DocumentSymbols(ctx, uri)
 }
 
 // activeSelectionByteRange returns the primary selection's [start, end]
@@ -612,7 +621,7 @@ func (a *App) FormatSelectionActive() {
 	st := a.focusedEditorStateFor(d)
 	startOff, endOff := activeSelectionByteRange(d, st, true)
 	uri := d.URI()
-	ctx := a.lspCtx
+	ctx := a.gitCtx()
 	mgr := a.lspm
 	src := a.rangeFormatSource
 	if src == nil && mgr == nil {
@@ -623,14 +632,16 @@ func (a *App) FormatSelectionActive() {
 	insertSpaces := insertSpacesForDoc(d)
 	bundle := a.activeBundle
 	bg.Go(func() {
+		reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		defer cancel()
 		var (
 			edits []lsp.Edit
 			err   error
 		)
 		if src != nil {
-			edits, err = src(ctx, uri, startOff, endOff, tabSize, insertSpaces)
+			edits, err = src(reqCtx, uri, startOff, endOff, tabSize, insertSpaces)
 		} else {
-			edits, err = mgr.RangeFormat(ctx, uri, startOff, endOff, tabSize, insertSpaces)
+			edits, err = mgr.RangeFormat(reqCtx, uri, startOff, endOff, tabSize, insertSpaces)
 		}
 		a.postRun(func() {
 			if !a.bundleIsActive(bundle) {
@@ -641,6 +652,9 @@ func (a *App) FormatSelectionActive() {
 				return
 			}
 			if err != nil {
+				if errors.Is(err, context.Canceled) {
+					return
+				}
 				if errors.Is(err, lsp.ErrUnsupportedRangeFormat) {
 					a.toastMsg(locales.ToastLspRangeFormatUnsupported())
 					return
@@ -706,7 +720,7 @@ func (a *App) loadWorkspaceSymbols(query string) {
 	if d := a.activeDoc(); d != nil && !d.External() && !d.Untitled() && !d.IsImage {
 		hintURI = d.URI()
 	}
-	ctx := a.lspCtx
+	ctx := a.gitCtx()
 	bg.Go(func() {
 		reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
@@ -724,6 +738,9 @@ func (a *App) loadWorkspaceSymbols(query string) {
 				return
 			}
 			if err != nil {
+				if errors.Is(err, context.Canceled) {
+					return
+				}
 				if errors.Is(err, lsp.ErrUnsupportedWorkspaceSymbol) {
 					a.closePicker()
 					a.toastMsg(locales.ToastLspWsSymbolsUnsupported())

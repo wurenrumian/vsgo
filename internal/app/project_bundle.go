@@ -58,6 +58,7 @@ type projectBundle struct {
 	everActivated     bool        // cold activation already ran once
 	active            atomic.Bool // watcher reads this instead of a.activeBundle
 	destroyed         bool
+	destroyedAtomic   atomic.Bool // off-UI workers read this without racing destroyed
 	lastUsed          int
 	attachMissingOnly bool
 	editorRoot        bool // synthetic file-parent root of an editor-only window; never persisted as a project
@@ -153,9 +154,7 @@ func (a *App) effectiveServerOverrides(b *projectBundle) map[string]string {
 		if out == nil {
 			out = make(map[string]string, len(b.folder.ServerOverrides))
 		}
-		for k, v := range b.folder.ServerOverrides {
-			out[k] = v
-		}
+		maps.Copy(out, b.folder.ServerOverrides)
 	}
 	return out
 }
@@ -449,10 +448,17 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 				if b.destroyed || ctx.Err() != nil {
 					return
 				}
+				changedOverrides := !maps.Equal(b.folder.ServerOverrides, fp.ServerOverrides)
 				b.folder = fp
+				a.syncBundleLSPCommandOverride(b)
+				a.refreshLSPBundleSnapshot(b)
+				a.invalidateLSPFolderCache(b)
+				if changedOverrides && b.lspm != nil {
+					lspm := b.lspm
+					bg.Go(func() { lspm.StopServers() })
+				}
 				if a.activeBundle == b {
 					a.folder = fp
-					a.refreshLSPBundleSnapshot(b)
 					a.applyEditorPrefs()
 					a.applyThemeNow()
 				}

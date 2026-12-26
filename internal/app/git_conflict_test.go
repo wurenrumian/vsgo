@@ -8,12 +8,13 @@ import (
 	"testing"
 	"time"
 
+	"vsgo/internal/procutil"
 	"vsgo/internal/settings"
 )
 
 func conflictGit(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	cmd := procutil.NoWindow(exec.Command("git", append([]string{"-C", dir}, args...)...))
 	cmd.Env = append(os.Environ(),
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
 		"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=t@example.com",
@@ -52,7 +53,7 @@ func makeAppConflict(t *testing.T, dir string) {
 	conflictGit(t, dir, "add", "conflict.txt", "added.txt")
 	conflictGit(t, dir, "commit", "-qm", "ours")
 
-	cmd := exec.Command("git", "-C", dir, "merge", "--no-edit", "theirs")
+	cmd := procutil.NoWindow(exec.Command("git", "-C", dir, "merge", "--no-edit", "theirs"))
 	cmd.Env = append(os.Environ(),
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
 		"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=t@example.com",

@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"vsgo/internal/procutil"
 )
 
 // execGit runs git in dir with the fixture identity, failing the
@@ -17,7 +19,7 @@ func execGit(t *testing.T, dir string, wantErr bool, args ...string) string {
 	var out []byte
 	var err error
 	for range 40 {
-		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd := procutil.NoWindow(exec.Command("git", append([]string{"-C", dir}, args...)...))
 		cmd.Env = append(os.Environ(),
 			"GIT_AUTHOR_NAME=Test", "GIT_AUTHOR_EMAIL=t@example.com",
 			"GIT_COMMITTER_NAME=Test", "GIT_COMMITTER_EMAIL=t@example.com")

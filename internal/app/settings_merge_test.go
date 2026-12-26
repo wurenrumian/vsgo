@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,12 +19,8 @@ import (
 func decodeMergedSettings(t *testing.T, prefs, state map[string]json.RawMessage) Settings {
 	t.Helper()
 	all := map[string]json.RawMessage{}
-	for k, v := range prefs {
-		all[k] = v
-	}
-	for k, v := range state {
-		all[k] = v
-	}
+	maps.Copy(all, prefs)
+	maps.Copy(all, state)
 	data, err := json.Marshal(all)
 	if err != nil {
 		t.Fatal(err)
@@ -138,7 +135,7 @@ func TestMergeRecentUnionWhenBothChanged(t *testing.T) {
 func TestMergeRecentUnionCappedAt8(t *testing.T) {
 	mk := func(prefix string, base int64, extra int64) []RecentProject {
 		out := []RecentProject{}
-		for i := 0; i < 6; i++ {
+		for i := range 6 {
 			out = append(out, RecentProject{Kind: "local", Path: prefix + string(rune('a'+i)), LastOpened: base + int64(i)*10 + extra})
 		}
 		return out

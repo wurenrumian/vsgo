@@ -465,7 +465,15 @@ func (h *runtimeHub) watchLoop(w *fsnotify.Watcher, kbPath string) {
 		}
 		return cleaned == target
 	}
-	var settle <-chan time.Time
+	var (
+		settleTimer *time.Timer
+		settle      <-chan time.Time
+	)
+	defer func() {
+		if settleTimer != nil {
+			settleTimer.Stop()
+		}
+	}()
 	settingsDirty, kbDirty := false, false
 	for {
 		select {
@@ -479,7 +487,18 @@ func (h *runtimeHub) watchLoop(w *fsnotify.Watcher, kbPath string) {
 				if s || k {
 					settingsDirty = settingsDirty || s
 					kbDirty = kbDirty || k
-					settle = time.After(settingsWatchSettle)
+					if settleTimer == nil {
+						settleTimer = time.NewTimer(settingsWatchSettle)
+					} else {
+						if !settleTimer.Stop() {
+							select {
+							case <-settleTimer.C:
+							default:
+							}
+						}
+						settleTimer.Reset(settingsWatchSettle)
+					}
+					settle = settleTimer.C
 				}
 			}
 		case err, ok := <-w.Errors:

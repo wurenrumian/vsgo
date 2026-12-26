@@ -2,6 +2,7 @@ package app
 
 import (
 	"crypto/sha256"
+	"maps"
 	"os"
 	"slices"
 	"time"
@@ -136,17 +137,13 @@ func (a *App) applySharedState(loaded Settings) {
 		if a.settings.TrustedProjects == nil {
 			a.settings.TrustedProjects = map[string]bool{}
 		}
-		for k, v := range loaded.TrustedProjects {
-			a.settings.TrustedProjects[k] = v
-		}
+		maps.Copy(a.settings.TrustedProjects, loaded.TrustedProjects)
 	}
 	if loaded.ServerOverrides != nil {
 		if a.settings.ServerOverrides == nil {
 			a.settings.ServerOverrides = map[string]string{}
 		}
-		for k, v := range loaded.ServerOverrides {
-			a.settings.ServerOverrides[k] = v
-		}
+		maps.Copy(a.settings.ServerOverrides, loaded.ServerOverrides)
 	}
 	if loaded.LastRunVersion != "" {
 		a.settings.LastRunVersion = loaded.LastRunVersion
@@ -169,9 +166,7 @@ func cloneStringMap(m map[string]string) map[string]string {
 		return nil
 	}
 	out := make(map[string]string, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
+	maps.Copy(out, m)
 	return out
 }
 
@@ -180,9 +175,7 @@ func cloneCursorMap(m map[string]FileCursor) map[string]FileCursor {
 		return nil
 	}
 	out := make(map[string]FileCursor, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
+	maps.Copy(out, m)
 	return out
 }
 
@@ -191,9 +184,7 @@ func cloneIntMap(m map[string]int) map[string]int {
 		return nil
 	}
 	out := make(map[string]int, len(m))
-	for k, v := range m {
-		out[k] = v
-	}
+	maps.Copy(out, m)
 	return out
 }
 

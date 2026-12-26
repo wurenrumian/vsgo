@@ -20,9 +20,9 @@ func nextZoomLevel(cur float32, dir int) float32 {
 		}
 		return zoomLevels[len(zoomLevels)-1]
 	}
-	for i := len(zoomLevels) - 1; i >= 0; i-- {
-		if zoomLevels[i] < cur-0.001 {
-			return zoomLevels[i]
+	for _, zoomLevel := range slices.Backward(zoomLevels) {
+		if zoomLevel < cur-0.001 {
+			return zoomLevel
 		}
 	}
 	return zoomLevels[0]

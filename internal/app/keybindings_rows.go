@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -46,6 +47,8 @@ func (r kbUnifiedRow) conflictTooltip() string {
 func kbUnifiedRows(appRows []kbCommandRow, edRows []editorKbRow) []kbUnifiedRow {
 	rows := make([]kbUnifiedRow, 0, len(appRows)+len(edRows))
 	for _, r := range appRows {
+		// Drop the action closure so kbDisplayRow stays comparable for ui.List reuse.
+		r.Cmd.Run = nil
 		cat := r.Cmd.Category
 		if cat == "" {
 			cat = locales.SettingsCategoryGeneral()
@@ -210,6 +213,33 @@ type kbDisplayRow struct {
 	Header string
 	Row    kbUnifiedRow
 	ByKey  bool
+}
+
+// Equal lets MyGo's ui.List reuse unchanged rows in O(1) without reflect.DeepEqual.
+func (a kbDisplayRow) Equal(b kbDisplayRow) bool {
+	if a.Key != b.Key || a.Header != b.Header || a.ByKey != b.ByKey {
+		return false
+	}
+	if a.Header != "" {
+		return true
+	}
+	ar, br := a.Row, b.Row
+	if ar.ID != br.ID || ar.Title != br.Title || ar.Category != br.Category ||
+		ar.Source != br.Source || ar.ChordText != br.ChordText ||
+		ar.Placeholder != br.Placeholder || ar.IsEditor != br.IsEditor ||
+		len(ar.ConflictTitles) != len(br.ConflictTitles) ||
+		(ar.Conflict == nil) != (br.Conflict == nil) {
+		return false
+	}
+	if ar.Conflict != nil && (ar.Conflict.Chord != br.Conflict.Chord || ar.Conflict.Kind != br.Conflict.Kind || !slices.Equal(ar.Conflict.Parties, br.Conflict.Parties)) {
+		return false
+	}
+	for i := range ar.ConflictTitles {
+		if ar.ConflictTitles[i] != br.ConflictTitles[i] {
+			return false
+		}
+	}
+	return true
 }
 
 func buildKBDisplayRows(filtered []kbUnifiedRow, view int) []kbDisplayRow {

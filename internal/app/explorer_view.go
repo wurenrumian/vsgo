@@ -459,6 +459,19 @@ func (a *App) fileTree() {
 	}, func(keys, _ []string) {
 		a.syncTreeViewOpen(keys)
 	}, slices.Equal)
+	viewNodesMemo := ui.NewMemoFunc(func() []workspace.Node {
+		_ = a.rootsVersion.Get()
+		if a.treeRootOpen != nil {
+			_ = a.treeRootOpen.Get()
+		}
+		if a.treeViewOpen != nil {
+			_ = a.treeViewOpen.Keys()
+		}
+		if a.treeCollapseVer != nil {
+			_ = a.treeCollapseVer.Get()
+		}
+		return a.visibleTreeNodesFor(a.treeViewOpen)
+	}, func(x, y []workspace.Node) bool { return false })
 	roots := func() []workspace.Node {
 		a.rootsVersion.Get()
 		if a.proj == nil || !a.treeRootOpen.Get() {
@@ -666,10 +679,8 @@ func (a *App) fileTree() {
 						s.Width(12), s.Height(12), s.TextColor(colChromeMuted),
 						s.Dynamic(func() s.Attr {
 							if r.Expanded() {
-								if a.treeCollapseVer != nil {
-									a.treeCollapseVer.Get()
-								}
-								if node, ok := a.treeViewNodeAt(r.Index()); ok && a.treeOpen != nil && !a.treeOpen.Has(node.Rel) {
+								nodes := viewNodesMemo.Get()
+								if idx := r.Index(); idx >= 0 && idx < len(nodes) && a.treeOpen != nil && !a.treeOpen.Has(nodes[idx].Rel) {
 									return s.Rotate(0)
 								}
 								return s.Rotate(90)

@@ -105,6 +105,9 @@ func (lw *localWatcher) addWatch(rel string) {
 		lw.failed[rel] = true
 		lw.mu.Unlock()
 		lw.app.postRun(func() {
+			if lw.bundle != nil && (!lw.bundle.active.Load() || lw.bundle.destroyed) {
+				return
+			}
 			lw.app.toastRateLimited(locales.ToastWatchPathError(rel, err.Error()))
 		})
 		return
@@ -397,7 +400,12 @@ func (lw *localWatcher) loop(ctx context.Context) {
 			}
 			if err != nil {
 				msg := err.Error()
-				lw.app.postRun(func() { lw.app.toastRateLimited(locales.ToastWatchError(msg)) })
+				lw.app.postRun(func() {
+					if lw.bundle != nil && (!lw.bundle.active.Load() || lw.bundle.destroyed) {
+						return
+					}
+					lw.app.toastRateLimited(locales.ToastWatchError(msg))
+				})
 			}
 		case <-timerC:
 			lw.flushWithCreated(ctx, dirs, files, created)
@@ -428,7 +436,7 @@ func (lw *localWatcher) flushWithCreated(ctx context.Context, dirs, files, creat
 			continue // read-only outside-project docs are never watched/polled
 		}
 		if files[d.Rel] || dirs[path.Dir(d.Rel)] {
-			if snap, ok := lw.bufs.FetchExternal(d); ok {
+			if snap, ok := lw.bufs.FetchExternalCtx(ctx, d); ok {
 				pend = append(pend, pending{d, snap})
 			}
 		}
@@ -645,6 +653,9 @@ func (a *App) pollExternalOnce(bufs *buffers.Manager, bundle *projectBundle) {
 func (a *App) pollExternalRound(ctx context.Context, bufs *buffers.Manager, bundle *projectBundle, onUI bool) {
 	if bufs == nil || ctx.Err() != nil {
 		return
+	}
+	if bundle != nil && !onUI && !bundle.active.Load() {
+		return // parked bundle: avoid waking the UI thread every poll tick
 	}
 	active := false
 	if post := a.uiPost(); post != nil {

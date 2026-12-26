@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"vsgo/internal/procutil"
 	"vsgo/internal/transport"
 )
 
@@ -18,7 +19,7 @@ import (
 func blameGit(t *testing.T, dir, author, date string, args ...string) {
 	t.Helper()
 	full := append([]string{"-C", dir, "-c", "user.name=" + author, "-c", "user.email=" + strings.ToLower(author) + "@example.com"}, args...)
-	cmd := exec.Command("git", full...)
+	cmd := procutil.NoWindow(exec.Command("git", full...))
 	cmd.Env = append(os.Environ(),
 		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL="+os.DevNull,
 		"GIT_AUTHOR_NAME="+author, "GIT_AUTHOR_EMAIL="+strings.ToLower(author)+"@example.com",

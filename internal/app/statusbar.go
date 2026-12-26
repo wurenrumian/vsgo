@@ -26,12 +26,39 @@ func selectionRuneCountState(d *buffers.Doc, st *editor.State) int {
 	if d == nil || st == nil || d.Buffer == nil {
 		return 0
 	}
+	snap := d.Buffer.Snapshot()
+	lineCount := snap.LineCount()
 	n := 0
 	for _, sel := range st.Selections() {
 		if sel.Empty() {
 			continue
 		}
-		n += utf8.RuneCountInString(d.Buffer.Slice(sel.Start(), sel.End()))
+		start, end := sel.Start(), sel.End()
+		if end <= start {
+			continue
+		}
+		sp := snap.Pos(start)
+		ep := snap.Pos(end)
+		if sp.Line == ep.Line {
+			line := snap.Line(sp.Line)
+			sCol := min(max(sp.Col, 0), len(line))
+			eCol := min(max(ep.Col, sCol), len(line))
+			n += utf8.RuneCountInString(line[sCol:eCol])
+			continue
+		}
+		if sp.Line >= 0 && sp.Line < lineCount {
+			line := snap.Line(sp.Line)
+			sCol := min(max(sp.Col, 0), len(line))
+			n += utf8.RuneCountInString(line[sCol:]) + 1 // + '\n'
+		}
+		for ln := sp.Line + 1; ln < ep.Line && ln < lineCount; ln++ {
+			n += utf8.RuneCountInString(snap.Line(ln)) + 1 // + '\n'
+		}
+		if ep.Line >= 0 && ep.Line < lineCount {
+			line := snap.Line(ep.Line)
+			eCol := min(max(ep.Col, 0), len(line))
+			n += utf8.RuneCountInString(line[:eCol])
+		}
 	}
 	return n
 }
@@ -271,7 +298,8 @@ func (a *App) statusBar() {
 			})
 			docOpen := func() bool { return a.activeDocPeek() != nil && a.activeEditorState() != nil }
 			ui.Show(docOpen, func() {
-				lnColText := func() string { return lnColTextState(a.activeDocPeek(), a.activeEditorState()) }
+				lnColMemo := ui.NewMemo(func() string { return lnColTextState(a.activeDocPeek(), a.activeEditorState()) })
+				lnColText := func() string { return lnColMemo.Get() }
 				statusTextButton(lnColText, lnColText,
 					s.Of(s.Height(18), s.Padding(0, 6), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer),
 						s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),

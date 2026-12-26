@@ -201,7 +201,7 @@ func TestWindowsInstallerSetiIconsCoverAssociations(t *testing.T) {
 	const prefix = `WriteRegStr HKCU "Software\Classes\io.github.wurenrumian.vsgo.`
 	const sep = `\DefaultIcon" "" '"$INSTDIR\file-icons-seti\`
 	icons := map[string]string{}
-	for _, line := range strings.Split(string(hook), "\n") {
+	for line := range strings.SplitSeq(string(hook), "\n") {
 		line = strings.TrimSpace(line)
 		rest, ok := strings.CutPrefix(line, prefix)
 		if !ok {

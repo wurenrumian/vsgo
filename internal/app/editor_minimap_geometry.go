@@ -168,10 +168,7 @@ func minimapWindow(first, last, count int, panelH, rowH float32) (start, end int
 	}
 	first = max(0, min(first, count-1))
 	last = max(first, min(last, count-1))
-	panelLines := int(math.Ceil(float64(panelH) / float64(rowH)))
-	if panelLines < 1 {
-		panelLines = 1
-	}
+	panelLines := max(int(math.Ceil(float64(panelH)/float64(rowH))), 1)
 	contentH := float32(count) * rowH
 	if contentH <= panelH {
 		return 0, count

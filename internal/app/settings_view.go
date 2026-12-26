@@ -414,20 +414,11 @@ func (a *App) panelNavEl(scope string) {
 			selected := func() bool {
 				return st.cat.Get() == catName && strings.TrimSpace(a.settingsQuery.Get()) == ""
 			}
-			hover := ui.NewSignal(false)
 			btn := ui.Button("").Style(s.Width(s.Fill), s.Height(32), s.Padding(0, 10), s.Radius(radiusControl),
 				s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Justify(s.Start), s.Align(s.Center),
-				s.Background(func() s.Color {
-					if selected() {
-						return colButtonBG
-					}
-					if hover.Get() {
-						return colChromeHover
-					}
-					return s.Transparent
-				}),
-				ui.Animate(motionSelected))
-			btn.OnHover(func(in bool) { hover.Set(in) })
+				s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
+				s.Checked(s.Background(colButtonBG)),
+				ui.Animate(motionSelected)).Checked(selected)
 			btns[i] = btn
 			btn.Children(func() {
 				ui.Row().Style(s.Width(s.Fill), s.Gap(8), s.Align(s.Center)).Children(func() {
@@ -524,13 +515,7 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 		hint = locales.SettingsOverriddenByFolder() + hint
 	}
 	modified := a.panelRowModified(row, scope)
-	hoverSig := ui.NewSignal(false)
-	reveal := s.Dynamic(func() s.Attr {
-		if hoverSig.Get() {
-			return s.Of(s.Opacity(1))
-		}
-		return s.Of(s.Opacity(0))
-	})
+	reveal := s.Of(s.Opacity(0), s.GroupHover(s.Opacity(1)), ui.Animate(motionMicro))
 	textCol := func() {
 		ui.Column().Style(s.Grow(1), s.MinWidth(0), s.Gap(2)).Children(func() {
 			ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
@@ -573,19 +558,17 @@ func (a *App) settingsRowEl(row settingsRow, scope string) {
 			})
 		})
 	}
-	if a.windowNarrow() {
-		rowEl := ui.Column().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(6),
+	if w := a.winSize.Peek().Width; w > 0 && w < splitNarrowWidth {
+		rowEl := ui.Column().Group().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(6),
 			s.Radius(radiusControl), s.Hover(s.Background(colSettingsRowHover)), ui.Animate(motionMicro))
-		rowEl.OnHover(func(in bool) { hoverSig.Set(in) })
 		rowEl.Children(func() {
 			textCol()
 			controls(220)
 		})
 		return
 	}
-	rowEl := ui.Row().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center),
+	rowEl := ui.Row().Group().Style(s.Width(s.Fill), s.Padding(6, 8), s.Gap(10), s.Align(s.Center),
 		s.Radius(radiusControl), s.Hover(s.Background(colSettingsRowHover)), ui.Animate(motionMicro))
-	rowEl.OnHover(func(in bool) { hoverSig.Set(in) })
 	rowEl.Children(func() {
 		textCol()
 		controls(220)

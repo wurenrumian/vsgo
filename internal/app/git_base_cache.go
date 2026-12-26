@@ -147,6 +147,7 @@ type gitState struct {
 	commitStatCancel   context.CancelFunc
 	commitStatGen      bg.Gen
 	refreshGen         bg.Gen
+	refreshCancel      context.CancelFunc
 	branchesGen        bg.Gen
 	commitsGen         bg.Gen
 	hunksGen           bg.Gen
@@ -229,7 +230,7 @@ func (a *App) prewarmBundleBase(b *projectBundle, rels []string) {
 		return
 	}
 	seen := map[string]bool{}
-	uniq := rels[:0]
+	uniq := make([]string, 0, len(rels))
 	for _, rel := range rels {
 		if rel == "" || seen[rel] {
 			continue

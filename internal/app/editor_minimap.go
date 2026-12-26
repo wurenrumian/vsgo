@@ -34,6 +34,7 @@ type minimapCache struct {
 	sliceLines   int
 
 	bm        *ui.Bitmap
+	bmImg     *image.RGBA
 	bmBuilds  int
 	bmW, bmH  int
 	bmScale   float32
@@ -358,7 +359,13 @@ func minimapBarsBitmap(c *minimapCache, bars []minimapBar, mainW, panelH, rowH, 
 		c.bmStart == c.winStart && c.bmMainW == mainW && c.bmRowH == rowH && c.bmBarH == barH {
 		return c.bm
 	}
-	img := image.NewRGBA(image.Rect(0, 0, pw, ph))
+	img := c.bmImg
+	if img == nil || img.Bounds().Dx() != pw || img.Bounds().Dy() != ph {
+		img = image.NewRGBA(image.Rect(0, 0, pw, ph))
+		c.bmImg = img
+	} else {
+		clear(img.Pix)
+	}
 	cr, cg, cb, ca := premulColor(codeCol)
 	mr, mg, mb, ma := premulColor(commentCol)
 	pix := img.Pix
@@ -529,6 +536,7 @@ func (a *App) minimapView(g *editorGroup, doc *buffers.Doc, st *editor.State) ui
 	el.Label("editor-minimap")
 	c.el = el
 	c.repaintQueued = false
+	ui.OnCleanup(c.stopThumbMotion)
 	el.OnHover(func(in bool) {
 		c.hover = in && !c.sbHover
 		if !in {

@@ -4,10 +4,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"vsgo/internal/gitsvc"
+	"vsgo/internal/procutil"
 )
 
 func gitBranchNames(t *testing.T, a *App) []string {
@@ -26,12 +28,7 @@ func gitBranchNames(t *testing.T, a *App) []string {
 }
 
 func hasBranchName(names []string, want string) bool {
-	for _, n := range names {
-		if n == want {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(names, want)
 }
 
 // New-branch prompt creates and switches; deleting the merged branch
@@ -127,7 +124,7 @@ func TestGitBranchDeleteUnmergedRequiresForce(t *testing.T) {
 
 	run := func(args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+		cmd := procutil.NoWindow(exec.Command("git", append([]string{"-C", dir}, args...)...))
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("git %v: %v\n%s", args, err, out)
 		}
