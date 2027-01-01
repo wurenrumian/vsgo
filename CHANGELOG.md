@@ -3,6 +3,31 @@
 本项目遵循 [Keep a Changelog](https://keepachangelog.com/) 格式，版本号见
 `mygo.json` 的 `version`。
 
+## [2.6.0] - 2027-01-01
+
+### 新增
+
+- **WSL 独立 Transport**：新增 `internal/transport/wsl.go`，文件 IO 走 `\wsl.localhost\<distro>` 共享，
+  执行面走 `wsl.exe [--user U] --distribution D --cd <abs> --exec <prog>`（无控制台窗），
+  项目根与 `file://` URI 保持发行版内 POSIX 路径；`ListWSLDistros` 解码 UTF-16LE 并过滤 docker 自用发行版；
+  `CaseInsensitiveTransport` 对 WSL 同 SSH 按大小写敏感；`WSL.HomeAbs()` 惰性解析登录主目录。
+- **WSL 连接面板与远程档案统一**：`internal/app/remote_profile.go` 把 SSH/WSL 统一为 `remoteProfile`
+  （`Kind=ssh|wsl`），最近项目新增 `Kind="wsl"`/`Distro` 与会话键 `wsl|distro|user|root`，
+  重连/跨窗/会话恢复/标题栏胶囊/picker/信任判定按类型分派；新增 WSL 浮层——发行版列表
+  （最近项目 + 已装发行版）与连接表单（发行版、用户、文件夹 + 面板内文件夹浏览，拨号可 Escape 取消），
+  与 SSH 共用抽出的文件夹浏览视图；命令 `workbench.action.remote.connectWSL`、picker `addproject-wsl`
+  行与欢迎页「Connect to WSL…」按钮；en/zh-Hans +20 messages（1151 messages，命令 159 条）。
+
+### 修复
+
+- **提交卡片「无删除行」断言依赖日期**：`TestCommitCardNumstat` 原先用子串 `HasText("-0")` 检查未渲染 `-0`，
+  会命中提交日期（如 `2027-01-01`），改为文本节点精确比较。
+
+### 工程
+
+- 新增 `internal/transport/wsl_test.go` 与 `internal/app/wslpanel_test.go`；
+  `README.md`、`docs/ARCHITECTURE.md`、`docs/CONTRACTS.md` 同步 WSL 传输与面板。
+
 ## [2.5.0] - 2026-12-26
 
 ### 优化
