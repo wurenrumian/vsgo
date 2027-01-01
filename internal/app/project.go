@@ -120,22 +120,23 @@ func (a *App) endRemoteDial(seq int) {
 func (a *App) resetRemoteSession() {
 	a.remoteHost.Set("")
 	a.remoteState.Set("")
-	a.remoteCfg = transport.SSHConfig{}
+	a.remoteCfg = remoteProfile{}
 	a.remoteLabel = ""
 	a.remoteHadPassword = false
 	a.closeRemoteFolderBrowser()
 }
 
-// markRemoteConnected records a connected SSH session's host and state.
-func (a *App) markRemoteConnected(cfg transport.SSHConfig, label string, t transport.Transport) {
-	user := cfg.User
+// markRemoteConnected records a connected remote session's host and state.
+func (a *App) markRemoteConnected(p remoteProfile, label string, t transport.Transport) {
+	user := p.SSH.User
+	if p.isWSL() {
+		user = p.WSL.User
+	}
 	if u, ok := t.(interface{ User() string }); ok && u.User() != "" {
 		user = u.User()
 	}
-	a.remoteHadPassword = cfg.Password != ""
-	cfg.Password = ""
-	cfg.Root = t.RootAbs()
-	a.remoteCfg = cfg
+	a.remoteHadPassword = p.hadPassword()
+	a.remoteCfg = p.dropSecret().withRoot(t.RootAbs())
 	a.remoteLabel = label
 	a.remoteHost.Set(remoteHostLabel(user, label))
 	a.remoteState.Set(remoteStateConnected)
@@ -222,7 +223,7 @@ func (a *App) clearRemoteProject() {
 	}
 	a.sshConnecting.Set(false)
 	clearLastAndToast := func() {
-		if a.settings.Last != nil && a.settings.Last.Kind == "ssh" {
+		if a.settings.Last != nil && isRemoteKind(a.settings.Last.Kind) {
 			a.settings.Last = nil
 			a.saveSettings()
 		}
@@ -458,6 +459,20 @@ func (a *App) prefillSSHPanel(cfg transport.SSHConfig, label string) {
 	a.sshPass.Set("")
 }
 
+// prefillRemotePanel reopens the connect panel for p (SSH form or WSL
+// picker) so a failed redial or a saved profile can be retried by hand.
+func (a *App) prefillRemotePanel(p remoteProfile, label, root string) {
+	if p.isWSL() {
+		a.openWSLPanelPrefilled(transport.WSLConfig{Distro: p.WSL.Distro, User: p.WSL.User, Root: root})
+		return
+	}
+	a.prefillSSHPanel(p.SSH, label)
+	if root != "" {
+		a.sshRoot.Set(root)
+	}
+	a.sshOpen.Set(true)
+}
+
 // openFolder opens the local or remote folder picker for the active context.
 func (a *App) openFolder() {
 	if a.remoteHost != nil && a.remoteHost.Peek() != "" {
@@ -467,16 +482,16 @@ func (a *App) openFolder() {
 	a.openLocalFolder()
 }
 
-// redialRemote dials cfg in the background and, on success, opens
-func (a *App) redialRemote(cfg transport.SSHConfig, label string, docs []remoteDocSnapshot, active string, preserveDirty bool, successToast func(host string) string, errPrefix string) {
-	a.redialRemoteVariant(cfg, label, docs, active, preserveDirty, successToast, errPrefix, nil, nil)
+// redialRemote dials p in the background and, on success, opens
+func (a *App) redialRemote(p remoteProfile, label string, docs []remoteDocSnapshot, active string, preserveDirty bool, successToast func(host string) string, errPrefix string) {
+	a.redialRemoteVariant(p, label, docs, active, preserveDirty, successToast, errPrefix, nil, nil)
 }
 
 // redialRemoteVariant is redialRemote plus the automatic-reconnect
-func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []remoteDocSnapshot, active string, preserveDirty bool, successToast func(host string) string, errPrefix string, guard func() bool, onFailure func(error)) {
+func (a *App) redialRemoteVariant(p remoteProfile, label string, docs []remoteDocSnapshot, active string, preserveDirty bool, successToast func(host string) string, errPrefix string, guard func() bool, onFailure func(error)) {
 	prevState := a.remoteState.Peek()
 	a.remoteState.Set(remoteStateReconnecting)
-	a.dialSSHHandled(cfg, func(t transport.Transport) {
+	a.dialRemoteHandled(p, func(t transport.Transport) {
 		if guard != nil && !guard() {
 			_ = t.Close()
 			return
@@ -523,8 +538,8 @@ func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []
 						a.gitState.loading.Set(true)
 					}
 					a.refreshGit()
-					a.markRemoteConnected(cfg, label, t)
-					a.serverText.Set("SSH " + a.remoteHost.Peek())
+					a.markRemoteConnected(p, label, t)
+					a.serverText.Set(p.serverPrefix() + a.remoteHost.Peek())
 					a.recordOpenProjects()
 					if successToast != nil {
 						a.toastMsg(successToast(a.remoteHost.Peek()))
@@ -578,9 +593,9 @@ func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []
 			}
 			a.restoreRemoteDocsFrom(docs, active, fetches)
 			if conn != nil {
-				a.markRemoteConnected(cfg, label, conn)
+				a.markRemoteConnected(p, label, conn)
 			}
-			a.serverText.Set("SSH " + a.remoteHost.Peek())
+			a.serverText.Set(p.serverPrefix() + a.remoteHost.Peek())
 			if successToast != nil {
 				a.toastMsg(successToast(a.remoteHost.Peek()))
 			}
@@ -616,8 +631,7 @@ func (a *App) redialRemoteVariant(cfg transport.SSHConfig, label string, docs []
 			return
 		}
 		a.remoteState.Set(remoteStateDisconnected)
-		a.prefillSSHPanel(cfg, label)
-		a.sshOpen.Set(true)
+		a.prefillRemotePanel(p, label, "")
 		a.toastError(errPrefix + err.Error())
 	})
 }
@@ -663,8 +677,8 @@ func (a *App) switchRemoteFolder(selected string) {
 		a.toastMsg(locales.ToastNoRemoteSessionSwitchFolders())
 		return
 	}
-	cfg, label := a.remoteCfg, a.remoteLabel
-	if cfg.Host == "" {
+	p, label := a.remoteCfg, a.remoteLabel
+	if !p.hasProfile() {
 		a.toastMsg(locales.ToastOpenRemoteFolderNoProfile())
 		a.sshOpen.Set(true)
 		return
@@ -673,12 +687,12 @@ func (a *App) switchRemoteFolder(selected string) {
 	if !ok {
 		return
 	}
-	cfg.Root = target
+	p = p.withRoot(target)
 	a.closeRemoteFolderBrowser()
 	if a.remoteHadPassword {
 		// The password is never persisted, so a password session
 		a.notePasswordPromptState()
-		a.prefillSSHPanel(cfg, label)
+		a.prefillSSHPanel(p.SSH, label)
 		a.sshRoot.Set(target) // prefill already wrote cfg.Root; keep the target explicit
 		a.sshOpen.Set(true)
 		a.toastMsg(locales.ToastOpenRemoteFolderPasswordNotSaved(target))
@@ -686,7 +700,7 @@ func (a *App) switchRemoteFolder(selected string) {
 	}
 	a.cancelAutoReconnect(a.activeBundle, true)
 	a.saveSessionSoon() // snapshot the OLD root's session early (also covers a failed dial); the discard confirm runs at landing in redialRemote (settleBeforeProjectSwitch)
-	a.redialRemote(cfg, label, nil, "", false, func(host string) string {
+	a.redialRemote(p, label, nil, "", false, func(host string) string {
 		return locales.ToastRemoteFolderOpened(target, host)
 	}, locales.ToastOpenRemoteFolderPrefix())
 }
@@ -697,15 +711,15 @@ func (a *App) remoteReconnect() {
 		a.toastMsg(locales.ToastNoRemoteSessionReconnect())
 		return
 	}
-	cfg, label := a.remoteCfg, a.remoteLabel
-	if cfg.Host == "" {
+	p, label := a.remoteCfg, a.remoteLabel
+	if !p.hasProfile() {
 		a.toastMsg(locales.ToastReconnectNoProfile())
 		a.sshOpen.Set(true)
 		return
 	}
 	if a.remoteHadPassword {
 		a.notePasswordPromptState()
-		a.prefillSSHPanel(cfg, label)
+		a.prefillSSHPanel(p.SSH, label)
 		a.sshOpen.Set(true)
 		a.toastMsg(locales.ToastReconnectPasswordNotSaved())
 		return
@@ -713,7 +727,7 @@ func (a *App) remoteReconnect() {
 	// Manual takeover (generation bump): an automatic chain never
 	a.cancelAutoReconnect(a.activeBundle, true)
 	a.saveSessionSoon() // snapshot tabs before openProject rebuilds the stack
-	a.redialRemote(cfg, label, nil, "", true, func(host string) string {
+	a.redialRemote(p, label, nil, "", true, func(host string) string {
 		return locales.ToastReconnectedTo(host)
 	}, locales.ToastReconnectPrefix())
 }

@@ -88,12 +88,14 @@ func bundleIsSSH(b *projectBundle) bool {
 	if b == nil {
 		return false
 	}
-	if b.desc.Kind == "ssh" {
+	if isRemoteKind(b.desc.Kind) {
 		return true
 	}
 	if b.t != nil {
-		_, ok := b.t.(*transport.SSH)
-		return ok
+		switch b.t.(type) {
+		case *transport.SSH, *transport.WSL:
+			return true
+		}
 	}
 	return false
 }

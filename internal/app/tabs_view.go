@@ -440,6 +440,7 @@ func (a *App) welcomeView() {
 		ui.Row().Style(s.Gap(8)).Children(func() {
 			ui.PrimaryButton(locales.TitlebarOpenFolder()).Style(s.Height(30), s.Padding(0, 14), s.Radius(radiusControl), s.Cursor(s.CursorPointer)).OnClick(func() { a.openFolder() })
 			ui.Button(locales.PickerAddprojectSsh()).Style(styleBoxButton, s.Height(30)).OnClick(func() { a.sshOpen.Set(true) })
+			ui.Button(locales.PickerAddprojectWsl()).Style(styleBoxButton, s.Height(30)).OnClick(func() { a.openWSLPanel() })
 		})
 		ui.Text(locales.WelcomeShortcutsHint(
 			a.commandKeyText("workbench.action.quickOpen"),
@@ -452,11 +453,7 @@ func (a *App) welcomeView() {
 				ui.Column().Style(s.Width(s.Fill), s.Gap(4)).Children(func() {
 					for _, r := range a.settings.Recent {
 						ui.Button(r.Label()).Style(s.Width(s.Fill), s.Height(26), s.Padding(0, 10), s.Radius(radiusControl), s.BorderWidth(0), s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)), s.FontSize(13), s.TextColor(colChromeText), s.Justify(s.Start), ui.Animate(motionMicro)).Tooltip(r.Label()).OnClick(func() {
-							if r.Kind == "ssh" {
-								a.openRecentSSH(r)
-							} else {
-								a.openProjectLocal(r.Path)
-							}
+							a.openRecentProject(r)
 						})
 					}
 				})

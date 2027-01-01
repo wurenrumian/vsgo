@@ -207,8 +207,8 @@ func (a *App) activateBundle(b *projectBundle) bool {
 		return true
 	}
 	if !b.built {
-		if b.desc.Kind == "ssh" {
-			a.activateSSHStub(b, nil)
+		if isRemoteKind(b.desc.Kind) {
+			a.activateRemoteStub(b, nil)
 			return false
 		}
 		lt, err := transport.NewLocal(b.desc.Path)
@@ -280,22 +280,18 @@ func (a *App) activateByIndex(i int) {
 	a.activateShortcut(caps[i])
 }
 
-// activateSSHStub dials a stub bundle's saved SSH config and invokes after on success.
-func (a *App) activateSSHStub(b *projectBundle, after func(*projectBundle)) {
-	cfg := transport.SSHConfig{
-		Host: b.desc.Host, User: b.desc.User, Port: b.desc.Port,
-		IdentityFile: b.desc.Key, Root: b.desc.Root,
-		Logf:           a.sshLogf,
-		KnownHostsPath: a.sshKnownHostsPath,
-	}
-	cfg = a.applySSHConfigAlias(cfg)
+// activateRemoteStub dials a stub bundle's saved SSH or WSL profile and
+// invokes after on success.
+func (a *App) activateRemoteStub(b *projectBundle, after func(*projectBundle)) {
+	p := a.profileForRecent(b.desc)
+	label := p.label()
 	quiet := a.activeBundle != nil && a.activeBundle != b
-	dialSeq := a.beginRemoteDial(remoteHostLabel(cfg.User, b.desc.Host))
+	dialSeq := a.beginRemoteDial(p.hostLabel())
 	if !quiet {
-		a.serverText.Set("connecting to " + b.desc.Host + "…")
+		a.serverText.Set("connecting to " + label + "…")
 		a.remoteState.Set(remoteStateConnecting)
 	}
-	a.dialSSHHandled(cfg, func(t transport.Transport) {
+	a.dialRemoteHandled(p, func(t transport.Transport) {
 		a.endRemoteDial(dialSeq)
 		if b.destroyed {
 			// Destroyed/evicted while dialing: never resurrect
@@ -309,8 +305,8 @@ func (a *App) activateSSHStub(b *projectBundle, after func(*projectBundle)) {
 		rec := b.desc
 		rec.Root = t.RootAbs()
 		a.recordRecent(rec)
-		a.markRemoteConnected(cfg, b.desc.Host, t)
-		a.serverText.Set("SSH " + a.remoteHost.Peek())
+		a.markRemoteConnected(p, label, t)
+		a.serverText.Set(p.serverPrefix() + a.remoteHost.Peek())
 		if after != nil {
 			after(b)
 		}
@@ -522,7 +518,7 @@ func (a *App) closeActiveBundle(b *projectBundle, after func()) {
 		}
 		return
 	}
-	if !next.built && next.desc.Kind != "ssh" {
+	if !next.built && !isRemoteKind(next.desc.Kind) {
 		lt, err := transport.NewLocal(next.desc.Path)
 		if err != nil {
 			a.toastError(err.Error())
@@ -531,7 +527,7 @@ func (a *App) closeActiveBundle(b *projectBundle, after func()) {
 		a.materializeBundle(next, lt)
 	}
 	if !next.built {
-		a.activateSSHStub(next, func(*projectBundle) {
+		a.activateRemoteStub(next, func(*projectBundle) {
 			a.destroyBundle(b)
 			if after != nil {
 				after()

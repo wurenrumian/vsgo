@@ -12,6 +12,14 @@
   - `List`/`Stat`/`Read`/`Write`/`Remove` 均接受 `ctx`：前置检查取消；`SSH` 只读操作（`List`/`Stat`/`Read`）在可取消 `ctx` 下支持立即解除阻塞返回 `ctx.Err()`，`Write` 在原子提交前复检取消。
 - `Local`：本机目录实现。`RelToAbs` 对非法 rel 回退到根（绝不逃逸）；
   `AbsURI` 保证 `file:///` 前导斜杠（`E:/…` 裸写会解析成主机名）。
+- `WSL`（`wsl.go`）：`WSLConfig{Distro, User, Root}`；`Root` 为发行版内 POSIX 路径，
+  `""`/`~` 解析为登录用户主目录，`~/x` 相对主目录展开，`cd … && pwd -P` 取得真实路径。
+  文件 IO 经 `\\wsl.localhost\<distro>` 共享（写走同目录临时文件 + 原子重命名）；
+  执行面固定 `wsl.exe [--user U] --distribution D --cd <abs> --exec <prog>`，
+  git 前置 `GIT_TERMINAL_PROMPT=0 GIT_EDITOR=true LC_ALL=C`。
+  abs、`AbsURI`/`URIToRel` 一律发行版 POSIX 路径（`file:///home/…`），`URIToRel` 拒绝根外路径与外来 host。
+  `ListWSLDistros` 解码 UTF-16LE 输出并过滤 `docker-desktop` / `docker-desktop-data`；非 Windows 返回错误。
+- `CaseInsensitiveTransport`：`*SSH` 与 `*WSL` 恒为 false，其余按本机 OS 默认。
 - `SSHConfig`：`Host/User/Port/IdentityFile/Password/Root/Logf/HostKeyCallback/
   InsecureIgnoreHostKey/KnownHostsPath/KeepAliveSeconds/KeepAliveInterval`。
   - `Password` 仅内存持有，禁止落盘。

@@ -31,8 +31,8 @@ func TestLocaleCatalogKeysMatch(t *testing.T) {
 	if en["@@locale"] != "en" || zh["@@locale"] != "zh-Hans" {
 		t.Fatalf("@@locale en=%q zh=%q", en["@@locale"], zh["@@locale"])
 	}
-	if len(en) != 1132 || len(zh) != 1132 {
-		t.Fatalf("catalog sizes en=%d zh=%d, want 1132 incl @@locale (1131 messages)", len(en), len(zh))
+	if len(en) != 1152 || len(zh) != 1152 {
+		t.Fatalf("catalog sizes en=%d zh=%d, want 1152 incl @@locale (1151 messages)", len(en), len(zh))
 	}
 	for k := range en {
 		zv, ok := zh[k]
@@ -100,8 +100,8 @@ func TestCommandTitlesEnglishVerbatim(t *testing.T) {
 	a := New()
 	closeAppOnCleanup(t, a)
 	cmds := a.commandList()
-	if len(cmds) != 158 {
-		t.Fatalf("command count = %d, want 158", len(cmds))
+	if len(cmds) != 159 {
+		t.Fatalf("command count = %d, want 159", len(cmds))
 	}
 	for id, want := range commandTitleSamples {
 		c, ok := a.commandByID(id)

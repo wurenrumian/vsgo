@@ -286,6 +286,18 @@ func (msgs Messages) CommandWorkbenchActionRemoteShowConnectionDialog() string {
 	return Catalog.Format(msgs.locale, "command_workbench_action_remote_showConnectionDialog", nil)
 }
 
+// CommandWorkbenchActionRemoteConnectWSL says "Remote: Connect to WSL…"
+// in the language the app shows.
+func CommandWorkbenchActionRemoteConnectWSL() string {
+	return Catalog.Say("command_workbench_action_remote_connectWSL", nil)
+}
+
+// CommandWorkbenchActionRemoteConnectWSL says "Remote: Connect to WSL…"
+// in the language of msgs.
+func (msgs Messages) CommandWorkbenchActionRemoteConnectWSL() string {
+	return Catalog.Format(msgs.locale, "command_workbench_action_remote_connectWSL", nil)
+}
+
 // CommandWorkbenchActionRemoteDisconnect says "Remote: Disconnect from SSH Host"
 // in the language the app shows.
 func CommandWorkbenchActionRemoteDisconnect() string {
@@ -3586,6 +3598,18 @@ func (msgs Messages) PickerAddprojectSsh() string {
 	return Catalog.Format(msgs.locale, "picker_addproject_ssh", nil)
 }
 
+// PickerAddprojectWsl says "Connect to WSL…"
+// in the language the app shows.
+func PickerAddprojectWsl() string {
+	return Catalog.Say("picker_addproject_wsl", nil)
+}
+
+// PickerAddprojectWsl says "Connect to WSL…"
+// in the language of msgs.
+func (msgs Messages) PickerAddprojectWsl() string {
+	return Catalog.Format(msgs.locale, "picker_addproject_wsl", nil)
+}
+
 // DialogCancel says "Cancel"
 // in the language the app shows.
 func DialogCancel() string {
@@ -6754,6 +6778,30 @@ func (msgs Messages) ToastRemoteReconnected(host string) string {
 	return Catalog.Format(msgs.locale, "toast_remote_reconnected", map[string]any{"host": host})
 }
 
+// ToastWslDistroRequired says "Pick a WSL distribution first"
+// in the language the app shows.
+func ToastWslDistroRequired() string {
+	return Catalog.Say("toast_wsl_distro_required", nil)
+}
+
+// ToastWslDistroRequired says "Pick a WSL distribution first"
+// in the language of msgs.
+func (msgs Messages) ToastWslDistroRequired() string {
+	return Catalog.Format(msgs.locale, "toast_wsl_distro_required", nil)
+}
+
+// ToastWslConnectionCancelled says "wsl: connection cancelled"
+// in the language the app shows.
+func ToastWslConnectionCancelled() string {
+	return Catalog.Say("toast_wsl_connection_cancelled", nil)
+}
+
+// ToastWslConnectionCancelled says "wsl: connection cancelled"
+// in the language of msgs.
+func (msgs Messages) ToastWslConnectionCancelled() string {
+	return Catalog.Format(msgs.locale, "toast_wsl_connection_cancelled", nil)
+}
+
 // ToastFileCopied says "Copied"
 // in the language the app shows.
 func ToastFileCopied() string {
@@ -7880,6 +7928,18 @@ func SshPasswordsNeverSaved() string {
 // in the language of msgs.
 func (msgs Messages) SshPasswordsNeverSaved() string {
 	return Catalog.Format(msgs.locale, "ssh_passwords_never_saved", nil)
+}
+
+// WslHint says "Files, Git and language servers run inside the distribution."
+// in the language the app shows.
+func WslHint() string {
+	return Catalog.Say("wsl_hint", nil)
+}
+
+// WslHint says "Files, Git and language servers run inside the distribution."
+// in the language of msgs.
+func (msgs Messages) WslHint() string {
+	return Catalog.Format(msgs.locale, "wsl_hint", nil)
 }
 
 // SshPlaceholderUser says "Current user (optional)"
@@ -11770,6 +11830,138 @@ func (msgs Messages) SshTitle() string {
 	return Catalog.Format(msgs.locale, "ssh_title", nil)
 }
 
+// WslTitle says "Connect to WSL distribution"
+// in the language the app shows.
+func WslTitle() string {
+	return Catalog.Say("wsl_title", nil)
+}
+
+// WslTitle says "Connect to WSL distribution"
+// in the language of msgs.
+func (msgs Messages) WslTitle() string {
+	return Catalog.Format(msgs.locale, "wsl_title", nil)
+}
+
+// WslRecent says "Recent projects"
+// in the language the app shows.
+func WslRecent() string {
+	return Catalog.Say("wsl_recent", nil)
+}
+
+// WslRecent says "Recent projects"
+// in the language of msgs.
+func (msgs Messages) WslRecent() string {
+	return Catalog.Format(msgs.locale, "wsl_recent", nil)
+}
+
+// WslDistros says "Installed distributions"
+// in the language the app shows.
+func WslDistros() string {
+	return Catalog.Say("wsl_distros", nil)
+}
+
+// WslDistros says "Installed distributions"
+// in the language of msgs.
+func (msgs Messages) WslDistros() string {
+	return Catalog.Format(msgs.locale, "wsl_distros", nil)
+}
+
+// WslBackToList says "← Back to distributions"
+// in the language the app shows.
+func WslBackToList() string {
+	return Catalog.Say("wsl_back_to_list", nil)
+}
+
+// WslBackToList says "← Back to distributions"
+// in the language of msgs.
+func (msgs Messages) WslBackToList() string {
+	return Catalog.Format(msgs.locale, "wsl_back_to_list", nil)
+}
+
+// WslLabelDistro says "Distribution"
+// in the language the app shows.
+func WslLabelDistro() string {
+	return Catalog.Say("wsl_label_distro", nil)
+}
+
+// WslLabelDistro says "Distribution"
+// in the language of msgs.
+func (msgs Messages) WslLabelDistro() string {
+	return Catalog.Format(msgs.locale, "wsl_label_distro", nil)
+}
+
+// WslLabelUser says "User"
+// in the language the app shows.
+func WslLabelUser() string {
+	return Catalog.Say("wsl_label_user", nil)
+}
+
+// WslLabelUser says "User"
+// in the language of msgs.
+func (msgs Messages) WslLabelUser() string {
+	return Catalog.Format(msgs.locale, "wsl_label_user", nil)
+}
+
+// WslBrowse says "Browse…"
+// in the language the app shows.
+func WslBrowse() string {
+	return Catalog.Say("wsl_browse", nil)
+}
+
+// WslBrowse says "Browse…"
+// in the language of msgs.
+func (msgs Messages) WslBrowse() string {
+	return Catalog.Format(msgs.locale, "wsl_browse", nil)
+}
+
+// WslPlaceholderDistro says "e.g. Ubuntu or Fedora-44"
+// in the language the app shows.
+func WslPlaceholderDistro() string {
+	return Catalog.Say("wsl_placeholder_distro", nil)
+}
+
+// WslPlaceholderDistro says "e.g. Ubuntu or Fedora-44"
+// in the language of msgs.
+func (msgs Messages) WslPlaceholderDistro() string {
+	return Catalog.Format(msgs.locale, "wsl_placeholder_distro", nil)
+}
+
+// WslPlaceholderUser says "Distribution default (optional)"
+// in the language the app shows.
+func WslPlaceholderUser() string {
+	return Catalog.Say("wsl_placeholder_user", nil)
+}
+
+// WslPlaceholderUser says "Distribution default (optional)"
+// in the language of msgs.
+func (msgs Messages) WslPlaceholderUser() string {
+	return Catalog.Format(msgs.locale, "wsl_placeholder_user", nil)
+}
+
+// WslConnect says "Connect"
+// in the language the app shows.
+func WslConnect() string {
+	return Catalog.Say("wsl_connect", nil)
+}
+
+// WslConnect says "Connect"
+// in the language of msgs.
+func (msgs Messages) WslConnect() string {
+	return Catalog.Format(msgs.locale, "wsl_connect", nil)
+}
+
+// WslConnecting says "Connecting…"
+// in the language the app shows.
+func WslConnecting() string {
+	return Catalog.Say("wsl_connecting", nil)
+}
+
+// WslConnecting says "Connecting…"
+// in the language of msgs.
+func (msgs Messages) WslConnecting() string {
+	return Catalog.Format(msgs.locale, "wsl_connecting", nil)
+}
+
 // SshRecentHosts says "Recent hosts"
 // in the language the app shows.
 func SshRecentHosts() string {
@@ -11914,6 +12106,18 @@ func (msgs Messages) SshLabelRemoteFolder() string {
 	return Catalog.Format(msgs.locale, "ssh_label_remote_folder", nil)
 }
 
+// WslLabelRoot says "Folder"
+// in the language the app shows.
+func WslLabelRoot() string {
+	return Catalog.Say("wsl_label_root", nil)
+}
+
+// WslLabelRoot says "Folder"
+// in the language of msgs.
+func (msgs Messages) WslLabelRoot() string {
+	return Catalog.Format(msgs.locale, "wsl_label_root", nil)
+}
+
 // SshBrowse says "Browse…"
 // in the language the app shows.
 func SshBrowse() string {
@@ -11960,6 +12164,18 @@ func SshPlaceholderRemoteFolder() string {
 // in the language of msgs.
 func (msgs Messages) SshPlaceholderRemoteFolder() string {
 	return Catalog.Format(msgs.locale, "ssh_placeholder_remote_folder", nil)
+}
+
+// WslPlaceholderRoot says "~/project (empty = home)"
+// in the language the app shows.
+func WslPlaceholderRoot() string {
+	return Catalog.Say("wsl_placeholder_root", nil)
+}
+
+// WslPlaceholderRoot says "~/project (empty = home)"
+// in the language of msgs.
+func (msgs Messages) WslPlaceholderRoot() string {
+	return Catalog.Format(msgs.locale, "wsl_placeholder_root", nil)
 }
 
 // SshUnknownHostTitle says "Unknown host key for {addr}"
@@ -12056,6 +12272,30 @@ func SshConnecting() string {
 // in the language of msgs.
 func (msgs Messages) SshConnecting() string {
 	return Catalog.Format(msgs.locale, "ssh_connecting", nil)
+}
+
+// WslNoDistros says "No WSL distributions found"
+// in the language the app shows.
+func WslNoDistros() string {
+	return Catalog.Say("wsl_no_distros", nil)
+}
+
+// WslNoDistros says "No WSL distributions found"
+// in the language of msgs.
+func (msgs Messages) WslNoDistros() string {
+	return Catalog.Format(msgs.locale, "wsl_no_distros", nil)
+}
+
+// WslLoading says "Loading WSL distributions…"
+// in the language the app shows.
+func WslLoading() string {
+	return Catalog.Say("wsl_loading", nil)
+}
+
+// WslLoading says "Loading WSL distributions…"
+// in the language of msgs.
+func (msgs Messages) WslLoading() string {
+	return Catalog.Format(msgs.locale, "wsl_loading", nil)
 }
 
 // SshConnect says "Connect"

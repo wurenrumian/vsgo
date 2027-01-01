@@ -186,29 +186,40 @@ type FileCursor struct {
 	Col  int `json:"col"`
 }
 
-// RecentProject: local dir or SSH reconnect target (password never stored).
+// RecentProject: local dir, SSH, or WSL reconnect target (passwords
+// are never stored).
 type RecentProject struct {
-	Kind       string `json:"kind"` // "local" | "ssh"
+	Kind       string `json:"kind"` // "local" | "ssh" | "wsl"
 	Path       string `json:"path,omitempty"`
 	Host       string `json:"host,omitempty"`
 	User       string `json:"user,omitempty"`
 	Port       int    `json:"port,omitempty"`
 	Key        string `json:"key,omitempty"`
+	Distro     string `json:"distro,omitempty"`
 	Root       string `json:"root,omitempty"`
 	LastOpened int64  `json:"lastOpened,omitempty"`
 }
 
 // IdentityKey deduplicates recent/merge entries.
 func (r RecentProject) IdentityKey() string {
-	if r.Kind == "ssh" {
+	switch r.Kind {
+	case "ssh":
 		return fmt.Sprintf("ssh|%s|%d|%s|%s", r.Host, r.Port, r.User, r.Root)
+	case "wsl":
+		return fmt.Sprintf("wsl|%s|%s|%s", r.Distro, r.User, r.Root)
 	}
 	return "local|" + r.Path
 }
 
 func (r RecentProject) Label() string {
-	if r.Kind == "ssh" {
+	switch r.Kind {
+	case "ssh":
 		return fmt.Sprintf("%s@%s:%s", r.User, r.Host, r.Root)
+	case "wsl":
+		if r.User != "" {
+			return fmt.Sprintf("%s@%s:%s", r.User, r.Distro, r.Root)
+		}
+		return fmt.Sprintf("%s:%s", r.Distro, r.Root)
 	}
 	return r.Path
 }

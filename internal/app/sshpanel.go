@@ -325,7 +325,7 @@ func (a *App) dialPanelSSH(cfg transport.SSHConfig, originalHost string) {
 				Kind: "ssh", Host: originalHost, User: cfg.User, Port: cfg.Port,
 				Key: cfg.IdentityFile, Root: t.RootAbs(),
 			})
-			a.markRemoteConnected(cfg, originalHost, t)
+			a.markRemoteConnected(sshRemoteProfile(cfg), originalHost, t)
 			a.serverText.Set("SSH " + a.remoteHost.Peek())
 		})
 	})
@@ -448,25 +448,35 @@ func sshDialIdentity(cfg transport.SSHConfig) string {
 		"|" + cfg.IdentityFile + "|" + cfg.Root + "|" + hex.EncodeToString(pw[:])[:12]
 }
 
-// dialSSHHandled dials cfg in the background and invokes callbacks on the UI thread.
+// dialSSHHandled dials an SSH config; see dialRemoteHandled.
 func (a *App) dialSSHHandled(cfg transport.SSHConfig, onSuccess func(transport.Transport), onError func(error)) {
+	a.dialRemoteHandled(sshRemoteProfile(cfg), onSuccess, onError)
+}
+
+// dialRemoteHandled dials p (SSH or WSL) in the background and invokes
+// callbacks on the UI thread; identical targets share one in-flight dial.
+func (a *App) dialRemoteHandled(p remoteProfile, onSuccess func(transport.Transport), onError func(error)) {
 	a.dialSeq++
 	seq := a.dialSeq
 	if a.dialInflight == nil {
 		a.dialInflight = map[string]*sshDialCall{}
 	}
-	key := sshDialIdentity(cfg)
+	key := remoteDialIdentity(p)
 	if call, ok := a.dialInflight[key]; ok {
 		call.waiters = append(call.waiters, sshDialWaiter{seq: seq, onSuccess: onSuccess, onError: onError})
 		return
 	}
 	call := &sshDialCall{waiters: []sshDialWaiter{{seq: seq, onSuccess: onSuccess, onError: onError}}}
 	a.dialInflight[key] = call
+	op := "ssh dial"
+	if p.isWSL() {
+		op = "wsl dial"
+	}
 	start := time.Now()
 	bg.Go(func() {
 		ctx, cancel := context.WithCancel(a.rootContext())
 		defer cancel()
-		t, err := a.dialNewTransportCtx(ctx, cfg)
+		t, err := a.dialRemoteCtx(ctx, p)
 		a.postRun(func() {
 			if a.dialInflight[key] == call {
 				delete(a.dialInflight, key)
@@ -481,7 +491,7 @@ func (a *App) dialSSHHandled(cfg transport.SSHConfig, onSuccess func(transport.T
 				if latest == nil {
 					return // superseded failure: silent
 				}
-				a.recordOpError("ssh dial", classifySSHError(err), start, err)
+				a.recordOpError(op, classifySSHError(err), start, err)
 				if latest.onError != nil {
 					latest.onError(err)
 					return
@@ -494,7 +504,7 @@ func (a *App) dialSSHHandled(cfg transport.SSHConfig, onSuccess func(transport.T
 				_ = t.Close() // superseded intent: never leak, never activate
 				return
 			}
-			a.recordOpSuccess("ssh dial", start)
+			a.recordOpSuccess(op, start)
 			latest.onSuccess(t)
 		})
 	})
@@ -520,7 +530,7 @@ func (a *App) openRecentSSH(r RecentProject) {
 			return
 		}
 		a.recordRecent(r)
-		a.markRemoteConnected(cfg, r.Host, t)
+		a.markRemoteConnected(sshRemoteProfile(cfg), r.Host, t)
 		a.serverText.Set("SSH " + a.remoteHost.Peek())
 	}, func(err error) {
 		a.endRemoteDial(dialSeq)

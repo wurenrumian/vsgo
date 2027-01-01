@@ -40,7 +40,7 @@ func (a *App) noteRemoteConnectionLost(b *projectBundle) {
 	a.remoteState.Set(remoteStateDisconnected)
 	if b != nil {
 		b.disconnected = true
-		if !a.remoteHadPassword && a.remoteCfg.Host != "" {
+		if !a.remoteHadPassword && a.remoteCfg.hasProfile() {
 			b.autoLost = true
 		}
 	}
@@ -65,7 +65,7 @@ func (a *App) onRemoteTransportDisconnected(b *projectBundle, err error) {
 		return
 	}
 	b.disconnected = true
-	if !b.remoteHadPassword && b.remoteCfg.Host != "" {
+	if !b.remoteHadPassword && b.remote.hasProfile() {
 		b.autoLost = true
 	}
 	if b.snap != nil {
@@ -78,7 +78,7 @@ func (a *App) startAutoReconnect(b *projectBundle) {
 	if b == nil || b.destroyed || !b.autoLost || !a.bundleIsActive(b) {
 		return
 	}
-	if a.remoteHadPassword || a.remoteCfg.Host == "" || a.remoteHost.Peek() == "" {
+	if a.remoteHadPassword || !a.remoteCfg.hasProfile() || a.remoteHost.Peek() == "" {
 		return
 	}
 	if b.reconnectRunning {
@@ -115,10 +115,10 @@ func (a *App) runAutoReconnectAttempt(b *projectBundle, gen, attempt int) {
 		a.scheduleAutoReconnectAttempt(b, gen, attempt)
 		return
 	}
-	cfg, label := a.remoteCfg, a.remoteLabel
+	p, label := a.remoteCfg, a.remoteLabel
 	a.saveSessionSoon()
 	live := func() bool { return a.autoReconnectChainLive(b, gen) }
-	a.redialRemoteVariant(cfg, label, nil, "", true, func(host string) string {
+	a.redialRemoteVariant(p, label, nil, "", true, func(host string) string {
 		return locales.ToastRemoteReconnected(host)
 	}, "", live, func(err error) {
 		if !live() {
@@ -137,7 +137,7 @@ func (a *App) runAutoReconnectAttempt(b *projectBundle, gen, attempt int) {
 // autoReconnectChainLive re-validates a chain callback: same
 func (a *App) autoReconnectChainLive(b *projectBundle, gen int) bool {
 	return b != nil && !b.destroyed && gen == b.reconnectGen && b.autoLost &&
-		a.bundleIsActive(b) && !a.remoteHadPassword && a.remoteCfg.Host != ""
+		a.bundleIsActive(b) && !a.remoteHadPassword && a.remoteCfg.hasProfile()
 }
 
 // cancelAutoReconnect stops b's reconnect loop and optionally clears lost state.

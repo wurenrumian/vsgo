@@ -13,7 +13,7 @@
   不改成新式卡片页风格。面板之间只靠背景色差与 `Gap(0)` 分隔，不画 border/分割线；
   卡片用圆角。
 - **本地/远程统一抽象**：上层只见 `Transport` 接口（相对路径 + 正斜杠），
-  不感知项目文件在本机还是经 SSH 在远程机器上（见 §2 `internal/transport`）。
+  不感知项目文件在本机、经 SSH 在远程机器上还是经 WSL 在发行版里（见 §2 `internal/transport`）。
 - **Trust Mode 安全边界**：本机显式打开默认受信；启动恢复与一切远程打开默认受限。
   受限只关三道门——不启动 LSP、不应用文件夹设置（`.vsgo/settings.json`）、
   禁止 Git 写命令——编辑/保存/搜索/文件树照常可用，不是只读浏览模式。
@@ -29,7 +29,7 @@
 | 路径 | 职责 |
 |---|---|
 | `main.go` | 入口：建窗口（隐藏系统标题栏、经典 VS Code 式标题栏自绘）、`VSGO_PROJECT` 启动打开项目、崩溃日志与 panic handler 接线 |
-| `internal/transport` | 传输抽象："项目文件所在机器"（本地或远程 SSH） |
+| `internal/transport` | 传输抽象："项目文件所在机器"（本地、远程 SSH 或 WSL 发行版） |
 | `internal/workspace` | 项目模型：`Transport` + 惰加载的目录列表，喂文件树 |
 | `internal/buffers` | 打开的文档：相对路径 → `Doc` 映射、编码处理、外部变更检测 |
 | `internal/gitsvc` | Git：对项目所在机器执行 git，porcelain v2 状态解析与写操作 |
@@ -41,7 +41,7 @@
 | `internal/keybindings` | 独立键位纯逻辑层：`keybindings.json` 条目模型、保留原格式的数组读写、按键 token 解析与冲突分类 |
 | `internal/langid` | 扩展名 → LSP languageID 纯映射；`buffers` 与 `lsp` 共用，避免横向依赖 |
 | `internal/locales` | 多语言消息目录（`en.json` / `zh-Hans.json` 及 `mygo generate` 产出的强类型访问器 `catalog_gen.go`） |
-| `internal/app` | 编辑器外壳：窗口、视图、命令、设置/键位 UI、Git/SSH 面板 |
+| `internal/app` | 编辑器外壳：窗口、视图、命令、设置/键位 UI、Git/SSH/WSL 面板 |
 
 版本号单一真相源：`mygo.json` 的 `version` 由 `main.go` 通过 `//go:embed mygo.json` 嵌入读取；
 identifier 为 `io.github.wurenrumian.vsgo`。
@@ -53,12 +53,17 @@ Windows 安装器通过 `packaging/windows/installer.nsh`（`mygo.json` 的
 `REG_EXPAND_SZ`，可重复安装、不重复追加，卸载时仅移除该项）。扩展名与
 `fileAssociations` 的同步由 `TestWindowsInstallerSetiIconsCoverAssociations` 锁定。
 
-### 2.1 `internal/transport`：本地与 SSH 同一接口
+### 2.1 `internal/transport`：本地、SSH 与 WSL 同一接口
 
 上层（workspace/buffers/gitsvc/lsp 的文件访问）只调用 `Transport` 接口，
 路径一律相对、正斜杠；本地与远程的差异收敛在本包内。
 
 - `transport.go`：接口定义；`local.go`：本地实现（`os/exec` 驱动 git/rg 等）。
+- WSL 实现（`wsl.go`）：文件 IO 走 Windows 侧 `\\wsl.localhost\<distro>` 共享，
+  执行面走 `wsl.exe --distribution D [--user U] --cd <abs> --exec <prog>`（`procutil.NoWindow`）；
+  项目根与 abs 保持发行版内 POSIX 路径（`file:///home/...`，不是 UNC URI）；
+  `ListWSLDistros` 解析 UTF-16LE 输出并过滤 docker 自用发行版。
+  `CaseInsensitiveTransport` 对 `*SSH`/`*WSL` 一律 false（远程路径大小写敏感）。
 - SSH 实现按职责拆分：`ssh.go`（连接对象与 `ConnState`）、`ssh_dial.go`（拨号与认证链）、
   `ssh_keepalive.go`（保活）、`ssh_ops.go`（SFTP 文件操作）、`knownhost.go`
   （known_hosts 校验/写入）、`ssh_config.go`（`~/.ssh/config` 解析）、
@@ -76,7 +81,7 @@ Windows 安装器通过 `packaging/windows/installer.nsh`（`mygo.json` 的
 
 ### 2.3 `internal/gitsvc`
 
-执行面始终是"项目所在机器"（本地进程或 SSH 通道），本包不感知 UI。
+执行面始终是"项目所在机器"（本地进程、SSH 通道或 WSL 发行版），本包不感知 UI。
 文件按职责拆分：`gitsvc.go`（状态解析：porcelain v2、分支）、`ops.go`
 （stage/unstage/discard/commit 等写操作）、`stash.go`、`history.go`（log/blame）、
 `hunks.go`（hunk 级暂存/丢弃与 diff base）。受限信任模式下写操作被调用方门控。
@@ -107,7 +112,7 @@ Windows 安装器通过 `packaging/windows/installer.nsh`（`mygo.json` 的
 
 - **外壳/窗口/生命周期**：`app.go`、`app_state.go`（按域分组的内嵌状态结构）、`view.go`、`window_orchestrator.go`、`window_state.go`、`instance.go`（单实例）、`lifecycle.go`（启动恢复/关闭/欢迎页）、`project.go`、`project_bundle.go`（bundle 表与切换）、`project_registry.go`、`project_ownership.go`、`runtime_hub.go`、`runtime_hub_publish.go`、`presspin.go`、`autosave.go`、`zoom.go`、`resize.go`、`session.go`、`session_layout.go`、`split.go`、`split_layout.go`、`loading_view.go`、`op_diag.go`、`updater.go`（手动优先的更新接线）、`trust.go`、`watcher.go`、`locale.go`。
 - **主题/外观/基础视图**：`theme.go`、`motion.go`、`icons.go`、`fileicons.go`、`appicon.go`、`toast_ui.go`、`titlebar.go`、`tabs.go`、`tabs_view.go`、`statusbar.go`、`group_tabs.go`、`group_view.go`、`editor_groups.go`、`editor_findbar.go`、`editor_minimap.go`（缓存、绘制与交互）、`editor_minimap_geometry.go`（纯几何与切片计算）、`editor_only.go`、`editor_smooth_scroll.go`、`editor_jump_scroll.go`、`editor_sticky_scroll.go`（LSP 符号与缩进双轨作用域索引与覆盖层）、`editorwire.go`、`editor_cmds_table.go`、`commands.go`、`cross_window_tab.go`、`tab_drag.go`、`tree_drag.go`、`capsule_drag.go`、`picker.go`、`picker_fuzzy.go`、`picker_view.go`、`problems.go`、`references_panel.go`（底部非模态引用面板）、`errors.go`、`mermaid.go`。
-- **侧栏视图（Explorer/Search/SCM/SSH）**：`explorer_view.go`、`explorer_compact.go`、`explorer_tree_actions.go`、`search_view.go`、`search_actions.go`、`search_stream.go`、`search_replace_all.go`、`search_replace_one.go`、`search_header_click.go`、`search_history.go`（最近 20 条查询与逐结果替换预览）、`search_jump.go`、`gitview.go`、`gitview_refs.go`（分支/子模块/工作树列表）、`gitview_commit.go`（提交列表与提交统计浮层）、`git_actions.go`、`git_base_cache.go`、`git_base_prefetch.go`、`git_conflict_actions.go`、`git_conflict_view.go`、`git_diff_actions.go`、`git_graph.go`、`git_graph_view.go`、`git_history_actions.go`、`git_status_helpers.go`、`sshpanel.go`（状态/拨号编排）、`sshpanel_view.go`（overlay 渲染）、`remote_open.go`、`remote_reconnect.go`。
+- **侧栏视图（Explorer/Search/SCM/SSH）**：`explorer_view.go`、`explorer_compact.go`、`explorer_tree_actions.go`、`search_view.go`、`search_actions.go`、`search_stream.go`、`search_replace_all.go`、`search_replace_one.go`、`search_header_click.go`、`search_history.go`（最近 20 条查询与逐结果替换预览）、`search_jump.go`、`gitview.go`、`gitview_refs.go`（分支/子模块/工作树列表）、`gitview_commit.go`（提交列表与提交统计浮层）、`git_actions.go`、`git_base_cache.go`、`git_base_prefetch.go`、`git_conflict_actions.go`、`git_conflict_view.go`、`git_diff_actions.go`、`git_graph.go`、`git_graph_view.go`、`git_history_actions.go`、`git_status_helpers.go`、`sshpanel.go`（远程拨号编排，SSH/WSL 共用 `dialRemoteHandled`）、`sshpanel_view.go`（overlay 渲染）、`wslpanel.go` / `wslpanel_view.go`（WSL 面板：发行版列表 + 连接表单，复用 SSH 的文件夹浏览/重连流）、`remote_profile.go`（SSH/WSL 统一远程档案与重连口令）、`remote_open.go`、`remote_reconnect.go`。
 - **设置/键位**：`settings.go`、`settings_schema.go`、`settings_merge.go`、`settings_watch.go`、`settings_folder.go`、`settings_ui.go`（面板生命周期/过滤逻辑）、`settings_view.go`（面板视图渲染）、`settings_rows.go`（schema 行数据）、`settings_controls.go`（行控件）、`keybindings.go`、`keybindings_ui.go`、`keybindings_rows.go`（按键视图排序/冲突纯函数）、`keybindings_cache.go`、`language.go`。
 - **编辑/文件/LSP**：`editor_save.go`、`editor_save_remote.go`、`editor_window.go`（窗/标签模型与生命周期）、`editor_window_actions.go`（打开/分离/关闭/归位）、`editor_window_view.go`（窗 chrome 与标签条渲染）、`editor_window_drag.go`（拖回宿主的指针/落点判定）、`fileops.go`、`fileops_rename.go`、`fileops_delete.go`、`fileops_trash.go`、`edits.go`、`docsymbols.go`、`blame_inlay.go`、`lsp_actions.go`、`lsp_configuration.go`、`lsp_completion.go`、`lsp_highlights.go`（语义同名高亮）、`secondary_editor.go`。
 

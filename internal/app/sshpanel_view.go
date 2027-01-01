@@ -398,7 +398,9 @@ func sshBrowseStartAbs(formRoot, home string) string {
 	}
 }
 
-type sshHomeAbs interface{ HomeAbs() string }
+// remoteHomeAbs is implemented by remote transports that know the login
+// home, so the folder browser can open on ~ or ~/sub.
+type remoteHomeAbs interface{ HomeAbs() string }
 
 // sshBrowseInitialRel maps the form's Remote folder value to a path
 // relative to the temporary browser transport root.
@@ -407,7 +409,7 @@ func sshBrowseInitialRel(formRoot string, t transport.Transport) string {
 		return "."
 	}
 	rootAbs := t.RootAbs()
-	if h, ok := t.(sshHomeAbs); ok && h.HomeAbs() != "" {
+	if h, ok := t.(remoteHomeAbs); ok && h.HomeAbs() != "" {
 		start := sshBrowseStartAbs(formRoot, h.HomeAbs())
 		if path.Clean(rootAbs) == "/" {
 			rel := strings.TrimPrefix(path.Clean(start), "/")
@@ -446,35 +448,36 @@ func sshBrowseInitialRel(formRoot string, t transport.Transport) string {
 	return rel
 }
 
-// sshBrowseDisplayPath is the absolute path shown in the browser header.
-func (a *App) sshBrowseDisplayPath() string {
-	rel := a.sshBrowse.path.Get()
-	if t := a.sshBrowseTransport; t != nil {
+// folderBrowseDisplayPath is the absolute path shown in a panel
+// browser's header.
+func folderBrowseDisplayPath(st *dirBrowserState, t transport.Transport) string {
+	rel := st.path.Get()
+	if t != nil {
 		return strings.ReplaceAll(t.RelToAbs(rel), "\\", "/")
 	}
 	return rel
 }
 
-// sshBrowserView is the in-panel folder browser: directories of the
-// current browsed path, ".." to go up, inline loading/error lines.
-// The browsed path writes into Remote folder as directories load, so
-// Connect can use it without a separate confirmation step.
-func (a *App) sshBrowserView() {
+// folderBrowserView is the in-panel folder browser used by the SSH and
+// WSL connect forms: directories of the current path, ".." to go up,
+// inline loading/error lines. Browsing writes the landed folder back
+// into the form, so Connect needs no separate confirmation step.
+func (a *App) folderBrowserView(st *dirBrowserState, t transport.Transport, closeFn func(), navigate func(string)) {
 	ui.Column().Style(s.Gap(4), s.Padding(8), s.Radius(radiusControl), s.Background(colInputBG), styleCollapseVertMotion).Children(func() {
 		ui.Row().Style(s.Gap(6), s.Align(s.Center)).Children(func() {
-			ui.Text(func() string { return locales.FolderLabel(a.sshBrowseDisplayPath()) }).
+			ui.Text(func() string { return locales.FolderLabel(folderBrowseDisplayPath(st, t)) }).
 				Style(s.FontWeight(s.Bold), s.FontSize(13), s.TextColor(colChromeText), s.Grow(1), s.MinWidth(0), s.SingleLine(true))
 			ui.Button("×").Style(s.Width(22), s.Height(22), s.Padding(0), s.Radius(radiusControl), s.BorderWidth(0),
 				s.Cursor(s.CursorPointer), s.Background(s.Transparent), s.Hover(s.Background(colChromeHover)),
 				s.FontSize(13), s.TextColor(colChromeMuted), ui.Animate(motionMicro)).
 				FocusRing(false).Label(locales.SshBrowserClose()).Tooltip(locales.SshBrowserClose()).
-				OnClick(func() { a.closeSSHBrowser() })
+				OnClick(closeFn)
 		})
-		ui.Show(func() bool { return a.sshBrowse.loading.Get() }, func() {
+		ui.Show(func() bool { return st.loading.Get() }, func() {
 			loadingLine(locales.PickerLoading())
 		})
-		ui.Show(func() bool { return a.sshBrowse.err.Get() != "" }, func() {
-			ui.Text(a.sshBrowse.err).Style(s.FontSize(12), s.TextColor(colError))
+		ui.Show(func() bool { return st.err.Get() != "" }, func() {
+			ui.Text(st.err).Style(s.FontSize(12), s.TextColor(colError))
 		})
 		type browseRowItem struct {
 			key      string
@@ -484,8 +487,8 @@ func (a *App) sshBrowserView() {
 			isFolder bool
 		}
 		browseRows := ui.NewMemoFunc(func() []browseRowItem {
-			cur := a.sshBrowse.path.Get()
-			entries := a.sshBrowse.entries.Get()
+			cur := st.path.Get()
+			entries := st.entries.Get()
 			out := make([]browseRowItem, 0, len(entries)+1)
 			if cur != "." {
 				parent := path.Dir(cur)
@@ -504,10 +507,15 @@ func (a *App) sshBrowserView() {
 			func(it browseRowItem) string { return it.key },
 			func(it browseRowItem, _ ui.ListRow) {
 				a.browseDirRow(it.rel, it.name, it.label, it.isFolder, func() {
-					a.navigateSSHBrowser(it.rel)
+					navigate(it.rel)
 				})
 			}).Style(s.Height(168), s.Width(s.Fill)).RowHeight(28)
 	})
+}
+
+// sshBrowserView renders the SSH connect form's folder browser.
+func (a *App) sshBrowserView() {
+	a.folderBrowserView(a.sshBrowse, a.sshBrowseTransport, a.closeSSHBrowser, a.navigateSSHBrowser)
 }
 
 // cleanSSHRel normalizes a browser-relative path, "." on any error.

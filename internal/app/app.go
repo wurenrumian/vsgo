@@ -160,11 +160,13 @@ type App struct {
 	remoteDialSeq      int
 	treeLoading        *ui.Signal[bool]
 	dirPrefetching     map[string]bool
-	remoteCfg          transport.SSHConfig
+	remoteCfg          remoteProfile
 	remoteLabel        string
 	remoteHadPassword  bool
 	dialTransport      func(transport.SSHConfig) (transport.Transport, error)
 	dialTransportCtx   func(context.Context, transport.SSHConfig) (transport.Transport, error)
+	dialWSL            func(context.Context, transport.WSLConfig) (transport.Transport, error)
+	listWSLDistros     func(context.Context) ([]string, error)
 	reconnectBackoff   func(attempt int) time.Duration
 	pickIdentityFile   func() (string, bool)
 	saveAsDialog       func(initialAbs string) (string, bool)
@@ -201,6 +203,7 @@ type App struct {
 
 	treeRootOpen *ui.Signal[bool]
 	sshUIState
+	wslUIState
 	promptOverlayState
 	pickerUIState
 	kbPageState
@@ -384,6 +387,15 @@ func newApp(hub *runtimeHub) *App {
 		sshKey:           ui.NewSignal(""),
 		sshPass:          ui.NewSignal(""),
 		sshRoot:          ui.NewSignal("."),
+		wslOpen:          ui.NewSignal(false),
+		wslForm:          ui.NewSignal(false),
+		wslDistros:       ui.NewSignalFunc([]string(nil), slices.Equal),
+		wslDistro:        ui.NewSignal(""),
+		wslUser:          ui.NewSignal(""),
+		wslRoot:          ui.NewSignal(""),
+		wslErr:           ui.NewSignal(""),
+		wslLoading:       ui.NewSignal(false),
+		wslConnecting:    ui.NewSignal(false),
 		treeRootOpen:     ui.NewSignal(true),
 		promptOpen:       ui.NewSignal(false),
 		promptTitle:      ui.NewSignal(""),
@@ -485,6 +497,7 @@ func newApp(hub *runtimeHub) *App {
 	a.sshConnecting = ui.NewSignal(false)
 	a.sshPanelForm = ui.NewSignal(true) // show form until open-time reset finds saved hosts
 	a.sshBrowse = newDirBrowserState()
+	a.wslBrowse = newDirBrowserState()
 	a.remoteBrowse = newDirBrowserState()
 	a.remoteBrowseAbs = ui.NewSignal("")
 	a.sshImportedHosts = ui.NewSignalFunc([]transport.SSHConfigHostEntry(nil), func(a, b []transport.SSHConfigHostEntry) bool { return slices.Equal(a, b) })

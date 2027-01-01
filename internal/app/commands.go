@@ -108,6 +108,8 @@ func (a *App) buildCommandList() []Command {
 			Run: func() { a.openLocalFolder() }},
 		{ID: "workbench.action.remote.showConnectionDialog", Title: locales.CommandWorkbenchActionRemoteShowConnectionDialog(), Category: "Remote",
 			Run: func() { a.sshOpen.Set(!a.sshOpen.Peek()) }},
+		{ID: "workbench.action.remote.connectWSL", Title: locales.CommandWorkbenchActionRemoteConnectWSL(), Category: "Remote",
+			Run: func() { a.openWSLPanel() }},
 		{ID: "workbench.action.remote.disconnect", Title: locales.CommandWorkbenchActionRemoteDisconnect(), Category: "Remote",
 			Run: func() { a.remoteDisconnect() }},
 		{ID: "workbench.action.remote.reconnect", Title: locales.CommandWorkbenchActionRemoteReconnect(), Category: "Remote",
@@ -720,7 +722,7 @@ func (a *App) escShortcutOccupancy() []escShortcut {
 		}},
 		{Owner: "diffView", Mods: 0, Key: ui.KeyEscape, Run: func() {
 			if a.pickerOpen.Peek() || a.settingsOpen.Peek() || a.kbPageOpen.Peek() ||
-				a.sshOpen.Peek() || a.projectsOpen.Peek() || a.gitState.commitStat.Peek() != "" ||
+				a.sshOpen.Peek() || a.wslOpen.Peek() || a.projectsOpen.Peek() || a.gitState.commitStat.Peek() != "" ||
 				a.promptOpen.Peek() || a.renameOpen.Peek() {
 				return
 			}

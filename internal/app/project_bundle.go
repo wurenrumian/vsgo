@@ -41,7 +41,7 @@ type projectBundle struct {
 	folder         folderPrefs
 	folderPrefTail chan struct{}
 
-	remoteCfg         transport.SSHConfig
+	remote            remoteProfile
 	remoteLabel       string
 	remoteHadPassword bool
 	disconnected      bool
@@ -179,14 +179,17 @@ func (a *App) bundleTransportActive(b *projectBundle, t transport.Transport) boo
 
 // sessionKeyForDesc derives a bundle key from a persisted
 func sessionKeyForDesc(r RecentProject) string {
-	if r.Kind == "ssh" {
+	switch r.Kind {
+	case "ssh":
 		return sshSessionKey(r.Host, r.Port, r.User, r.Root)
+	case "wsl":
+		return wslSessionKey(r.Distro, r.User, r.Root)
 	}
 	return localSessionKey(r.Path)
 }
 
 func descRoot(r RecentProject) string {
-	if r.Kind == "ssh" {
+	if isRemoteKind(r.Kind) {
 		return r.Root
 	}
 	return r.Path
@@ -194,10 +197,15 @@ func descRoot(r RecentProject) string {
 
 // descForTransport builds the bundle descriptor of a live
 func descForTransport(t transport.Transport) RecentProject {
-	if ssh, ok := t.(*transport.SSH); ok {
+	switch tt := t.(type) {
+	case *transport.SSH:
 		return RecentProject{
-			Kind: "ssh", Host: ssh.Host(), User: ssh.User(), Port: ssh.Port(),
-			Key: ssh.IdentityFile(), Root: t.RootAbs(),
+			Kind: "ssh", Host: tt.Host(), User: tt.User(), Port: tt.Port(),
+			Key: tt.IdentityFile(), Root: t.RootAbs(),
+		}
+	case *transport.WSL:
+		return RecentProject{
+			Kind: "wsl", Distro: tt.Distro(), User: tt.User(), Root: t.RootAbs(),
 		}
 	}
 	return RecentProject{Kind: "local", Path: t.RootAbs()}
@@ -221,13 +229,13 @@ func bundleDisplayName(b *projectBundle) string {
 	return b.desc.Label()
 }
 
-// bundleIsRemote reports whether b represents an SSH session.
+// bundleIsRemote reports whether b represents an SSH or WSL session.
 func (a *App) bundleIsRemote(b *projectBundle) bool {
-	if b.desc.Kind == "ssh" || b.remoteCfg.Host != "" {
+	if isRemoteKind(b.desc.Kind) || b.remote.hasProfile() {
 		return true
 	}
 	if a.activeBundle == b {
-		return a.remoteHost.Peek() != "" || a.remoteCfg.Host != ""
+		return a.remoteHost.Peek() != "" || a.remoteCfg.hasProfile()
 	}
 	return b.snap != nil && b.snap.remoteHost != ""
 }
@@ -432,7 +440,7 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 	b.ctx, b.cancel = ctx, cancel
 	go b.lspm.SyncLoop(ctx)
 	pollInterval := 2 * time.Second
-	if _, isSSH := t.(*transport.SSH); isSSH {
+	if _, isLocal := t.(*transport.Local); !isLocal {
 		pollInterval = 5 * time.Second
 	}
 	go a.pollExternal(ctx, b.bufs, b, pollInterval)
@@ -476,13 +484,10 @@ func (a *App) materializeBundle(b *projectBundle, t transport.Transport) {
 			b.desc.Key = sshT.IdentityFile()
 			b.desc.Root = t.RootAbs()
 		}
-		if _, isSSH := t.(*transport.SSH); isSSH {
-			b.key = projectKeyFor(t)
-		}
 	} else {
 		b.desc = descForTransport(t)
-		b.key = projectKeyFor(t)
 	}
+	b.key = projectKeyFor(t)
 	if b.key == "" {
 		b.key = sessionKeyForDesc(b.desc)
 	}
@@ -676,7 +681,7 @@ func (a *App) plainToBundle(b *projectBundle) {
 	b.docSymsRequested = a.docSymsRequested
 	b.langOverrides = a.langOverrides
 	b.folder = a.folder
-	b.remoteCfg = a.remoteCfg
+	b.remote = a.remoteCfg
 	b.remoteLabel = a.remoteLabel
 	b.remoteHadPassword = a.remoteHadPassword
 }
@@ -707,7 +712,7 @@ func (a *App) plainFromBundle(b *projectBundle) {
 	a.docSyms = b.docSyms
 	a.docSymsRequested = b.docSymsRequested
 	a.langOverrides = b.langOverrides
-	a.remoteCfg = b.remoteCfg
+	a.remoteCfg = b.remote
 	a.remoteLabel = b.remoteLabel
 	a.remoteHadPassword = b.remoteHadPassword
 }
@@ -717,7 +722,7 @@ func (a *App) syncRemotePlainToActiveBundle() {
 	if a.activeBundle == nil {
 		return
 	}
-	a.activeBundle.remoteCfg = a.remoteCfg
+	a.activeBundle.remote = a.remoteCfg
 	a.activeBundle.remoteLabel = a.remoteLabel
 	a.activeBundle.remoteHadPassword = a.remoteHadPassword
 }

@@ -364,11 +364,11 @@ func (a *App) unpinProjectShortcut(key string) {
 // recentProjectName is a shortcut chip's label: the folder base for a
 // local project, the host/root label for an SSH one.
 func recentProjectName(r RecentProject) string {
-	if r.Kind == "ssh" {
+	if isRemoteKind(r.Kind) {
 		if base := path.Base(r.Root); base != "" && base != "." && base != "/" {
 			return base
 		}
-		return r.Host
+		return r.Distro + r.Host
 	}
 	base := filepath.Base(filepath.Clean(r.Path))
 	if base == "." || base == string(filepath.Separator) || base == "" {

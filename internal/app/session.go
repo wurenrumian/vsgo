@@ -15,8 +15,11 @@ import (
 
 // projectKeyFor is the settings-session key of a transport's project.
 func projectKeyFor(t transport.Transport) string {
-	if ssh, ok := t.(*transport.SSH); ok {
-		return sshSessionKey(ssh.Host(), ssh.Port(), ssh.User(), t.RootAbs())
+	switch tt := t.(type) {
+	case *transport.SSH:
+		return sshSessionKey(tt.Host(), tt.Port(), tt.User(), t.RootAbs())
+	case *transport.WSL:
+		return wslSessionKey(tt.Distro(), tt.User(), t.RootAbs())
 	}
 	return localSessionKey(t.RootAbs())
 }
@@ -28,6 +31,11 @@ func sshSessionKey(host string, port int, user, root string) string {
 		port = 22
 	}
 	return fmt.Sprintf("ssh|%s|%d|%s|%s", host, port, user, root)
+}
+
+// wslSessionKey builds the WSL session key: the distro plus the POSIX root.
+func wslSessionKey(distro, user, root string) string {
+	return fmt.Sprintf("wsl|%s|%s|%s", distro, user, root)
 }
 
 // localSessionKey builds the local session key through the same
@@ -92,24 +100,30 @@ func (a *App) restoreLastProject() {
 			a.pendingRoot = lt
 			a.pendingRootIntent = trustIntentRestore
 		}
-	case "ssh":
-		cfg := transport.SSHConfig{
-			Host: last.Host, User: last.User, Port: last.Port,
-			IdentityFile: last.Key, Root: last.Root,
-			Logf: a.sshLogf,
+	case "ssh", "wsl":
+		var p remoteProfile
+		if last.Kind == "wsl" {
+			p = wslRemoteProfile(transport.WSLConfig{Distro: last.Distro, User: last.User, Root: last.Root})
+		} else {
+			p = sshRemoteProfile(transport.SSHConfig{
+				Host: last.Host, User: last.User, Port: last.Port,
+				IdentityFile: last.Key, Root: last.Root,
+				Logf: a.sshLogf,
+			})
 		}
-		dialSeq := a.beginRemoteDial(remoteHostLabel(last.User, last.Host))
+		target := p.label()
+		dialSeq := a.beginRemoteDial(p.hostLabel())
 		a.postRun(func() {
-			a.serverText.Set("connecting to " + last.Host + "…")
+			a.serverText.Set("connecting to " + target + "…")
 			a.remoteState.Set(remoteStateConnecting)
 		})
-		a.dialSSHHandled(cfg, func(t transport.Transport) {
+		a.dialRemoteHandled(p, func(t transport.Transport) {
 			a.endRemoteDial(dialSeq)
 			if !a.openProjectIntent(t, trustIntentRestore) {
 				return
 			}
-			a.markRemoteConnected(cfg, last.Host, t)
-			a.serverText.Set("SSH " + a.remoteHost.Peek())
+			a.markRemoteConnected(p, target, t)
+			a.serverText.Set(p.serverPrefix() + a.remoteHost.Peek())
 		}, func(err error) {
 			a.endRemoteDial(dialSeq)
 			a.remoteState.Set(remoteStateDisconnected)

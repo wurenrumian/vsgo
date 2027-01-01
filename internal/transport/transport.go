@@ -76,9 +76,10 @@ func CaseInsensitiveLocalFS() bool {
 }
 
 // CaseInsensitiveTransport reports whether paths on t should be case-folded.
-// Remote SSH targets are assumed POSIX case-sensitive regardless of client OS.
+// SSH and WSL targets are POSIX case-sensitive regardless of client OS.
 func CaseInsensitiveTransport(t Transport) bool {
-	if _, isSSH := t.(*SSH); isSSH {
+	switch t.(type) {
+	case *SSH, *WSL:
 		return false
 	}
 	return CaseInsensitiveLocalFS()

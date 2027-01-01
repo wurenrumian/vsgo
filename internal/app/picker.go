@@ -439,11 +439,12 @@ func (a *App) openRecentPicker() {
 	a.focusPickerInput()
 }
 
-// addProjectPickItems is the title-bar [+] picker's fixed two rows
+// addProjectPickItems is the title-bar [+] picker's fixed rows
 func addProjectPickItems() []pickItem {
 	return []pickItem{
 		{ID: "addproject-local", Title: locales.PickerAddprojectLocal()},
 		{ID: "addproject-ssh", Title: locales.PickerAddprojectSsh()},
+		{ID: "addproject-wsl", Title: locales.PickerAddprojectWsl()},
 	}
 }
 
@@ -475,6 +476,15 @@ func pickItemsFromRecents(recents []RecentProject) []pickItem {
 				}
 			}
 			search = fmt.Sprintf("ssh %s %s %d %s %s", r.Host, r.User, r.Port, r.Root, r.Key)
+		} else if r.Kind == "wsl" {
+			sub = r.Label()
+			title = sub
+			if r.Root != "" {
+				if base := path.Base(r.Root); base != "." && base != "/" {
+					title = base
+				}
+			}
+			search = fmt.Sprintf("wsl %s %s %s", r.Distro, r.User, r.Root)
 		} else {
 			sub = r.Path
 			title = filepath.Base(filepath.Clean(r.Path))
@@ -665,13 +675,14 @@ func (a *App) choosePickMode(it pickItem, pin bool) {
 		a.sshOpen.Set(true)
 		return
 	}
+	if it.ID == "addproject-wsl" {
+		a.closePicker()
+		a.openWSLPanel()
+		return
+	}
 	if it.Recent != nil {
 		a.closePicker()
-		if it.Recent.Kind == "ssh" {
-			a.openRecentSSH(*it.Recent)
-		} else {
-			a.openProjectLocal(it.Recent.Path)
-		}
+		a.openRecentProject(*it.Recent)
 		return
 	}
 	if it.WinSlot != "" {

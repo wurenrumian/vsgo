@@ -30,9 +30,11 @@ func resolveTrust(intent trustIntent, marked bool) bool {
 }
 
 // intentForTransport classifies a bare transport hand-off (the
-// historical openProject/OpenProjectSoon entries): SSH transports
+// historical openProject/OpenProjectSoon entries): remote transports
+// never self-trust; local ones are an explicit user choice.
 func intentForTransport(t transport.Transport) trustIntent {
-	if _, ok := t.(*transport.SSH); ok {
+	switch t.(type) {
+	case *transport.SSH, *transport.WSL:
 		return trustIntentExplicitRemote
 	}
 	return trustIntentExplicitLocal

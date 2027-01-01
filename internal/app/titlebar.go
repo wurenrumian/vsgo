@@ -165,7 +165,7 @@ func (a *App) shortcutIsRemote(v projectCapsuleView) bool {
 	case v.foreign != nil:
 		return v.foreign.Remote
 	default:
-		return v.desc.Kind == "ssh"
+		return isRemoteKind(v.desc.Kind)
 	}
 }
 
@@ -194,8 +194,8 @@ func (a *App) capsuleTooltip(v projectCapsuleView) string {
 
 // openShortcutProject opens a pinned project's chip in this window.
 func (a *App) openShortcutProject(desc RecentProject) {
-	if desc.Kind == "ssh" {
-		a.openRecentSSH(desc)
+	if isRemoteKind(desc.Kind) {
+		a.openRecentProject(desc)
 		return
 	}
 	if desc.Path != "" {

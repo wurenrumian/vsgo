@@ -484,6 +484,9 @@ func (a *App) mainArea() {
 		ui.Show(func() bool { return a.sshOpen.Get() }, func() {
 			a.sshPanel()
 		})
+		ui.Show(func() bool { return a.wslOpen.Get() }, func() {
+			a.wslPanel()
+		})
 		ui.Show(func() bool { return a.remoteBrowse.open.Get() }, func() {
 			a.remoteFolderBrowserView()
 		})

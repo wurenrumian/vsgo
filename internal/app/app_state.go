@@ -79,6 +79,24 @@ type sshUIState struct {
 	sshKnownHostsPath  string
 }
 
+// wslUIState holds the WSL connect panel: the distro list loaded from
+// wsl.exe, the list/form switch, the folder browser and the panel dial.
+type wslUIState struct {
+	wslOpen       *ui.Signal[bool]
+	wslForm       *ui.Signal[bool]
+	wslDistros    *ui.Signal[[]string]
+	wslDistro     *ui.Signal[string]
+	wslUser       *ui.Signal[string]
+	wslRoot       *ui.Signal[string]
+	wslErr        *ui.Signal[string]
+	wslLoading    *ui.Signal[bool]
+	wslConnecting *ui.Signal[bool]
+	wslBrowse     *dirBrowserState
+	wslBrowseT    transport.Transport
+	wslDialCancel context.CancelFunc
+	wslDialGen    int
+}
+
 // pickerUIState holds the quick-pick overlay, candidate caches, and
 // background load generations.
 type pickerUIState struct {

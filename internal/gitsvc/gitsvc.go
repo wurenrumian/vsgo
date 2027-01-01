@@ -166,7 +166,7 @@ func (s *Service) probeProjectPrefix(ctx context.Context) (string, bool) {
 	}
 	topRaw := strings.TrimSpace(string(out))
 	rootRaw := s.t.RootAbs()
-	if _, isSSH := s.t.(*transport.SSH); !isSSH {
+	if _, isLocal := s.t.(*transport.Local); isLocal {
 		// Canonicalize symlinks/8.3 paths so prefixes compare equal.
 		if p, err := filepath.EvalSymlinks(filepath.FromSlash(topRaw)); err == nil {
 			topRaw = p
