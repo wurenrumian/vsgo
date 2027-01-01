@@ -181,8 +181,11 @@ func TestCommitCardNumstat(t *testing.T) {
 	if !tt.HasText("+3") || !tt.HasText("+6") {
 		t.Fatalf("card missing per-file/header stats; texts=%q", tt.Texts())
 	}
-	if tt.HasText("-0") {
-		t.Fatalf("zero deletions rendered; texts=%q", tt.Texts())
+	// Exact node compare: substring HasText("-0") also hits commit dates like 2027-01-01.
+	for _, txt := range tt.Texts() {
+		if strings.TrimSpace(txt) == "-0" {
+			t.Fatalf("zero deletions rendered; texts=%q", tt.Texts())
+		}
 	}
 
 	a.closeCommitStat()
